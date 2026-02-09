@@ -18,6 +18,7 @@ import java.time.LocalDateTime;
 @Getter @Setter
 @RequiredArgsConstructor
 @Entity
+@Table (name = "BOARD_COMMENT")  //2026.02.10 예약어 방지
 public class Comment extends AuditingFields {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
