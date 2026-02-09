@@ -1,0 +1,86 @@
+spring:
+  security:
+    oauth2:
+      client:
+        registration:
+          google:
+            clientId: REDACTED_GOOGLE_OAUTH_CLIENT_ID
+            clientSecret: REDACTED_GOOGLE_OAUTH_CLIENT_SECRET
+            scope:
+              - email
+              - profile
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+
+  datasource:  #오라클 접속정보 입력
+    url: jdbc:oracle:thin:@//oracle:1521/XEPDB1
+    username: SCOTT
+    password: tiger
+    driver-class-name: oracle.jdbc.OracleDriver
+
+  redis:
+    host: redis
+    port: 6379
+
+
+  jpa:
+    database-platform: org.hibernate.dialect.Oracle12cDialect  #docker oracle사용 시 추가
+
+    hibernate:
+      ddl-auto: update
+
+    show-sql: true
+
+    properties:
+      hibernate:
+        format_sql: true
+
+
+  data: # spring data rest - 관련 설정
+    rest:
+      base-path: /api  #endpoint start path
+      detection-strategy: annotated
+  profiles:
+    include: api-key   #key가 저장된 yml 연동
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+
+mail:
+  address:
+    admin: admin@gmail.com
+
+jwt:
+  secret-key: jkdlsjvglkawljvajsdlkvgdjasigoweaisdnkjvnsadlkvnaskl=
+  access-token-expiration-minutes: 1440
+  refresh-token-expiration-minutes: 420
+
+cloud: # AWS 계정 설정
+  aws:
+    region:
+      static: us-east-1
+    s3:
+      bucket: upload-files
+      credentials:
+        access-key: admin
+        secret-key: admin1234
+    stack:
+      auto: false
+
+naver:  #naver API 설정
+  url:
+    search:
+      news: https://openapi.naver.com/v1/search/news.json   #뉴스검색
+      image: https://openapi.naver.com/v1/search/image    #이미지검색
+  client:
+    id: tVguIsD5nyjfkqrasPqK
+    secret: sHsywhpQI4
+
+#gpt 환경변수
+chat-gpt:
+  secret-key: REDACTED_OPENAI_API_KEY
+
+jasypt:
+  encryptor:
+    password: dummy  # jasyptconfig파일이 존재하기때문에 필요
