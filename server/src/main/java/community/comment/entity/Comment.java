@@ -23,8 +23,8 @@ public class Comment extends AuditingFields {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long commentId;
-    
-    @Column(nullable = false, length = 99999)
+    //오라클 설정과 충돌해결 26.02.12
+    @Column(nullable = false, length = 2000)
     private String contents;
     @Column(nullable = false)
     private int likeCount;

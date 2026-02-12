@@ -102,8 +102,8 @@ public class BoardDto {
         private MemberDto.Response member;
         private int creatorLevel; //작성자 레벨
         private List<UploadDto> uploadDto;
-
-        private List<CommentDto.InfoResponse> comments;
+        //26.02.12 http://localhost:8080/boards/65 500에러 개선 별도의 API로 호출
+//        private List<CommentDto.InfoResponse> comments;
         @JsonProperty("created_at")
         private LocalDateTime createdAt;
         @JsonProperty("modified_at")

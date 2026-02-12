@@ -57,10 +57,12 @@ public class CommentService {
 //        member.setCommentCount(member.getCommentCount() - 1); //해당 회원에 대한 댓글 작성 카운트 1 감소
     }
 
-    public Page<Comment> findComments(int page, int size) {
-        Page<Comment> findBoard = commentRepository.findAll(PageRequest.of(page, size, Sort.by("boardId").descending()));
-
-        return findBoard;
+    //gets 26.02.12 게시글에 대한 댓글목록 조회되도록 개선
+    public Page<Comment> findCommentsByBoard(long boardId, int page, int size) {
+        return commentRepository.findByBoard_BoardId(
+                boardId,
+                PageRequest.of(page, size, Sort.by("commentId").descending())
+        );
     }
 
     public Comment findByComment(long commentId) {

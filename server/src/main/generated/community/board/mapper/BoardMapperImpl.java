@@ -4,8 +4,6 @@ import community.board.dto.BoardDto;
 import community.board.dto.UploadDto;
 import community.board.entity.Board;
 import community.board.entity.UploadFile;
-import community.comment.dto.CommentDto;
-import community.comment.entity.Comment;
 import community.member.dto.LevelDto;
 import community.member.dto.MemberDto;
 import community.member.entity.Member;
@@ -16,7 +14,7 @@ import org.springframework.stereotype.Component;
 
 @Generated(
     value = "org.mapstruct.ap.MappingProcessor",
-    date = "2026-02-10T04:03:48+0900",
+    date = "2026-02-12T17:55:14+0900",
     comments = "version: 1.5.3.Final, compiler: IncrementalProcessingEnvironment from gradle-language-java-7.6.1.jar, environment: Java 19.0.2 (Amazon.com Inc.)"
 )
 @Component
@@ -66,13 +64,12 @@ public class BoardMapperImpl implements BoardMapper {
             detailPageResponse.setViewCount( board.getViewCount() );
             detailPageResponse.setMember( memberToResponse( board.getMember() ) );
             detailPageResponse.setCreatorLevel( board.getCreatorLevel() );
-            detailPageResponse.setComments( commentListToInfoResponseList( board.getComments() ) );
             detailPageResponse.setCreatedAt( board.getCreatedAt() );
             detailPageResponse.setModifiedAt( board.getModifiedAt() );
         }
-        List<UploadDto> list1 = uploadDto;
-        if ( list1 != null ) {
-            detailPageResponse.setUploadDto( new ArrayList<UploadDto>( list1 ) );
+        List<UploadDto> list = uploadDto;
+        if ( list != null ) {
+            detailPageResponse.setUploadDto( new ArrayList<UploadDto>( list ) );
         }
 
         return detailPageResponse;
@@ -191,37 +188,6 @@ public class BoardMapperImpl implements BoardMapper {
         MemberDto.Response response = new MemberDto.Response( memberId, email, name, phone, point, treeCount, profileUrl, memberStatus, levelDto );
 
         return response;
-    }
-
-    protected CommentDto.InfoResponse commentToInfoResponse(Comment comment) {
-        if ( comment == null ) {
-            return null;
-        }
-
-        CommentDto.InfoResponse infoResponse = new CommentDto.InfoResponse();
-
-        infoResponse.setCommentId( comment.getCommentId() );
-        infoResponse.setContents( comment.getContents() );
-        infoResponse.setLikeCount( comment.getLikeCount() );
-        infoResponse.setCreatedAt( comment.getCreatedAt() );
-        infoResponse.setModifiedAt( comment.getModifiedAt() );
-        infoResponse.setMember( memberToResponse( comment.getMember() ) );
-        infoResponse.setCreatorLevel( comment.getCreatorLevel() );
-
-        return infoResponse;
-    }
-
-    protected List<CommentDto.InfoResponse> commentListToInfoResponseList(List<Comment> list) {
-        if ( list == null ) {
-            return null;
-        }
-
-        List<CommentDto.InfoResponse> list1 = new ArrayList<CommentDto.InfoResponse>( list.size() );
-        for ( Comment comment : list ) {
-            list1.add( commentToInfoResponse( comment ) );
-        }
-
-        return list1;
     }
 
     protected MemberDto.userProfile memberTouserProfile(Member member) {

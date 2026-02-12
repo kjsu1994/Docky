@@ -22,18 +22,22 @@ spring:
     host: redis
     port: 6379
 
-
   jpa:
-    database-platform: org.hibernate.dialect.Oracle12cDialect  #docker oracle사용 시 추가
-
+    database-platform: org.hibernate.dialect.Oracle12cDialect #docker oracle사용 시 추가
     hibernate:
       ddl-auto: update
-
     show-sql: true
+
+    # [추가] View 단계까지 영속성 컨텍스트를 유지하여 스트림 종료 방지
+    open-in-view: true
 
     properties:
       hibernate:
         format_sql: true
+        # [추가] Oracle LOB(CLOB/BLOB) 생성 시 발생할 수 있는 스트림 에러 방지 핵심 설정
+        jdbc:
+          lob:
+            non_contextual_creation: true
 
 
   data: # spring data rest - 관련 설정

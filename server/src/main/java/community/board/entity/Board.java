@@ -46,9 +46,10 @@ public class Board extends AuditingFields {
     @JoinColumn(name = "member_id")
     @JsonBackReference
     private Member member;
+    //@JsonManagedReference // 순환참조 방지  26.02.12 화면단 api호출 오류 수정
     @JsonIgnore // 순환참조 방지
-    @OneToMany(mappedBy = "board", cascade = CascadeType.ALL, orphanRemoval = true)
-    @JsonManagedReference // 순환참조 방지
+    @OneToMany(mappedBy = "board", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    @ToString.Exclude // 중요: 로그 찍을 때 comments를 건드리지 않게 함
     private List<Comment> comments = new ArrayList<>();
 
     @JsonIgnore // 순환참조 방지
