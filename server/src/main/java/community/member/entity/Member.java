@@ -53,11 +53,11 @@ public class Member{
     @Column(columnDefinition = "integer default 0", nullable = false)
     private int commentCount;
     @OneToMany(mappedBy = "member", cascade = CascadeType.ALL, orphanRemoval = true)
-    @JsonManagedReference
+    @JsonIgnore //26.02.12 순환참조 개선
     private List<Board> boards = new ArrayList<>();
 
     @OneToMany(mappedBy = "member", cascade = CascadeType.ALL, orphanRemoval = true)
-    @JsonManagedReference
+    @JsonIgnore //26.02.12 순환참조 개선
     private List<Comment> comments = new ArrayList<>();
 
     @JsonIgnore // 순환참조 방지

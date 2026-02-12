@@ -69,10 +69,11 @@ public class CommentController {
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
 
-    //gets
+    //gets 26.02.12 게시글에 대한 댓글목록 조회되도록 개선
     @GetMapping
-    public ResponseEntity getComments(@RequestParam int page, int size) {
-        Page<Comment> pageComments = commentService.findComments(page - 1, size);
+    public ResponseEntity getComments(  @RequestParam @Positive long boardId,
+                                        @RequestParam int page, int size) {
+        Page<Comment> pageComments = commentService.findCommentsByBoard(boardId,page - 1, size);
 
         List<Comment> comments = pageComments.getContent();
         List<CommentDto.InfoResponse> response = mapper.commentToCommentResponses(comments);

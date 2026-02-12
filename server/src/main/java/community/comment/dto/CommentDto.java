@@ -40,7 +40,7 @@ public class CommentDto {
         private String contents;
         @JsonProperty("like_count")
         private int likeCount;
-        @JsonProperty("create_at")
+        @JsonProperty("created_at")
         private LocalDateTime createdAt;
         @JsonProperty("modified_at")
         private LocalDateTime modifiedAt;
@@ -56,7 +56,7 @@ public class CommentDto {
         private String contents;
         @JsonProperty("like_count")
         private int likeCount;
-        @JsonProperty("create_at")
+        @JsonProperty("created_at")
         private LocalDateTime createdAt;
         @JsonProperty("modified_at")
         private LocalDateTime modifiedAt;
