@@ -74,6 +74,8 @@ public class SecurityConfiguration {
                                         .antMatchers(HttpMethod.GET, "/boards/*").permitAll()
                                         // 26.02.17 [추가] 파일 다운로드 - 로그인 없이 접근 가능 (필요 시 hasRole("USER")로 변경)
                                         .antMatchers(HttpMethod.GET, "/file/**").permitAll()
+                                        // 게시글 이미지 등록
+                                        .antMatchers(HttpMethod.POST, "/image/upload").hasRole("USER")
                                         // 게시글 등록
                                         .antMatchers(HttpMethod.POST, "/boards/free").hasRole("USER")
                                         .antMatchers(HttpMethod.POST, "/boards/eco").hasRole("USER")
