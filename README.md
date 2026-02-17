@@ -216,6 +216,18 @@ Frontend 권장 처리:
 - 검증:
   - `curl http://localhost:8080/members/levelRanks` -> `HTTP/1.1 200`
 
+## 12) bootJar 자동 배포 파일 교체 (2026-02-17)
+- 목적:
+  - `bootJar` 빌드 시 docker compose 백엔드 경로의 `app.jar`를 자동 생성/교체
+- 변경 파일:
+  - `server/build.gradle`
+- 적용 내용:
+  - `copyBootJarToCompose` 태스크 추가
+  - 복사 경로: `server/build/libs/app.jar` -> `C:/compose/backend/app.jar`
+  - `bootJar.finalizedBy(copyBootJarToCompose)` 설정으로 빌드 후 자동 복사
+- 사용 방법:
+  - `server` 경로에서 `./gradlew bootJar` 실행
+
 ## 11) Stats API Update (2026-02-17)
 - 통계 요약 조회: `GET /stats/summary`
 - 방문자 비교 조회: `GET /stats/visitors/compare`

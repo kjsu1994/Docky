@@ -12,6 +12,17 @@ bootJar {
     archiveFileName = 'app.jar'
 }
 
+// bootJar 생성 후 docker compose 백엔드 경로로 app.jar를 자동 복사
+tasks.register('copyBootJarToCompose', Copy) {
+    dependsOn bootJar
+    from("$buildDir/libs/app.jar")
+    into("C:/compose/backend")
+    rename { 'app.jar' } // 대상 경로에서 파일명을 고정해 항상 교체
+}
+
+// bootJar 작업이 끝나면 자동으로 복사 작업 수행
+bootJar.finalizedBy(tasks.named('copyBootJarToCompose'))
+
 configurations {
     compileOnly {
         extendsFrom annotationProcessor
