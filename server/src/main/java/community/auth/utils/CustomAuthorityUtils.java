@@ -11,6 +11,7 @@ import java.util.stream.Collectors;
 @Component
 public class CustomAuthorityUtils {
 
+    @Value("${mail.address.admin}")
     private String adminEmail;
 
     private final List<String> ADMIN_ROLES_STRING= List.of("ROLE_ADMIN", "ROLE_USER");
