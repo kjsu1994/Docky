@@ -6,11 +6,11 @@ import com.amazonaws.services.s3.model.ObjectMetadata;
 import com.amazonaws.services.s3.model.PutObjectRequest;
 import community.board.entity.Board;
 import community.board.entity.UploadFile;
+import community.board.repository.BoardRepository;
 import community.board.repository.UploadFileRepository;
 import community.member.entity.Member;
 import community.member.service.MemberService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,79 +18,113 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
+import java.util.UUID;
 
 @RequiredArgsConstructor
 @Transactional
 @Service
 public class S3Service {
+
     @Value("${cloud.aws.s3.bucket}")
-    private String S3Bucket; // Bucket 이름
+    private String S3Bucket;
+
     private final AmazonS3Client amazonS3Client;
     private final UploadFileRepository uploadFileRepository;
+    private final BoardRepository boardRepository;
     private final MemberService memberService;
 
-    /*게시판 다중파일 업로드*/
+    /* ── 게시판 다중파일 업로드 ─────────────────────────── */
     public List<UploadFile> uploadFiles(MultipartFile[] multipartFileList, Board board) throws Exception {
-        if (multipartFileList == null) return uploadFileRepository.findByBoardBoardId(board.getBoardId());
-            //파일을 선택적으로 업로드 할 수 있도록
-        else {
-            List<String> imagePathList = new ArrayList<>();
-
-            for (MultipartFile multipartFile : multipartFileList) {
-                String fileName = multipartFile.getOriginalFilename(); // 파일 이름
-                long size = multipartFile.getSize(); // 파일 크기
-
-                ObjectMetadata objectMetaData = new ObjectMetadata();
-                objectMetaData.setContentType(multipartFile.getContentType());
-                objectMetaData.setContentLength(size);
-
-                // S3에 업로드
-                amazonS3Client.putObject(
-                        new PutObjectRequest(S3Bucket, fileName, multipartFile.getInputStream(), objectMetaData)
-                                .withCannedAcl(CannedAccessControlList.PublicRead)
-                );
-
-                String imagePath = amazonS3Client.getUrl(S3Bucket, fileName).toString(); // 접근가능한 URL 가져오기
-                imagePathList.add(imagePath); //String Type URL주소
-
-                //엔티티에 저장하는 로직
-                UploadFile uploadFile = new UploadFile();
-                uploadFile.setBoard(board); //UploadFile 엔티티에 게시글Id 매핑
-                uploadFile.setFileName(fileName);
-                uploadFile.setImagePath(imagePath);
-                uploadFileRepository.save(uploadFile);
-
-                //대표이미지 저장  / 마지막 사진기준으로 저장
-                board.setDelegateImagePath(uploadFile.getImagePath());
-            }
-            List<UploadFile> filelist = uploadFileRepository.findByBoardBoardId(board.getBoardId());
-            return filelist;
+        if (multipartFileList == null) {
+            return uploadFileRepository.findByBoardBoardId(board.getBoardId());
         }
-    }
 
-    /*유저 프로필*/
-    public Member userProfile(MultipartFile[] multipartFileList) throws Exception {
-        List<String> imagePathList = new ArrayList<>();
-        Member member = memberService.loginMemberFindByToken(); // 프로필이 적용될 회원
+        String lastImagePath = null;
 
         for (MultipartFile multipartFile : multipartFileList) {
-            String fileName = multipartFile.getOriginalFilename(); // 파일 이름
-            long size = multipartFile.getSize(); // 파일 크기
+            String fileName = multipartFile.getOriginalFilename();
+            long size = multipartFile.getSize();
 
             ObjectMetadata objectMetaData = new ObjectMetadata();
             objectMetaData.setContentType(multipartFile.getContentType());
             objectMetaData.setContentLength(size);
 
-            // S3에 업로드
             amazonS3Client.putObject(
                     new PutObjectRequest(S3Bucket, fileName, multipartFile.getInputStream(), objectMetaData)
                             .withCannedAcl(CannedAccessControlList.PublicRead)
             );
 
-            String imagePath = amazonS3Client.getUrl(S3Bucket, fileName).toString(); // 접근가능한 URL 가져오기
-            imagePathList.add(imagePath); //String Type URL주소
+            String imagePath = amazonS3Client.getUrl(S3Bucket, fileName).toString();
 
+            UploadFile uploadFile = new UploadFile();
+            uploadFile.setBoard(board);
+            uploadFile.setFileName(fileName);
+            uploadFile.setImagePath(imagePath);
+            uploadFileRepository.save(uploadFile);
+
+            // 이미지 파일일 때만 대표이미지로 추적
+            String contentType = multipartFile.getContentType();
+            if (contentType != null && contentType.startsWith("image/")) {
+                lastImagePath = imagePath;
+            }
+        }
+
+        // 대표이미지 저장 - boardRepository로 명시적 save
+        if (lastImagePath != null) {
+            Board managedBoard = boardRepository.findById(board.getBoardId()).orElse(board);
+            managedBoard.setDelegateImagePath(lastImagePath);
+            boardRepository.save(managedBoard);
+        }
+
+        return uploadFileRepository.findByBoardBoardId(board.getBoardId());
+    }
+
+    /* ── 에디터 본문 이미지 단독 업로드 ────────────────── */
+    /**
+     * Quill 에디터 이미지 붙여넣기/드래그앤드롭 시 호출
+     * - UUID prefix로 파일명 중복 방지 및 원본 파일명 노출 차단
+     * - 게시글과 무관하게 MinIO에만 저장 (DB엔 URL만 남음)
+     * - 반환된 URL이 에디터 HTML의 <img src="..."> 로 삽입됨
+     */
+    public String uploadEditorImage(MultipartFile file) throws Exception {
+        String originalName = file.getOriginalFilename();
+        String ext = (originalName != null && originalName.contains("."))
+                ? originalName.substring(originalName.lastIndexOf("."))
+                : ".jpg";
+
+        // editor/ 폴더로 분리해서 일반 첨부파일과 구분
+        String fileName = "editor/" + UUID.randomUUID() + ext;
+
+        ObjectMetadata objectMetaData = new ObjectMetadata();
+        objectMetaData.setContentType(file.getContentType());
+        objectMetaData.setContentLength(file.getSize());
+
+        amazonS3Client.putObject(
+                new PutObjectRequest(S3Bucket, fileName, file.getInputStream(), objectMetaData)
+                        .withCannedAcl(CannedAccessControlList.PublicRead)
+        );
+
+        return amazonS3Client.getUrl(S3Bucket, fileName).toString();
+    }
+
+    /* ── 유저 프로필 업로드 ─────────────────────────────── */
+    public Member userProfile(MultipartFile[] multipartFileList) throws Exception {
+        Member member = memberService.loginMemberFindByToken();
+
+        for (MultipartFile multipartFile : multipartFileList) {
+            String fileName = multipartFile.getOriginalFilename();
+            long size = multipartFile.getSize();
+
+            ObjectMetadata objectMetaData = new ObjectMetadata();
+            objectMetaData.setContentType(multipartFile.getContentType());
+            objectMetaData.setContentLength(size);
+
+            amazonS3Client.putObject(
+                    new PutObjectRequest(S3Bucket, fileName, multipartFile.getInputStream(), objectMetaData)
+                            .withCannedAcl(CannedAccessControlList.PublicRead)
+            );
+
+            String imagePath = amazonS3Client.getUrl(S3Bucket, fileName).toString();
             member.setProfileUrl(imagePath);
         }
         return member;
