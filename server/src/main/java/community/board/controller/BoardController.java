@@ -90,8 +90,9 @@ public class BoardController {
     /*추천 게시판*/
     @GetMapping("/rankBoards")
     public ResponseEntity<?> rankBoards(@RequestParam Board.KindOfBoard kind,
-                                        @PageableDefault(size = 5, sort = "likeCount", direction = Sort.Direction.DESC) Pageable pageable) //페이지 기본값
+                                        @PageableDefault(size = 5, sort = {"likeCount", "viewCount", "createdAt"}, direction = Sort.Direction.DESC) Pageable pageable) //페이지 기본값
     {
+        // 게시판 종류(kind) 하나의 엔드포인트로 랭킹을 조회
         Page<Board> boardPage = boardService.rankBoards(kind, pageable);
         List<Board> boards = boardPage.getContent();
         List<BoardDto.RankResponse> response = boardMapper.boardToBoardRankListResponse(boards);
