@@ -47,6 +47,7 @@ public class BoardService {
     /*게시글 수정*/
     public Board updateBoard(Board board) {
         Board findBoard = findBoardById(board.getBoardId());
+        verifyBoardEditAuthority(findBoard);
 
         Optional.ofNullable(board.getTitle()).ifPresent(findBoard::setTitle);
         Optional.ofNullable(board.getContents()).ifPresent(findBoard::setContents );
@@ -101,7 +102,8 @@ public class BoardService {
 
     /*게시글 삭제*/
     public void deleteBoard(Long boardId) {
-//        Board board = findBoard(boardId);
+        Board board = findBoard(boardId);
+        verifyBoardEditAuthority(board);
 
         boardRepository.deleteById(boardId);
 
@@ -115,6 +117,20 @@ public class BoardService {
         Optional<Board> optionalQuestion = boardRepository.findById(boardId);
         return optionalQuestion.orElseThrow(() ->
                 new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
+    }
+
+    private void verifyBoardEditAuthority(Board board) {
+        Member loginMember = memberService.loginMemberFindByToken();
+
+        boolean isOwner = board.getMember() != null &&
+                board.getMember().getMemberId() == loginMember.getMemberId();
+        boolean isAdmin = loginMember.getRoles() != null &&
+                loginMember.getRoles().stream()
+                        .anyMatch(role -> "ROLE_ADMIN".equals(role) || "ADMIN".equals(role));
+
+        if (!isOwner && !isAdmin) {
+            throw new BusinessLogicException(ExceptionCode.BOARD_CANNOT_CHANGE);
+        }
     }
     /*조회수 관련*/
     @Transactional

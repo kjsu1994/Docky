@@ -26,20 +26,20 @@ public class CommentService {
     public Comment createComment(Comment comment) {
         Comment createComment = commentRepository.save(comment);
 
-        Member member = memberService.findMember(createComment.getMember().getMemberId()); //생성된 댓글을 작성한 회원을 찾는다
-        member.setCommentCount(member.getCommentCount() + 1); //해당 회원에 대한 댓글 작성 카운트 1 증가
+        Member member = memberService.findMember(createComment.getMember().getMemberId());
+        member.setCommentCount(member.getCommentCount() + 1);
 
-        creatorLevelUpdate(); // 작성자의 레벨정보들 업데이트
+        creatorLevelUpdate();
 
         return createComment;
     }
 
     public Comment updateComment(Comment comment) {
-
         Comment findComment = findByComment(comment.getCommentId());
+        verifyCommentEditAuthority(findComment);
 
         Optional.ofNullable(comment.getContents())
-                .ifPresent(contents -> findComment.setContents(contents));
+                .ifPresent(findComment::setContents);
 
         return commentRepository.save(findComment);
     }
@@ -49,15 +49,12 @@ public class CommentService {
     }
 
     public void deleteComment(long commentId) {
-//        Comment comment = findComment(commentId);
+        Comment comment = findComment(commentId);
+        verifyCommentEditAuthority(comment);
 
         commentRepository.deleteById(commentId);
-//레벨이 줄어들지 않게 해달라는 요청을 받음
-//        Member member = memberService.findMember(comment.getMember().getMemberId()); //생성된 댓글을 작성한 회원을 찾는다
-//        member.setCommentCount(member.getCommentCount() - 1); //해당 회원에 대한 댓글 작성 카운트 1 감소
     }
 
-    //gets 26.02.12 게시글에 대한 댓글목록 조회되도록 개선
     public Page<Comment> findCommentsByBoard(long boardId, int page, int size) {
         return commentRepository.findByBoard_BoardId(
                 boardId,
@@ -67,16 +64,27 @@ public class CommentService {
 
     public Comment findByComment(long commentId) {
         Optional<Comment> optionalComment = commentRepository.findById(commentId);
-        Comment findComment = optionalComment.orElseThrow(() -> new BusinessLogicException(ExceptionCode.COMMENT_NOT_FOUND));
-
-        return findComment;
+        return optionalComment.orElseThrow(() -> new BusinessLogicException(ExceptionCode.COMMENT_NOT_FOUND));
     }
-    
-    /*작성자들의 레벨정보 업데이트*/
+
     public void creatorLevelUpdate() {
         List<Comment> comments = commentRepository.findAll();
-        for(Comment comment : comments){
+        for (Comment comment : comments) {
             comment.setCreatorLevel(comment.getMember().getLevel().getLevel());
+        }
+    }
+
+    private void verifyCommentEditAuthority(Comment comment) {
+        Member loginMember = memberService.loginMemberFindByToken();
+
+        boolean isOwner = comment.getMember() != null &&
+                comment.getMember().getMemberId() == loginMember.getMemberId();
+        boolean isAdmin = loginMember.getRoles() != null &&
+                loginMember.getRoles().stream()
+                        .anyMatch(role -> "ROLE_ADMIN".equals(role) || "ADMIN".equals(role));
+
+        if (!isOwner && !isAdmin) {
+            throw new BusinessLogicException(ExceptionCode.COMMENT_CANNOT_CHANGE);
         }
     }
 }

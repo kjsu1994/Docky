@@ -1,8 +1,8 @@
 package community.auth.handler;
 
 import community.auth.utils.ErrorResponder;
+import community.exception.ExceptionCode;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.stereotype.Component;
@@ -20,14 +20,9 @@ public class MemberAuthenticationEntryPoint implements AuthenticationEntryPoint 
                          HttpServletResponse response,
                          AuthenticationException authException) throws IOException, ServletException {
         Exception exception = (Exception) request.getAttribute("exception");
-        ErrorResponder.sendErrorResponse(response, HttpStatus.UNAUTHORIZED);
-
-        logExceptionMessage(authException, exception);
-    }
-
-    private void logExceptionMessage(AuthenticationException authException, Exception exception) {
         String message = exception != null ? exception.getMessage() : authException.getMessage();
+
+        ErrorResponder.sendErrorResponse(response, ExceptionCode.UNAUTHORIZED, message);
         log.warn("Unauthorized error happened: {}", message);
     }
-
 }

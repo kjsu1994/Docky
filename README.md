@@ -94,16 +94,42 @@ Frontend rule:
 8. admin 전용 UI 분기
 
 ## 7) Error Handling Contract
-기본 에러 응답 예:
+기본 에러 응답 스키마:
 ```json
 {
   "status": 400,
-  "message": "Validation failed",
+  "code": "INVALID_INPUT_VALUE",
+  "message": "Invalid input value"
+}
+```
+
+Validation 에러 응답 예 (`@Valid`, `BindingResult`):
+```json
+{
+  "status": 400,
+  "code": "INVALID_INPUT_VALUE",
+  "message": "Invalid input value",
   "fieldErrors": [
     {
       "field": "email",
       "rejectedValue": "",
       "reason": "must not be blank"
+    }
+  ]
+}
+```
+
+ConstraintViolation 에러 응답 예 (`@RequestParam`, `@PathVariable`):
+```json
+{
+  "status": 400,
+  "code": "INVALID_INPUT_VALUE",
+  "message": "Invalid input value",
+  "violationErrors": [
+    {
+      "propertyPath": "getBoard.boardId",
+      "rejectedValue": -1,
+      "reason": "must be greater than 0"
     }
   ]
 }
@@ -116,6 +142,21 @@ Frontend 처리 기준:
 - `404`: 존재하지 않는 리소스 안내
 - `500`: 공통 에러 토스트/페이지
 
+주요 에러 코드 예시:
+- `INVALID_INPUT_VALUE`
+- `MISSING_REQUEST_PARAMETER`
+- `MESSAGE_NOT_READABLE`
+- `METHOD_ARGUMENT_TYPE_MISMATCH`
+- `METHOD_NOT_ALLOWED`
+- `UNSUPPORTED_MEDIA_TYPE`
+- `NOT_ACCEPTABLE`
+- `UNAUTHORIZED`
+- `BAD_CREDENTIALS`
+- `ACCESS_DENIED`
+- `MEMBER_NOT_FOUND`, `BOARD_NOT_FOUND`, `COMMENT_NOT_FOUND`
+- `MEMBER_EXISTS`, `DATA_INTEGRITY_VIOLATION`
+- `INTERNAL_SERVER_ERROR`
+
 ## 8) Quick Test Checklist
 - 로그인 시 토큰 헤더 저장 확인
 - `ROLE_ADMIN` 계정 로그인 시 관리자 UI 노출 확인
@@ -127,3 +168,15 @@ Frontend 처리 기준:
 - CORS는 현재 전체 허용 설정(`*`) 상태
 - 실제 운영 전에는 origin 제한 필요
 - OAuth 로그인 사용 시에도 roles 값을 기준으로 UI 분기
+
+## 10) Authorization Policy Update (2026-02-17)
+- 게시글 수정/삭제(`PATCH /boards/{board-id}`, `DELETE /boards/{board-id}`):
+  - 작성자 본인 또는 `ROLE_ADMIN`만 가능
+- 댓글 수정/삭제(`PATCH /comments/{comment-id}`, `DELETE /comments/{comment-id}`):
+  - 작성자 본인 또는 `ROLE_ADMIN`만 가능
+
+Frontend 권장 처리:
+- 수정/삭제 버튼은 아래 조건에서만 노출
+  - `currentUser.memberId === resource.member.member_id`
+  - 또는 `roles`에 `ROLE_ADMIN` 포함
+- 서버가 `403`을 반환하면 "수정/삭제 권한이 없습니다." 메시지 표시
