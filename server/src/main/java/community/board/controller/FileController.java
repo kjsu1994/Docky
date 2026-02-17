@@ -1,0 +1,74 @@
+package community.board.controller;
+
+import community.board.entity.UploadFile;
+import community.board.repository.UploadFileRepository;
+import com.amazonaws.services.s3.AmazonS3Client;
+import com.amazonaws.services.s3.model.S3Object;
+import com.amazonaws.services.s3.model.S3ObjectInputStream;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+
+@RestController
+@RequestMapping("/file")
+@RequiredArgsConstructor
+public class FileController {
+
+    private final AmazonS3Client amazonS3Client;
+    private final UploadFileRepository uploadFileRepository;
+
+    @Value("${cloud.aws.s3.bucket}")
+    private String s3Bucket;
+
+    /**
+     * fileId로 DB에서 fileName을 조회하고,
+     * MinIO에서 직접 파일을 읽어 브라우저로 스트리밍합니다.
+     * (host.docker.internal URL을 브라우저가 접근할 수 없는 문제 해결)
+     */
+    @GetMapping("/{file-id}")
+    public ResponseEntity<InputStreamResource> downloadFile(
+            @PathVariable("file-id") Long fileId) {
+
+        // 1. DB에서 파일 정보 조회
+        UploadFile uploadFile = uploadFileRepository.findById(fileId)
+                .orElseThrow(() -> new RuntimeException("파일을 찾을 수 없습니다. fileId=" + fileId));
+
+        String fileName = uploadFile.getFileName();
+
+        try {
+            // 2. MinIO(S3)에서 파일 스트림 가져오기
+            S3Object s3Object = amazonS3Client.getObject(s3Bucket, fileName);
+            S3ObjectInputStream s3InputStream = s3Object.getObjectContent();
+
+            // 3. Content-Type 결정 (없으면 기본값 octet-stream)
+            String contentType = s3Object.getObjectMetadata().getContentType();
+            if (contentType == null || contentType.isBlank()) {
+                contentType = MediaType.APPLICATION_OCTET_STREAM_VALUE;
+            }
+
+            // 4. 한글 파일명 인코딩 처리 (RFC 5987)
+            String encodedFileName = URLEncoder.encode(fileName, StandardCharsets.UTF_8)
+                    .replace("+", "%20");
+
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CONTENT_DISPOSITION,
+                            "attachment; filename*=UTF-8''" + encodedFileName)
+                    .header(HttpHeaders.CONTENT_LENGTH,
+                            String.valueOf(s3Object.getObjectMetadata().getContentLength()))
+                    .contentType(MediaType.parseMediaType(contentType))
+                    .body(new InputStreamResource(s3InputStream));
+
+        } catch (Exception e) {
+            // MinIO에서 파일을 가져오지 못한 경우
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+}

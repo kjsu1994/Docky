@@ -66,27 +66,30 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(
                         authorizationManagerRequestMatcherRegistry ->
                                 authorizationManagerRequestMatcherRegistry
-                                        //회원가입
+                                        // 회원가입
                                         .antMatchers(HttpMethod.POST, "/members").permitAll()
-                                        //회원조회,수정,삭제
+                                        // 회원조회,수정,삭제
                                         .antMatchers("/members/{member-id:[\\d]+}/**").hasRole("USER")
-                                        //질문조회
+                                        // 게시글 조회
                                         .antMatchers(HttpMethod.GET, "/boards/*").permitAll()
-                                        //질문등록
+                                        // 26.02.17 [추가] 파일 다운로드 - 로그인 없이 접근 가능 (필요 시 hasRole("USER")로 변경)
+                                        .antMatchers(HttpMethod.GET, "/file/**").permitAll()
+                                        // 게시글 등록
                                         .antMatchers(HttpMethod.POST, "/boards/free").hasRole("USER")
                                         .antMatchers(HttpMethod.POST, "/boards/eco").hasRole("USER")
                                         .antMatchers(HttpMethod.POST, "/boards/green").hasRole("USER")
-                                        //질문 전체 삭제
+                                        // 게시글 전체 삭제
                                         .antMatchers(HttpMethod.DELETE, "/boards").hasRole("ADMIN")
-                                        //질문 추천/ 비추천 / 수정 /삭제
+                                        // 게시글 추천/수정/삭제
                                         .antMatchers("/boards/{board-id:[\\d]+}/*").hasRole("USER")
-                                        //답변 조회
+                                        // 댓글 조회
                                         .antMatchers(HttpMethod.GET, "comments/*").permitAll()
-                                        //답변 등록
+                                        // 댓글 등록
                                         .antMatchers(HttpMethod.POST, "comments").hasRole("USER")
-                                        //답변 추천 비추천 수정 삭제
+                                        // 댓글 추천/수정/삭제
                                         .antMatchers("/comments/{comment-id:[\\d]+}/*").hasRole("USER")
-                                        .anyRequest().permitAll())
+                                        .anyRequest().permitAll()
+                )
                 .oauth2Login()//OAuth2 로그인 시작
                 .userInfoEndpoint()//로그인 성공시 사용자 정보를 가져옴
                 .userService(customOauth2UserService); //로그인 성공 후 oauth2userservice 호출
