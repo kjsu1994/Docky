@@ -4,11 +4,15 @@ import community.member.entity.Level;
 import community.member.entity.Member;
 import community.member.repository.LevelRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import javax.transaction.Transactional;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
 
 @RequiredArgsConstructor
 @Transactional
@@ -73,6 +77,20 @@ public class LevelService {
 
     /*레벨 랭킹*/
     public Page<Level> levelRanks(Pageable pageable) {
-        return levelRepository.findAll(pageable);
+        // DB 정렬 이슈를 피하기 위해 조회 후 자바에서 랭킹 정렬을 고정 적용
+        List<Level> levels = levelRepository.findAll();
+        levels.sort(
+                Comparator.comparingInt(Level::getTotalExp).reversed()
+                        .thenComparing(Comparator.comparingInt(Level::getLevel).reversed())
+                        .thenComparing(Comparator.comparing(Level::getLevelId, Comparator.nullsLast(Comparator.reverseOrder())))
+        );
+
+        // Pageable(page, size)에 맞춰 메모리 페이징 처리
+        int start = (int) pageable.getOffset();
+        int end = Math.min(start + pageable.getPageSize(), levels.size());
+        if (start >= levels.size()) {
+            return new PageImpl<>(Collections.emptyList(), pageable, levels.size());
+        }
+        return new PageImpl<>(levels.subList(start, end), pageable, levels.size());
     }
 }

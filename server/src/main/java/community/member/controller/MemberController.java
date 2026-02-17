@@ -107,8 +107,10 @@ public class MemberController {
 
     /*기부 랭킹 페이지*/
     @GetMapping("/donationRanks")
-    public ResponseEntity<?> donationRanks(@PageableDefault(size = 10, sort = "treeCount", direction = Sort.Direction.DESC) Pageable pageable) //페이지 기본값
+    public ResponseEntity<?> donationRanks(
+            @PageableDefault(size = 10, sort = {"treeCount", "memberId"}, direction = Sort.Direction.DESC) Pageable pageable) //페이지 기본값
     {
+        // 동점자 발생 시 memberId로 정렬해 결과 순서를 고정
         Page<Member> memberPage = memberService.memberPage(pageable);
         List<Member> members = memberPage.getContent();
         List<MemberDto.donationRanks> response = mapper.membersToDonationRanks(members);
@@ -117,8 +119,10 @@ public class MemberController {
 
     /*레벨 랭킹 페이지*/
     @GetMapping("/levelRanks")
-    public ResponseEntity<?> rankBoards(@PageableDefault(size = 10, sort = "totalExp", direction = Sort.Direction.DESC) Pageable pageable) //페이지 기본값
+    public ResponseEntity<?> rankBoards(
+            @PageableDefault(size = 10, sort = {"totalExp", "level", "levelId"}, direction = Sort.Direction.DESC) Pageable pageable) //페이지 기본값
     {
+        // totalExp 동점 시 level, levelId 순으로 정렬해 응답 안정성 확보
         Page<Level> levelPage = levelService.levelRanks(pageable);
         List<Level> levels = levelPage.getContent();
         List<LevelDto> response = mapper.levelsToLevelResponseList(levels);

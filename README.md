@@ -185,6 +185,37 @@ Frontend 권장 처리:
   - 또는 `roles`에 `ROLE_ADMIN` 포함
 - 서버가 `403`을 반환하면 "수정/삭제 권한이 없습니다." 메시지 표시
 
+## 10-1) Rank API Stabilization (2026-02-17)
+- Board rank API는 단일 엔드포인트로 통합:
+  - `GET /boards/rankBoards?kind={FREE_BOARD|ECO_REVIEW|GREEN_ACTIVE}`
+- Board rank 정렬 기본값:
+  - `likeCount DESC`, `viewCount DESC`, `createdAt DESC`
+
+- Member rank 정렬 안정성 개선:
+  - 기부 랭킹(`GET /members/donationRanks`): `treeCount DESC`, `memberId DESC`
+  - 레벨 랭킹(`GET /members/levelRanks`): `totalExp DESC`, `level DESC`, `levelId DESC`
+    - 구현 안정화: DB 정렬 의존 대신 서비스 레이어에서 정렬+페이징 수행
+- 목적:
+  - 동점자 발생 시 순서가 매 요청마다 바뀌는 문제 방지
+  - 게시판 랭킹 컨트롤러를 단일 API로 유지해 관리 복잡도 감소
+
+## 10-2) Level Rank 500 Fix (2026-02-17)
+- 현상:
+  - `GET /members/levelRanks` 호출 시 `500 INTERNAL_SERVER_ERROR`
+- 원인:
+  - `LEVEL_TB.member_id`가 삭제된 회원을 참조하는 깨진 FK 데이터가 존재해
+    JPA 로딩 시 `EntityNotFoundException` 발생
+- 조치:
+  - `Level.member` 매핑에 `@NotFound(action = NotFoundAction.IGNORE)` 적용
+  - `Level.member`를 `LAZY`로 설정해 불필요한 즉시 로딩 최소화
+  - 레벨 랭킹은 서비스 레이어 정렬+페이징으로 안정화 유지
+- docker compose 반영:
+  - `./gradlew clean bootJar`
+  - 빌드 산출물 `server/build/libs/app.jar`를 `C:\compose\backend\app.jar`로 교체
+  - `docker restart spring-backend`
+- 검증:
+  - `curl http://localhost:8080/members/levelRanks` -> `HTTP/1.1 200`
+
 ## 11) Stats API Update (2026-02-17)
 - 통계 요약 조회: `GET /stats/summary`
 - 방문자 비교 조회: `GET /stats/visitors/compare`
