@@ -13,7 +13,9 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.querydsl.QuerydslPredicateExecutor;
 import org.springframework.data.querydsl.binding.QuerydslBinderCustomizer;
 import org.springframework.data.querydsl.binding.QuerydslBindings;
+import org.springframework.data.repository.query.Param;
 import org.springframework.data.rest.core.annotation.RepositoryRestResource;
+import java.time.LocalDateTime;
 
 @RepositoryRestResource
 public interface BoardRepository extends JpaRepository<Board, Long>,
@@ -33,6 +35,14 @@ public interface BoardRepository extends JpaRepository<Board, Long>,
     //검색기능 관련 / 게시판 종류 -> 이름이 포함된것을 찾아라
     Page<Board> findByKindOfBoardAndTitleContaining(Board.KindOfBoard kindOfBoard, String title, Pageable pageable); //제목검색
     Page<Board> findByKindOfBoardAndContentsContaining(Board.KindOfBoard kindOfBoard, String contents, Pageable pageable); //내용검색
+    // 자동 파생 쿼리 대신 기간 조건을 명시한 JPQL 카운트 쿼리
+    @Query("select count(b) " +
+            "from Board b " +
+            "where b.createdAt >= :startDateTime " +
+            "and b.createdAt < :endDateTime")
+    long countByCreatedAtBetween(@Param("startDateTime") LocalDateTime startDateTime,
+                                 @Param("endDateTime") LocalDateTime endDateTime);
+
     @Override
     default void customize(QuerydslBindings bindings, QBoard root){
         bindings.excludeUnlistedProperties(true);

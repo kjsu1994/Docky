@@ -4,10 +4,22 @@ import community.comment.entity.Comment;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+
+import java.time.LocalDateTime;
 
 @Repository
 public interface CommentRepository extends JpaRepository<Comment, Long> {
-    //26.02.12 게시글에 대한 댓글목록 조회되도록 개선
+    // 게시글 기준 댓글 목록 조회
     Page<Comment> findByBoard_BoardId(Long boardId, Pageable pageable);
+
+    // 기간별 신규 댓글 수 집계를 명시적 JPQL로 조회
+    @Query("select count(c) " +
+            "from Comment c " +
+            "where c.createdAt >= :startDateTime " +
+            "and c.createdAt < :endDateTime")
+    long countByCreatedAtBetween(@Param("startDateTime") LocalDateTime startDateTime,
+                                 @Param("endDateTime") LocalDateTime endDateTime);
 }

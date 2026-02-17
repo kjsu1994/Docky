@@ -15,6 +15,7 @@ import community.auth.oauth2.Oauth2MemberSuccessHandler;
 import community.auth.refreshtoken.RefreshTokenRepository;
 import community.auth.utils.CustomAuthorityUtils;
 import community.member.repository.MemberRepository;
+import community.stats.filter.VisitorTrackingFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -46,6 +47,7 @@ public class SecurityConfiguration {
     private final Oauth2MemberSuccessHandler oauth2MemberSuccessHandler;
     private final MemberRepository memberRepository;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final VisitorTrackingFilter visitorTrackingFilter;
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity httpSecurity) throws Exception {
@@ -78,6 +80,7 @@ public class SecurityConfiguration {
                         .antMatchers(HttpMethod.POST, "/boards/green").hasRole("USER")
                         .antMatchers(HttpMethod.PATCH, "/boards/{board-id:[\\d]+}").hasAnyRole("USER", "ADMIN")
                         .antMatchers(HttpMethod.DELETE, "/boards/{board-id:[\\d]+}").hasAnyRole("USER", "ADMIN")
+                        .antMatchers(HttpMethod.DELETE, "/boards/{board-id:[\\d]+}/files/{file-id:[\\d]+}").hasAnyRole("USER", "ADMIN")
                         .antMatchers(HttpMethod.DELETE, "/boards").hasRole("ADMIN")
                         .antMatchers("/boards/{board-id:[\\d]+}/*").hasRole("USER")
 
@@ -142,6 +145,8 @@ public class SecurityConfiguration {
 
             builder.addFilter(jwtAuthenticationFilter)
                     .addFilterAfter(jwtVerificationFilter, JwtAuthenticationFilter.class)
+                    // 인증 정보가 세팅된 뒤 방문자 식별(회원/익명)을 정확히 집계
+                    .addFilterAfter(visitorTrackingFilter, JwtVerificationFilter.class)
                     .addFilterAfter(jwtLogoutFilter, JwtLogoutFilter.class);
         }
     }

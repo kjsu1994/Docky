@@ -8,6 +8,8 @@ import community.board.entity.Board;
 import community.board.entity.UploadFile;
 import community.board.repository.BoardRepository;
 import community.board.repository.UploadFileRepository;
+import community.exception.BusinessLogicException;
+import community.exception.ExceptionCode;
 import community.member.entity.Member;
 import community.member.service.MemberService;
 import lombok.RequiredArgsConstructor;
@@ -16,7 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -128,5 +130,58 @@ public class S3Service {
             member.setProfileUrl(imagePath);
         }
         return member;
+    }
+
+    public List<UploadFile> deleteBoardFile(Long boardId, Long fileId) {
+        Board board = boardRepository.findById(boardId)
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
+        verifyBoardEditAuthority(board);
+
+        UploadFile uploadFile = uploadFileRepository.findByFileIdAndBoardBoardId(fileId, boardId)
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.UPLOAD_FILE_NOT_FOUND));
+
+        if (amazonS3Client.doesObjectExist(S3Bucket, uploadFile.getFileName())) {
+            amazonS3Client.deleteObject(S3Bucket, uploadFile.getFileName());
+        }
+
+        uploadFileRepository.delete(uploadFile);
+        updateDelegateImagePath(board);
+
+        return uploadFileRepository.findByBoardBoardId(boardId);
+    }
+
+    private void verifyBoardEditAuthority(Board board) {
+        Member loginMember = memberService.loginMemberFindByToken();
+        boolean isOwner = board.getMember() != null &&
+                board.getMember().getMemberId() == loginMember.getMemberId();
+        boolean isAdmin = loginMember.getRoles() != null &&
+                loginMember.getRoles().stream()
+                        .anyMatch(role -> "ROLE_ADMIN".equals(role) || "ADMIN".equals(role));
+
+        if (!isOwner && !isAdmin) {
+            throw new BusinessLogicException(ExceptionCode.BOARD_CANNOT_CHANGE);
+        }
+    }
+
+    private void updateDelegateImagePath(Board board) {
+        List<UploadFile> files = uploadFileRepository.findByBoardBoardId(board.getBoardId());
+        String imagePath = files.stream()
+                .filter(file -> isImageFile(file.getFileName()))
+                .max(Comparator.comparing(UploadFile::getFileId))
+                .map(UploadFile::getImagePath)
+                .orElse(null);
+
+        board.setDelegateImagePath(imagePath);
+        boardRepository.save(board);
+    }
+
+    private boolean isImageFile(String fileName) {
+        if (fileName == null) {
+            return false;
+        }
+        String lower = fileName.toLowerCase();
+        return lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
+                lower.endsWith(".png") || lower.endsWith(".gif") ||
+                lower.endsWith(".webp") || lower.endsWith(".bmp");
     }
 }
