@@ -130,6 +130,17 @@ public class BoardController {
         return ResponseEntity.noContent().build();
     }
 
+    @DeleteMapping("/{board-id}/files/{file-id}")
+    public ResponseEntity<?> deleteBoardFile(@PathVariable("board-id") @Positive long boardId,
+                                             @PathVariable("file-id") @Positive long fileId) {
+        List<UploadFile> uploadFiles = s3Service.deleteBoardFile(boardId, fileId);
+        Board board = boardService.findBoard(boardId);
+        List<UploadDto> uploadResponse = boardMapper.uploadFilesToUploadDtoList(uploadFiles);
+        BoardDto.TotalPageResponse response = boardMapper.boardToBoardTotalPageResponse(board, uploadResponse);
+
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
     @PostMapping("/{board-id}/Like")
     public ResponseEntity<?> upLikeBoard(@Positive @PathVariable("board-id") long boardId) {
 

@@ -35,6 +35,7 @@ public enum ExceptionCode {
     MEMBER_NOT_FOUND(404, "Member not found"),
     BOARD_NOT_FOUND(404, "Board not found"),
     COMMENT_NOT_FOUND(404, "Comment not found"),
+    UPLOAD_FILE_NOT_FOUND(404, "Upload file not found"),
     TOKEN_NOT_FOUND(404, "Token not found"),
     NOT_AUTHORIZED(403, "Not authorized"),
     PASSWORD_NOT_CONFIRMED(401, "Password is not confirmed"),
