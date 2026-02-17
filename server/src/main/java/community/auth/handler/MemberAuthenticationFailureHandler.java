@@ -1,11 +1,13 @@
 package community.auth.handler;
 
-import com.google.gson.Gson;
+import community.auth.utils.ErrorResponder;
 import community.exception.ExceptionCode;
-import community.response.ErrorResponse;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
+import org.springframework.security.authentication.AccountExpiredException;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.CredentialsExpiredException;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 
@@ -22,17 +24,26 @@ public class MemberAuthenticationFailureHandler implements AuthenticationFailure
                                         AuthenticationException exception) throws IOException, ServletException {
         log.error("# Authentication failed: {}", exception.getMessage());
 
-
-        sendErrorResponse(response);
+        ExceptionCode code = resolveExceptionCode(exception);
+        ErrorResponder.sendErrorResponse(response, code);
     }
 
-    private void sendErrorResponse(HttpServletResponse response) throws IOException {
-        Gson gson = new Gson();
-        ErrorResponse errorResponse = ErrorResponse.of(ExceptionCode.PASSWORD_NOT_CONFIRMED);
-        response.setCharacterEncoding("UTF-8");
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        response.setStatus(ExceptionCode.PASSWORD_NOT_CONFIRMED.getStatus());
-        response.getWriter().write(gson.toJson(errorResponse, ErrorResponse.class));
+    private ExceptionCode resolveExceptionCode(AuthenticationException exception) {
+        if (exception instanceof BadCredentialsException) {
+            return ExceptionCode.BAD_CREDENTIALS;
+        }
+        if (exception instanceof LockedException) {
+            return ExceptionCode.ACCOUNT_LOCKED;
+        }
+        if (exception instanceof DisabledException) {
+            return ExceptionCode.ACCOUNT_DISABLED;
+        }
+        if (exception instanceof AccountExpiredException) {
+            return ExceptionCode.ACCOUNT_EXPIRED;
+        }
+        if (exception instanceof CredentialsExpiredException) {
+            return ExceptionCode.CREDENTIALS_EXPIRED;
+        }
+        return ExceptionCode.AUTHENTICATION_FAILED;
     }
 }
-

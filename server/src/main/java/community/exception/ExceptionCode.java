@@ -4,33 +4,54 @@ import lombok.Getter;
 
 @Getter
 public enum ExceptionCode {
-    NOT_LOGIN(402,"login, please"),
-    REFRESH_TOKEN_NOT_FOUND(424, "RefreshToken not found"),
-    NOT_VALIDATE(423, "Not validate token"),
-    BOARD_CANNOT_CHANGE(403,"게시판을 수정할 권한이 없습니다."),
-    COMMENT_CANNOT_CHANGE(403,"질문을 수정할 권한이 없습니다."),
+    // Common / Validation
+    INVALID_INPUT_VALUE(400, "Invalid input value"),
+    MISSING_REQUEST_PARAMETER(400, "Missing request parameter"),
+    MESSAGE_NOT_READABLE(400, "Malformed JSON request"),
+    METHOD_ARGUMENT_TYPE_MISMATCH(400, "Request parameter type mismatch"),
+    METHOD_NOT_ALLOWED(405, "HTTP method not allowed"),
+    UNSUPPORTED_MEDIA_TYPE(415, "Unsupported media type"),
+    NOT_ACCEPTABLE(406, "Not acceptable"),
 
-    MEMBER_NOT_FOUND(404, "고객의 정보를 찾을 수 없습니다."),
-    BOARD_NOT_FOUND(404,"게시판의 정보를 찾을 수 없습니다."),
-    COMMENT_NOT_FOUND(404,"질문의 정보를 찾을 수 없습니다."),
-    TOKEN_NOT_FOUND(404, "토큰 정보를 찾을 수 없습니다."),
-    NOT_AUTHORIZED(404, "not authorized, 인증받지 않은 접근입니다"),
-    PASSWORD_NOT_CONFIRMED(404, "암호가 확인되지 않습니다."),
+    // Authentication / Authorization
+    UNAUTHORIZED(401, "Authentication is required"),
+    AUTHENTICATION_FAILED(401, "Authentication failed"),
+    BAD_CREDENTIALS(401, "Invalid email or password"),
+    ACCOUNT_LOCKED(423, "Account is locked"),
+    ACCOUNT_DISABLED(403, "Account is disabled"),
+    ACCOUNT_EXPIRED(401, "Account has expired"),
+    CREDENTIALS_EXPIRED(401, "Credentials have expired"),
+    ACCESS_DENIED(403, "Access is denied"),
 
-    MEMBER_EXISTS(409, "고객 정보가 이미 존재합니다."),
-    BOARD_EXISTS(409, "게시판 정보가 이미 존재합니다."),
-    COMMENT_EXISTS(409,"댓글이 이미 존재합니다."),
+    // Legacy auth codes used in current services
+    NOT_LOGIN(401, "login, please"),
+    REFRESH_TOKEN_NOT_FOUND(404, "RefreshToken not found"),
+    NOT_VALIDATE(401, "Not validate token"),
 
-    LIKE_NOT_ACCEPTED(400, "회원당 한번만 좋아요를 누를 수 있습니다.");
-    @Getter
+    // Domain
+    BOARD_CANNOT_CHANGE(403, "You do not have permission to modify this board"),
+    COMMENT_CANNOT_CHANGE(403, "You do not have permission to modify this comment"),
+
+    MEMBER_NOT_FOUND(404, "Member not found"),
+    BOARD_NOT_FOUND(404, "Board not found"),
+    COMMENT_NOT_FOUND(404, "Comment not found"),
+    TOKEN_NOT_FOUND(404, "Token not found"),
+    NOT_AUTHORIZED(403, "Not authorized"),
+    PASSWORD_NOT_CONFIRMED(401, "Password is not confirmed"),
+
+    MEMBER_EXISTS(409, "Member already exists"),
+    BOARD_EXISTS(409, "Board already exists"),
+    COMMENT_EXISTS(409, "Comment already exists"),
+    DATA_INTEGRITY_VIOLATION(409, "Data integrity violation"),
+
+    LIKE_NOT_ACCEPTED(400, "Like is not accepted"),
+    INTERNAL_SERVER_ERROR(500, "Internal server error");
+
     private final int status;
-
-
-    @Getter
     private final String message;
 
-    ExceptionCode(int code, String message) {
-        this.status = code;
+    ExceptionCode(int status, String message) {
+        this.status = status;
         this.message = message;
     }
 }

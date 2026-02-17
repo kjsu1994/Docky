@@ -3,7 +3,12 @@ package community.config;
 import community.auth.filter.JwtAuthenticationFilter;
 import community.auth.filter.JwtLogoutFilter;
 import community.auth.filter.JwtVerificationFilter;
-import community.auth.handler.*;
+import community.auth.handler.MemberAccessDeniedHandler;
+import community.auth.handler.MemberAuthenticationEntryPoint;
+import community.auth.handler.MemberAuthenticationFailureHandler;
+import community.auth.handler.MemberAuthenticationSuccessHandler;
+import community.auth.handler.MemberLogoutHandler;
+import community.auth.handler.MemberLogoutSuccessHandler;
 import community.auth.jwt.JwtTokenizer;
 import community.auth.oauth2.CustomOauth2UserService;
 import community.auth.oauth2.Oauth2MemberSuccessHandler;
@@ -16,19 +21,16 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.config.Customizer;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
-import org.springframework.web.cors.CorsConfiguration;
-import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
-import java.security.Security;
 import java.util.Arrays;
 
 import static org.springframework.security.config.Customizer.withDefaults;
@@ -46,7 +48,7 @@ public class SecurityConfiguration {
     private final RefreshTokenRepository refreshTokenRepository;
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity httpSecurity) throws Exception{
+    public SecurityFilterChain filterChain(HttpSecurity httpSecurity) throws Exception {
         httpSecurity
                 .headers().frameOptions().sameOrigin()
                 .and()
@@ -63,80 +65,75 @@ public class SecurityConfiguration {
                 .and()
                 .apply(new CustomFilterConfigurer())
                 .and()
-                .authorizeHttpRequests(
-                        authorizationManagerRequestMatcherRegistry ->
-                                authorizationManagerRequestMatcherRegistry
-                                        // 회원가입
-                                        .antMatchers(HttpMethod.POST, "/members").permitAll()
-                                        // 회원조회,수정,삭제
-                                        .antMatchers("/members/{member-id:[\\d]+}/**").hasRole("USER")
-                                        // 게시글 조회
-                                        .antMatchers(HttpMethod.GET, "/boards/*").permitAll()
-                                        // 26.02.17 [추가] 파일 다운로드 - 로그인 없이 접근 가능 (필요 시 hasRole("USER")로 변경)
-                                        .antMatchers(HttpMethod.GET, "/file/**").permitAll()
-                                        // 게시글 이미지 등록
-                                        .antMatchers(HttpMethod.POST, "/image/upload").hasRole("USER")
-                                        // 게시글 등록
-                                        .antMatchers(HttpMethod.POST, "/boards/free").hasRole("USER")
-                                        .antMatchers(HttpMethod.POST, "/boards/eco").hasRole("USER")
-                                        .antMatchers(HttpMethod.POST, "/boards/green").hasRole("USER")
-                                        // 게시글 전체 삭제
-                                        .antMatchers(HttpMethod.DELETE, "/boards").hasRole("ADMIN")
-                                        // 게시글 추천/수정/삭제
-                                        .antMatchers("/boards/{board-id:[\\d]+}/*").hasRole("USER")
-                                        // 댓글 조회
-                                        .antMatchers(HttpMethod.GET, "comments/*").permitAll()
-                                        // 댓글 등록
-                                        .antMatchers(HttpMethod.POST, "comments").hasRole("USER")
-                                        // 댓글 추천/수정/삭제
-                                        .antMatchers("/comments/{comment-id:[\\d]+}/*").hasRole("USER")
-                                        .anyRequest().permitAll()
+                .authorizeHttpRequests(auth -> auth
+                        .antMatchers(HttpMethod.POST, "/members").permitAll()
+                        .antMatchers("/members/{member-id:[\\d]+}/**").hasRole("USER")
+
+                        .antMatchers(HttpMethod.GET, "/boards/*").permitAll()
+                        .antMatchers(HttpMethod.GET, "/file/**").permitAll()
+
+                        .antMatchers(HttpMethod.POST, "/image/upload").hasRole("USER")
+                        .antMatchers(HttpMethod.POST, "/boards/free").hasRole("USER")
+                        .antMatchers(HttpMethod.POST, "/boards/eco").hasRole("USER")
+                        .antMatchers(HttpMethod.POST, "/boards/green").hasRole("USER")
+                        .antMatchers(HttpMethod.PATCH, "/boards/{board-id:[\\d]+}").hasAnyRole("USER", "ADMIN")
+                        .antMatchers(HttpMethod.DELETE, "/boards/{board-id:[\\d]+}").hasAnyRole("USER", "ADMIN")
+                        .antMatchers(HttpMethod.DELETE, "/boards").hasRole("ADMIN")
+                        .antMatchers("/boards/{board-id:[\\d]+}/*").hasRole("USER")
+
+                        .antMatchers(HttpMethod.GET, "/comments/*").permitAll()
+                        .antMatchers(HttpMethod.POST, "/comments").hasRole("USER")
+                        .antMatchers(HttpMethod.PATCH, "/comments/{comment-id:[\\d]+}").hasAnyRole("USER", "ADMIN")
+                        .antMatchers(HttpMethod.DELETE, "/comments/{comment-id:[\\d]+}").hasAnyRole("USER", "ADMIN")
+                        .antMatchers("/comments/{comment-id:[\\d]+}/*").hasRole("USER")
+                        .anyRequest().permitAll()
                 )
-                .oauth2Login()//OAuth2 로그인 시작
-                .userInfoEndpoint()//로그인 성공시 사용자 정보를 가져옴
-                .userService(customOauth2UserService); //로그인 성공 후 oauth2userservice 호출
+                .oauth2Login()
+                .userInfoEndpoint()
+                .userService(customOauth2UserService);
+
         httpSecurity
                 .oauth2Login()
-                .successHandler(new Oauth2MemberSuccessHandler(jwtTokenizer, authorityUtils, memberRepository, refreshTokenRepository));//oauth2 인증 성공 후처리 handler 호출
+                .successHandler(new Oauth2MemberSuccessHandler(jwtTokenizer, authorityUtils, memberRepository, refreshTokenRepository));
+
         return httpSecurity.build();
     }
 
     @Bean
-    public PasswordEncoder passwordEncoder(){
+    public PasswordEncoder passwordEncoder() {
         return PasswordEncoderFactories.createDelegatingPasswordEncoder();
     }
 
     @Bean
-    CorsConfigurationSource corsConfigurationSource(){
-        CorsConfiguration corsConfiguration=new CorsConfiguration();
+    CorsConfigurationSource corsConfigurationSource() {
+        CorsConfiguration corsConfiguration = new CorsConfiguration();
         corsConfiguration.setAllowedOrigins(Arrays.asList("*"));
-        corsConfiguration.setAllowedMethods(Arrays.asList("GET","POST","DELETE","PATCH"));
+        corsConfiguration.setAllowedMethods(Arrays.asList("GET", "POST", "DELETE", "PATCH"));
         corsConfiguration.setAllowedHeaders(Arrays.asList("*"));
         corsConfiguration.addExposedHeader("Authorization");
         corsConfiguration.addExposedHeader("Refresh");
 
-        UrlBasedCorsConfigurationSource urlBasedCorsConfigurationSource=new UrlBasedCorsConfigurationSource();
-        urlBasedCorsConfigurationSource
-                .registerCorsConfiguration("/**", corsConfiguration);
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", corsConfiguration);
 
-        return urlBasedCorsConfigurationSource;
+        return source;
     }
 
-    public class CustomFilterConfigurer extends AbstractHttpConfigurer<CustomFilterConfigurer, HttpSecurity>{
+    public class CustomFilterConfigurer extends AbstractHttpConfigurer<CustomFilterConfigurer, HttpSecurity> {
         @Override
-        public void configure(HttpSecurity builder) throws Exception{
-            AuthenticationManager authenticationManager=builder.getSharedObject(AuthenticationManager.class);
+        public void configure(HttpSecurity builder) throws Exception {
+            AuthenticationManager authenticationManager = builder.getSharedObject(AuthenticationManager.class);
 
-            JwtAuthenticationFilter jwtAuthenticationFilter=
+            JwtAuthenticationFilter jwtAuthenticationFilter =
                     new JwtAuthenticationFilter(authenticationManager, jwtTokenizer, redisTemplate, refreshTokenRepository);
 
             jwtAuthenticationFilter.setFilterProcessesUrl("/members/login");
             jwtAuthenticationFilter.setAuthenticationSuccessHandler(new MemberAuthenticationSuccessHandler());
             jwtAuthenticationFilter.setAuthenticationFailureHandler(new MemberAuthenticationFailureHandler());
 
-            JwtVerificationFilter jwtVerificationFilter=new JwtVerificationFilter(jwtTokenizer, authorityUtils, redisTemplate);
+            JwtVerificationFilter jwtVerificationFilter = new JwtVerificationFilter(jwtTokenizer, authorityUtils, redisTemplate);
 
-            JwtLogoutFilter jwtLogoutFilter=
+            JwtLogoutFilter jwtLogoutFilter =
                     new JwtLogoutFilter(
                             new MemberLogoutSuccessHandler(),
                             new MemberLogoutHandler(jwtTokenizer, redisTemplate));
@@ -146,7 +143,6 @@ public class SecurityConfiguration {
             builder.addFilter(jwtAuthenticationFilter)
                     .addFilterAfter(jwtVerificationFilter, JwtAuthenticationFilter.class)
                     .addFilterAfter(jwtLogoutFilter, JwtLogoutFilter.class);
-
         }
     }
 }

@@ -15,42 +15,45 @@ import java.util.stream.Collectors;
 public class ErrorResponse {
 
     private final int status;
+    private final String code;
     private final String message;
-    private List<ValueError> valueErrors;
+    private final List<ValueError> valueErrors;
 
-    private ErrorResponse(int status, String message) {
+    private ErrorResponse(int status, String code, String message, List<ValueError> valueErrors) {
         this.status = status;
+        this.code = code;
         this.message = message;
-    }
-    private ErrorResponse(ExceptionCode exceptionCode, String message) {
-        this.status = exceptionCode.getStatus();
-        this.message = message;
-    }
-
-    private ErrorResponse(final List<ValueError> valueErrors) {
-        this.status = HttpStatus.BAD_REQUEST.value();
-        this.message = HttpStatus.BAD_REQUEST.getReasonPhrase();
         this.valueErrors = valueErrors;
     }
 
     public static ErrorResponse of(HttpStatus httpStatus) {
-        return new ErrorResponse(httpStatus.value(), httpStatus.getReasonPhrase());
+        return new ErrorResponse(httpStatus.value(), httpStatus.name(), httpStatus.getReasonPhrase(), null);
     }
 
     public static ErrorResponse of(ExceptionCode exceptionCode) {
-        return new ErrorResponse(exceptionCode.getStatus(), exceptionCode.getMessage());
+        return new ErrorResponse(exceptionCode.getStatus(), exceptionCode.name(), exceptionCode.getMessage(), null);
     }
 
     public static ErrorResponse of(ExceptionCode exceptionCode, String message) {
-        return new ErrorResponse(exceptionCode, message);
+        return new ErrorResponse(exceptionCode.getStatus(), exceptionCode.name(), message, null);
     }
 
     public static ErrorResponse of(BindingResult bindingResult) {
-        return new ErrorResponse(ValueError.of(bindingResult));
+        return new ErrorResponse(
+                HttpStatus.BAD_REQUEST.value(),
+                ExceptionCode.INVALID_INPUT_VALUE.name(),
+                ExceptionCode.INVALID_INPUT_VALUE.getMessage(),
+                ValueError.of(bindingResult)
+        );
     }
 
     public static ErrorResponse of(ConstraintViolationException e) {
-        return new ErrorResponse(ValueError.of(e));
+        return new ErrorResponse(
+                HttpStatus.BAD_REQUEST.value(),
+                ExceptionCode.INVALID_INPUT_VALUE.name(),
+                ExceptionCode.INVALID_INPUT_VALUE.getMessage(),
+                ValueError.of(e)
+        );
     }
 
     @Getter
@@ -70,8 +73,7 @@ public class ErrorResponse {
                     .stream()
                     .map(error -> new ValueError(
                             error.getField(),
-                            error.getRejectedValue() == null ?
-                                    "" : error.getRejectedValue().toString(),
+                            error.getRejectedValue() == null ? "" : error.getRejectedValue().toString(),
                             error.getDefaultMessage()))
                     .collect(Collectors.toList());
         }
@@ -81,10 +83,9 @@ public class ErrorResponse {
                     .stream()
                     .map(error -> new ValueError(
                             error.getPropertyPath().toString(),
-                            error.getInvalidValue().toString(),
+                            error.getInvalidValue(),
                             error.getMessage()))
                     .collect(Collectors.toList());
         }
     }
 }
-
