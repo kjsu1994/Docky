@@ -15,6 +15,7 @@ import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.List;
@@ -65,14 +66,14 @@ public class ChatService {
                 .orElseThrow(() -> new RuntimeException("채팅방을 찾을 수 없습니다."));
         Member sender = memberService.findVerifiedMember(messageDto.getSenderId());
 
-        // 1. DB 저장
+        // 1. DB 저장 (즉시 반영하여 createdAt 확보)
         ChatMessage chatMessage = ChatMessage.builder()
                 .type(messageDto.getType())
                 .chatRoom(room)
                 .sender(sender)
                 .message(messageDto.getMessage())
                 .build();
-        chatMessageRepository.save(chatMessage);
+        chatMessage = chatMessageRepository.saveAndFlush(chatMessage);
 
         // 2. 다른 참여자들의 안 읽은 메시지 수 증가
         List<ChatRoomMember> members = chatRoomMemberRepository.findByChatRoomChatRoomId(room.getChatRoomId());
@@ -83,8 +84,12 @@ public class ChatService {
             }
         }
 
-        // DTO 시간 정보 업데이트
-        messageDto.setCreatedAt(chatMessage.getCreatedAt().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+        // DTO 시간 정보 업데이트 (null 체크 추가)
+        if (chatMessage.getCreatedAt() != null) {
+            messageDto.setCreatedAt(chatMessage.getCreatedAt().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+        } else {
+            messageDto.setCreatedAt(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+        }
         messageDto.setSenderName(sender.getName());
 
         // 3. Redis Topic 발행

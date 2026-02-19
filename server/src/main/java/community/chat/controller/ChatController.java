@@ -3,9 +3,11 @@ package community.chat.controller;
 import community.chat.dto.ChatMessageDto;
 import community.chat.service.ChatService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.stereotype.Controller;
 
+@Slf4j
 @RequiredArgsConstructor
 @Controller
 public class ChatController {
@@ -17,7 +19,7 @@ public class ChatController {
      */
     @MessageMapping("/chat/message")
     public void message(ChatMessageDto message) {
-        // 메시지 서비스에서 저장 및 Redis 발행 처리
+        log.info("채팅 메시지 수신: room={}, sender={}, msg={}", message.getRoomId(), message.getSenderId(), message.getMessage());
         chatService.sendAndSaveMessage(message);
     }
 }

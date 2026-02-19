@@ -24,14 +24,16 @@ public class RedisSubscriber implements MessageListener {
     @Override
     public void onMessage(Message message, byte[] pattern) {
         try {
-            // redis에서 발행된 데이터를 받아 역직렬화
-            String publishMessage = (String) redisTemplate.getStringSerializer().deserialize(message.getBody());
-            ChatMessageDto roomMessage = objectMapper.readValue(publishMessage, ChatMessageDto.class);
+            // RedisTemplate의 설정된 Serializer를 사용하여 객체로 직접 역직렬화
+            ChatMessageDto roomMessage = (ChatMessageDto) redisTemplate.getValueSerializer().deserialize(message.getBody());
 
-            // Websocket 구독자들에게 메시지 Send
-            messagingTemplate.convertAndSend("/sub/chat/room/" + roomMessage.getRoomId(), roomMessage);
+            if (roomMessage != null) {
+                log.info("Redis Subscribe: room={}, msg={}", roomMessage.getRoomId(), roomMessage.getMessage());
+                // Websocket 구독자들에게 메시지 Send
+                messagingTemplate.convertAndSend("/sub/chat/room/" + roomMessage.getRoomId(), roomMessage);
+            }
         } catch (Exception e) {
-            log.error(e.getMessage());
+            log.error("Redis 메시지 수신 에러: {}", e.getMessage());
         }
     }
 }

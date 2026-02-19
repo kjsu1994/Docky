@@ -21,6 +21,8 @@ import community.board.service.S3Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import community.chat.dto.ChatMessageDto;
+import community.member.dto.MemberDto;
+import community.member.mapper.MemberMapper;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -37,6 +39,7 @@ public class ChatRoomController {
     private final MemberService memberService;
     private final ChatService chatService;
     private final S3Service s3Service;
+    private final MemberMapper memberMapper;
 
     /**
      * 채팅 파일 업로드
@@ -127,6 +130,24 @@ public class ChatRoomController {
         }
 
         return new ResponseEntity<>(HttpStatus.OK);
+    }
+
+    /**
+     * 채팅방 멤버 목록 조회
+     */
+    @GetMapping("/room/{roomId}/members")
+    public ResponseEntity getRoomMembers(@PathVariable Long roomId) {
+        List<ChatRoomMember> roomMembers = chatRoomMemberRepository.findByChatRoomChatRoomId(roomId);
+
+        List<MemberDto.Response> responses = roomMembers.stream()
+                .map(rm -> {
+                    Member member = rm.getMember();
+                    // 랭킹/레벨 정보 제외하고 기본 정보만 매핑
+                    return memberMapper.memberToMemberResponse(member, null);
+                })
+                .collect(Collectors.toList());
+
+        return new ResponseEntity<>(responses, HttpStatus.OK);
     }
 
     /**
