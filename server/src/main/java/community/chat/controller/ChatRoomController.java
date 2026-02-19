@@ -61,6 +61,8 @@ public class ChatRoomController {
     @Transactional
     @PostMapping("/room")
     public ResponseEntity createRoom(@RequestBody ChatRoomDto.Post post) {
+        Member loginMember = memberService.loginMemberFindByToken();
+
         // 1. 방 생성 및 저장
         ChatRoom room = ChatRoom.builder()
                 .title(post.getTitle())
@@ -68,9 +70,18 @@ public class ChatRoomController {
                 .build();
         ChatRoom savedRoom = chatRoomRepository.save(room);
 
-        // 2. 방 참여자 추가
+        // 2. 방 참여자 추가 (작성자 본인 포함)
+        ChatRoomMember creatorMember = ChatRoomMember.builder()
+                .chatRoom(savedRoom)
+                .member(loginMember)
+                .build();
+        chatRoomMemberRepository.save(creatorMember);
+
+        // 3. 초대받은 다른 참여자들 추가 (본인이 중복되지 않게 처리)
         if (post.getMemberIds() != null) {
             for (Long memberId : post.getMemberIds()) {
+                if (memberId == loginMember.getMemberId()) continue; // 본인은 이미 위에서 추가함
+                
                 Member member = memberService.findVerifiedMember(memberId);
                 ChatRoomMember roomMember = ChatRoomMember.builder()
                         .chatRoom(savedRoom)
@@ -80,27 +91,59 @@ public class ChatRoomController {
             }
         }
 
-        // 3. Redis 토픽 초기화
+        // 4. Redis 토픽 초기화
         chatService.enterChatRoom(savedRoom.getChatRoomId());
 
         return new ResponseEntity<>(savedRoom.getChatRoomId(), HttpStatus.CREATED);
     }
 
     /**
+     * 채팅방 멤버 초대
+     */
+    @PostMapping("/room/{roomId}/invite")
+    public ResponseEntity inviteMember(@PathVariable Long roomId, @RequestBody List<Long> memberIds) {
+        ChatRoom room = chatRoomRepository.findById(roomId)
+                .orElseThrow(() -> new RuntimeException("채팅방을 찾을 수 없습니다."));
+
+        for (Long memberId : memberIds) {
+            // 이미 참여 중인지 확인
+            if (chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(roomId, memberId).isPresent()) {
+                continue;
+            }
+
+            Member member = memberService.findVerifiedMember(memberId);
+            ChatRoomMember roomMember = ChatRoomMember.builder()
+                    .chatRoom(room)
+                    .member(member)
+                    .build();
+            chatRoomMemberRepository.save(roomMember);
+        }
+
+        return new ResponseEntity<>(HttpStatus.OK);
+    }
+
+    /**
      * 나의 채팅방 목록 조회
      */
     @GetMapping("/rooms")
-    public ResponseEntity getMyRooms() {
+    public ResponseEntity<List<ChatRoomDto.Response>> getMyRooms() {
         Member loginMember = memberService.loginMemberFindByToken();
+        if (loginMember == null) {
+            return new ResponseEntity<>(HttpStatus.UNAUTHORIZED);
+        }
+
         List<ChatRoomMember> myRoomMembers = chatRoomMemberRepository.findByMemberMemberId(loginMember.getMemberId());
 
         List<ChatRoomDto.Response> responses = myRoomMembers.stream()
-                .map(rm -> ChatRoomDto.Response.builder()
-                        .chatRoomId(rm.getChatRoom().getChatRoomId())
-                        .title(rm.getChatRoom().getTitle())
-                        .type(rm.getChatRoom().getType())
-                        .unreadCount(rm.getUnreadCount())
-                        .build())
+                .map(rm -> {
+                    ChatRoom room = rm.getChatRoom();
+                    return ChatRoomDto.Response.builder()
+                            .chatRoomId(room.getChatRoomId())
+                            .title(room.getTitle())
+                            .type(room.getType())
+                            .unreadCount(rm.getUnreadCount())
+                            .build();
+                })
                 .collect(Collectors.toList());
 
         return new ResponseEntity<>(responses, HttpStatus.OK);

@@ -95,6 +95,13 @@ public class MemberService {
         return findMember.orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND)); //값이있으면 Member리턴 없으면 예외리턴
     }
 
+    public Page<Member> findMembers(String keyword, Pageable pageable) {
+        if (keyword != null && !keyword.isEmpty()) {
+            return memberRepository.findByNameContainingOrEmailContaining(keyword, keyword, pageable);
+        }
+        return memberRepository.findAll(pageable);
+    }
+
     private void verifyExistsEmail(String email){
         Optional<Member> member= memberRepository.findByEmail(email);
         if(member.isPresent())

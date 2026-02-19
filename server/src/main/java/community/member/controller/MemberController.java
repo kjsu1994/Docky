@@ -26,6 +26,9 @@ import javax.validation.Valid;
 import javax.validation.constraints.Positive;
 import java.util.List;
 
+import community.globaldto.MultiResponseDto;
+import java.util.stream.Collectors;
+
 @RequestMapping("/members")
 @RestController
 @Validated
@@ -97,6 +100,24 @@ public class MemberController {
         return new ResponseEntity<>(
                 mapper.memberToMemberResponse(member, levelResponse),HttpStatus.OK
         );
+    }
+
+    /**
+     * 회원 검색 및 전체 목록 조회
+     * @param keyword 이름 또는 이메일 검색어 (선택)
+     */
+    @GetMapping("/list")
+    public ResponseEntity getMembersList(@RequestParam(required = false) String keyword,
+                                         @PageableDefault(size = 10, sort = "memberId", direction = Sort.Direction.DESC) Pageable pageable) {
+        Page<Member> memberPage = memberService.findMembers(keyword, pageable);
+        List<Member> members = memberPage.getContent();
+
+        // 랭킹 정보 제외하고 기본 회원 정보만 매핑
+        List<MemberDto.Response> response = members.stream()
+                .map(member -> mapper.memberToMemberResponse(member, null))
+                .collect(Collectors.toList());
+
+        return new ResponseEntity<>(new MultiResponseDto<>(response, memberPage), HttpStatus.OK);
     }
 
     @DeleteMapping

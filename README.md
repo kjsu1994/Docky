@@ -38,6 +38,7 @@ Frontend rule:
 ### 4.2 Member
 - 회원가입: `POST /members`
 - 내 정보 조회: `GET /members`
+- 회원 목록/검색: `GET /members/list?keyword={name|email}&page={n}&size={n}`
 - 내 정보 수정: `PATCH /members/{member-id}`
 - 회원 탈퇴: `DELETE /members`
 - 프로필 업로드: `POST /members/uploadProfile` (multipart/form-data)
@@ -333,8 +334,9 @@ Frontend 권장 처리:
 ### 13.3 Chat REST API
 | 기능 | Method | Endpoint | Description |
 | :--- | :--- | :--- | :--- |
-| 채팅방 생성 | `POST` | `/chat/room` | `title`, `type`(PERSONAL, GROUP), `memberIds`(Array) 필요 |
+| 채팅방 생성 | `POST` | `/chat/room` | `title`, `type`, `memberIds`(Array) 전송 (본인 자동 포함) |
 | 채팅방 목록 | `GET` | `/chat/rooms` | 내가 참여 중인 채팅방 목록 (안 읽은 메시지 수 포함) |
+| 멤버 초대 | `POST` | `/chat/room/{roomId}/invite` | 기존 방에 새로운 멤버 추가 (Body: `[memberId, ...]`) |
 | 파일 전송 | `POST` | `/chat/room/{roomId}/file` | 채팅 중 이미지/파일 업로드 (S3 URL 반환) |
 | 읽음 처리 | `PATCH` | `/chat/room/{roomId}/read` | 해당 방의 안 읽은 메시지 카운트 초기화 |
 
