@@ -54,7 +54,9 @@ public class SecurityConfiguration {
         httpSecurity
                 .headers().frameOptions().sameOrigin()
                 .and()
-                .csrf().disable()
+                .csrf()
+                .ignoringAntMatchers("/ws/chat/**") // WebSocket 경로 CSRF 제외
+                .disable()
                 .cors(withDefaults())
                 .sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS)
                 .and()
@@ -89,6 +91,7 @@ public class SecurityConfiguration {
                         .antMatchers(HttpMethod.PATCH, "/comments/{comment-id:[\\d]+}").hasAnyRole("USER", "ADMIN")
                         .antMatchers(HttpMethod.DELETE, "/comments/{comment-id:[\\d]+}").hasAnyRole("USER", "ADMIN")
                         .antMatchers("/comments/{comment-id:[\\d]+}/*").hasRole("USER")
+                        .antMatchers("/ws/chat/**").permitAll() // WebSocket 경로 허용
                         .anyRequest().permitAll()
                 )
                 .oauth2Login()

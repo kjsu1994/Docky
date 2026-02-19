@@ -1,0 +1,44 @@
+package community.chat.entity;
+
+import community.config.AuditingFields;
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import javax.persistence.*;
+import java.util.ArrayList;
+import java.util.List;
+
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@Entity
+public class ChatRoom extends AuditingFields {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long chatRoomId;
+
+    @Column(nullable = false)
+    private String title;
+
+    @Enumerated(EnumType.STRING)
+    private ChatRoomType type;
+
+    @OneToMany(mappedBy = "chatRoom", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<ChatRoomMember> chatRoomMembers = new ArrayList<>();
+
+    @Builder
+    public ChatRoom(String title, ChatRoomType type) {
+        this.title = title;
+        this.type = type;
+    }
+
+    public enum ChatRoomType {
+        PERSONAL, GROUP
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
+    }
+}

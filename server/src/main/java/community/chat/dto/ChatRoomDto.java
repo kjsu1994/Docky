@@ -1,0 +1,37 @@
+package community.chat.dto;
+
+import community.chat.entity.ChatRoom.ChatRoomType;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import java.util.List;
+
+public class ChatRoomDto {
+
+    @Getter
+    @Setter
+    @AllArgsConstructor
+    @NoArgsConstructor
+    public static class Post {
+        private String title;
+        private ChatRoomType type;
+        private List<Long> memberIds;
+    }
+
+    @Getter
+    @Setter
+    @Builder
+    @AllArgsConstructor
+    @NoArgsConstructor
+    public static class Response {
+        private Long chatRoomId;
+        private String title;
+        private ChatRoomType type;
+        private String lastMessage;
+        private String lastMessageTime;
+        private int unreadCount;
+    }
+}

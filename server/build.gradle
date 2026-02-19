@@ -51,6 +51,7 @@ dependencies {
     annotationProcessor 'org.mapstruct:mapstruct-processor:1.5.3.Final'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-mail'
+    implementation 'org.springframework.boot:spring-boot-starter-websocket' // WebSocket 추가
     implementation 'org.springframework.boot:spring-boot-starter-data-redis' //redis 관련
     implementation 'com.github.ulisesbocchio:jasypt-spring-boot-starter:3.0.3' // yml Secret Key 암호화
     implementation 'io.jsonwebtoken:jjwt-api:0.11.5' //jwt
