@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 
 @Generated(
     value = "org.mapstruct.ap.MappingProcessor",
-    date = "2026-02-20T01:18:13+0900",
+    date = "2026-02-20T03:24:42+0900",
     comments = "version: 1.5.3.Final, compiler: IncrementalProcessingEnvironment from gradle-language-java-7.6.1.jar, environment: Java 19.0.2 (Amazon.com Inc.)"
 )
 @Component
@@ -212,6 +212,9 @@ public class BoardMapperImpl implements BoardMapper {
         BoardDto.TotalPageListResponse totalPageListResponse = new BoardDto.TotalPageListResponse();
 
         totalPageListResponse.setBoardId( board.getBoardId() );
+        if ( board.getKindOfBoard() != null ) {
+            totalPageListResponse.setKindOfBoard( board.getKindOfBoard().name() );
+        }
         totalPageListResponse.setTitle( board.getTitle() );
         totalPageListResponse.setContents( board.getContents() );
         totalPageListResponse.setBoardCreator( board.getBoardCreator() );

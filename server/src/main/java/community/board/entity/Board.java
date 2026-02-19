@@ -78,9 +78,9 @@ public class Board extends AuditingFields {
 
     /*게시판 분류에 대한 Enum*/
     public enum KindOfBoard{
-        GREEN_ACTIVE("녹색활동"),
+        ADMIN_NOTICE("공지사항"),
         FREE_BOARD("자유게시판"),
-        ECO_REVIEW("에코리뷰");
+        QUESTION_ANSWER("Q&A");
         @Getter
         private String status;
         KindOfBoard(String status){

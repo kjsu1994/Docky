@@ -71,6 +71,7 @@ public class BoardDto {
     public static class TotalPageListResponse { //전체조회 및 검색
         @JsonProperty("board_id")
         private Long boardId;
+        private String KindOfBoard; //게시글 종류로 공지사항 구분
         private String title;
         private String contents;
         private String boardCreator; //게시글 작성자
