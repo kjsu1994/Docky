@@ -23,7 +23,7 @@ public class BoardDto {
         @Size(max = 100, message = "100자 이내로 작성해 주세요.")
         private String title;
         //        @NotBlank(message = "내용은 공백이 아니어야 합니다.")
-        @Size(max = 5000, message = "5000자 이내로 작성해주세요.")
+        @Size(max = 100000, message = "100,000자 이내로 작성해주세요.")
         private String contents;
         public Post(String title, String contents) {
             this.title = title;
@@ -39,7 +39,7 @@ public class BoardDto {
         @NotBlank(message = "제목을 작성해주세요")
         private String title;
 
-        @Size(max = 5000, message = "5000자 이내로 작성해주세요.")
+        @Size(max = 100000, message = "100,000자 이내로 작성해주세요.")
         @NotBlank(message = "내용은 공백이 아니어야 합니다.")
         private String contents;
     }

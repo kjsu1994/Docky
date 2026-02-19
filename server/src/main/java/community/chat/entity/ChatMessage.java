@@ -32,7 +32,7 @@ public class ChatMessage extends AuditingFields {
     private Member sender;
 
     @Lob
-    @Column(name = "content", nullable = false)
+    @Column(name = "content", nullable = false, columnDefinition = "CLOB")
     private String message;
 
     @Builder

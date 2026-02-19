@@ -38,6 +38,12 @@ spring:
         jdbc:
           lob:
             non_contextual_creation: true
+        # [추가] CLOB 데이터를 스트림 대신 문자열로 직접 처리하도록 유도
+        type:
+          descriptor:
+            sql:
+              SqlXmlDescriptor:
+                max_clob_size: 1048576
 
 
   data: # spring data rest - 관련 설정

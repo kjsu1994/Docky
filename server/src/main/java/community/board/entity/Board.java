@@ -30,7 +30,8 @@ public class Board extends AuditingFields {
     @Column(nullable = false, length = 100)
     private String title;
 
-    @Column(nullable = false)
+    @Lob
+    @Column(name = "contents", nullable = false, columnDefinition = "CLOB")
     private String contents; //텍스트 에디터 text
     @Column(nullable = false)
     private int likeCount;
