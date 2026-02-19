@@ -20,6 +20,13 @@ import java.util.stream.Collectors;
 import community.board.service.S3Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import community.chat.dto.ChatMessageDto;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
+import community.globaldto.MultiResponseDto;
+
 @RequiredArgsConstructor
 @RestController
 @RequestMapping("/chat")
@@ -120,6 +127,18 @@ public class ChatRoomController {
         }
 
         return new ResponseEntity<>(HttpStatus.OK);
+    }
+
+    /**
+     * 채팅 내역 조회
+     */
+    @GetMapping("/room/{roomId}/messages")
+    public ResponseEntity getMessages(@PathVariable Long roomId,
+                                      @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
+        Page<ChatMessageDto> messagePage = chatService.getMessages(roomId, pageable);
+        List<ChatMessageDto> messages = messagePage.getContent();
+
+        return new ResponseEntity<>(new MultiResponseDto<>(messages, messagePage), HttpStatus.OK);
     }
 
     /**

@@ -20,6 +20,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import java.util.stream.Collectors;
+
 @RequiredArgsConstructor
 @Service
 public class ChatService {
@@ -34,6 +38,23 @@ public class ChatService {
     private Map<Long, ChannelTopic> topics = new HashMap<>();
 
     private final ChatRoomMemberRepository chatRoomMemberRepository;
+
+    /**
+     * 채팅 내역 조회 (페이징)
+     */
+    @Transactional(readOnly = true)
+    public Page<ChatMessageDto> getMessages(Long roomId, Pageable pageable) {
+        Page<ChatMessage> messagePage = chatMessageRepository.findByChatRoomChatRoomIdOrderByCreatedAtDesc(roomId, pageable);
+        
+        return messagePage.map(msg -> ChatMessageDto.builder()
+                .roomId(msg.getChatRoom().getChatRoomId())
+                .senderId(msg.getSender().getMemberId())
+                .senderName(msg.getSender().getName())
+                .message(msg.getMessage())
+                .type(msg.getType())
+                .createdAt(msg.getCreatedAt().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")))
+                .build());
+    }
 
     /**
      * 메시지 전송 및 저장

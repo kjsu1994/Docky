@@ -12,6 +12,7 @@ import javax.persistence.*;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity
+@Table(name = "chat_room_members")
 public class ChatRoomMember extends AuditingFields {
 
     @Id

@@ -12,6 +12,7 @@ import javax.persistence.*;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity
+@Table(name = "chat_messages")
 public class ChatMessage extends AuditingFields {
 
     @Id
@@ -19,7 +20,7 @@ public class ChatMessage extends AuditingFields {
     private Long messageId;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(name = "message_type", nullable = false)
     private MessageType type;
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -30,7 +31,8 @@ public class ChatMessage extends AuditingFields {
     @JoinColumn(name = "member_id")
     private Member sender;
 
-    @Column(columnDefinition = "TEXT", nullable = false)
+    @Lob
+    @Column(name = "content", nullable = false)
     private String message;
 
     @Builder

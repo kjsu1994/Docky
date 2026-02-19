@@ -13,6 +13,7 @@ import java.util.List;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity
+@Table(name = "chat_rooms")
 public class ChatRoom extends AuditingFields {
 
     @Id
@@ -23,6 +24,7 @@ public class ChatRoom extends AuditingFields {
     private String title;
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "room_type")
     private ChatRoomType type;
 
     @OneToMany(mappedBy = "chatRoom", cascade = CascadeType.ALL, orphanRemoval = true)
