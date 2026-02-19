@@ -133,6 +133,16 @@ public class ChatRoomController {
     }
 
     /**
+     * 채팅방 나가기
+     */
+    @DeleteMapping("/room/{roomId}/leave")
+    public ResponseEntity leaveRoom(@PathVariable Long roomId) {
+        Member loginMember = memberService.loginMemberFindByToken();
+        chatService.leaveChatRoom(roomId, loginMember);
+        return new ResponseEntity<>(HttpStatus.NO_CONTENT);
+    }
+
+    /**
      * 채팅방 멤버 목록 조회
      */
     @GetMapping("/room/{roomId}/members")

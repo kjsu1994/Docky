@@ -41,6 +41,37 @@ public class ChatService {
     private final ChatRoomMemberRepository chatRoomMemberRepository;
 
     /**
+     * 채팅방 나가기
+     */
+    @Transactional
+    public void leaveChatRoom(Long roomId, Member member) {
+        ChatRoom room = chatRoomRepository.findById(roomId)
+                .orElseThrow(() -> new RuntimeException("채팅방을 찾을 수 없습니다."));
+
+        // 1. 방 참여 정보 삭제
+        ChatRoomMember roomMember = chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(roomId, member.getMemberId())
+                .orElseThrow(() -> new RuntimeException("채팅방 참여 정보가 없습니다."));
+        chatRoomMemberRepository.delete(roomMember);
+
+        // 2. 퇴장 알림 메시지 생성 및 전송 (DB 저장 제외하고 실시간 알림만 원할 경우 save 제외 가능)
+        // 여기서는 내역에도 남기기 위해 저장합니다.
+        ChatMessageDto leaveMessage = ChatMessageDto.builder()
+                .roomId(roomId)
+                .senderId(member.getMemberId())
+                .senderName(member.getName())
+                .message(member.getName() + "님이 퇴장하셨습니다.")
+                .type(ChatMessage.MessageType.LEAVE)
+                .createdAt(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")))
+                .build();
+
+        // Redis 발행 (실시간 알림)
+        ChannelTopic topic = topics.get(roomId);
+        if (topic != null) {
+            redisPublisher.publish(topic, leaveMessage);
+        }
+    }
+
+    /**
      * 채팅 내역 조회 (페이징)
      */
     @Transactional(readOnly = true)
