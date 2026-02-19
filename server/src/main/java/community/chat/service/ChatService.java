@@ -25,6 +25,11 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import java.util.stream.Collectors;
 
+import community.exception.BusinessLogicException;
+import community.exception.ExceptionCode;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j
 @RequiredArgsConstructor
 @Service
 public class ChatService {
@@ -45,16 +50,19 @@ public class ChatService {
      */
     @Transactional
     public void leaveChatRoom(Long roomId, Member member) {
+        log.info("채팅방 나가기 시도: room={}, member={}", roomId, member.getMemberId());
+
         ChatRoom room = chatRoomRepository.findById(roomId)
-                .orElseThrow(() -> new RuntimeException("채팅방을 찾을 수 없습니다."));
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND)); // 방 없음
 
-        // 1. 방 참여 정보 삭제
+        // 1. 방 참여 정보 확인 및 삭제
         ChatRoomMember roomMember = chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(roomId, member.getMemberId())
-                .orElseThrow(() -> new RuntimeException("채팅방 참여 정보가 없습니다."));
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.ACCESS_DENIED)); // 참여 중 아님
+        
         chatRoomMemberRepository.delete(roomMember);
+        log.info("채팅방 참여 정보 삭제 완료: member={}", member.getMemberId());
 
-        // 2. 퇴장 알림 메시지 생성 및 전송 (DB 저장 제외하고 실시간 알림만 원할 경우 save 제외 가능)
-        // 여기서는 내역에도 남기기 위해 저장합니다.
+        // 2. 퇴장 알림 메시지 생성
         ChatMessageDto leaveMessage = ChatMessageDto.builder()
                 .roomId(roomId)
                 .senderId(member.getMemberId())
@@ -64,11 +72,15 @@ public class ChatService {
                 .createdAt(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")))
                 .build();
 
-        // Redis 발행 (실시간 알림)
+        // 3. Redis 토픽 확인 및 발행
         ChannelTopic topic = topics.get(roomId);
-        if (topic != null) {
-            redisPublisher.publish(topic, leaveMessage);
+        if (topic == null) {
+            topic = new ChannelTopic("room_" + roomId);
+            redisMessageListener.addMessageListener(redisSubscriber, topic);
+            topics.put(roomId, topic);
         }
+        redisPublisher.publish(topic, leaveMessage);
+        log.info("퇴장 알림 발행 완료: room={}", roomId);
     }
 
     /**
