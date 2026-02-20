@@ -1,0 +1,47 @@
+spring:
+  redis:
+    host: localhost
+    port: 6379
+  datasource:
+    url: jdbc:h2:mem:testdb
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    show-sql: true
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+  security:
+    oauth2:
+      client:
+        registration:
+          google:
+            client-id: dummy
+            client-secret: dummy
+
+# 필수 환경변수 더미값 설정
+jwt:
+  secret-key: jkdlsjvglkawljvajsdlkvgdjasigoweaisdnkjvnsadlkvnaskl=
+  access-token-expiration-minutes: 60
+  refresh-token-expiration-minutes: 120
+
+cloud:
+  aws:
+    region:
+      static: us-east-1
+    credentials:
+      access-key: dummy
+      secret-key: dummy
+    s3:
+      bucket: dummy
+    stack:
+      auto: false
+
+chat-gpt:
+  secret-key: dummy
+
+jasypt:
+  encryptor:
+    password: dummy
