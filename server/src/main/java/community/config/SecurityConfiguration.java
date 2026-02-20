@@ -71,6 +71,8 @@ public class SecurityConfiguration {
                 .and()
                 .authorizeHttpRequests(auth -> auth
                         .antMatchers(HttpMethod.POST, "/members").permitAll()
+                        .antMatchers("/api/optimizer/**").permitAll() // 최적화 API 허용
+                        .antMatchers("/api/queue/**").permitAll()     // 대기열 API 허용
                         .antMatchers("/members/{member-id:[\\d]+}/**").hasRole("USER")
 
                         .antMatchers(HttpMethod.GET, "/boards/*").permitAll()

@@ -83,9 +83,6 @@ naver:  #naver API 설정
     search:
       news: https://openapi.naver.com/v1/search/news.json   #뉴스검색
       image: https://openapi.naver.com/v1/search/image    #이미지검색
-  client:
-    id: tVguIsD5nyjfkqrasPqK
-    secret: sHsywhpQI4
 
 #gpt 환경변수
 chat-gpt:
