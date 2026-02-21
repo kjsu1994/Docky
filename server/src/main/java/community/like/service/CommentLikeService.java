@@ -24,7 +24,7 @@ public class CommentLikeService {
     public Comment commentLikeUp(long commentId) {
 
         Member member = memberService.loginMemberFindByToken(); //좋아요 누르는 회원
-        Comment comment = commentService.findByComment(commentId); // 댓글
+        Comment comment = commentService.findComment(commentId); // 댓글
         Member commentMember = memberService.findMember(comment.getMember().getMemberId()); // 댓글 작성자
 
 
@@ -53,6 +53,6 @@ public class CommentLikeService {
         memberRepository.save(member);
         memberRepository.save(commentMember);
 
-        return commentService.findByComment(commentId);
+        return commentService.findComment(commentId);
     }
 }

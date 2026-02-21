@@ -47,3 +47,12 @@ chat-gpt:
 jasypt:
   encryptor:
     password: dummy
+
+naver_open:
+  id: dummy
+  secret: dummy
+
+naver:
+  client:
+    id: dummy
+    secret: dummy

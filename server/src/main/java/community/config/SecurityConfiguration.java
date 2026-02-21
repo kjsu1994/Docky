@@ -107,7 +107,7 @@ public class SecurityConfiguration {
 
         httpSecurity
                 .oauth2Login()
-                .successHandler(new Oauth2MemberSuccessHandler(jwtTokenizer, authorityUtils, memberRepository, refreshTokenRepository));
+                .successHandler(oauth2MemberSuccessHandler);
 
         return httpSecurity.build();
     }

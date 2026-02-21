@@ -154,6 +154,60 @@ Backend base URL: `http://localhost:8080`
   - 권한 부족(403), 유효성 오류(400) 시 즉시 사용자에게 원인 메시지 노출
   - `내 권한 배지`(MASTER/ADMIN) 표시 및 MASTER가 아닐 때 권한부여 버튼 비활성화
   - snake_case 응답(`member_id`)도 인식하도록 보정해 `member-id long` 파라미터 오류 수정
+
+## 0-13) Security Smoke Test Update (2026-02-22)
+- 권한 API 스모크 테스트 추가:
+  - `server/src/test/java/community/admin/role/AdminRoleSecuritySmokeTest.java`
+  - 검증 시나리오:
+    - `ROLE_MASTER`는 `GET /admin/roles/members`, `PATCH /admin/roles/members/{member-id}` 접근 성공
+    - `ROLE_ADMIN`은 동일 엔드포인트 접근 시 `403` 확인
+- 테스트 환경 프로퍼티 보강:
+  - `server/src/test/resources/application-test.yml`에 `naver_open.*`, `naver.client.*` 더미값 추가
+- 실행 검증:
+  - `.\gradlew.bat test --tests "community.admin.role.AdminRoleSecuritySmokeTest"` 성공
+
+## 0-14) Admin Access Split Fix (2026-02-22)
+- 정책 정렬:
+  - `ROLE_ADMIN`: 이상탐지/신고/메신저 기능 사용 가능
+  - `ROLE_MASTER`: 위 기능 + 권한관리(`/admin/roles/**`) 기능 사용 가능
+- 프론트 수정:
+  - `AdminAnomalies` 진입 시 MASTER 전용 API(`/admin/roles/members`, `/admin/roles/audits`)는 `ROLE_MASTER`일 때만 호출
+  - `ROLE_ADMIN` 진입 시 403으로 전체 화면 로딩 실패하던 문제 수정
+  - 권한관리 섹션은 MASTER에게만 노출
+
+## 0-15) Admin Core Ops Update (2026-02-22)
+- DB 마이그레이션 추가: `server/src/main/resources/db/migration/V5__admin_sanction_moderation_audit.sql`
+  - 신규 테이블:
+    - `ADMIN_SANCTION_TB` (사용자 제재/해제 이력)
+    - `ADMIN_MODERATION_ACTION_TB` (콘텐츠 숨김/복구 이력)
+  - 스키마 변경:
+    - `BOARD`, `BOARD_COMMENT`에 `HIDDEN_YN`, `MODERATED_BY`, `MODERATED_AT`, `MODERATE_REASON` 컬럼 추가
+- 사용자 제재 API:
+  - `GET /admin/sanctions?status=ALL|ACTIVE|RELEASED&page=&size=`
+  - `POST /admin/sanctions`
+  - `PATCH /admin/sanctions/{sanction-id}/release`
+  - 로그인 차단 연동:
+    - 일반 로그인: `MemberDetailsService`에서 ACTIVE 제재 계정 차단
+    - OAuth 로그인: 성공 핸들러에서 ACTIVE 제재 계정 차단(423)
+- 콘텐츠 모더레이션 API:
+  - `GET /admin/moderation/boards?hiddenYn=&page=&size=`
+  - `PATCH /admin/moderation/boards/{board-id}` (숨김/복구)
+  - `GET /admin/moderation/comments?hiddenYn=&page=&size=`
+  - `PATCH /admin/moderation/comments/{comment-id}` (숨김/복구)
+  - 공개 조회에서 숨김 제외:
+    - 게시글/댓글 일반 조회/랭킹/내글 조회는 `hiddenYn=false`만 노출
+- 통합 Audit API:
+  - `GET /admin/audits?type=ALL|ROLE|REPORT|MODERATION|SANCTION|ANOMALY&page=&size=`
+  - ROLE/REPORT/MODERATION/SANCTION/ANOMALY 로그를 통합 조회
+
+## 0-16) Login Stability Fix (2026-02-22)
+- 증상: 로그인 불가(보안 설정 변경 이후)
+- 원인: `SecurityConfiguration`에서 OAuth 성공 핸들러를 직접 `new`로 생성하며 제재 서비스 의존성까지 연결되어 빈 초기화 순서가 꼬일 위험이 생김
+- 조치:
+  - `SecurityConfiguration`에서 기존 Spring Bean인 `oauth2MemberSuccessHandler`를 직접 사용하도록 수정
+  - 불필요한 `AdminSanctionService` 직접 의존성 제거
+- 검증:
+  - `server`에서 `.\gradlew.bat compileJava` 성공
 - 도메인 권한 검사 보강:
   - 게시글/댓글/첨부파일 수정·삭제 로직에서 `ROLE_MASTER`도 관리자 권한으로 인정
 

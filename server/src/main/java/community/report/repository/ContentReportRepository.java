@@ -13,4 +13,5 @@ public interface ContentReportRepository extends JpaRepository<ContentReport, Lo
                                                                              ContentReport.ReportTargetType targetType,
                                                                              long targetId,
                                                                              ContentReport.ReportStatus reportStatus);
+    Page<ContentReport> findByHandledAtIsNotNullOrderByHandledAtDesc(Pageable pageable);
 }

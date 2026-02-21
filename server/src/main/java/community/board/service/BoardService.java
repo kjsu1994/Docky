@@ -50,7 +50,7 @@ public class BoardService {
 
     /*게시글 수정*/
     public Board updateBoard(Board board) {
-        Board findBoard = findBoardById(board.getBoardId());
+        Board findBoard = findBoardByIdIncludingHidden(board.getBoardId());
         verifyBoardEditAuthority(findBoard);
 
         Optional.ofNullable(board.getTitle()).ifPresent(findBoard::setTitle);
@@ -59,7 +59,15 @@ public class BoardService {
         return findBoard;
     }
     public Board findBoard(long boardId) {
-        return findBoardById(boardId);
+        Board board = findBoardByIdIncludingHidden(boardId);
+        if (board.isHiddenYn()) {
+            throw new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND);
+        }
+        return board;
+    }
+
+    public Board findBoardIncludingHidden(long boardId) {
+        return findBoardByIdIncludingHidden(boardId);
     }
 
 
@@ -68,14 +76,14 @@ public class BoardService {
     public Page<Board> findBoards(Board.KindOfBoard kindOfBoard, SearchType searchType, String search_keyword, Pageable pageable) {
         // 검색어 없이 검색하면 게시글 페이지를 반환.
         if (search_keyword == null || search_keyword.isBlank()) {
-            return boardRepository.findAllByKindOfBoard(kindOfBoard, pageable);
+            return boardRepository.findAllByKindOfBoardAndHiddenYnFalse(kindOfBoard, pageable);
         }
         // 항목에 따른 검색 - 조회
         switch (searchType) {
             case TITLE:
-                return boardRepository.findByKindOfBoardAndTitleContaining(kindOfBoard, search_keyword, pageable);
+                return boardRepository.findByKindOfBoardAndTitleContainingAndHiddenYnFalse(kindOfBoard, search_keyword, pageable);
             case CONTENTS:
-                return boardRepository.findByKindOfBoardAndContentsContaining(kindOfBoard, search_keyword, pageable);
+                return boardRepository.findByKindOfBoardAndContentsContainingAndHiddenYnFalse(kindOfBoard, search_keyword, pageable);
         }return null;
     }
 
@@ -83,14 +91,14 @@ public class BoardService {
     @Transactional(readOnly = true)
     public Page<Board> findMemberBoards(Pageable pageable){
         Member member = memberService.loginMemberFindByToken(); //토큰값으로 멤버찾기
-        return boardRepository.findAllByMember(member, pageable);
+        return boardRepository.findAllByMemberAndHiddenYnFalse(member, pageable);
     }
 
 
     /* 추천 게시글 페이지 */
     @Transactional
     public Page<Board> rankBoards(Board.KindOfBoard kindOfBoard , Pageable pageable){
-        List<Board> boards = boardRepository.findAllByKindOfBoard(kindOfBoard);
+        List<Board> boards = boardRepository.findAllByKindOfBoardAndHiddenYnFalse(kindOfBoard);
         LocalDateTime now = LocalDateTime.now();
 
         boards.sort(
@@ -119,7 +127,7 @@ public class BoardService {
 
     /*게시글 삭제*/
     public void deleteBoard(Long boardId) {
-        Board board = findBoard(boardId);
+        Board board = findBoardByIdIncludingHidden(boardId);
         verifyBoardEditAuthority(board);
 
         boardRepository.deleteById(boardId);
@@ -130,7 +138,7 @@ public class BoardService {
     }
 
     /*게시글 ID 찾기*/
-    public Board findBoardById(long boardId) {
+    public Board findBoardByIdIncludingHidden(long boardId) {
         Optional<Board> optionalQuestion = boardRepository.findById(boardId);
         return optionalQuestion.orElseThrow(() ->
                 new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));

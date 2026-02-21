@@ -1,5 +1,6 @@
 package community.auth.userdetails;
 
+import community.admin.sanction.service.AdminSanctionService;
 import community.auth.utils.CustomAuthorityUtils;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
@@ -23,10 +24,14 @@ import static community.exception.ExceptionCode.*;
 public class MemberDetailsService implements UserDetailsService { // 계정정보, 유저 인증 데이터를 불러옴
     private final MemberRepository memberRepository;
     private final CustomAuthorityUtils authorityUtils;
+    private final AdminSanctionService adminSanctionService;
 
-    public MemberDetailsService(MemberRepository memberRepository, CustomAuthorityUtils authorityUtils) {
+    public MemberDetailsService(MemberRepository memberRepository,
+                                CustomAuthorityUtils authorityUtils,
+                                AdminSanctionService adminSanctionService) {
         this.memberRepository = memberRepository;
         this.authorityUtils = authorityUtils;
+        this.adminSanctionService = adminSanctionService;
     }
 
     @Override
@@ -34,6 +39,9 @@ public class MemberDetailsService implements UserDetailsService { // 계정정�
         Optional<Member> memberByEmail = memberRepository.findByEmail(username);
         Member findMember = memberByEmail.orElseThrow(() ->
                 new BusinessLogicException(MEMBER_NOT_FOUND));
+        if (adminSanctionService.isMemberSanctionActive(findMember.getMemberId())) {
+            throw new BusinessLogicException(ExceptionCode.ACCOUNT_LOCKED);
+        }
 
         // 일반 로그인에서도 master 메일 계정은 ROLE_MASTER를 항상 보장한다.
         if (authorityUtils.isMasterEmail(findMember.getEmail())) {

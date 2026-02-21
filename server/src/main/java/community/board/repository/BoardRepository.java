@@ -28,13 +28,15 @@ public interface BoardRepository extends JpaRepository<Board, Long>,
     @Query("update Board p set p.viewCount = p.viewCount + 1 where p.id = :id")
     int updateViewCount(Long id);
 
-    Page<Board> findAllByKindOfBoard(Board.KindOfBoard kindOfBoard, Pageable pageable);
-    List<Board> findAllByKindOfBoard(Board.KindOfBoard kindOfBoard);
+    Page<Board> findAllByKindOfBoardAndHiddenYnFalse(Board.KindOfBoard kindOfBoard, Pageable pageable);
+    List<Board> findAllByKindOfBoardAndHiddenYnFalse(Board.KindOfBoard kindOfBoard);
+    Page<Board> findAllByOrderByCreatedAtDesc(Pageable pageable);
+    Page<Board> findByHiddenYnOrderByCreatedAtDesc(boolean hiddenYn, Pageable pageable);
 
-    Page<Board> findAllByMember(Member member, Pageable pageable);
+    Page<Board> findAllByMemberAndHiddenYnFalse(Member member, Pageable pageable);
 
-    Page<Board> findByKindOfBoardAndTitleContaining(Board.KindOfBoard kindOfBoard, String title, Pageable pageable);
-    Page<Board> findByKindOfBoardAndContentsContaining(Board.KindOfBoard kindOfBoard, String contents, Pageable pageable);
+    Page<Board> findByKindOfBoardAndTitleContainingAndHiddenYnFalse(Board.KindOfBoard kindOfBoard, String title, Pageable pageable);
+    Page<Board> findByKindOfBoardAndContentsContainingAndHiddenYnFalse(Board.KindOfBoard kindOfBoard, String contents, Pageable pageable);
 
     @Query("select count(b) " +
             "from Board b " +

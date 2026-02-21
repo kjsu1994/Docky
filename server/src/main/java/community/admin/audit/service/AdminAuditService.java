@@ -1,0 +1,150 @@
+package community.admin.audit.service;
+
+import community.admin.audit.dto.AdminAuditDto;
+import community.admin.moderation.entity.AdminModerationAction;
+import community.admin.moderation.repository.AdminModerationActionRepository;
+import community.admin.role.entity.AdminRoleAudit;
+import community.admin.role.repository.AdminRoleAuditRepository;
+import community.admin.sanction.entity.AdminSanction;
+import community.admin.sanction.repository.AdminSanctionRepository;
+import community.report.entity.ContentReport;
+import community.report.repository.ContentReportRepository;
+import community.stats.entity.AnomalyActionLog;
+import community.stats.repository.AnomalyActionLogRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class AdminAuditService {
+
+    private final AdminRoleAuditRepository adminRoleAuditRepository;
+    private final AdminModerationActionRepository adminModerationActionRepository;
+    private final AdminSanctionRepository adminSanctionRepository;
+    private final ContentReportRepository contentReportRepository;
+    private final AnomalyActionLogRepository anomalyActionLogRepository;
+
+    public AdminAuditDto.PageResponse getAudits(String type, int page, int size) {
+        String auditType = type == null ? "ALL" : type.toUpperCase();
+        int safePage = Math.max(1, page);
+        int safeSize = Math.max(1, size);
+        Pageable pageable = PageRequest.of(safePage - 1, safeSize);
+
+        if (!"ALL".equals(auditType)) {
+            return getSingleTypeAudits(auditType, pageable, safePage, safeSize);
+        }
+
+        int poolSize = Math.max(100, safeSize * 6);
+        Pageable poolPageable = PageRequest.of(0, poolSize);
+        List<AdminAuditDto.ItemResponse> merged = new ArrayList<>();
+        merged.addAll(mapRoleAudits(adminRoleAuditRepository.findAllByOrderByCreatedAtDesc(poolPageable).getContent()));
+        merged.addAll(mapModeration(adminModerationActionRepository.findAllByOrderByCreatedAtDesc(poolPageable).getContent()));
+        merged.addAll(mapSanctions(adminSanctionRepository.findAllByOrderByCreatedAtDesc(poolPageable).getContent()));
+        merged.addAll(mapReports(contentReportRepository.findByHandledAtIsNotNullOrderByHandledAtDesc(poolPageable).getContent()));
+        merged.addAll(mapAnomaly(anomalyActionLogRepository.findAllByOrderByCreatedAtDesc(poolPageable).getContent()));
+
+        merged.sort(Comparator.comparing(AdminAuditDto.ItemResponse::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())));
+        int fromIndex = Math.min((safePage - 1) * safeSize, merged.size());
+        int toIndex = Math.min(fromIndex + safeSize, merged.size());
+        List<AdminAuditDto.ItemResponse> items = merged.subList(fromIndex, toIndex);
+        int totalPages = (int) Math.ceil((double) merged.size() / safeSize);
+        return new AdminAuditDto.PageResponse(items, safePage, safeSize, merged.size(), totalPages);
+    }
+
+    private AdminAuditDto.PageResponse getSingleTypeAudits(String auditType, Pageable pageable, int page, int size) {
+        switch (auditType) {
+            case "ROLE":
+                Page<AdminRoleAudit> rolePage = adminRoleAuditRepository.findAllByOrderByCreatedAtDesc(pageable);
+                return new AdminAuditDto.PageResponse(mapRoleAudits(rolePage.getContent()), page, size, rolePage.getTotalElements(), rolePage.getTotalPages());
+            case "MODERATION":
+                Page<AdminModerationAction> moderationPage = adminModerationActionRepository.findAllByOrderByCreatedAtDesc(pageable);
+                return new AdminAuditDto.PageResponse(mapModeration(moderationPage.getContent()), page, size, moderationPage.getTotalElements(), moderationPage.getTotalPages());
+            case "SANCTION":
+                Page<AdminSanction> sanctionPage = adminSanctionRepository.findAllByOrderByCreatedAtDesc(pageable);
+                return new AdminAuditDto.PageResponse(mapSanctions(sanctionPage.getContent()), page, size, sanctionPage.getTotalElements(), sanctionPage.getTotalPages());
+            case "REPORT":
+                Page<ContentReport> reportPage = contentReportRepository.findByHandledAtIsNotNullOrderByHandledAtDesc(pageable);
+                return new AdminAuditDto.PageResponse(mapReports(reportPage.getContent()), page, size, reportPage.getTotalElements(), reportPage.getTotalPages());
+            case "ANOMALY":
+                Page<AnomalyActionLog> anomalyPage = anomalyActionLogRepository.findAllByOrderByCreatedAtDesc(pageable);
+                return new AdminAuditDto.PageResponse(mapAnomaly(anomalyPage.getContent()), page, size, anomalyPage.getTotalElements(), anomalyPage.getTotalPages());
+            default:
+                return new AdminAuditDto.PageResponse(List.of(), page, size, 0, 0);
+        }
+    }
+
+    private List<AdminAuditDto.ItemResponse> mapRoleAudits(List<AdminRoleAudit> rows) {
+        return rows.stream()
+                .map(row -> new AdminAuditDto.ItemResponse(
+                        "ROLE",
+                        "ROLE_CHANGED",
+                        row.getChangedByEmail(),
+                        "member=" + row.getTargetEmail(),
+                        row.getBeforeRoles() + " -> " + row.getAfterRoles(),
+                        row.getCreatedAt()
+                ))
+                .collect(Collectors.toList());
+    }
+
+    private List<AdminAuditDto.ItemResponse> mapModeration(List<AdminModerationAction> rows) {
+        return rows.stream()
+                .map(row -> new AdminAuditDto.ItemResponse(
+                        "MODERATION",
+                        row.getActionType(),
+                        row.getActorEmail(),
+                        row.getTargetType() + "#" + row.getTargetId(),
+                        row.getReason(),
+                        row.getCreatedAt()
+                ))
+                .collect(Collectors.toList());
+    }
+
+    private List<AdminAuditDto.ItemResponse> mapSanctions(List<AdminSanction> rows) {
+        return rows.stream()
+                .map(row -> new AdminAuditDto.ItemResponse(
+                        "SANCTION",
+                        row.getSanctionStatus().name(),
+                        row.getReleasedByEmail() == null ? "(system/admin)" : row.getReleasedByEmail(),
+                        "member=" + row.getTargetMember().getEmail(),
+                        row.getReason(),
+                        row.getCreatedAt()
+                ))
+                .collect(Collectors.toList());
+    }
+
+    private List<AdminAuditDto.ItemResponse> mapReports(List<ContentReport> rows) {
+        return rows.stream()
+                .map(row -> new AdminAuditDto.ItemResponse(
+                        "REPORT",
+                        row.getReportStatus().name(),
+                        row.getHandledBy(),
+                        "reportId=" + row.getReportId(),
+                        row.getAdminNote(),
+                        row.getHandledAt()
+                ))
+                .collect(Collectors.toList());
+    }
+
+    private List<AdminAuditDto.ItemResponse> mapAnomaly(List<AnomalyActionLog> rows) {
+        return rows.stream()
+                .map(row -> new AdminAuditDto.ItemResponse(
+                        "ANOMALY",
+                        row.getActionType(),
+                        row.getActor(),
+                        "incidentId=" + (row.getIncident() == null ? null : row.getIncident().getIncidentId()),
+                        row.getDescription(),
+                        row.getCreatedAt()
+                ))
+                .collect(Collectors.toList());
+    }
+}

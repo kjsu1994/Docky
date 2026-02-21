@@ -35,7 +35,7 @@ public class CommentService {
     }
 
     public Comment updateComment(Comment comment) {
-        Comment findComment = findByComment(comment.getCommentId());
+        Comment findComment = findByCommentIncludingHidden(comment.getCommentId());
         verifyCommentEditAuthority(findComment);
 
         Optional.ofNullable(comment.getContents())
@@ -45,24 +45,32 @@ public class CommentService {
     }
 
     public Comment findComment(long commentId) {
-        return findByComment(commentId);
+        Comment comment = findByCommentIncludingHidden(commentId);
+        if (comment.isHiddenYn()) {
+            throw new BusinessLogicException(ExceptionCode.COMMENT_NOT_FOUND);
+        }
+        return comment;
+    }
+
+    public Comment findCommentIncludingHidden(long commentId) {
+        return findByCommentIncludingHidden(commentId);
     }
 
     public void deleteComment(long commentId) {
-        Comment comment = findComment(commentId);
+        Comment comment = findByCommentIncludingHidden(commentId);
         verifyCommentEditAuthority(comment);
 
         commentRepository.deleteById(commentId);
     }
 
     public Page<Comment> findCommentsByBoard(long boardId, int page, int size) {
-        return commentRepository.findByBoard_BoardId(
+        return commentRepository.findByBoard_BoardIdAndHiddenYnFalse(
                 boardId,
                 PageRequest.of(page, size, Sort.by("commentId").descending())
         );
     }
 
-    public Comment findByComment(long commentId) {
+    public Comment findByCommentIncludingHidden(long commentId) {
         Optional<Comment> optionalComment = commentRepository.findById(commentId);
         return optionalComment.orElseThrow(() -> new BusinessLogicException(ExceptionCode.COMMENT_NOT_FOUND));
     }

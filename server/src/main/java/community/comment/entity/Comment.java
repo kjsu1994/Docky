@@ -29,6 +29,13 @@ public class Comment extends AuditingFields {
     @Column(nullable = false)
     private int likeCount;
     private int creatorLevel; //작성자 레벨
+    @Column(nullable = false)
+    private boolean hiddenYn = false;
+    @Column(length = 100)
+    private String moderatedBy;
+    private LocalDateTime moderatedAt;
+    @Column(length = 500)
+    private String moderateReason;
 
     @ManyToOne
     @JoinColumn(name = "member_id")

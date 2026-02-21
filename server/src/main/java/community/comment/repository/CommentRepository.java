@@ -13,7 +13,9 @@ import java.time.LocalDateTime;
 @Repository
 public interface CommentRepository extends JpaRepository<Comment, Long> {
     // 게시글 기준 댓글 목록 조회
-    Page<Comment> findByBoard_BoardId(Long boardId, Pageable pageable);
+    Page<Comment> findByBoard_BoardIdAndHiddenYnFalse(Long boardId, Pageable pageable);
+    Page<Comment> findByHiddenYnOrderByCreatedAtDesc(boolean hiddenYn, Pageable pageable);
+    Page<Comment> findAllByOrderByCreatedAtDesc(Pageable pageable);
 
     // 기간별 신규 댓글 수 집계를 명시적 JPQL로 조회
     @Query("select count(c) " +

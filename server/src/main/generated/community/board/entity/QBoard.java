@@ -41,11 +41,19 @@ public class QBoard extends EntityPathBase<Board> {
 
     public final StringPath delegateImagePath = createString("delegateImagePath");
 
+    public final BooleanPath hiddenYn = createBoolean("hiddenYn");
+
     public final EnumPath<Board.KindOfBoard> kindOfBoard = createEnum("kindOfBoard", Board.KindOfBoard.class);
 
     public final NumberPath<Integer> likeCount = createNumber("likeCount", Integer.class);
 
     public final community.member.entity.QMember member;
+
+    public final DateTimePath<java.time.LocalDateTime> moderatedAt = createDateTime("moderatedAt", java.time.LocalDateTime.class);
+
+    public final StringPath moderatedBy = createString("moderatedBy");
+
+    public final StringPath moderateReason = createString("moderateReason");
 
     //inherited
     public final DateTimePath<java.time.LocalDateTime> modifiedAt = _super.modifiedAt;

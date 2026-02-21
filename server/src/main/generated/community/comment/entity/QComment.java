@@ -35,9 +35,17 @@ public class QComment extends EntityPathBase<Comment> {
 
     public final NumberPath<Integer> creatorLevel = createNumber("creatorLevel", Integer.class);
 
+    public final BooleanPath hiddenYn = createBoolean("hiddenYn");
+
     public final NumberPath<Integer> likeCount = createNumber("likeCount", Integer.class);
 
     public final community.member.entity.QMember member;
+
+    public final DateTimePath<java.time.LocalDateTime> moderatedAt = createDateTime("moderatedAt", java.time.LocalDateTime.class);
+
+    public final StringPath moderatedBy = createString("moderatedBy");
+
+    public final StringPath moderateReason = createString("moderateReason");
 
     //inherited
     public final DateTimePath<java.time.LocalDateTime> modifiedAt = _super.modifiedAt;

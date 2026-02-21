@@ -1,5 +1,6 @@
 package community.auth.oauth2;
 
+import community.admin.sanction.service.AdminSanctionService;
 import community.auth.jwt.JwtTokenizer;
 import community.auth.refreshtoken.RefreshToken;
 import community.auth.refreshtoken.RefreshTokenRepository;
@@ -33,15 +34,18 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
     private final CustomAuthorityUtils customAuthorityUtils;
     private final MemberRepository memberRepository;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final AdminSanctionService adminSanctionService;
 
     public Oauth2MemberSuccessHandler(JwtTokenizer jwtTokenizer,
                                       CustomAuthorityUtils customAuthorityUtils,
                                       MemberRepository memberRepository,
-                                      RefreshTokenRepository refreshTokenRepository){
+                                      RefreshTokenRepository refreshTokenRepository,
+                                      AdminSanctionService adminSanctionService){
         this.jwtTokenizer = jwtTokenizer;
         this.customAuthorityUtils = customAuthorityUtils;
         this.memberRepository = memberRepository;
         this.refreshTokenRepository = refreshTokenRepository;
+        this.adminSanctionService = adminSanctionService;
     }
     @Override
     public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response, Authentication authentication)
@@ -55,6 +59,10 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
         //DB에서 email를 통해 사용자 정보 확인
         Optional<Member> optionalMember = memberRepository.findByEmail(email);
         if(!optionalMember.get().getRoles().get(0).equals("BAN")) {
+            if (adminSanctionService.isMemberSanctionActive(optionalMember.get().getMemberId())) {
+                ErrorResponder.sendErrorResponse(response, HttpStatus.LOCKED);
+                return;
+            }
 
 
             Member findMember = optionalMember.orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));
