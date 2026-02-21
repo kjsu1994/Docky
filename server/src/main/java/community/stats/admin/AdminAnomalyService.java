@@ -1,0 +1,332 @@
+package community.stats.admin;
+
+import community.stats.entity.AnomalyActionLog;
+import community.stats.entity.AnomalyIncident;
+import community.stats.entity.AnomalyRule;
+import community.stats.repository.AnomalyActionLogRepository;
+import community.stats.repository.AnomalyIncidentRepository;
+import community.stats.repository.AnomalyRuleRepository;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+@Transactional
+public class AdminAnomalyService {
+
+    private static final String QUEUE_BLOCK_PREFIX = "queue:block:user:";
+    private static final String MEMBER_WARNING_PREFIX = "member:warning:";
+
+    private final AnomalyIncidentRepository anomalyIncidentRepository;
+    private final AnomalyRuleRepository anomalyRuleRepository;
+    private final AnomalyActionLogRepository anomalyActionLogRepository;
+    private final RedisTemplate<String, Object> redisTemplate;
+
+    public void registerIncident(String metric,
+                                 String actorId,
+                                 long eventCount,
+                                 double zScore,
+                                 long hardLimitPerMinute,
+                                 boolean limitExceeded,
+                                 boolean zScoreExceeded) {
+        AnomalyIncident incident = new AnomalyIncident();
+        incident.setMetric(metric);
+        incident.setActorId(actorId);
+        incident.setEventCount(eventCount);
+        incident.setZScore(zScore);
+        incident.setHardLimitPerMinute(hardLimitPerMinute);
+        incident.setLimitExceeded(limitExceeded);
+        incident.setZScoreExceeded(zScoreExceeded);
+        incident.setIncidentStatus(AnomalyIncident.IncidentStatus.NEW);
+        anomalyIncidentRepository.save(incident);
+    }
+
+    @Transactional(readOnly = true)
+    public AdminAnomalyDto.IncidentListResponse getIncidents(String status, int page, int size) {
+        Pageable pageable = PageRequest.of(Math.max(0, page - 1), size);
+        Page<AnomalyIncident> incidentPage;
+
+        if (status == null || status.isBlank() || "ALL".equalsIgnoreCase(status)) {
+            incidentPage = anomalyIncidentRepository.findAllByOrderByCreatedAtDesc(pageable);
+        } else {
+            AnomalyIncident.IncidentStatus parsed = AnomalyIncident.IncidentStatus.valueOf(status.toUpperCase());
+            incidentPage = anomalyIncidentRepository.findByIncidentStatusOrderByCreatedAtDesc(parsed, pageable);
+        }
+
+        List<AdminAnomalyDto.IncidentResponse> items = incidentPage.getContent().stream()
+                .map(this::toIncidentResponse)
+                .collect(Collectors.toList());
+
+        return new AdminAnomalyDto.IncidentListResponse(
+                items,
+                page,
+                size,
+                incidentPage.getTotalElements(),
+                incidentPage.getTotalPages()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public AdminAnomalyDto.IncidentDetailResponse getIncidentDetail(long incidentId) {
+        AnomalyIncident incident = getIncidentOrThrow(incidentId);
+        List<AdminAnomalyDto.ActionLogResponse> actions = anomalyActionLogRepository
+                .findByIncidentIncidentIdOrderByCreatedAtDesc(incidentId)
+                .stream()
+                .map(this::toActionLogResponse)
+                .collect(Collectors.toList());
+        return new AdminAnomalyDto.IncidentDetailResponse(toIncidentResponse(incident), actions);
+    }
+
+    public AdminAnomalyDto.IncidentResponse updateIncident(long incidentId,
+                                                           AdminAnomalyDto.IncidentUpdateRequest request,
+                                                           String adminActor) {
+        AnomalyIncident incident = getIncidentOrThrow(incidentId);
+
+        if (request.getIncidentStatus() != null && !request.getIncidentStatus().isBlank()) {
+            AnomalyIncident.IncidentStatus nextStatus = AnomalyIncident.IncidentStatus.valueOf(request.getIncidentStatus().toUpperCase());
+            incident.setIncidentStatus(nextStatus);
+            if (nextStatus == AnomalyIncident.IncidentStatus.RESOLVED || nextStatus == AnomalyIncident.IncidentStatus.FALSE_POSITIVE) {
+                if (incident.getResolvedAt() == null) {
+                    incident.setResolvedAt(LocalDateTime.now());
+                }
+            }
+        }
+
+        if (request.getAssignee() != null) {
+            incident.setAssignee(request.getAssignee());
+        }
+
+        if (request.getNote() != null) {
+            incident.setNote(request.getNote());
+        }
+
+        AnomalyIncident saved = anomalyIncidentRepository.save(incident);
+        writeActionLog(saved, "INCIDENT_UPDATE", adminActor, "사건 상태/담당자/메모가 수정되었습니다.");
+        return toIncidentResponse(saved);
+    }
+
+    public AdminAnomalyDto.IncidentResponse applyAction(long incidentId,
+                                                        AdminAnomalyDto.IncidentActionRequest request,
+                                                        String adminActor) {
+        AnomalyIncident incident = getIncidentOrThrow(incidentId);
+        String actionType = request.getActionType().toUpperCase(Locale.ROOT);
+
+        if ("BLOCK_QUEUE_USER".equals(actionType)) {
+            int minutes = request.getBlockMinutes() == null ? 30 : request.getBlockMinutes();
+            // 대기열 차단은 Redis TTL 키로 관리해 운영 중 즉시 반영한다.
+            redisTemplate.opsForValue().set(QUEUE_BLOCK_PREFIX + incident.getActorId(), "true", minutes, TimeUnit.MINUTES);
+            incident.setActionTaken("BLOCK_QUEUE_USER(" + minutes + "m)");
+            writeActionLog(incident, actionType, adminActor, safeDescription(request.getDescription(), "대기열 임시 차단 적용"));
+        } else if ("WARN_MEMBER".equals(actionType)) {
+            redisTemplate.opsForValue().set(MEMBER_WARNING_PREFIX + incident.getActorId(), LocalDateTime.now().toString(), 30, TimeUnit.DAYS);
+            incident.setActionTaken("WARN_MEMBER");
+            writeActionLog(incident, actionType, adminActor, safeDescription(request.getDescription(), "회원 경고 플래그 적용"));
+        } else if ("CLEAR_QUEUE_BLOCK".equals(actionType)) {
+            redisTemplate.delete(QUEUE_BLOCK_PREFIX + incident.getActorId());
+            incident.setActionTaken("CLEAR_QUEUE_BLOCK");
+            writeActionLog(incident, actionType, adminActor, safeDescription(request.getDescription(), "대기열 차단 해제"));
+        } else {
+            throw new IllegalArgumentException("지원하지 않는 actionType 입니다: " + actionType);
+        }
+
+        if (incident.getIncidentStatus() == AnomalyIncident.IncidentStatus.NEW) {
+            incident.setIncidentStatus(AnomalyIncident.IncidentStatus.REVIEWING);
+        }
+
+        return toIncidentResponse(anomalyIncidentRepository.save(incident));
+    }
+
+    @Transactional(readOnly = true)
+    public AdminAnomalyDto.KpiResponse getKpi(int days) {
+        LocalDateTime from = LocalDateTime.now().minusDays(days);
+        List<AnomalyIncident> recent = anomalyIncidentRepository.findByCreatedAtAfterOrderByCreatedAtDesc(from);
+
+        long total = recent.size();
+        long newCount = recent.stream().filter(i -> i.getIncidentStatus() == AnomalyIncident.IncidentStatus.NEW).count();
+        long reviewingCount = recent.stream().filter(i -> i.getIncidentStatus() == AnomalyIncident.IncidentStatus.REVIEWING).count();
+        long resolvedCount = recent.stream().filter(i -> i.getIncidentStatus() == AnomalyIncident.IncidentStatus.RESOLVED).count();
+        long falsePositiveCount = recent.stream().filter(i -> i.getIncidentStatus() == AnomalyIncident.IncidentStatus.FALSE_POSITIVE).count();
+
+        List<AnomalyIncident> resolved = recent.stream()
+                .filter(i -> i.getResolvedAt() != null)
+                .collect(Collectors.toList());
+        double avgResolveMinutes = resolved.isEmpty() ? 0.0 : resolved.stream()
+                .mapToLong(i -> Math.max(0, Duration.between(i.getCreatedAt(), i.getResolvedAt()).toMinutes()))
+                .average()
+                .orElse(0.0);
+
+        Map<String, Long> byActor = recent.stream()
+                .collect(Collectors.groupingBy(AnomalyIncident::getActorId, Collectors.counting()));
+        long repeatedActorCount = byActor.values().stream().filter(v -> v >= 2).count();
+        double recurrenceRate = byActor.isEmpty() ? 0.0 : (repeatedActorCount * 100.0 / byActor.size());
+
+        return new AdminAnomalyDto.KpiResponse(
+                total,
+                newCount,
+                reviewingCount,
+                resolvedCount,
+                falsePositiveCount,
+                round2(avgResolveMinutes),
+                round2(recurrenceRate),
+                days
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<AdminAnomalyDto.RuleResponse> getRules() {
+        return anomalyRuleRepository.findAllByOrderByMetricAsc().stream()
+                .map(this::toRuleResponse)
+                .collect(Collectors.toList());
+    }
+
+    public AdminAnomalyDto.RuleResponse upsertRule(AdminAnomalyDto.RuleUpsertRequest request, String adminActor) {
+        AnomalyRule rule = anomalyRuleRepository.findByMetric(request.getMetric())
+                .orElseGet(AnomalyRule::new);
+
+        rule.setMetric(request.getMetric());
+        rule.setHardLimitPerMinute(request.getHardLimitPerMinute());
+        rule.setZScoreThreshold(request.getZScoreThreshold());
+        rule.setEnabled(request.isEnabled());
+        rule.setUpdatedBy(adminActor);
+        rule.setUpdatedAt(LocalDateTime.now());
+
+        return toRuleResponse(anomalyRuleRepository.save(rule));
+    }
+
+    @Transactional(readOnly = true)
+    public String exportCsv(int days) {
+        LocalDateTime from = LocalDateTime.now().minusDays(days);
+        List<AnomalyIncident> incidents = anomalyIncidentRepository.findByCreatedAtAfterOrderByCreatedAtDesc(from);
+
+        StringBuilder csv = new StringBuilder();
+        csv.append("incidentId,metric,actorId,eventCount,zScore,hardLimitPerMinute,limitExceeded,zScoreExceeded,status,assignee,resolvedAt,createdAt\n");
+        for (AnomalyIncident incident : incidents) {
+            csv.append(incident.getIncidentId()).append(',')
+                    .append(safeCsv(incident.getMetric())).append(',')
+                    .append(safeCsv(incident.getActorId())).append(',')
+                    .append(incident.getEventCount()).append(',')
+                    .append(round2(incident.getZScore())).append(',')
+                    .append(incident.getHardLimitPerMinute()).append(',')
+                    .append(incident.isLimitExceeded()).append(',')
+                    .append(incident.isZScoreExceeded()).append(',')
+                    .append(incident.getIncidentStatus()).append(',')
+                    .append(safeCsv(incident.getAssignee())).append(',')
+                    .append(incident.getResolvedAt() == null ? "" : incident.getResolvedAt()).append(',')
+                    .append(incident.getCreatedAt())
+                    .append('\n');
+        }
+        return csv.toString();
+    }
+
+    @Transactional(readOnly = true)
+    public RuleDecision resolveRule(String metric, long defaultHardLimit, double defaultZThreshold) {
+        Optional<AnomalyRule> optionalRule = anomalyRuleRepository.findByMetric(metric);
+        if (optionalRule.isEmpty()) {
+            return new RuleDecision(defaultHardLimit, defaultZThreshold, true);
+        }
+
+        AnomalyRule rule = optionalRule.get();
+        if (!rule.isEnabled()) {
+            return new RuleDecision(defaultHardLimit, defaultZThreshold, false);
+        }
+
+        return new RuleDecision(rule.getHardLimitPerMinute(), rule.getZScoreThreshold(), true);
+    }
+
+    private AnomalyIncident getIncidentOrThrow(long incidentId) {
+        return anomalyIncidentRepository.findById(incidentId)
+                .orElseThrow(() -> new IllegalArgumentException("Incident not found: " + incidentId));
+    }
+
+    private void writeActionLog(AnomalyIncident incident, String actionType, String actor, String description) {
+        AnomalyActionLog actionLog = new AnomalyActionLog();
+        actionLog.setIncident(incident);
+        actionLog.setActionType(actionType);
+        actionLog.setActor(actor);
+        actionLog.setDescription(description);
+        actionLog.setCreatedAt(LocalDateTime.now());
+        anomalyActionLogRepository.save(actionLog);
+    }
+
+    private String safeDescription(String requested, String fallback) {
+        if (requested == null || requested.isBlank()) {
+            return fallback;
+        }
+        return requested;
+    }
+
+    private AdminAnomalyDto.IncidentResponse toIncidentResponse(AnomalyIncident incident) {
+        return new AdminAnomalyDto.IncidentResponse(
+                incident.getIncidentId(),
+                incident.getMetric(),
+                incident.getActorId(),
+                incident.getEventCount(),
+                round2(incident.getZScore()),
+                incident.getHardLimitPerMinute(),
+                incident.isLimitExceeded(),
+                incident.isZScoreExceeded(),
+                incident.getIncidentStatus().name(),
+                incident.getAssignee(),
+                incident.getNote(),
+                incident.getActionTaken(),
+                incident.getResolvedAt(),
+                incident.getCreatedAt(),
+                incident.getModifiedAt()
+        );
+    }
+
+    private AdminAnomalyDto.ActionLogResponse toActionLogResponse(AnomalyActionLog actionLog) {
+        return new AdminAnomalyDto.ActionLogResponse(
+                actionLog.getActionLogId(),
+                actionLog.getActionType(),
+                actionLog.getActor(),
+                actionLog.getDescription(),
+                actionLog.getCreatedAt()
+        );
+    }
+
+    private AdminAnomalyDto.RuleResponse toRuleResponse(AnomalyRule rule) {
+        return new AdminAnomalyDto.RuleResponse(
+                rule.getRuleId(),
+                rule.getMetric(),
+                rule.getHardLimitPerMinute(),
+                round2(rule.getZScoreThreshold()),
+                rule.isEnabled(),
+                rule.getUpdatedBy(),
+                rule.getUpdatedAt()
+        );
+    }
+
+    private String safeCsv(String value) {
+        if (value == null) {
+            return "";
+        }
+        return '"' + value.replace("\"", "\"\"") + '"';
+    }
+
+    private double round2(double value) {
+        return Math.round(value * 100.0) / 100.0;
+    }
+
+    @Getter
+    @RequiredArgsConstructor
+    public static class RuleDecision {
+        private final long hardLimitPerMinute;
+        private final double zScoreThreshold;
+        private final boolean enabled;
+    }
+}

@@ -1,5 +1,6 @@
 package community.stats.service;
 
+import community.stats.admin.AdminAnomalyService;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -26,11 +27,16 @@ public class AnomalyDetectionService {
     private static final String EVENT_PREFIX = "anomaly:event:";
 
     private static final double EWMA_ALPHA = 0.2;
-    private static final double ZSCORE_THRESHOLD = 3.0;
 
     private final RedisTemplate<String, Object> redisTemplate;
+    private final AdminAnomalyService adminAnomalyService;
 
-    public DetectionResult evaluate(String metric, String actorId, long hardLimitPerMinute) {
+    public DetectionResult evaluate(String metric, String actorId, long defaultHardLimitPerMinute) {
+        AdminAnomalyService.RuleDecision rule = adminAnomalyService.resolveRule(metric, defaultHardLimitPerMinute, 3.0);
+        if (!rule.isEnabled()) {
+            return new DetectionResult(metric, actorId, 0L, 0.0, false, false, false);
+        }
+
         String bucketKey = BUCKET_PREFIX + metric + ":" + actorId + ":" + LocalDateTime.now().format(MINUTE_BUCKET);
         Long currentCount = redisTemplate.opsForValue().increment(bucketKey);
         redisTemplate.expire(bucketKey, 120, TimeUnit.SECONDS);
@@ -48,12 +54,14 @@ public class AnomalyDetectionService {
         redisTemplate.opsForValue().set(EWMA_PREFIX + metric, updatedEwma, 7, TimeUnit.DAYS);
         redisTemplate.opsForValue().set(VAR_PREFIX + metric, updatedVar, 7, TimeUnit.DAYS);
 
-        boolean limitExceeded = count > hardLimitPerMinute;
-        boolean zScoreExceeded = zScore >= ZSCORE_THRESHOLD;
+        boolean limitExceeded = count > rule.getHardLimitPerMinute();
+        boolean zScoreExceeded = zScore >= rule.getZScoreThreshold();
         boolean suspicious = limitExceeded || zScoreExceeded;
 
         if (suspicious) {
-            recordEvent(metric, actorId, count, zScore, hardLimitPerMinute, limitExceeded, zScoreExceeded);
+            recordEvent(metric, actorId, count, zScore, rule.getHardLimitPerMinute(), limitExceeded, zScoreExceeded);
+            // Redis 실시간 이벤트와 별개로 운영 사건함(Oracle)에 영속화해 추적 가능하게 만든다.
+            adminAnomalyService.registerIncident(metric, actorId, count, zScore, rule.getHardLimitPerMinute(), limitExceeded, zScoreExceeded);
         }
 
         return new DetectionResult(metric, actorId, count, zScore, suspicious, limitExceeded, zScoreExceeded);

@@ -55,7 +55,7 @@ public class SecurityConfiguration {
                 .headers().frameOptions().sameOrigin()
                 .and()
                 .csrf()
-                .ignoringAntMatchers("/ws/chat/**") // WebSocket 경로 CSRF 제외
+                .ignoringAntMatchers("/ws/chat/**")
                 .disable()
                 .cors(withDefaults())
                 .sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS)
@@ -71,8 +71,10 @@ public class SecurityConfiguration {
                 .and()
                 .authorizeHttpRequests(auth -> auth
                         .antMatchers(HttpMethod.POST, "/members").permitAll()
-                        .antMatchers("/api/optimizer/**").permitAll() // 최적화 API 허용
-                        .antMatchers("/api/queue/**").permitAll()     // 대기열 API 허용
+                        .antMatchers("/api/optimizer/**").permitAll()
+                        .antMatchers("/api/queue/**").permitAll()
+                        .antMatchers("/admin/**").hasRole("ADMIN")
+                        .antMatchers(HttpMethod.GET, "/stats/anomalies").hasRole("ADMIN")
                         .antMatchers("/members/{member-id:[\\d]+}/**").hasRole("USER")
 
                         .antMatchers(HttpMethod.GET, "/boards/*").permitAll()
@@ -93,7 +95,7 @@ public class SecurityConfiguration {
                         .antMatchers(HttpMethod.PATCH, "/comments/{comment-id:[\\d]+}").hasAnyRole("USER", "ADMIN")
                         .antMatchers(HttpMethod.DELETE, "/comments/{comment-id:[\\d]+}").hasAnyRole("USER", "ADMIN")
                         .antMatchers("/comments/{comment-id:[\\d]+}/*").hasRole("USER")
-                        .antMatchers("/ws/chat/**").permitAll() // WebSocket 경로 허용
+                        .antMatchers("/ws/chat/**").permitAll()
                         .anyRequest().permitAll()
                 )
                 .oauth2Login()
@@ -116,7 +118,7 @@ public class SecurityConfiguration {
     CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration corsConfiguration = new CorsConfiguration();
         corsConfiguration.setAllowedOrigins(Arrays.asList("*"));
-        corsConfiguration.setAllowedMethods(Arrays.asList("GET", "POST", "DELETE", "PATCH"));
+        corsConfiguration.setAllowedMethods(Arrays.asList("GET", "POST", "DELETE", "PATCH", "PUT"));
         corsConfiguration.setAllowedHeaders(Arrays.asList("*"));
         corsConfiguration.addExposedHeader("Authorization");
         corsConfiguration.addExposedHeader("Refresh");
@@ -150,7 +152,6 @@ public class SecurityConfiguration {
 
             builder.addFilter(jwtAuthenticationFilter)
                     .addFilterAfter(jwtVerificationFilter, JwtAuthenticationFilter.class)
-                    // 인증 정보가 세팅된 뒤 방문자 식별(회원/익명)을 정확히 집계
                     .addFilterAfter(visitorTrackingFilter, JwtVerificationFilter.class)
                     .addFilterAfter(jwtLogoutFilter, JwtLogoutFilter.class);
         }

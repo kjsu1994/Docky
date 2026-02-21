@@ -530,3 +530,48 @@ Frontend 권장 처리:
 - Front route (ROLE_ADMIN): /app/admin/anomalies
 - APIs combined in one screen: GET /stats/summary, GET /stats/anomalies?limit={1..200}
 - Purpose: 운영 통계와 이상탐지 이벤트를 한 화면에서 모니터링
+
+## 0-13) Admin Anomaly Console Backend (2026-02-21)
+- New admin endpoints (ROLE_ADMIN):
+  - `GET /admin/anomalies/incidents`
+  - `GET /admin/anomalies/incidents/{incident-id}`
+  - `PATCH /admin/anomalies/incidents/{incident-id}`
+  - `POST /admin/anomalies/incidents/{incident-id}/actions`
+  - `GET /admin/anomalies/kpi?days={1..365}`
+  - `GET /admin/anomalies/rules`
+  - `PUT /admin/anomalies/rules`
+  - `GET /admin/anomalies/report?days={1..365}`
+- Security update:
+  - `/admin/**` -> `ROLE_ADMIN`
+  - `GET /stats/anomalies` -> `ROLE_ADMIN`
+- Queue action integration:
+  - `BLOCK_QUEUE_USER` 적용 시 Redis `queue:block:user:{actorId}` TTL로 즉시 차단
+  - Queue join/status/allowEntry에서 차단 키를 확인
+- Rule-driven detection:
+  - `ANOMALY_RULE_TB` 규칙으로 metric별 hard limit / z-score threshold 동적 적용
+- Persistent incident inbox:
+  - 탐지 이벤트를 Redis 실시간 이벤트와 별개로 Oracle 사건함 테이블에 영속화
+- Flyway:
+  - `server/src/main/resources/db/migration/V2__admin_anomaly_console.sql`
+  - tables: `ANOMALY_INCIDENT_TB`, `ANOMALY_ACTION_LOG_TB`, `ANOMALY_RULE_TB`
+  - sequences: `ANOMALY_INCIDENT_SEQ`, `ANOMALY_ACTION_LOG_SEQ`, `ANOMALY_RULE_SEQ`
+- Verification:
+  - `server` -> `./gradlew.bat compileJava` 성공
+  - `C:/compose/minio-data/client/api-client-ui` -> `npm run build` 성공
+
+## 0-14) Admin Console UI Upgrade (2026-02-21)
+- Front `/app/admin/anomalies` 강화:
+  - Incident Inbox에서 상태/담당자/메모 인라인 편집 후 저장
+  - Incident 행에서 조치 버튼 직접 실행(차단/경고/해제)
+  - Rule 관리에서 신규 metric 규칙 추가 폼 제공
+- Verification:
+  - `C:/compose/minio-data/client/api-client-ui`에서 `npm run build` 성공
+
+## 0-15) Lucky Plinko Physics/Timing Fix (2026-02-21)
+- `LuckyPlinko` 수정:
+  - API 응답 직후 점수 선노출 제거, 모든 구슬 착지 후 결과 노출
+  - 슬롯 반짝임 트리거를 착지 시점으로 고정
+  - 착지 슬롯과 API `landingSlots` 일치 보장
+  - 진행 상태(`LANDING x/y`) 표시, 플레이 중 중복 실행 방지
+- Verification:
+  - `C:/compose/minio-data/client/api-client-ui`에서 `npm run build` 성공

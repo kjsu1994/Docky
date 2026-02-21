@@ -27,6 +27,7 @@ public class QueueService {
     private static final String ACTIVE_KEY = "queue:active";
     private static final String ACTIVE_EXPIRES_KEY = "queue:active:expires";
     private static final String RESUME_SCORE_PREFIX = "queue:resume:score:";
+    private static final String QUEUE_BLOCK_PREFIX = "queue:block:user:";
 
     private static final long AVG_PROCESS_TIME_SEC = 2;
     private static final long ACTIVE_TTL_SEC = 180;
@@ -38,6 +39,20 @@ public class QueueService {
     public QueueResponseDto joinQueue(String userId) {
         cleanupExpiredActiveUsers();
         detectAndLogAnomaly("queue.join", userId, 30);
+
+        // 운영자가 차단한 사용자는 큐에 진입시키지 않는다.
+        if (isQueueBlocked(userId)) {
+            return QueueResponseDto.builder()
+                    .userId(userId)
+                    .rank(-1L)
+                    .totalWaiting(redisTemplate.opsForZSet().zCard(WAITING_KEY))
+                    .expectedTime(0L)
+                    .waitedSeconds(0L)
+                    .priority("BLOCKED")
+                    .rejoinGraceSeconds(0L)
+                    .status("BLOCKED")
+                    .build();
+        }
 
         if (Boolean.TRUE.equals(redisTemplate.opsForSet().isMember(ACTIVE_KEY, userId))) {
             return QueueResponseDto.builder()
@@ -69,6 +84,19 @@ public class QueueService {
     public QueueResponseDto getQueueStatus(String userId) {
         cleanupExpiredActiveUsers();
         detectAndLogAnomaly("queue.status", userId, 120);
+
+        if (isQueueBlocked(userId)) {
+            return QueueResponseDto.builder()
+                    .userId(userId)
+                    .rank(-1L)
+                    .totalWaiting(redisTemplate.opsForZSet().zCard(WAITING_KEY))
+                    .expectedTime(0L)
+                    .waitedSeconds(0L)
+                    .priority("BLOCKED")
+                    .rejoinGraceSeconds(0L)
+                    .status("BLOCKED")
+                    .build();
+        }
 
         if (Boolean.TRUE.equals(redisTemplate.opsForSet().isMember(ACTIVE_KEY, userId))) {
             return QueueResponseDto.builder()
@@ -128,6 +156,7 @@ public class QueueService {
         List<String> selected = new ArrayList<>(candidates.stream()
                 .map(String.class::cast)
                 .filter(Objects::nonNull)
+                .filter(userId -> !isQueueBlocked(userId))
                 .sorted(Comparator.comparingDouble(userId -> effectiveQueueScore(userId, now)))
                 .limit(permitCount)
                 .collect(Collectors.toList()));
@@ -226,5 +255,9 @@ public class QueueService {
                     result.isLimitExceeded(),
                     result.isZScoreExceeded());
         }
+    }
+
+    private boolean isQueueBlocked(String userId) {
+        return Boolean.TRUE.equals(redisTemplate.hasKey(QUEUE_BLOCK_PREFIX + userId));
     }
 }
