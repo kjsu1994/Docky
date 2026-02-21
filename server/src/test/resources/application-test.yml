@@ -20,6 +20,8 @@ spring:
           google:
             client-id: dummy
             client-secret: dummy
+  flyway:
+    enabled: false
 
 # 필수 환경변수 더미값 설정
 jwt:

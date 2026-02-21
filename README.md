@@ -3,6 +3,79 @@
 Last updated: 2026-02-17
 Backend base URL: `http://localhost:8080`
 
+## 0) Agent Collaboration Rules (2026-02-21)
+- 모든 실행 명령 후 관련 변경사항/운영 메모를 `README.md`에 반영한다.
+- 코드 변경 시 핵심 로직/주의사항 주석은 한글로 작성한다.
+- 현재 docker compose 환경 동작을 기준으로 개발하고, 향후 도메인 연결/배포를 고려해 설정을 확장 가능하게 유지한다.
+- 구현 요청이 아닌 의사결정/의견 질문은 다음 4개 관점으로 검토한다.
+  - 10년차 이상 백엔드 개발자
+  - 10년차 이상 프론트엔드 개발자
+  - 10년차 이상 프로젝트 기획자
+  - 10년차 이상 마케터
+- 위 4개 관점의 논의 요약과 최종 제안안을 제공하며, 최종 의사결정은 사용자가 한다.
+
+## 0-2) 규칙 문서 변경 원칙 (2026-02-21)
+- 개발/테스트 중 반복 이슈, 환경 충돌, 규칙-구현 불일치가 발견되면 규칙 문서 갱신을 검토한다.
+- 규칙 문서를 바꿀 때는 변경 이유와 영향 범위를 먼저 공유한다.
+- 변경은 `AGENTS.md`, `skills/*/SKILL.md`, `README.md`를 함께 맞춰 일관성을 유지한다.
+- 변경 후에는 무엇을 왜 바꿨는지와 기대 효과(예방되는 문제)를 함께 기록한다.
+
+## 0-1) YAML 기반 코딩 체크포인트 (2026-02-21)
+- 기준 설정 파일:
+  - `server/src/main/resources/application.yml`
+  - `server/src/main/resources/application-api-key.yml`
+  - `server/src/test/resources/application-test.yml`
+- DB는 Oracle(`Oracle12cDialect`) 기준으로 구현한다.
+- Oracle 예약어를 테이블/컬럼명으로 사용하지 않는다.
+- PK 전략은 Oracle 시퀀스 사용을 우선 검토한다.
+- docker compose 호스트(`oracle`, `redis`)와 테스트 호스트(`localhost`)를 분리해 다룬다.
+- `ddl-auto=update`는 개발 편의 설정으로 간주하고, 운영 배포는 마이그레이션 기반으로 설계한다.
+- 비밀키/JWT/API 키는 하드코딩하지 않고 환경변수 또는 시크릿 주입을 우선한다.
+- 테스트 편의로 H2를 사용할 때도 기본 `application.yml` Oracle 설정은 유지하고, 테스트 전용 설정(`application-test.yml`)을 사용한다.
+- 테스트 종료 후 Oracle 기반 로그인 동작 복구 여부를 확인한다.
+
+## 0-3) Migration & Release Rules (2026-02-21)
+- DB 스키마 변경은 마이그레이션 파일 기반으로 관리하고 `ddl-auto` 의존 배포를 지양한다.
+- 엔티티 추가/수정 요청 시 Flyway SQL 생성까지 기본 작업으로 포함한다.
+- 릴리즈 전 체크: 빌드/테스트/환경값 차이/롤백 경로 확인.
+- 릴리즈 후 체크: 로그인, 권한, 핵심 API 스모크 테스트 기록.
+- Flyway 적용 상태(2026-02-21):
+  - 의존성 추가: `org.flywaydb:flyway-core`
+  - 경로: `server/src/main/resources/db/migration`
+  - 기본 설정: `spring.flyway.enabled=true`, `baseline-on-migrate=true`
+  - 테스트 설정: `application-test.yml`에서 `spring.flyway.enabled=false`
+  - 빌드 검증: `server`에서 `.\gradlew.bat compileJava` 성공 (warning 5건, 컴파일 성공)
+
+## 0-4) API Contract & Error Code Rules (2026-02-21)
+- API 필드명/타입/필수값 변경은 계약 변경으로 관리하고 사전 공유한다.
+- 하위 호환 불가 변경은 버전 분리 또는 유예 전략을 함께 제시한다.
+- 신규 에러코드는 기존 응답 규약(`status`, `code`, `message`)을 따른다.
+
+## 0-5) Observability & Incident Rules (2026-02-21)
+- 핵심 퍼널 이벤트(가입, 로그인, 핵심 전환 기능) 로깅 포인트를 유지한다.
+- 도메인/프록시 환경에서 추적 가능한 접근 로그(`X-Forwarded-For`, origin 등)를 고려한다.
+- 장애 공지는 `현상/영향 범위/임시 대응/다음 공지 시점` 형식으로 작성한다.
+
+## 0-6) UI Smoke Rules (2026-02-21)
+- 릴리즈 전 최소 스모크 시나리오:
+  - 로그인/로그아웃 동작
+  - 권한 분기(`ROLE_USER`/`ROLE_ADMIN`)
+  - 핵심 API 3개 이상 정상 응답
+- 실패 시 배포를 보류하고 원인/대응을 기록한다.
+
+## 0-7) Incident SLA (2026-02-21)
+- 장애 인지 후 15분 이내 1차 공지.
+- 장애 진행 중 30분 단위 후속 공지.
+- 복구 후 원인/영향/재발방지 대책을 정리해 공유.
+
+## 0-8) Release Note Template (2026-02-21)
+- 배포 날짜:
+- 사용자 영향 요약:
+- 주요 변경 사항:
+- API/DB/설정 변경:
+- 롤백 방법:
+- 검증 결과(컴파일/테스트/스모크):
+
 ## 1) Goal
 이 문서는 프론트엔드 구현 시 필요한 화면, API, 인증/권한 흐름을 빠르게 연결하기 위한 개발 문서다.
 
