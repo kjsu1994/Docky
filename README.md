@@ -3,6 +3,14 @@
 Last updated: 2026-02-17
 Backend base URL: `http://localhost:8080`
 
+## 0) API Collaboration Quick Start (2026-02-21)
+- API 단일 소스는 `OpenAPI`로 관리한다. (`/swagger-ui/index.html`, `/v3/api-docs`)
+- `README.md`는 개요/운영 정책/링크 중심으로 유지한다.
+- API 변경 PR은 아래 문서를 함께 갱신한다.
+  - `.github/PULL_REQUEST_TEMPLATE.md`
+  - `docs/API_CHANGE_CHECKLIST.md`
+- 프론트엔드는 백엔드 코드 직접 해석 대신 OpenAPI + 예시 응답 기준으로 개발한다.
+
 ## 0) Agent Collaboration Rules (2026-02-21)
 - 모든 실행 명령 후 관련 변경사항/운영 메모를 `README.md`에 반영한다.
 - 코드 변경 시 핵심 로직/주의사항 주석은 한글로 작성한다.

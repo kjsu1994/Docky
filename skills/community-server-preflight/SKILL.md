@@ -16,6 +16,7 @@ description: Standard workflow for CommunityServer backend tasks in the server G
 8. 변경 파일과 실행 명령 결과를 함께 보고한다.
 9. API 계약 변경, 에러코드 변경, 마이그레이션 필요 여부를 별도 항목으로 보고한다.
 10. 엔티티 추가/수정이 포함되면 Flyway SQL(`V{버전}__{설명}.sql`)을 함께 생성한다.
+11. API 변경 시 OpenAPI 명세와 `docs/API_CHANGE_CHECKLIST.md`를 함께 갱신/점검한다.
 
 ## 프롬프트 Prefix 규칙
 - 반복 작업은 아래 고정 Prefix를 먼저 두고, 가변 요구사항을 뒤에 붙여 요청한다.
