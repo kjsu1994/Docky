@@ -100,6 +100,63 @@ Backend base URL: `http://localhost:8080`
   - 조회 API 추가: `GET /stats/anomalies?limit={1..200}`
   - 빌드 검증: `server`에서 `.\gradlew.bat compileJava` 성공 (warning 5건, 컴파일 성공)
 
+## 0-10) Admin Messenger & Report Update (2026-02-22)
+- DB 마이그레이션 추가: `server/src/main/resources/db/migration/V3__admin_notification_and_report.sql`
+  - `ADMIN_NOTIFICATION_TB`, `CONTENT_REPORT_TB` 및 시퀀스/인덱스 생성
+- 관리자 메신저 API:
+  - `GET /admin/notifications?readYn=&page=&size=`
+  - `PATCH /admin/notifications/{notification-id}/read`
+  - `POST /admin/notifications/read-all`
+  - `GET /admin/notifications/unread-count`
+- 신고 API:
+  - 사용자: `POST /reports`, `GET /reports/my`
+  - 관리자: `GET /admin/reports`, `GET /admin/reports/{report-id}`, `PATCH /admin/reports/{report-id}`
+- 이상탐지 연동:
+  - Incident 생성/조치 시 관리자 알림 자동 적재
+- 보안 정책:
+  - `POST /reports`, `GET /reports/my`는 `ROLE_USER` 필요
+- 검증:
+  - 백엔드 `.\gradlew.bat compileJava` 성공
+  - 프론트 `npm run build` 성공(기존 `Mypage.jsx` JSX 경고 1건 유지)
+
+## 0-11) Role Management Update (2026-02-22)
+- DB 마이그레이션 추가: `server/src/main/resources/db/migration/V4__admin_role_management.sql`
+  - `ADMIN_ROLE_AUDIT_TB` 및 시퀀스/인덱스 생성
+- 관리자 권한관리 API:
+  - `GET /admin/roles/members?keyword=&page=&size=`
+  - `PATCH /admin/roles/members/{member-id}` (`roles`, `reason`)
+  - `GET /admin/roles/audits?page=&size=`
+- 운영 안전 규칙:
+  - 자기 자신의 `ROLE_ADMIN` 제거 금지
+  - 마지막 관리자 계정의 `ROLE_ADMIN` 제거 금지
+  - 허용 role은 현재 `ROLE_USER`, `ROLE_ADMIN`으로 제한
+- 관리자 메신저 연동:
+  - 권한 변경 시 `MEMBER_ROLE_CHANGED` 알림 자동 적재
+- 프론트 관리자 화면:
+  - `/app/admin/anomalies`에 권한관리/권한변경이력 패널 추가
+
+## 0-12) ROLE_MASTER Bootstrap Update (2026-02-22)
+- 초기 최고권한 부트스트랩 키를 `mail.address.master`로 전환
+  - 현재 값: `server/src/main/resources/application.yml`의 `admin@gmail.com`
+- `CustomAuthorityUtils` 정책 변경:
+  - master 메일은 가입/초기 생성 시 `ROLE_MASTER`, `ROLE_USER` 부여
+  - 일반 메일은 `ROLE_USER` 부여
+- 보안 정책 변경:
+  - `/admin/roles/**`는 `ROLE_MASTER`만 접근 가능
+  - `/admin/**`, `GET /stats/anomalies`는 `ROLE_ADMIN` 또는 `ROLE_MASTER` 허용
+- OAuth 로그인 동기화 변경:
+  - 기존 DB의 운영 권한(`ROLE_ADMIN`)을 로그인 시 덮어쓰지 않도록 수정
+  - master 메일 계정에는 로그인 시 `ROLE_MASTER`를 항상 보정
+- 일반 로그인 동기화 변경:
+  - `MemberDetailsService`에서 master 메일 계정 로그인 시 `ROLE_MASTER`, `ROLE_USER` 자동 보정
+- 관리자 권한 UI 피드백 개선:
+  - `/app/admin/anomalies` 권한관리 패널에서 권한 변경 성공/실패 토스트 표시
+  - 권한 부족(403), 유효성 오류(400) 시 즉시 사용자에게 원인 메시지 노출
+  - `내 권한 배지`(MASTER/ADMIN) 표시 및 MASTER가 아닐 때 권한부여 버튼 비활성화
+  - snake_case 응답(`member_id`)도 인식하도록 보정해 `member-id long` 파라미터 오류 수정
+- 도메인 권한 검사 보강:
+  - 게시글/댓글/첨부파일 수정·삭제 로직에서 `ROLE_MASTER`도 관리자 권한으로 인정
+
 ## 1) Goal
 이 문서는 프론트엔드 구현 시 필요한 화면, API, 인증/권한 흐름을 빠르게 연결하기 위한 개발 문서다.
 
@@ -558,20 +615,3 @@ Frontend 권장 처리:
 - Verification:
   - `server` -> `./gradlew.bat compileJava` 성공
   - `C:/compose/minio-data/client/api-client-ui` -> `npm run build` 성공
-
-## 0-14) Admin Console UI Upgrade (2026-02-21)
-- Front `/app/admin/anomalies` 강화:
-  - Incident Inbox에서 상태/담당자/메모 인라인 편집 후 저장
-  - Incident 행에서 조치 버튼 직접 실행(차단/경고/해제)
-  - Rule 관리에서 신규 metric 규칙 추가 폼 제공
-- Verification:
-  - `C:/compose/minio-data/client/api-client-ui`에서 `npm run build` 성공
-
-## 0-15) Lucky Plinko Physics/Timing Fix (2026-02-21)
-- `LuckyPlinko` 수정:
-  - API 응답 직후 점수 선노출 제거, 모든 구슬 착지 후 결과 노출
-  - 슬롯 반짝임 트리거를 착지 시점으로 고정
-  - 착지 슬롯과 API `landingSlots` 일치 보장
-  - 진행 상태(`LANDING x/y`) 표시, 플레이 중 중복 실행 방지
-- Verification:
-  - `C:/compose/minio-data/client/api-client-ui`에서 `npm run build` 성공

@@ -91,10 +91,26 @@ public class CustomOauth2UserService implements OAuth2UserService<OAuth2UserRequ
         if (member.getRoles().contains("BAN")) {
             return;
         }
+        List<String> currentRoles = member.getRoles();
+        boolean changed = false;
 
-        List<String> expectedRoles = authorityUtils.createRoles(member.getEmail());
-        if (!member.getRoles().equals(expectedRoles)) {
-            member.setRoles(expectedRoles);
+        // 운영 중 부여된 ADMIN 권한을 덮어쓰지 않기 위해 기본 USER 권한만 보정한다.
+        if (currentRoles == null || currentRoles.isEmpty()) {
+            currentRoles = authorityUtils.createRoles(member.getEmail());
+            changed = true;
+        } else if (!currentRoles.contains("ROLE_USER")) {
+            currentRoles.add("ROLE_USER");
+            changed = true;
+        }
+
+        // master 메일은 로그인 시 ROLE_MASTER를 항상 보장한다.
+        if (authorityUtils.isMasterEmail(member.getEmail()) && !currentRoles.contains("ROLE_MASTER")) {
+            currentRoles.add("ROLE_MASTER");
+            changed = true;
+        }
+
+        if (changed) {
+            member.setRoles(currentRoles.stream().distinct().sorted().collect(Collectors.toList()));
             memberRepository.save(member);
         }
     }

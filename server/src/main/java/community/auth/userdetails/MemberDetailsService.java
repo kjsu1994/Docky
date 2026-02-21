@@ -11,8 +11,11 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import static community.exception.ExceptionCode.*;
 
@@ -32,6 +35,23 @@ public class MemberDetailsService implements UserDetailsService { // 계정정�
         Member findMember = memberByEmail.orElseThrow(() ->
                 new BusinessLogicException(MEMBER_NOT_FOUND));
 
+        // 일반 로그인에서도 master 메일 계정은 ROLE_MASTER를 항상 보장한다.
+        if (authorityUtils.isMasterEmail(findMember.getEmail())) {
+            List<String> roles = findMember.getRoles() == null ? new ArrayList<>() : new ArrayList<>(findMember.getRoles());
+            boolean changed = false;
+            if (!roles.contains("ROLE_USER")) {
+                roles.add("ROLE_USER");
+                changed = true;
+            }
+            if (!roles.contains("ROLE_MASTER")) {
+                roles.add("ROLE_MASTER");
+                changed = true;
+            }
+            if (changed) {
+                findMember.setRoles(roles.stream().distinct().sorted().collect(Collectors.toList()));
+                memberRepository.save(findMember);
+            }
+        }
 
         return new MemberDetails(findMember);
     }

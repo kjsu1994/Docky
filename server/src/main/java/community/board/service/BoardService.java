@@ -143,7 +143,9 @@ public class BoardService {
                 board.getMember().getMemberId() == loginMember.getMemberId();
         boolean isAdmin = loginMember.getRoles() != null &&
                 loginMember.getRoles().stream()
-                        .anyMatch(role -> "ROLE_ADMIN".equals(role) || "ADMIN".equals(role));
+                        .anyMatch(role ->
+                                "ROLE_ADMIN".equals(role) || "ADMIN".equals(role) ||
+                                        "ROLE_MASTER".equals(role) || "MASTER".equals(role));
 
         if (!isOwner && !isAdmin) {
             throw new BusinessLogicException(ExceptionCode.BOARD_CANNOT_CHANGE);

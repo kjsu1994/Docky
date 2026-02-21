@@ -73,8 +73,11 @@ public class SecurityConfiguration {
                         .antMatchers(HttpMethod.POST, "/members").permitAll()
                         .antMatchers("/api/optimizer/**").permitAll()
                         .antMatchers("/api/queue/**").permitAll()
-                        .antMatchers("/admin/**").hasRole("ADMIN")
-                        .antMatchers(HttpMethod.GET, "/stats/anomalies").hasRole("ADMIN")
+                        .antMatchers(HttpMethod.POST, "/reports").hasRole("USER")
+                        .antMatchers(HttpMethod.GET, "/reports/my").hasRole("USER")
+                        .antMatchers("/admin/roles/**").hasRole("MASTER")
+                        .antMatchers("/admin/**").hasAnyRole("ADMIN", "MASTER")
+                        .antMatchers(HttpMethod.GET, "/stats/anomalies").hasAnyRole("ADMIN", "MASTER")
                         .antMatchers("/members/{member-id:[\\d]+}/**").hasRole("USER")
 
                         .antMatchers(HttpMethod.GET, "/boards/*").permitAll()

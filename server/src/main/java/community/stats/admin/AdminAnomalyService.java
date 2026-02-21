@@ -1,5 +1,6 @@
 package community.stats.admin;
 
+import community.admin.notification.service.AdminNotificationService;
 import community.stats.entity.AnomalyActionLog;
 import community.stats.entity.AnomalyIncident;
 import community.stats.entity.AnomalyRule;
@@ -35,6 +36,7 @@ public class AdminAnomalyService {
     private final AnomalyRuleRepository anomalyRuleRepository;
     private final AnomalyActionLogRepository anomalyActionLogRepository;
     private final RedisTemplate<String, Object> redisTemplate;
+    private final AdminNotificationService adminNotificationService;
 
     public void registerIncident(String metric,
                                  String actorId,
@@ -52,7 +54,16 @@ public class AdminAnomalyService {
         incident.setLimitExceeded(limitExceeded);
         incident.setZScoreExceeded(zScoreExceeded);
         incident.setIncidentStatus(AnomalyIncident.IncidentStatus.NEW);
-        anomalyIncidentRepository.save(incident);
+        AnomalyIncident saved = anomalyIncidentRepository.save(incident);
+
+        adminNotificationService.createNotification(
+                "ANOMALY_INCIDENT_CREATED",
+                "HIGH",
+                "이상탐지 사건이 등록되었습니다",
+                "metric=" + metric + ", actorId=" + actorId + ", incidentId=" + saved.getIncidentId(),
+                "/app/admin/anomalies",
+                "{\"incidentId\":" + saved.getIncidentId() + "}"
+        );
     }
 
     @Transactional(readOnly = true)
@@ -147,7 +158,17 @@ public class AdminAnomalyService {
             incident.setIncidentStatus(AnomalyIncident.IncidentStatus.REVIEWING);
         }
 
-        return toIncidentResponse(anomalyIncidentRepository.save(incident));
+        AnomalyIncident saved = anomalyIncidentRepository.save(incident);
+        adminNotificationService.createNotification(
+                "ANOMALY_INCIDENT_ACTION",
+                "MEDIUM",
+                "이상탐지 사건 조치가 실행되었습니다",
+                "incidentId=" + saved.getIncidentId() + ", action=" + actionType,
+                "/app/admin/anomalies",
+                "{\"incidentId\":" + saved.getIncidentId() + "}"
+        );
+
+        return toIncidentResponse(saved);
     }
 
     @Transactional(readOnly = true)
