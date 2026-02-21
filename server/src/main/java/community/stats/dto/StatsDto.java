@@ -56,4 +56,17 @@ public class StatsDto {
         // Unique visitors on date
         private long visitors;
     }
+
+    @Getter
+    @AllArgsConstructor
+    public static class AnomalyEventResponse {
+        private String metric;
+        private String actorId;
+        private long count;
+        private double zScore;
+        private long limit;
+        private boolean limitExceeded;
+        private boolean zScoreExceeded;
+        private String detectedAt;
+    }
 }

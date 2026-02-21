@@ -1,0 +1,191 @@
+package community.stats.service;
+
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+
+@Service
+@RequiredArgsConstructor
+public class AnomalyDetectionService {
+
+    private static final DateTimeFormatter MINUTE_BUCKET = DateTimeFormatter.ofPattern("yyyyMMddHHmm");
+    private static final String BUCKET_PREFIX = "anomaly:bucket:";
+    private static final String EWMA_PREFIX = "anomaly:ewma:";
+    private static final String VAR_PREFIX = "anomaly:var:";
+    private static final String EVENT_INDEX_KEY = "anomaly:events";
+    private static final String EVENT_PREFIX = "anomaly:event:";
+
+    private static final double EWMA_ALPHA = 0.2;
+    private static final double ZSCORE_THRESHOLD = 3.0;
+
+    private final RedisTemplate<String, Object> redisTemplate;
+
+    public DetectionResult evaluate(String metric, String actorId, long hardLimitPerMinute) {
+        String bucketKey = BUCKET_PREFIX + metric + ":" + actorId + ":" + LocalDateTime.now().format(MINUTE_BUCKET);
+        Long currentCount = redisTemplate.opsForValue().increment(bucketKey);
+        redisTemplate.expire(bucketKey, 120, TimeUnit.SECONDS);
+
+        long count = currentCount == null ? 0L : currentCount;
+        double ewma = readDouble(EWMA_PREFIX + metric, 0.0);
+        double var = readDouble(VAR_PREFIX + metric, 1.0);
+
+        double delta = count - ewma;
+        double updatedEwma = (EWMA_ALPHA * count) + ((1 - EWMA_ALPHA) * ewma);
+        double updatedVar = (EWMA_ALPHA * delta * delta) + ((1 - EWMA_ALPHA) * var);
+        double std = Math.sqrt(Math.max(updatedVar, 1.0));
+        double zScore = (count - updatedEwma) / std;
+
+        redisTemplate.opsForValue().set(EWMA_PREFIX + metric, updatedEwma, 7, TimeUnit.DAYS);
+        redisTemplate.opsForValue().set(VAR_PREFIX + metric, updatedVar, 7, TimeUnit.DAYS);
+
+        boolean limitExceeded = count > hardLimitPerMinute;
+        boolean zScoreExceeded = zScore >= ZSCORE_THRESHOLD;
+        boolean suspicious = limitExceeded || zScoreExceeded;
+
+        if (suspicious) {
+            recordEvent(metric, actorId, count, zScore, hardLimitPerMinute, limitExceeded, zScoreExceeded);
+        }
+
+        return new DetectionResult(metric, actorId, count, zScore, suspicious, limitExceeded, zScoreExceeded);
+    }
+
+    public List<AnomalyEvent> getRecentEvents(int limit) {
+        Set<Object> ids = redisTemplate.opsForZSet().reverseRange(EVENT_INDEX_KEY, 0, Math.max(0, limit - 1));
+        List<AnomalyEvent> events = new ArrayList<>();
+        if (ids == null) {
+            return events;
+        }
+
+        for (Object idObj : ids) {
+            String id = String.valueOf(idObj);
+            Map<Object, Object> row = redisTemplate.opsForHash().entries(EVENT_PREFIX + id);
+            if (row == null || row.isEmpty()) {
+                continue;
+            }
+            events.add(new AnomalyEvent(
+                    String.valueOf(row.get("metric")),
+                    String.valueOf(row.get("actorId")),
+                    parseLong(row.get("count")),
+                    parseDouble(row.get("zScore")),
+                    parseLong(row.get("limit")),
+                    parseBoolean(row.get("limitExceeded")),
+                    parseBoolean(row.get("zScoreExceeded")),
+                    String.valueOf(row.get("detectedAt"))
+            ));
+        }
+        return events;
+    }
+
+    private void recordEvent(String metric,
+                             String actorId,
+                             long count,
+                             double zScore,
+                             long hardLimitPerMinute,
+                             boolean limitExceeded,
+                             boolean zScoreExceeded) {
+        long now = System.currentTimeMillis();
+        String eventId = now + ":" + metric + ":" + actorId;
+        String eventKey = EVENT_PREFIX + eventId;
+
+        redisTemplate.opsForHash().put(eventKey, "metric", metric);
+        redisTemplate.opsForHash().put(eventKey, "actorId", actorId);
+        redisTemplate.opsForHash().put(eventKey, "count", count);
+        redisTemplate.opsForHash().put(eventKey, "zScore", zScore);
+        redisTemplate.opsForHash().put(eventKey, "limit", hardLimitPerMinute);
+        redisTemplate.opsForHash().put(eventKey, "limitExceeded", limitExceeded);
+        redisTemplate.opsForHash().put(eventKey, "zScoreExceeded", zScoreExceeded);
+        redisTemplate.opsForHash().put(eventKey, "detectedAt", LocalDateTime.now().toString());
+        redisTemplate.expire(eventKey, 7, TimeUnit.DAYS);
+
+        redisTemplate.opsForZSet().add(EVENT_INDEX_KEY, eventId, now);
+        redisTemplate.expire(EVENT_INDEX_KEY, 7, TimeUnit.DAYS);
+    }
+
+    private double readDouble(String key, double defaultValue) {
+        Object value = redisTemplate.opsForValue().get(key);
+        if (value instanceof Number) {
+            return ((Number) value).doubleValue();
+        }
+        if (value instanceof String) {
+            try {
+                return Double.parseDouble((String) value);
+            } catch (NumberFormatException ignored) {
+                return defaultValue;
+            }
+        }
+        return defaultValue;
+    }
+
+    private long parseLong(Object value) {
+        if (value instanceof Number) {
+            return ((Number) value).longValue();
+        }
+        if (value instanceof String) {
+            try {
+                return Long.parseLong((String) value);
+            } catch (NumberFormatException ignored) {
+                return 0L;
+            }
+        }
+        return 0L;
+    }
+
+    private double parseDouble(Object value) {
+        if (value instanceof Number) {
+            return ((Number) value).doubleValue();
+        }
+        if (value instanceof String) {
+            try {
+                return Double.parseDouble((String) value);
+            } catch (NumberFormatException ignored) {
+                return 0.0;
+            }
+        }
+        return 0.0;
+    }
+
+    private boolean parseBoolean(Object value) {
+        if (value instanceof Boolean) {
+            return (Boolean) value;
+        }
+        if (value instanceof String) {
+            return Boolean.parseBoolean((String) value);
+        }
+        return false;
+    }
+
+    @Getter
+    @AllArgsConstructor
+    public static class DetectionResult {
+        private String metric;
+        private String actorId;
+        private long count;
+        private double zScore;
+        private boolean suspicious;
+        private boolean limitExceeded;
+        private boolean zScoreExceeded;
+    }
+
+    @Getter
+    @AllArgsConstructor
+    public static class AnomalyEvent {
+        private String metric;
+        private String actorId;
+        private long count;
+        private double zScore;
+        private long limit;
+        private boolean limitExceeded;
+        private boolean zScoreExceeded;
+        private String detectedAt;
+    }
+}

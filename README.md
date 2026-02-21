@@ -84,6 +84,22 @@ Backend base URL: `http://localhost:8080`
 - 롤백 방법:
 - 검증 결과(컴파일/테스트/스모크):
 
+## 0-9) Queue/Ranking/Anomaly Update (2026-02-21)
+- Queue 고도화 (기존 API 유지):
+  - `POST /api/queue/join`
+  - `GET /api/queue/status`
+  - `DELETE /api/queue/leave`
+  - 내부 개선: 재접속 순번 복구(짧은 grace), 활성 세션 TTL, 기아 방지 선발 로직
+  - 응답에 선택 필드 추가: `waitedSeconds`, `priority`, `rejoinGraceSeconds`
+- Ranking 고도화:
+  - `GET /boards/rankBoards` 내부 정렬을 시간 감쇠 점수(Like/View + Age decay)로 개선
+  - 기존 endpoint/응답 구조는 유지
+- 이상행동 탐지 파이프라인:
+  - Redis 기반 분당 카운트 + EWMA/Z-score 탐지
+  - 연동 경로: queue join/status, board like toggle
+  - 조회 API 추가: `GET /stats/anomalies?limit={1..200}`
+  - 빌드 검증: `server`에서 `.\gradlew.bat compileJava` 성공 (warning 5건, 컴파일 성공)
+
 ## 1) Goal
 이 문서는 프론트엔드 구현 시 필요한 화면, API, 인증/권한 흐름을 빠르게 연결하기 위한 개발 문서다.
 
@@ -497,3 +513,20 @@ Frontend 권장 처리:
 - **SockJS + StompJS** 라이브러리 사용 권장.
 - 채팅방 진입 시 `PATCH /chat/room/{roomId}/read`를 호출하여 안 읽음 카운트를 초기화할 것.
 - 새로운 메시지 수신 시 리스트의 `lastMessage`를 갱신하고 본인이 해당 방에 없다면 토스트 알림 처리를 권장.
+
+## 0-10) Admin Anomaly UI Link (2026-02-21)
+- Front route (ROLE_ADMIN): /app/admin/anomalies
+- Backend API used: GET /stats/anomalies?limit={1..200}
+- Purpose: 관리자 화면에서 이상행동 탐지 이벤트를 조회/새로고침
+
+## 0-11) Verification Log (2026-02-21)
+- Backend compile: `server`에서 `./gradlew.bat compileJava` 성공
+- Frontend build: `C:/compose/minio-data/client/api-client-ui`에서 `npm run build` 성공 (기존 `src/pages/Mypage.jsx` JSX 경고 1건 유지)
+
+
+
+
+## 0-12) Admin Dashboard Composition (2026-02-21)
+- Front route (ROLE_ADMIN): /app/admin/anomalies
+- APIs combined in one screen: GET /stats/summary, GET /stats/anomalies?limit={1..200}
+- Purpose: 운영 통계와 이상탐지 이벤트를 한 화면에서 모니터링

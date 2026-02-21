@@ -2,6 +2,7 @@ package community.stats.controller;
 
 import community.globaldto.SingleResponseDto;
 import community.stats.dto.StatsDto;
+import community.stats.service.AnomalyDetectionService;
 import community.stats.service.StatsService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -14,6 +15,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import javax.validation.constraints.Max;
 import javax.validation.constraints.Min;
+import java.util.List;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/stats")
@@ -22,6 +25,7 @@ import javax.validation.constraints.Min;
 public class StatsController {
 
     private final StatsService statsService;
+    private final AnomalyDetectionService anomalyDetectionService;
 
     @GetMapping("/summary")
     public ResponseEntity<?> getSummary() {
@@ -41,6 +45,23 @@ public class StatsController {
     public ResponseEntity<?> getTrend(@RequestParam(defaultValue = "7") @Min(1) @Max(365) int days) {
         // Returns period trend for charting (boards/comments/visitors)
         StatsDto.TrendResponse response = statsService.getTrend(days);
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
+    @GetMapping("/anomalies")
+    public ResponseEntity<?> getAnomalies(@RequestParam(defaultValue = "20") @Min(1) @Max(200) int limit) {
+        List<StatsDto.AnomalyEventResponse> response = anomalyDetectionService.getRecentEvents(limit).stream()
+                .map(event -> new StatsDto.AnomalyEventResponse(
+                        event.getMetric(),
+                        event.getActorId(),
+                        event.getCount(),
+                        event.getZScore(),
+                        event.getLimit(),
+                        event.isLimitExceeded(),
+                        event.isZScoreExceeded(),
+                        event.getDetectedAt()
+                ))
+                .collect(Collectors.toList());
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
 }

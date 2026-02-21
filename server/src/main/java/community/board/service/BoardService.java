@@ -12,10 +12,13 @@ import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
@@ -27,6 +30,7 @@ public class BoardService {
     private final MemberService memberService;
     private final LevelService levelService;
     private final MemberRepository memberRepository;
+    private final RankingScoreService rankingScoreService;
 
     /*게시글 등록*/
     public Board createBoard(Board board, Board.KindOfBoard kindOfBoard) {
@@ -86,9 +90,22 @@ public class BoardService {
     /* 추천 게시글 페이지 */
     @Transactional
     public Page<Board> rankBoards(Board.KindOfBoard kindOfBoard , Pageable pageable){
-        Page<Board> boardPage = boardRepository.findAllByKindOfBoard(kindOfBoard, pageable);
+        List<Board> boards = boardRepository.findAllByKindOfBoard(kindOfBoard);
+        LocalDateTime now = LocalDateTime.now();
 
-        return boardPage;
+        boards.sort(
+                Comparator.<Board>comparingDouble(board -> rankingScoreService.score(board, now)).reversed()
+                        .thenComparing(Board::getLikeCount, Comparator.reverseOrder())
+                        .thenComparing(Board::getViewCount, Comparator.reverseOrder())
+                        .thenComparing(Board::getCreatedAt, Comparator.reverseOrder())
+        );
+
+        int start = (int) pageable.getOffset();
+        int end = Math.min(start + pageable.getPageSize(), boards.size());
+        if (start >= boards.size()) {
+            return new PageImpl<>(List.of(), pageable, boards.size());
+        }
+        return new PageImpl<>(boards.subList(start, end), pageable, boards.size());
     }
     
     /*게시글 작성자들의 이름, level정보 업데이트*/

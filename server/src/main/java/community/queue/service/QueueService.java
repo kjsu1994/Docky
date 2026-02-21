@@ -1,108 +1,230 @@
 package community.queue.service;
 
 import community.queue.dto.QueueResponseDto;
+import community.stats.service.AnomalyDetectionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
-/**
- * 가상 대기열 핵심 서비스 로직
- * (Redis ZSet을 활용하여 순번 보장 및 상태 관리)
- */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class QueueService {
 
     private final RedisTemplate<String, Object> redisTemplate;
+    private final AnomalyDetectionService anomalyDetectionService;
 
-    private static final String WAITING_KEY = "queue:waiting"; // 대기열 키
-    private static final String ACTIVE_KEY = "queue:active";   // 입장 허용 목록 키
-    private static final long AVG_PROCESS_TIME_SEC = 2;       // 인당 평균 처리 예상 시간 (초)
+    private static final String WAITING_KEY = "queue:waiting";
+    private static final String ACTIVE_KEY = "queue:active";
+    private static final String ACTIVE_EXPIRES_KEY = "queue:active:expires";
+    private static final String RESUME_SCORE_PREFIX = "queue:resume:score:";
 
-    /**
-     * 대기열 진입 (줄서기 시작)
-     */
+    private static final long AVG_PROCESS_TIME_SEC = 2;
+    private static final long ACTIVE_TTL_SEC = 180;
+    private static final long REJOIN_GRACE_SEC = 60;
+    private static final long STARVATION_WAIT_SEC = 120;
+    private static final long STARVATION_BONUS_MS = 30_000;
+    private static final int MAX_ACTIVE_USERS = 200;
+
     public QueueResponseDto joinQueue(String userId) {
-        // 1. 이미 입장 허용된 유저인지 확인
+        cleanupExpiredActiveUsers();
+        detectAndLogAnomaly("queue.join", userId, 30);
+
         if (Boolean.TRUE.equals(redisTemplate.opsForSet().isMember(ACTIVE_KEY, userId))) {
             return QueueResponseDto.builder()
                     .userId(userId)
                     .rank(-1L)
+                    .totalWaiting(redisTemplate.opsForZSet().zCard(WAITING_KEY))
+                    .expectedTime(0L)
+                    .waitedSeconds(0L)
+                    .priority("NORMAL")
+                    .rejoinGraceSeconds(resolveGraceSeconds(userId))
                     .status("ALLOWED")
                     .build();
         }
 
-        // 2. 대기열에 등록 (이미 있으면 점수만 갱신하거나 무시됨 - Redis ZSet 특성)
-        long score = System.currentTimeMillis();
-        redisTemplate.opsForZSet().add(WAITING_KEY, userId, score);
+        Double existingScore = redisTemplate.opsForZSet().score(WAITING_KEY, userId);
+        if (existingScore != null) {
+            saveResumeScore(userId, existingScore.longValue());
+            return getQueueStatus(userId);
+        }
 
-        log.info("유저 [{}] 대기열 진입 완료", userId);
+        long joinScore = resolveJoinScore(userId);
+        redisTemplate.opsForZSet().add(WAITING_KEY, userId, joinScore);
+        saveResumeScore(userId, joinScore);
+
+        log.info("[QUEUE] user={} joined waiting queue score={}", userId, joinScore);
         return getQueueStatus(userId);
     }
 
-    /**
-     * 현재 대기 상태 조회 (내 순서 확인)
-     */
     public QueueResponseDto getQueueStatus(String userId) {
-        // 1. 입장 허용 여부 우선 확인
+        cleanupExpiredActiveUsers();
+        detectAndLogAnomaly("queue.status", userId, 120);
+
         if (Boolean.TRUE.equals(redisTemplate.opsForSet().isMember(ACTIVE_KEY, userId))) {
             return QueueResponseDto.builder()
                     .userId(userId)
                     .rank(-1L)
+                    .totalWaiting(redisTemplate.opsForZSet().zCard(WAITING_KEY))
+                    .expectedTime(0L)
+                    .waitedSeconds(0L)
+                    .priority("NORMAL")
+                    .rejoinGraceSeconds(resolveGraceSeconds(userId))
                     .status("ALLOWED")
                     .build();
         }
 
-        // 2. 대기열 내 순위 조회 (0부터 시작)
         Long rank = redisTemplate.opsForZSet().rank(WAITING_KEY, userId);
         Long total = redisTemplate.opsForZSet().zCard(WAITING_KEY);
 
         if (rank == null) {
-            // 대기열에 없는 경우 새로 가입 처리하거나 에러 반환 (여기서는 새로 가입으로 유도 가능)
             return joinQueue(userId);
         }
 
-        // 3. 예상 대기 시간 계산 (내 앞의 인원 * 평균 처리 시간)
+        long waitedSeconds = resolveWaitedSeconds(userId);
         long expectedTime = rank * AVG_PROCESS_TIME_SEC;
+        String priority = waitedSeconds >= STARVATION_WAIT_SEC ? "STARVING" : "NORMAL";
 
         return QueueResponseDto.builder()
                 .userId(userId)
                 .rank(rank)
                 .totalWaiting(total)
                 .expectedTime(expectedTime)
+                .waitedSeconds(waitedSeconds)
+                .priority(priority)
+                .rejoinGraceSeconds(resolveGraceSeconds(userId))
                 .status("WAITING")
                 .build();
     }
 
-    /**
-     * 대기열에서 일정 인원을 퇴장시키고 입장 허용 목록으로 이동 (스케줄러에서 호출)
-     */
     public void allowEntry(int count) {
-        // 1. 대기열에서 가장 오래된 유저 'count'명 추출
-        Set<Object> waitingUsers = redisTemplate.opsForZSet().range(WAITING_KEY, 0, count - 1);
+        cleanupExpiredActiveUsers();
 
-        if (waitingUsers != null && !waitingUsers.isEmpty()) {
-            for (Object user : waitingUsers) {
-                String userId = (String) user;
-                // 2. 입장 허용 목록(Active Set)으로 이동
-                redisTemplate.opsForSet().add(ACTIVE_KEY, userId);
-                // 3. 대기열(Waiting ZSet)에서 제거
-                redisTemplate.opsForZSet().remove(WAITING_KEY, userId);
-                log.info("유저 [{}] 입장 허용 완료 (Active 이동)", userId);
-            }
+        Long activeCount = redisTemplate.opsForSet().size(ACTIVE_KEY);
+        long currentActive = activeCount == null ? 0L : activeCount;
+        long availableSlots = Math.max(0, MAX_ACTIVE_USERS - currentActive);
+        if (availableSlots == 0) {
+            return;
+        }
+
+        int permitCount = (int) Math.min(count, availableSlots);
+        int candidateWindow = Math.max(permitCount * 3, permitCount);
+
+        Set<Object> candidates = redisTemplate.opsForZSet().range(WAITING_KEY, 0, candidateWindow - 1);
+        if (candidates == null || candidates.isEmpty()) {
+            return;
+        }
+
+        long now = System.currentTimeMillis();
+        List<String> selected = new ArrayList<>(candidates.stream()
+                .map(String.class::cast)
+                .filter(Objects::nonNull)
+                .sorted(Comparator.comparingDouble(userId -> effectiveQueueScore(userId, now)))
+                .limit(permitCount)
+                .collect(Collectors.toList()));
+
+        for (String userId : selected) {
+            redisTemplate.opsForSet().add(ACTIVE_KEY, userId);
+            redisTemplate.opsForZSet().remove(WAITING_KEY, userId);
+            redisTemplate.opsForZSet().add(ACTIVE_EXPIRES_KEY, userId, now + (ACTIVE_TTL_SEC * 1000.0));
+            redisTemplate.delete(RESUME_SCORE_PREFIX + userId);
+            log.info("[QUEUE] user={} allowed entry", userId);
         }
     }
 
-    /**
-     * 서비스 이용 완료 후 세션 만료 처리 (명시적으로 나가기)
-     */
     public void leaveQueue(String userId) {
         redisTemplate.opsForSet().remove(ACTIVE_KEY, userId);
         redisTemplate.opsForZSet().remove(WAITING_KEY, userId);
-        log.info("유저 [{}] 시스템 퇴장 완료", userId);
+        redisTemplate.opsForZSet().remove(ACTIVE_EXPIRES_KEY, userId);
+        redisTemplate.delete(RESUME_SCORE_PREFIX + userId);
+        log.info("[QUEUE] user={} left queue", userId);
+    }
+
+    private void cleanupExpiredActiveUsers() {
+        long now = System.currentTimeMillis();
+        Set<Object> expired = redisTemplate.opsForZSet().rangeByScore(ACTIVE_EXPIRES_KEY, 0, now);
+        if (expired == null || expired.isEmpty()) {
+            return;
+        }
+
+        for (Object value : expired) {
+            String userId = String.valueOf(value);
+            redisTemplate.opsForSet().remove(ACTIVE_KEY, userId);
+            redisTemplate.opsForZSet().remove(ACTIVE_EXPIRES_KEY, userId);
+            log.info("[QUEUE] user={} active session expired", userId);
+        }
+    }
+
+    private long resolveJoinScore(String userId) {
+        Object resumeValue = redisTemplate.opsForValue().get(RESUME_SCORE_PREFIX + userId);
+        if (resumeValue instanceof Number) {
+            long restored = ((Number) resumeValue).longValue();
+            log.info("[QUEUE] user={} restored queue score={}", userId, restored);
+            return restored;
+        }
+        if (resumeValue instanceof String) {
+            try {
+                long restored = Long.parseLong((String) resumeValue);
+                log.info("[QUEUE] user={} restored queue score={}", userId, restored);
+                return restored;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return System.currentTimeMillis();
+    }
+
+    private void saveResumeScore(String userId, long score) {
+        redisTemplate.opsForValue().set(RESUME_SCORE_PREFIX + userId, score, REJOIN_GRACE_SEC, TimeUnit.SECONDS);
+    }
+
+    private long resolveGraceSeconds(String userId) {
+        Long ttl = redisTemplate.getExpire(RESUME_SCORE_PREFIX + userId, TimeUnit.SECONDS);
+        return ttl == null || ttl < 0 ? 0L : ttl;
+    }
+
+    private long resolveWaitedSeconds(String userId) {
+        Double score = redisTemplate.opsForZSet().score(WAITING_KEY, userId);
+        if (score == null) {
+            return 0L;
+        }
+        long waitedMillis = Math.max(0L, System.currentTimeMillis() - score.longValue());
+        return waitedMillis / 1000L;
+    }
+
+    private double effectiveQueueScore(String userId, long nowMillis) {
+        Double rawScore = redisTemplate.opsForZSet().score(WAITING_KEY, userId);
+        if (rawScore == null) {
+            return Double.MAX_VALUE;
+        }
+
+        double effective = rawScore;
+        long waitedMillis = Math.max(0L, nowMillis - rawScore.longValue());
+        if (waitedMillis >= STARVATION_WAIT_SEC * 1000L) {
+            effective -= STARVATION_BONUS_MS;
+        }
+        return effective;
+    }
+
+    private void detectAndLogAnomaly(String metric, String userId, long hardLimitPerMinute) {
+        AnomalyDetectionService.DetectionResult result =
+                anomalyDetectionService.evaluate(metric, userId, hardLimitPerMinute);
+        if (result.isSuspicious()) {
+            log.warn("[QUEUE-ANOMALY] metric={}, user={}, count={}, zScore={}, limitExceeded={}, zScoreExceeded={}",
+                    result.getMetric(),
+                    result.getActorId(),
+                    result.getCount(),
+                    result.getZScore(),
+                    result.isLimitExceeded(),
+                    result.isZScoreExceeded());
+        }
     }
 }

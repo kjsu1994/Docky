@@ -6,12 +6,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import javax.servlet.http.HttpServletRequest;
 import java.security.Principal;
 
-/**
- * 대기열 API 컨트롤러
- * (유저가 줄을 서고, 상태를 확인하는 창구)
- */
 @RestController
 @RequestMapping("/api/queue")
 @RequiredArgsConstructor
@@ -19,32 +16,40 @@ public class QueueController {
 
     private final QueueService queueService;
 
-    /**
-     * 대기열 진입 (POST /api/queue/join)
-     * (인증된 유저의 정보를 Principal을 통해 가져옴)
-     */
     @PostMapping("/join")
-    public ResponseEntity<QueueResponseDto> joinQueue(Principal principal) {
-        String userId = principal.getName(); // 유저 식별자 (email 등)
+    public ResponseEntity<QueueResponseDto> joinQueue(Principal principal, HttpServletRequest request) {
+        String userId = resolveUserId(principal, request);
         return ResponseEntity.ok(queueService.joinQueue(userId));
     }
 
-    /**
-     * 현재 내 대기 상태 확인 (GET /api/queue/status)
-     */
     @GetMapping("/status")
-    public ResponseEntity<QueueResponseDto> getQueueStatus(Principal principal) {
-        String userId = principal.getName();
+    public ResponseEntity<QueueResponseDto> getQueueStatus(Principal principal, HttpServletRequest request) {
+        String userId = resolveUserId(principal, request);
         return ResponseEntity.ok(queueService.getQueueStatus(userId));
     }
 
-    /**
-     * 명시적으로 시스템 퇴장 (DELETE /api/queue/leave)
-     */
     @DeleteMapping("/leave")
-    public ResponseEntity<String> leaveQueue(Principal principal) {
-        String userId = principal.getName();
+    public ResponseEntity<String> leaveQueue(Principal principal, HttpServletRequest request) {
+        String userId = resolveUserId(principal, request);
         queueService.leaveQueue(userId);
         return ResponseEntity.ok("정상적으로 퇴장되었습니다.");
+    }
+
+    private String resolveUserId(Principal principal, HttpServletRequest request) {
+        if (principal != null && principal.getName() != null && !principal.getName().isBlank()) {
+            return principal.getName();
+        }
+
+        String headerUser = request.getHeader("X-Queue-User");
+        if (headerUser != null && !headerUser.isBlank()) {
+            return "ANON:" + headerUser;
+        }
+
+        String forwardedFor = request.getHeader("X-Forwarded-For");
+        if (forwardedFor != null && !forwardedFor.isBlank()) {
+            return "ANON:" + forwardedFor.split(",")[0].trim();
+        }
+
+        return "ANON:" + request.getRemoteAddr();
     }
 }
