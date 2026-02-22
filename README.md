@@ -726,3 +726,125 @@ Frontend 권장 처리:
   - Active sanctions list also supports snake_case keys for stable rendering and release.
 - Verification:
   - `client`: `npm run build` success
+
+## 0-25) Moderation Hidden Payload Type Fix (2026-02-23)
+- Admin moderation hide/show API expects boolean `hidden_yn`.
+- Frontend was sending `"Y"` / `"N"` which caused `MESSAGE_NOT_READABLE` (400).
+- Updated moderation actions to send boolean `hidden_yn: true|false` for both boards and comments.
+- Verification:
+  - `client`: `npm run build` success
+
+## 0-26) Admin Notification Mark-Read Fix (2026-02-23)
+- Fixed per-item `Mark as read` behavior in admin notifications.
+- Request payload now uses boolean `read_yn: true` (was invalid string).
+- Per-item read now removes the item from UI list immediately and updates unread counters.
+- Notification id parsing supports both camelCase/snake_case fields.
+- Verification:
+  - `client`: `npm run build` success
+
+## 0-27) Admin Operations Encoding Recovery (2026-02-23)
+- Recovered broken mojibake text in `AdminOperations` page.
+- Updated labels, placeholders, toasts, and section titles to readable ASCII text.
+- No API contract changes; UI text-only recovery.
+- Verification:
+  - `client`: `npm run build` success
+
+## 0-28) Member 360 Keyword Candidate Search (2026-02-23)
+- Added real-time member candidate search in `Admin Operations > Member 360 Detail`.
+- Typing name/email now fetches candidate list (debounced).
+- Selecting a candidate auto-fills member ID and immediately loads member 360 detail.
+- Existing direct member-ID lookup remains available.
+- Verification:
+  - `client`: `npm run build` success
+
+## 0-29) Bulk Moderation Search-Select UX (2026-02-23)
+- Reworked Admin Operations `Bulk Moderation` from manual ID input to search-select workflow.
+- Added moderation candidate list loading (`BOARD` / `COMMENT`) with:
+  - keyword filter (`id/title/content/writer`)
+  - status filter (`All/Visible/Hidden`)
+  - multi-select checkboxes
+  - `Select Filtered` and `Clear Selected` actions
+- Batch execution now uses selected IDs directly.
+- Verification:
+  - `client`: `npm run build` success
+
+## 0-30) Bulk Moderation Action Buttons Split (2026-02-23)
+- Replaced single `Run` flow with two explicit actions:
+  - `Hide Selected`
+  - `Recover Selected`
+- Admin can now execute batch hide/show directly without switching an action selector.
+- Verification:
+  - `client`: `npm run build` success
+
+## 0-31) Home Banner Slider + Admin Banner Management (2026-02-23)
+- Backend banner domain added:
+  - Public endpoint: `GET /banners?placement=HOME_HERO&target=GUEST|USER|ADMIN&limit=1..30`
+  - Admin endpoints:
+    - `GET /admin/banners`
+    - `POST /admin/banners`
+    - `PATCH /admin/banners/{banner-id}`
+    - `PATCH /admin/banners/{banner-id}/active`
+    - `DELETE /admin/banners/{banner-id}`
+- Banner model supports:
+  - `banner_type` (`NOTICE` / `AD`)
+  - `placement` (`HOME_HERO`)
+  - `title`, `description`, `image_url`, `link_url`, `cta_text`
+  - `priority`, `start_at`, `end_at`, `target_audience`, `active_yn`
+- Flyway migration:
+  - `server/src/main/resources/db/migration/V7__admin_banner_management.sql`
+  - table: `ADMIN_BANNER_TB`, sequence: `ADMIN_BANNER_SEQ`
+- Frontend updates:
+  - Home hero area now consumes `/banners` and displays auto-sliding banners with dots/arrows and CTA link.
+  - Admin Operations includes `Banner Management` UI for create/update/activate/deactivate/delete.
+- Verification:
+  - `server`: `./gradlew.bat compileJava` success
+  - `server`: `./gradlew.bat test --tests "community.admin.role.AdminRoleSecuritySmokeTest"` success
+  - `client`: `npm run build` success
+
+## 0-32) Banner Impression/Click Event Logging (2026-02-23)
+- Added public banner event endpoint:
+  - `POST /banners/events`
+  - Body: `banner_id`, `event_type` (`IMPRESSION` / `CLICK`), `placement`
+- Added event storage:
+  - table: `ADMIN_BANNER_EVENT_TB`
+  - sequence: `ADMIN_BANNER_EVENT_SEQ`
+  - migration: `V8__admin_banner_event_log.sql`
+- Home behavior:
+  - sends one impression per banner id per page load
+  - sends click event when CTA is clicked
+- Verification:
+  - `server`: `./gradlew.bat compileJava` success
+  - `server`: `./gradlew.bat test --tests "community.admin.role.AdminRoleSecuritySmokeTest"` success
+  - `client`: `npm run build` success
+
+## 0-33) AdSense-Ready Banner Extension + List Selection Edit (2026-02-23)
+- Banner model extended for ad rendering integration:
+  - `render_mode` (`CONTENT` / `ADSENSE`)
+  - `ad_provider` (e.g. `ADSENSE`)
+  - `adsense_client`, `adsense_slot`
+- Flyway:
+  - `V9__admin_banner_adsense_columns.sql`
+- Home banner rendering:
+  - Supports `ADSENSE` mode banner block with `ins.adsbygoogle` attributes from banner data.
+  - Keeps normal content-style banners for `CONTENT` mode.
+- Admin banner management UX:
+  - Banner list cards are directly selectable for edit (click row to load into form).
+  - Existing edit/delete actions remain available.
+  - Banner list now shows render/ad provider/client/slot summary.
+- Verification:
+  - `server`: `./gradlew.bat compileJava` success
+  - `server`: `./gradlew.bat test --tests "community.admin.role.AdminRoleSecuritySmokeTest"` success
+  - `client`: `npm run build` success
+
+## 0-34) AdSense Consent + ads.txt Readiness (2026-02-23)
+- Home AdSense runtime behavior refined:
+  - Ads script is loaded only when an `ADSENSE` banner exists and a client id is available.
+  - `requestNonPersonalizedAds` is synchronized from saved consent (`personalized` / `non_personalized`).
+  - Prevents premature ad request push before script initialization.
+- Public ads declaration file added:
+  - `client/public/ads.txt`
+  - Includes placeholder publisher id template for production replacement.
+- Verification:
+  - `server`: `./gradlew.bat compileJava` success
+  - `server`: `./gradlew.bat test --tests "community.admin.role.AdminRoleSecuritySmokeTest"` success
+  - `client`: `npm run build` success
