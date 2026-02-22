@@ -1,5 +1,7 @@
 package community.report.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -63,9 +65,13 @@ public class ReportDto {
     @Setter
     @NoArgsConstructor
     public static class AdminUpdateRequest {
+        @JsonProperty("report_status")
+        @JsonAlias("reportStatus")
         @NotBlank
         private String reportStatus;
 
+        @JsonProperty("admin_note")
+        @JsonAlias("adminNote")
         @Size(max = 2000)
         private String adminNote;
     }

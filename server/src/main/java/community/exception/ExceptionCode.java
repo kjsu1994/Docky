@@ -41,6 +41,7 @@ public enum ExceptionCode {
     PASSWORD_NOT_CONFIRMED(401, "Password is not confirmed"),
 
     MEMBER_EXISTS(409, "Member already exists"),
+    ACTIVE_SANCTION_EXISTS(409, "Active sanction already exists"),
     BOARD_EXISTS(409, "Board already exists"),
     COMMENT_EXISTS(409, "Comment already exists"),
     DATA_INTEGRITY_VIOLATION(409, "Data integrity violation"),

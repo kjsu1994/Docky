@@ -6,6 +6,7 @@ import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -40,7 +41,7 @@ public class MemberDetailsService implements UserDetailsService { // 계정정�
         Member findMember = memberByEmail.orElseThrow(() ->
                 new BusinessLogicException(MEMBER_NOT_FOUND));
         if (adminSanctionService.isMemberSanctionActive(findMember.getMemberId())) {
-            throw new BusinessLogicException(ExceptionCode.ACCOUNT_LOCKED);
+            throw new LockedException(ExceptionCode.ACCOUNT_LOCKED.getMessage());
         }
 
         // 일반 로그인에서도 master 메일 계정은 ROLE_MASTER를 항상 보장한다.

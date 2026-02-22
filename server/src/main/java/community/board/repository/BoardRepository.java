@@ -34,6 +34,8 @@ public interface BoardRepository extends JpaRepository<Board, Long>,
     Page<Board> findByHiddenYnOrderByCreatedAtDesc(boolean hiddenYn, Pageable pageable);
 
     Page<Board> findAllByMemberAndHiddenYnFalse(Member member, Pageable pageable);
+    List<Board> findTop10ByMemberOrderByCreatedAtDesc(Member member);
+    List<Board> findAllByMember(Member member);
 
     Page<Board> findByKindOfBoardAndTitleContainingAndHiddenYnFalse(Board.KindOfBoard kindOfBoard, String title, Pageable pageable);
     Page<Board> findByKindOfBoardAndContentsContainingAndHiddenYnFalse(Board.KindOfBoard kindOfBoard, String contents, Pageable pageable);

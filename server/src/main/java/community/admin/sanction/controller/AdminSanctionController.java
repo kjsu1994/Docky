@@ -29,6 +29,13 @@ public class AdminSanctionController {
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
 
+    @GetMapping("/release-requests")
+    public ResponseEntity<?> getPendingReleaseRequests(@RequestParam(defaultValue = "1") @Min(1) int page,
+                                                       @RequestParam(defaultValue = "20") @Min(1) @Max(200) int size) {
+        AdminSanctionDto.ReleaseRequestPageResponse response = adminSanctionService.getPendingReleaseRequests(page, size);
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
     @PostMapping
     public ResponseEntity<?> createSanction(@Valid @RequestBody AdminSanctionDto.CreateRequest request) {
         AdminSanctionDto.Response response = adminSanctionService.createSanction(request);

@@ -60,7 +60,10 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
         Optional<Member> optionalMember = memberRepository.findByEmail(email);
         if(!optionalMember.get().getRoles().get(0).equals("BAN")) {
             if (adminSanctionService.isMemberSanctionActive(optionalMember.get().getMemberId())) {
-                ErrorResponder.sendErrorResponse(response, HttpStatus.LOCKED);
+                ErrorResponder.sendAccountLockedResponse(
+                        response,
+                        adminSanctionService.getActiveSanctionInfoByMemberId(optionalMember.get().getMemberId()).orElse(null)
+                );
                 return;
             }
 

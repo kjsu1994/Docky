@@ -37,6 +37,12 @@ public class AdminModerationController {
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
 
+    @PatchMapping("/boards/batch")
+    public ResponseEntity<?> patchBoardsHidden(@Valid @RequestBody AdminModerationDto.BatchUpdateHiddenRequest request) {
+        AdminModerationDto.BatchUpdateHiddenResponse response = adminModerationService.updateBoardsHidden(request);
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
     @GetMapping("/comments")
     public ResponseEntity<?> getComments(@RequestParam(required = false) Boolean hiddenYn,
                                          @RequestParam(defaultValue = "1") @Min(1) int page,
@@ -50,6 +56,12 @@ public class AdminModerationController {
     public ResponseEntity<?> patchCommentHidden(@PathVariable("comment-id") long commentId,
                                                 @Valid @RequestBody AdminModerationDto.UpdateHiddenRequest request) {
         AdminModerationDto.CommentItemResponse response = adminModerationService.updateCommentHidden(commentId, request);
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
+    @PatchMapping("/comments/batch")
+    public ResponseEntity<?> patchCommentsHidden(@Valid @RequestBody AdminModerationDto.BatchUpdateHiddenRequest request) {
+        AdminModerationDto.BatchUpdateHiddenResponse response = adminModerationService.updateCommentsHidden(request);
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
 }

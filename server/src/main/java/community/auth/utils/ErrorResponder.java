@@ -1,6 +1,7 @@
 package community.auth.utils;
 
 import com.google.gson.Gson;
+import community.admin.sanction.dto.AdminSanctionDto;
 import community.exception.ExceptionCode;
 import community.response.ErrorResponse;
 import org.springframework.http.HttpStatus;
@@ -8,6 +9,8 @@ import org.springframework.http.MediaType;
 
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 public class ErrorResponder {
     public static void sendErrorResponse(HttpServletResponse response, HttpStatus httpStatus) throws IOException {
@@ -32,5 +35,18 @@ public class ErrorResponder {
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setStatus(exceptionCode.getStatus());
         response.getWriter().write(gson.toJson(errorResponse, ErrorResponse.class));
+    }
+
+    public static void sendAccountLockedResponse(HttpServletResponse response, AdminSanctionDto.ActiveInfoResponse sanctionInfo) throws IOException {
+        Gson gson = new Gson();
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("status", ExceptionCode.ACCOUNT_LOCKED.getStatus());
+        payload.put("code", ExceptionCode.ACCOUNT_LOCKED.name());
+        payload.put("message", ExceptionCode.ACCOUNT_LOCKED.getMessage());
+        payload.put("sanction_info", sanctionInfo);
+
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setStatus(ExceptionCode.ACCOUNT_LOCKED.getStatus());
+        response.getWriter().write(gson.toJson(payload));
     }
 }

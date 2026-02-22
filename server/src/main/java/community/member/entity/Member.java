@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonManagedReference;
 import community.board.entity.Board;
 import community.board.entity.UploadFile;
 import community.comment.entity.Comment;
+import community.config.AuditingFields;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -23,7 +24,8 @@ import javax.persistence.Id;
 @NoArgsConstructor
 @Entity
 @Table(name = "member")
-public class Member{
+@ToString(callSuper = true)
+public class Member extends AuditingFields {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private long memberId;

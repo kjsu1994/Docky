@@ -1,5 +1,7 @@
 package community.stats.admin;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -66,6 +68,8 @@ public class AdminAnomalyDto {
     @Setter
     @NoArgsConstructor
     public static class IncidentUpdateRequest {
+        @JsonProperty("incident_status")
+        @JsonAlias("incidentStatus")
         @Size(max = 30)
         private String incidentStatus;
         @Size(max = 100)
@@ -78,10 +82,14 @@ public class AdminAnomalyDto {
     @Setter
     @NoArgsConstructor
     public static class IncidentActionRequest {
+        @JsonProperty("action_type")
+        @JsonAlias("actionType")
         @NotBlank
         private String actionType;
         @Size(max = 1000)
         private String description;
+        @JsonProperty("block_minutes")
+        @JsonAlias("blockMinutes")
         @Min(1)
         @Max(1440)
         private Integer blockMinutes;
@@ -119,8 +127,12 @@ public class AdminAnomalyDto {
         @NotBlank
         @Size(max = 100)
         private String metric;
+        @JsonProperty("hard_limit_per_minute")
+        @JsonAlias("hardLimitPerMinute")
         @Min(1)
         private long hardLimitPerMinute;
+        @JsonProperty("z_score_threshold")
+        @JsonAlias("zScoreThreshold")
         @NotNull
         private Double zScoreThreshold;
         private boolean enabled = true;

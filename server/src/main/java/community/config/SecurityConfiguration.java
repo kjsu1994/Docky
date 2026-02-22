@@ -45,6 +45,7 @@ public class SecurityConfiguration {
     private final RedisTemplate<String, String> redisTemplate;
     private final CustomOauth2UserService customOauth2UserService;
     private final Oauth2MemberSuccessHandler oauth2MemberSuccessHandler;
+    private final MemberAuthenticationFailureHandler memberAuthenticationFailureHandler;
     private final MemberRepository memberRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final VisitorTrackingFilter visitorTrackingFilter;
@@ -71,6 +72,7 @@ public class SecurityConfiguration {
                 .and()
                 .authorizeHttpRequests(auth -> auth
                         .antMatchers(HttpMethod.POST, "/members").permitAll()
+                        .antMatchers(HttpMethod.POST, "/sanctions/release-request").permitAll()
                         .antMatchers("/api/optimizer/**").permitAll()
                         .antMatchers("/api/queue/**").permitAll()
                         .antMatchers(HttpMethod.POST, "/reports").hasRole("USER")
@@ -142,7 +144,7 @@ public class SecurityConfiguration {
 
             jwtAuthenticationFilter.setFilterProcessesUrl("/members/login");
             jwtAuthenticationFilter.setAuthenticationSuccessHandler(new MemberAuthenticationSuccessHandler());
-            jwtAuthenticationFilter.setAuthenticationFailureHandler(new MemberAuthenticationFailureHandler());
+            jwtAuthenticationFilter.setAuthenticationFailureHandler(memberAuthenticationFailureHandler);
 
             JwtVerificationFilter jwtVerificationFilter = new JwtVerificationFilter(jwtTokenizer, authorityUtils, redisTemplate);
 

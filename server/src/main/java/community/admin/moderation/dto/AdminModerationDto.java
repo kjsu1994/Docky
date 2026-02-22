@@ -1,9 +1,12 @@
 package community.admin.moderation.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import javax.validation.constraints.NotEmpty;
 import javax.validation.constraints.NotNull;
 import javax.validation.constraints.Size;
 import java.time.LocalDateTime;
@@ -14,10 +17,34 @@ public class AdminModerationDto {
     @Getter
     @NoArgsConstructor
     public static class UpdateHiddenRequest {
+        @JsonProperty("hidden_yn")
+        @JsonAlias("hiddenYn")
         @NotNull
         private Boolean hiddenYn;
         @Size(max = 500)
         private String reason;
+    }
+
+    @Getter
+    @NoArgsConstructor
+    public static class BatchUpdateHiddenRequest {
+        @NotNull
+        @NotEmpty
+        private List<Long> ids;
+        @JsonProperty("hidden_yn")
+        @JsonAlias("hiddenYn")
+        @NotNull
+        private Boolean hiddenYn;
+        @Size(max = 500)
+        private String reason;
+    }
+
+    @Getter
+    @AllArgsConstructor
+    public static class BatchUpdateHiddenResponse {
+        private int totalRequested;
+        private int processedCount;
+        private List<Long> failedIds;
     }
 
     @Getter

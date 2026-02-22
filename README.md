@@ -14,6 +14,8 @@ Backend base URL: `http://localhost:8080`
 ## 0) Agent Collaboration Rules (2026-02-21)
 - 모든 실행 명령 후 관련 변경사항/운영 메모를 `README.md`에 반영한다.
 - 코드 변경 시 핵심 로직/주의사항 주석은 한글로 작성한다.
+- UI 구현 시 사용자 액션에는 피드백을 기본 제공한다. (처리중 로딩, 성공/실패 메시지, 중복 클릭 방지)
+- API JSON 네이밍은 서버 설정(`jackson.property-naming-strategy: SNAKE_CASE`)을 따른다. 관리자 API payload는 snake_case를 기본으로 사용한다.
 - 현재 docker compose 환경 동작을 기준으로 개발하고, 향후 도메인 연결/배포를 고려해 설정을 확장 가능하게 유지한다.
 - 구현 요청이 아닌 의사결정/의견 질문은 다음 4개 관점으로 검토한다.
   - 10년차 이상 백엔드 개발자
@@ -669,3 +671,58 @@ Frontend 권장 처리:
 - Verification:
   - `server` -> `./gradlew.bat compileJava` 성공
   - `C:/compose/minio-data/client/api-client-ui` -> `npm run build` 성공
+
+## 0-21) Sanction Login UX Update (2026-02-23)
+- Login lock response update:
+  - When a sanctioned account tries to log in, API returns `423 ACCOUNT_LOCKED` with `sanction_info` (reason, starts_at, ends_at).
+  - Username/password login uses `LockedException` path.
+  - OAuth success handler now returns the same lock response shape.
+- Release request API:
+  - `POST /sanctions/release-request` (permitAll)
+  - Body: `email`, `request_reason` (optional)
+  - Behavior: creates admin notification `MEMBER_SANCTION_RELEASE_REQUESTED` when active sanction exists.
+- Frontend login UX:
+  - Shows lock popup when `ACCOUNT_LOCKED` response is received.
+  - Popup includes reason/start/end and release-request action.
+- Verification:
+  - `server`: `./gradlew.bat compileJava` success
+  - `client`: `npm run build` success
+
+## 0-22) Admin Release Request Inbox (2026-02-23)
+- Admin sanction API update:
+  - `GET /admin/sanctions/release-requests?page={1..}&size={1..200}`
+  - Returns unread release requests (`MEMBER_SANCTION_RELEASE_REQUESTED`) for direct admin handling.
+- Payload enrichment:
+  - `POST /sanctions/release-request` now stores `sanctionReason` and `requestReason` in notification `payload_json`.
+- Admin UI behavior:
+  - `/app/admin/anomalies` sanction card shows a dedicated `Pending Release Requests` inbox.
+  - Each request provides `Release Now` (unban) and `Mark Read` actions with immediate refresh.
+- Verification:
+  - `server`: `./gradlew.bat compileJava` success
+  - `client`: `npm run build` success
+
+## 0-23) Sanction UX Hardening (2026-02-23)
+- Duplicate ban prevention:
+  - Backend now blocks sanction creation when target member already has an active sanction.
+  - Error code: `ACTIVE_SANCTION_EXISTS` (409).
+- Active ban list de-duplication:
+  - `GET /admin/sanctions?status=ACTIVE` now returns only currently active sanctions.
+  - Multiple active records for same member are collapsed to the latest one.
+- Admin release UX:
+  - `/app/admin/anomalies` sanction release uses a modal (reason required) instead of prompt.
+  - Active sanctions include both `X` icon and `Release` action, and removed from active list immediately after release.
+  - Release request inbox actions also open the same release modal.
+- Verification:
+  - `server`: `./gradlew.bat compileJava` success
+  - `server`: `./gradlew.bat test --tests "community.admin.role.AdminRoleSecuritySmokeTest"` success
+  - `client`: `npm run build` success
+
+## 0-24) Release Request Parsing Fallbacks (2026-02-23)
+- Frontend release-request rendering hardened for mixed payload formats:
+  - Supports both camelCase and snake_case fields from API.
+  - Falls back to parsing legacy notification `message` text for `sanctionId/member/requestReason`.
+- Admin release actions:
+  - `Release Now` and `Mark Read` now validate ids before request.
+  - Active sanctions list also supports snake_case keys for stable rendering and release.
+- Verification:
+  - `client`: `npm run build` success

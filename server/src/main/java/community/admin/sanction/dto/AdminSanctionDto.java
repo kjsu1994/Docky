@@ -1,11 +1,16 @@
 package community.admin.sanction.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 import javax.validation.constraints.NotBlank;
+import javax.validation.constraints.NotNull;
 import javax.validation.constraints.Positive;
+import javax.validation.constraints.Size;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -14,6 +19,9 @@ public class AdminSanctionDto {
     @Getter
     @NoArgsConstructor
     public static class CreateRequest {
+        @JsonProperty("member_id")
+        @JsonAlias("memberId")
+        @NotNull
         @Positive
         private Long memberId;
         @NotBlank
@@ -25,6 +33,59 @@ public class AdminSanctionDto {
     @NoArgsConstructor
     public static class ReleaseRequest {
         private String reason;
+    }
+
+    @Getter
+    @AllArgsConstructor
+    public static class ActiveInfoResponse {
+        private Long sanctionId;
+        private String reason;
+        private LocalDateTime startsAt;
+        private LocalDateTime endsAt;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class ReleaseRequestCreateRequest {
+        @NotBlank
+        private String email;
+
+        @JsonProperty("request_reason")
+        @JsonAlias("requestReason")
+        @Size(max = 500)
+        private String requestReason;
+    }
+
+    @Getter
+    @AllArgsConstructor
+    public static class ReleaseRequestCreateResponse {
+        private boolean accepted;
+        private String email;
+        private LocalDateTime requestedAt;
+        private String message;
+    }
+
+    @Getter
+    @AllArgsConstructor
+    public static class ReleaseRequestItemResponse {
+        private Long notificationId;
+        private Long sanctionId;
+        private String memberEmail;
+        private String sanctionReason;
+        private String requestReason;
+        private String rawMessage;
+        private LocalDateTime createdAt;
+    }
+
+    @Getter
+    @AllArgsConstructor
+    public static class ReleaseRequestPageResponse {
+        private List<ReleaseRequestItemResponse> items;
+        private int page;
+        private int size;
+        private long totalElements;
+        private int totalPages;
     }
 
     @Getter

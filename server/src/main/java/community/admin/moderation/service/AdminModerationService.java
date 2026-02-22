@@ -13,6 +13,7 @@ import community.member.repository.MemberRepository;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -27,6 +28,7 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 @Transactional
+@Slf4j
 public class AdminModerationService {
 
     private final BoardRepository boardRepository;
@@ -103,6 +105,62 @@ public class AdminModerationService {
         );
     }
 
+    public AdminModerationDto.BatchUpdateHiddenResponse updateBoardsHidden(AdminModerationDto.BatchUpdateHiddenRequest request) {
+        Member actor = findLoginMember();
+        List<Long> ids = request.getIds();
+        int processedCount = 0;
+        List<Long> failedIds = new java.util.ArrayList<>();
+
+        for (Long id : ids) {
+            try {
+                Board board = boardRepository.findById(id).orElse(null);
+                if (board != null) {
+                    board.setHiddenYn(Boolean.TRUE.equals(request.getHiddenYn()));
+                    board.setModeratedBy(actor.getEmail());
+                    board.setModeratedAt(LocalDateTime.now());
+                    board.setModerateReason(request.getReason());
+                    boardRepository.save(board);
+                    logModerationAction("BOARD", id, board.isHiddenYn() ? "HIDE" : "RECOVER", request.getReason(), actor);
+                    processedCount++;
+                } else {
+                    failedIds.add(id);
+                }
+            } catch (Exception e) {
+                log.warn("Board batch moderation failed. boardId={}, hiddenYn={}", id, request.getHiddenYn(), e);
+                failedIds.add(id);
+            }
+        }
+        return new AdminModerationDto.BatchUpdateHiddenResponse(ids.size(), processedCount, failedIds);
+    }
+
+    public AdminModerationDto.BatchUpdateHiddenResponse updateCommentsHidden(AdminModerationDto.BatchUpdateHiddenRequest request) {
+        Member actor = findLoginMember();
+        List<Long> ids = request.getIds();
+        int processedCount = 0;
+        List<Long> failedIds = new java.util.ArrayList<>();
+
+        for (Long id : ids) {
+            try {
+                Comment comment = commentRepository.findById(id).orElse(null);
+                if (comment != null) {
+                    comment.setHiddenYn(Boolean.TRUE.equals(request.getHiddenYn()));
+                    comment.setModeratedBy(actor.getEmail());
+                    comment.setModeratedAt(LocalDateTime.now());
+                    comment.setModerateReason(request.getReason());
+                    commentRepository.save(comment);
+                    logModerationAction("COMMENT", id, comment.isHiddenYn() ? "HIDE" : "RECOVER", request.getReason(), actor);
+                    processedCount++;
+                } else {
+                    failedIds.add(id);
+                }
+            } catch (Exception e) {
+                log.warn("Comment batch moderation failed. commentId={}, hiddenYn={}", id, request.getHiddenYn(), e);
+                failedIds.add(id);
+            }
+        }
+        return new AdminModerationDto.BatchUpdateHiddenResponse(ids.size(), processedCount, failedIds);
+    }
+
     public AdminModerationDto.CommentItemResponse updateCommentHidden(long commentId, AdminModerationDto.UpdateHiddenRequest request) {
         Member actor = findLoginMember();
         Comment comment = commentRepository.findById(commentId)
@@ -153,3 +211,4 @@ public class AdminModerationService {
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));
     }
 }
+

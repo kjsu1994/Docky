@@ -22,6 +22,8 @@ public class QMember extends EntityPathBase<Member> {
 
     public static final QMember member = new QMember("member1");
 
+    public final community.config.QAuditingFields _super = new community.config.QAuditingFields(this);
+
     public final NumberPath<Integer> boardCount = createNumber("boardCount", Integer.class);
 
     public final ListPath<community.board.entity.Board, community.board.entity.QBoard> boards = this.<community.board.entity.Board, community.board.entity.QBoard>createList("boards", community.board.entity.Board.class, community.board.entity.QBoard.class, PathInits.DIRECT2);
@@ -29,6 +31,9 @@ public class QMember extends EntityPathBase<Member> {
     public final NumberPath<Integer> commentCount = createNumber("commentCount", Integer.class);
 
     public final ListPath<community.comment.entity.Comment, community.comment.entity.QComment> comments = this.<community.comment.entity.Comment, community.comment.entity.QComment>createList("comments", community.comment.entity.Comment.class, community.comment.entity.QComment.class, PathInits.DIRECT2);
+
+    //inherited
+    public final DateTimePath<java.time.LocalDateTime> createdAt = _super.createdAt;
 
     public final StringPath email = createString("email");
 
@@ -39,6 +44,9 @@ public class QMember extends EntityPathBase<Member> {
     public final NumberPath<Long> memberId = createNumber("memberId", Long.class);
 
     public final EnumPath<Member.MemberStatus> memberStatus = createEnum("memberStatus", Member.MemberStatus.class);
+
+    //inherited
+    public final DateTimePath<java.time.LocalDateTime> modifiedAt = _super.modifiedAt;
 
     public final StringPath name = createString("name");
 

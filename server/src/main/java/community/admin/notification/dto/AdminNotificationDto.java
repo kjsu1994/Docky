@@ -1,5 +1,7 @@
 package community.admin.notification.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -39,6 +41,8 @@ public class AdminNotificationDto {
     @Setter
     @NoArgsConstructor
     public static class MarkReadRequest {
+        @JsonProperty("read_yn")
+        @JsonAlias("readYn")
         private Boolean readYn = true;
     }
 }
