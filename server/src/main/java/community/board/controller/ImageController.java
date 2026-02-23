@@ -1,11 +1,25 @@
 package community.board.controller;
 
 import community.board.service.S3Service;
+import com.amazonaws.services.s3.AmazonS3Client;
+import com.amazonaws.services.s3.model.S3Object;
+import com.amazonaws.services.s3.model.S3ObjectInputStream;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 @RestController
@@ -14,41 +28,62 @@ import java.util.Map;
 public class ImageController {
 
     private final S3Service s3Service;
+    private final AmazonS3Client amazonS3Client;
 
-    /**
-     * 에디터 본문 이미지 업로드 전용 API
-     * POST /image/upload
-     *
-     * 보안:
-     * - SecurityConfiguration에서 hasRole("USER") 설정 필요
-     * - 이미지 타입만 허용 (contentType 검증)
-     * - 5MB 제한
-     */
+    @Value("${cloud.aws.s3.bucket}")
+    private String s3Bucket;
+
     @PostMapping("/upload")
-    public ResponseEntity<?> uploadEditorImage(
-            @RequestParam("file") MultipartFile file) throws Exception {
-
-        // 1. 이미지 파일 타입 검증
+    public ResponseEntity<?> uploadEditorImage(@RequestParam("file") MultipartFile file) throws Exception {
         String contentType = file.getContentType();
         if (contentType == null || !contentType.startsWith("image/")) {
-            return ResponseEntity.badRequest()
-                    .body(Map.of("message", "이미지 파일만 업로드 가능합니다."));
+            return ResponseEntity.badRequest().body(Map.of("message", "Only image files are allowed."));
         }
 
-        // 2. 파일 크기 검증 (5MB)
         if (file.getSize() > 5 * 1024 * 1024) {
-            return ResponseEntity.badRequest()
-                    .body(Map.of("message", "이미지 크기는 5MB 이하여야 합니다."));
+            return ResponseEntity.badRequest().body(Map.of("message", "Image size must be 5MB or less."));
         }
 
-        // 3. MinIO 업로드
         String imageUrl = s3Service.uploadEditorImage(file);
+        String objectKey = extractObjectKey(imageUrl);
+        String proxyUrl = "/api/image/view?path=" + URLEncoder.encode(objectKey, StandardCharsets.UTF_8);
 
-        // 4. 브라우저 접근 가능 URL로 변환 후 반환
-        String publicUrl = imageUrl
-                .replace("http://host.docker.internal:9000", "http://localhost:9000")
-                .replace("http://minio:9000", "http://localhost:9000");
+        return ResponseEntity.ok(Map.of("url", proxyUrl));
+    }
 
-        return ResponseEntity.ok(Map.of("url", publicUrl));
+    @GetMapping("/view")
+    public ResponseEntity<InputStreamResource> viewEditorImage(@RequestParam("path") String objectKey) {
+        if (objectKey == null || objectKey.isBlank() || objectKey.contains("..")) {
+            return ResponseEntity.badRequest().build();
+        }
+
+        try {
+            S3Object s3Object = amazonS3Client.getObject(s3Bucket, objectKey);
+            S3ObjectInputStream inputStream = s3Object.getObjectContent();
+            String contentType = s3Object.getObjectMetadata().getContentType();
+            if (contentType == null || contentType.isBlank()) {
+                contentType = MediaType.APPLICATION_OCTET_STREAM_VALUE;
+            }
+
+            return ResponseEntity.ok()
+                    .contentType(MediaType.parseMediaType(contentType))
+                    .body(new InputStreamResource(inputStream));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        }
+    }
+
+    private String extractObjectKey(String imageUrl) {
+        try {
+            URI uri = URI.create(imageUrl);
+            String path = uri.getPath();
+            String bucketPrefix = "/" + s3Bucket + "/";
+            if (path.startsWith(bucketPrefix)) {
+                return path.substring(bucketPrefix.length());
+            }
+            return path.startsWith("/") ? path.substring(1) : path;
+        } catch (Exception e) {
+            return imageUrl;
+        }
     }
 }
