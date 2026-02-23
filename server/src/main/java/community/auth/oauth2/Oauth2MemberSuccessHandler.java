@@ -40,100 +40,120 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
                                       CustomAuthorityUtils customAuthorityUtils,
                                       MemberRepository memberRepository,
                                       RefreshTokenRepository refreshTokenRepository,
-                                      AdminSanctionService adminSanctionService){
+                                      AdminSanctionService adminSanctionService) {
         this.jwtTokenizer = jwtTokenizer;
         this.customAuthorityUtils = customAuthorityUtils;
         this.memberRepository = memberRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.adminSanctionService = adminSanctionService;
     }
+
     @Override
     public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response, Authentication authentication)
             throws IOException, ServletException {
-
-        //OAuth2 로그인 사용자 정보
-        var oauth2User = (OAuth2User)authentication.getPrincipal();
+        OAuth2User oauth2User = (OAuth2User) authentication.getPrincipal();
         String email = String.valueOf(oauth2User.getAttributes().get("email"));
-        List<String> authorities = customAuthorityUtils.createRoles(email);
+        customAuthorityUtils.createRoles(email);
 
-        //DB에서 email를 통해 사용자 정보 확인
         Optional<Member> optionalMember = memberRepository.findByEmail(email);
-        if(!optionalMember.get().getRoles().get(0).equals("BAN")) {
-            if (adminSanctionService.isMemberSanctionActive(optionalMember.get().getMemberId())) {
-                ErrorResponder.sendAccountLockedResponse(
-                        response,
-                        adminSanctionService.getActiveSanctionInfoByMemberId(optionalMember.get().getMemberId()).orElse(null)
-                );
-                return;
-            }
-
-
-            Member findMember = optionalMember.orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));
-            //사용자 생성 정보로 토큰 생성
-            String accessToken = delegateAccessToken(findMember);
-            String refreshToken = delegateRefreshToken(findMember);
-            
-            /*리프레시 토큰 레퍼지토리에 저장*/
-            RefreshToken savedRefreshToken = new RefreshToken();
-            savedRefreshToken.setRefreshToken(refreshToken);
-            refreshTokenRepository.save(savedRefreshToken);
-
-            response.setHeader("Authorization", "Bearer " + accessToken);
-            response.setHeader("RefreshToken", refreshToken);
-
-
-
-            URI memberUri = memberCreateURI(accessToken, refreshToken);
-
-            getRedirectStrategy().sendRedirect(request, response, memberUri.toString());
+        if (optionalMember.isEmpty()) {
+            throw new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND);
         }
-        else if(optionalMember.get().getRoles().get(0).equals("BAN")){
+
+        Member member = optionalMember.get();
+        if (!member.getRoles().isEmpty() && "BAN".equals(member.getRoles().get(0))) {
             ErrorResponder.sendErrorResponse(response, HttpStatus.FORBIDDEN);
+            return;
         }
 
+        if (adminSanctionService.isMemberSanctionActive(member.getMemberId())) {
+            ErrorResponder.sendAccountLockedResponse(
+                    response,
+                    adminSanctionService.getActiveSanctionInfoByMemberId(member.getMemberId()).orElse(null)
+            );
+            return;
+        }
+
+        String accessToken = delegateAccessToken(member);
+        String refreshToken = delegateRefreshToken(member);
+
+        RefreshToken savedRefreshToken = new RefreshToken();
+        savedRefreshToken.setRefreshToken(refreshToken);
+        refreshTokenRepository.save(savedRefreshToken);
+
+        response.setHeader("Authorization", "Bearer " + accessToken);
+        response.setHeader("RefreshToken", refreshToken);
+
+        URI memberUri = memberCreateURI(request, accessToken, refreshToken);
+        getRedirectStrategy().sendRedirect(request, response, memberUri.toString());
     }
+
     public String delegateAccessToken(Member member) {
         Map<String, Object> claims = new HashMap<>();
-        //Payload에 username, roles 구성
         claims.put("username", member.getEmail());
         claims.put("roles", member.getRoles());
 
         String subject = member.getEmail();
-        //토큰 유지 시간으로 accessToken Expiration 설정
         Date expiration = jwtTokenizer.getTokenExpiration(jwtTokenizer.getAccessTokenExpirationMinutes());
-        //secret-key 설정
         String base64EncodedSecretKey = jwtTokenizer.encodeBase64SecretKey(jwtTokenizer.getSecretKey());
-        //AccessToken 생성
-        String accessToken = jwtTokenizer.generateAccessToken(claims, subject, expiration, base64EncodedSecretKey);
-
-        return accessToken;
+        return jwtTokenizer.generateAccessToken(claims, subject, expiration, base64EncodedSecretKey);
     }
 
     public String delegateRefreshToken(Member member) {
         String subject = member.getEmail();
         Date expiration = jwtTokenizer.getTokenExpiration(jwtTokenizer.getRefreshTokenExpirationMinutes());
         String base64EncodedSecretKey = jwtTokenizer.encodeBase64SecretKey(jwtTokenizer.getSecretKey());
-        //refreshToken 생성
-        String refreshToken = jwtTokenizer.generateRefreshToken(subject, expiration, base64EncodedSecretKey);
-
-        return refreshToken;
+        return jwtTokenizer.generateRefreshToken(subject, expiration, base64EncodedSecretKey);
     }
 
-    private URI memberCreateURI(String accessToken, String refreshToken) {
+    private URI memberCreateURI(HttpServletRequest request, String accessToken, String refreshToken) {
         MultiValueMap<String, String> queryParams = new LinkedMultiValueMap<>();
-        queryParams.add("access_token", accessToken); //쿼리에 accessToken 전송
-        queryParams.add("refresh_token", refreshToken); //쿼리에 refreshToken 전송
+        queryParams.add("accessToken", accessToken);
+        queryParams.add("refreshToken", refreshToken);
+        // 호환성 유지/for compatibility with older frontend parsing.
+        queryParams.add("access_token", accessToken);
+        queryParams.add("refresh_token", refreshToken);
 
-        return UriComponentsBuilder
+        String forwardedProto = request.getHeader("X-Forwarded-Proto");
+        String forwardedHost = request.getHeader("X-Forwarded-Host");
+        String forwardedPort = request.getHeader("X-Forwarded-Port");
+
+        String scheme = (forwardedProto != null && !forwardedProto.isBlank()) ? forwardedProto : request.getScheme();
+        String hostPort = (forwardedHost != null && !forwardedHost.isBlank()) ? forwardedHost : request.getServerName();
+
+        String host = hostPort;
+        Integer port = null;
+        if (hostPort.contains(":")) {
+            String[] split = hostPort.split(":", 2);
+            host = split[0];
+            try {
+                port = Integer.parseInt(split[1]);
+            } catch (NumberFormatException ignore) {
+                port = null;
+            }
+        } else if (forwardedPort != null && !forwardedPort.isBlank()) {
+            try {
+                int parsedPort = Integer.parseInt(forwardedPort);
+                if (!(("http".equalsIgnoreCase(scheme) && parsedPort == 80)
+                        || ("https".equalsIgnoreCase(scheme) && parsedPort == 443))) {
+                    port = parsedPort;
+                }
+            } catch (NumberFormatException ignore) {
+                port = null;
+            }
+        }
+
+        UriComponentsBuilder builder = UriComponentsBuilder
                 .newInstance()
-                .scheme("http")
-                .host("localhost")
-                .port(5173)  // node js
-                .path("/oauth/success")
-//                .port(8080)  //postman
-//                .path("/receive-token.html")
-                .queryParams(queryParams) //쿼리 파라미터로 access token, refresh token, initial 전송.
-                .build()
-                .toUri();
+                .scheme(scheme)
+                .host(host)
+                .path("/login")
+                .queryParams(queryParams);
+
+        if (port != null) {
+            builder.port(port);
+        }
+
+        return builder.build().toUri();
     }
 }

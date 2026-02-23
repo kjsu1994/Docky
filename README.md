@@ -210,8 +210,23 @@ Backend base URL: `http://localhost:8080`
   - 불필요한 `AdminSanctionService` 직접 의존성 제거
 - 검증:
   - `server`에서 `.\gradlew.bat compileJava` 성공
+  - 프론트 `api-client-ui`에서 `npm run build` 성공
 - 도메인 권한 검사 보강:
   - 게시글/댓글/첨부파일 수정·삭제 로직에서 `ROLE_MASTER`도 관리자 권한으로 인정
+
+## 0-17) OAuth2 Domain Redirect Compatibility Fix (2026-02-23)
+- 증상:
+  - Google OAuth2 로그인 후 브라우저에서 토큰 반영이 실패하거나 콜백 화면이 비정상 종료됨
+  - Postman 기반 백엔드 토큰 발급은 정상
+- 원인:
+  - OAuth 성공 후 리다이렉트 URI가 FE 개발 URL(`http://localhost:5173/oauth/success`)로 고정되어 도메인/프록시 환경에서 불일치
+  - 쿼리 파라미터 이름이 snake_case(`access_token`, `refresh_token`)만 전달되는 경우 FE 파싱 누락 가능
+- 조치:
+  - `Oauth2MemberSuccessHandler`에서 리다이렉트를 요청 헤더(`X-Forwarded-*`) 기반 동적 도메인으로 생성
+  - 리다이렉트 경로를 `/login`으로 통일하고, 토큰 쿼리를 camelCase + snake_case 동시 제공
+  - FE `Login.jsx`에서 OAuth 토큰 파싱 시 camelCase/snake_case 모두 허용
+- 검증:
+  - `server`에서 `.\gradlew.bat compileJava` 성공
 
 ## 1) Goal
 이 문서는 프론트엔드 구현 시 필요한 화면, API, 인증/권한 흐름을 빠르게 연결하기 위한 개발 문서다.
