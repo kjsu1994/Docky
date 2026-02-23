@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 
 @Generated(
     value = "org.mapstruct.ap.MappingProcessor",
-    date = "2026-02-24T00:46:32+0900",
+    date = "2026-02-24T01:27:05+0900",
     comments = "version: 1.5.3.Final, compiler: IncrementalProcessingEnvironment from gradle-language-java-7.6.1.jar, environment: Java 19.0.2 (Amazon.com Inc.)"
 )
 @Component
@@ -25,10 +25,10 @@ public class MemberMapperImpl implements MemberMapper {
 
         Member member = new Member();
 
-        member.setName( requestBody.getName() );
-        member.setEmail( requestBody.getEmail() );
-        member.setPhone( requestBody.getPhone() );
-        member.setPassword( requestBody.getPassword() );
+        member.setName( normalizeProfileUrl( requestBody.getName() ) );
+        member.setEmail( normalizeProfileUrl( requestBody.getEmail() ) );
+        member.setPhone( normalizeProfileUrl( requestBody.getPhone() ) );
+        member.setPassword( normalizeProfileUrl( requestBody.getPassword() ) );
 
         return member;
     }
@@ -43,9 +43,9 @@ public class MemberMapperImpl implements MemberMapper {
 
         member.setMemberId( requestBody.getMemberId() );
         member.setMemberStatus( requestBody.getMemberStatus() );
-        member.setName( requestBody.getName() );
-        member.setPhone( requestBody.getPhone() );
-        member.setPassword( requestBody.getPassword() );
+        member.setName( normalizeProfileUrl( requestBody.getName() ) );
+        member.setPhone( normalizeProfileUrl( requestBody.getPhone() ) );
+        member.setPassword( normalizeProfileUrl( requestBody.getPassword() ) );
 
         return member;
     }
@@ -62,20 +62,20 @@ public class MemberMapperImpl implements MemberMapper {
         String phone = null;
         String point = null;
         String treeCount = null;
-        String profileUrl = null;
         Member.MemberStatus memberStatus = null;
         if ( member != null ) {
             memberId = member.getMemberId();
-            email = member.getEmail();
-            name = member.getName();
-            phone = member.getPhone();
+            email = normalizeProfileUrl( member.getEmail() );
+            name = normalizeProfileUrl( member.getName() );
+            phone = normalizeProfileUrl( member.getPhone() );
             point = String.valueOf( member.getPoint() );
             treeCount = String.valueOf( member.getTreeCount() );
-            profileUrl = member.getProfileUrl();
             memberStatus = member.getMemberStatus();
         }
         LevelDto levelDto1 = null;
         levelDto1 = levelDto;
+
+        String profileUrl = normalizeProfileUrl(member.getProfileUrl());
 
         MemberDto.Response response = new MemberDto.Response( memberId, email, name, phone, point, treeCount, profileUrl, memberStatus, levelDto1 );
 
@@ -104,7 +104,7 @@ public class MemberMapperImpl implements MemberMapper {
 
         LevelDto levelDto = new LevelDto();
 
-        levelDto.setUserName( level.getUserName() );
+        levelDto.setUserName( normalizeProfileUrl( level.getUserName() ) );
         levelDto.setLevel( level.getLevel() );
         levelDto.setLevelExp( level.getLevelExp() );
         levelDto.setTotalExp( level.getTotalExp() );
@@ -156,12 +156,12 @@ public class MemberMapperImpl implements MemberMapper {
         Member.MemberStatus memberStatus = null;
 
         memberId = member.getMemberId();
-        email = member.getEmail();
-        name = member.getName();
-        phone = member.getPhone();
+        email = normalizeProfileUrl( member.getEmail() );
+        name = normalizeProfileUrl( member.getName() );
+        phone = normalizeProfileUrl( member.getPhone() );
         point = String.valueOf( member.getPoint() );
         treeCount = String.valueOf( member.getTreeCount() );
-        profileUrl = member.getProfileUrl();
+        profileUrl = normalizeProfileUrl( member.getProfileUrl() );
         memberStatus = member.getMemberStatus();
 
         LevelDto levelDto = null;
@@ -179,7 +179,7 @@ public class MemberMapperImpl implements MemberMapper {
         String name = null;
         String treeCount = null;
 
-        name = member.getName();
+        name = normalizeProfileUrl( member.getName() );
         treeCount = String.valueOf( member.getTreeCount() );
 
         MemberDto.donationRanks donationRanks = new MemberDto.donationRanks( name, treeCount );

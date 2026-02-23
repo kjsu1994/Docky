@@ -62,7 +62,7 @@ public class ImageController {
             S3ObjectInputStream inputStream = s3Object.getObjectContent();
             String contentType = s3Object.getObjectMetadata().getContentType();
             if (contentType == null || contentType.isBlank()) {
-                contentType = MediaType.APPLICATION_OCTET_STREAM_VALUE;
+                contentType = inferImageContentType(objectKey);
             }
 
             return ResponseEntity.ok()
@@ -71,6 +71,19 @@ public class ImageController {
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
         }
+    }
+
+    private String inferImageContentType(String objectKey) {
+        if (objectKey == null) {
+            return MediaType.APPLICATION_OCTET_STREAM_VALUE;
+        }
+        String lower = objectKey.toLowerCase();
+        if (lower.endsWith(".png")) return MediaType.IMAGE_PNG_VALUE;
+        if (lower.endsWith(".gif")) return MediaType.IMAGE_GIF_VALUE;
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".bmp")) return "image/bmp";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return MediaType.IMAGE_JPEG_VALUE;
+        return MediaType.APPLICATION_OCTET_STREAM_VALUE;
     }
 
     private String extractObjectKey(String imageUrl) {

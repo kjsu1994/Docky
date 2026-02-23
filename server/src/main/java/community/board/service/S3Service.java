@@ -18,6 +18,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
@@ -113,12 +115,21 @@ public class S3Service {
     public Member userProfile(MultipartFile[] multipartFileList) throws Exception {
         Member member = memberService.loginMemberFindByToken();
 
+        if (multipartFileList == null || multipartFileList.length == 0) {
+            return member;
+        }
+
         for (MultipartFile multipartFile : multipartFileList) {
-            String fileName = multipartFile.getOriginalFilename();
+            String contentType = multipartFile.getContentType();
+            if (contentType == null || !contentType.startsWith("image/")) {
+                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+            }
+
+            String fileName = "profile/" + UUID.randomUUID() + resolveExtension(multipartFile.getOriginalFilename());
             long size = multipartFile.getSize();
 
             ObjectMetadata objectMetaData = new ObjectMetadata();
-            objectMetaData.setContentType(multipartFile.getContentType());
+            objectMetaData.setContentType(contentType);
             objectMetaData.setContentLength(size);
 
             amazonS3Client.putObject(
@@ -126,10 +137,18 @@ public class S3Service {
                             .withCannedAcl(CannedAccessControlList.PublicRead)
             );
 
-            String imagePath = amazonS3Client.getUrl(S3Bucket, fileName).toString();
-            member.setProfileUrl(imagePath);
+            // 프로필 이미지는 same-origin proxy URL로 저장해서 운영 도메인/프록시에서도 inline 렌더를 보장한다.
+            // Store proxy URL for stable rendering across reverse proxy + mixed-content environments.
+            member.setProfileUrl("/api/image/view?path=" + URLEncoder.encode(fileName, StandardCharsets.UTF_8));
         }
         return member;
+    }
+
+    private String resolveExtension(String originalName) {
+        if (originalName == null || !originalName.contains(".")) {
+            return ".jpg";
+        }
+        return originalName.substring(originalName.lastIndexOf("."));
     }
 
     public List<UploadFile> deleteBoardFile(Long boardId, Long fileId) {

@@ -16,7 +16,7 @@ Backend base URL: `http://localhost:8080`
 - 코드 변경 시 핵심 로직/주의사항 주석은 한글로 작성한다.
 - UI 구현 시 사용자 액션에는 피드백을 기본 제공한다. (처리중 로딩, 성공/실패 메시지, 중복 클릭 방지)
 - API JSON 네이밍은 서버 설정(`jackson.property-naming-strategy: SNAKE_CASE`)을 따른다. 관리자 API payload는 snake_case를 기본으로 사용한다.
-- 현재 docker compose 환경 동작을 기준으로 개발하고, 향후 도메인 연결/배포를 고려해 설정을 확장 가능하게 유지한다.
+- 현재 docker compose 환경 동작과 실제 운영 도메인(`https://ctfmon.shop/`)을 기준으로 개발/운영하며, 도메인 배포 설정을 확장 가능하게 유지한다.
 - 구현 요청이 아닌 의사결정/의견 질문은 다음 4개 관점으로 검토한다.
   - 10년차 이상 백엔드 개발자
   - 10년차 이상 프론트엔드 개발자
@@ -992,3 +992,32 @@ Frontend 권장 처리:
   - `server` `./gradlew.bat bootJar` 성공
   - `GET http://localhost:8080/members/check-email?email=qa_check@example.com` -> 200
   - `GET http://localhost/api/members/check-email?email=qa_check@example.com` -> 200
+
+## 0-36) Profile Image Proxy Rendering Fix (2026-02-23)
+- 증상:
+  - 서버/도메인 환경에서 프로필 이미지가 정상 이미지가 아니라 파일 아이콘 형태로 보이는 케이스 발생
+- 원인:
+  - 프로필 URL이 MinIO direct URL로 저장되어 프록시/도메인 환경에서 렌더링 일관성이 깨질 수 있음
+  - 일부 기존 오브젝트는 메타데이터 content-type 누락 시 브라우저가 이미지로 해석하지 못할 수 있음
+- 조치:
+  - `S3Service.userProfile` 업로드 키를 `profile/{uuid}.{ext}`로 변경
+  - 프로필 이미지 저장 URL을 direct URL에서 `/api/image/view?path=...` same-origin proxy URL로 전환
+  - 프로필 업로드 시 이미지 MIME 타입만 허용 (`image/*`), 비이미지는 `INVALID_INPUT_VALUE`
+  - `MemberMapper`에서 기존 절대 URL(`http/https`) 프로필 값을 응답 시 proxy URL로 정규화
+  - `ImageController`에서 content-type 누락 시 확장자 기반 이미지 MIME 추론 fallback 추가
+- 검증:
+  - `server`: `./gradlew.bat compileJava` 성공
+
+## 0-37) Frontend Profile Image URL Normalization (2026-02-23)
+- 목적:
+  - 프로필 이미지가 환경별로 direct URL/minio URL 형태가 섞여도 화면에서 안정적으로 렌더되도록 통일
+- 조치:
+  - `api-client-ui/src/utils/profileImage.js` 추가
+  - `normalizeProfileImageUrl(...)` 유틸로 아래 화면의 프로필 이미지 src 정규화:
+    - `src/components/Comments.jsx`
+    - `src/pages/Mypage.jsx`
+    - `src/pages/MypageEdit.jsx`
+    - `src/pages/Ranks.jsx`
+  - `/api/image/view?path=...` 형태는 그대로 사용하고, legacy 절대 URL은 proxy 경로로 변환
+- 검증:
+  - `client/api-client-ui`: `npm run build` 성공
