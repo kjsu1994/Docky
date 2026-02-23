@@ -883,3 +883,73 @@ Frontend 권장 처리:
   - `server`: `./gradlew.bat compileJava` success
   - `server`: `./gradlew.bat test` success
   - `client`: `npm run build` success
+
+## 0-18) Register Phone Auto-Format UX Fix (2026-02-23)
+- 회원가입 화면(`Register.jsx`) 전화번호 입력 UX 개선:
+  - 숫자 입력 시 자동으로 하이픈(`010-1234-5678`) 포맷 적용
+  - 숫자 외 문자는 제거하고 최대 11자리까지만 허용
+- 안정성 보정:
+  - `Register.jsx` 유효성 메시지 문자열 따옴표 깨짐 1건 복구
+- 검증:
+  - 프론트 `api-client-ui`에서 `npm run build` 성공
+
+## 0-19) OAuth Redirect URI Mismatch Hardening (2026-02-23)
+- `redirect_uri_mismatch` 대응을 위해 Google OAuth 등록 설정 보강:
+  - `spring.security.oauth2.client.registration.google.redirect-uri` 추가
+  - 값: `${GOOGLE_REDIRECT_URI:{baseUrl}/login/oauth2/code/{registrationId}}`
+- 프록시/터널 환경에서 도메인 인식 강화를 위해:
+  - `server.forward-headers-strategy: framework` 추가
+- 검증:
+  - `server`에서 `./gradlew.bat compileJava` 성공
+
+## 0-20) Comment Encoding Recovery (2026-02-23)
+- 인코딩 깨짐으로 보이는 주석 문구를 복구 (로직/설정 값 변경 없음)
+- 수정 파일:
+  - `server/src/main/java/community/auth/oauth2/Oauth2MemberSuccessHandler.java`
+  - `server/src/main/resources/application.yml`
+  - `C:/compose/minio-data/client/api-client-ui/src/pages/Register.jsx`
+
+## 0-21) 502 Bad Gateway Recovery (2026-02-23)
+- 증상: Cloudflare 502 (Browser/Cloudflare 정상, Host 오류)
+- 원인:
+  - `spring-backend` 컨테이너 재시작 반복
+  - 런타임 `application.yml` 파싱 실패 (`special characters are not allowed`)
+  - 일부 파일 BOM/인코딩 오염으로 빌드 및 설정 파싱 불안정
+- 조치:
+  - `Oauth2MemberSuccessHandler.java`, `application.yml` BOM 제거(UTF-8 without BOM)
+  - 백엔드 `clean bootJar` 재빌드 후 `C:/compose/backend/app.jar` 재배포
+  - `spring-backend`, `nginx` 재시작
+- 검증:
+  - `docker ps`에서 `spring-backend` 정상 `Up`
+  - `http://localhost:8080/swagger-ui/index.html` -> `200`
+  - `http://localhost/api/oauth2/authorization/google` -> `302`
+  - `https://ctfmon.shop/api/oauth2/authorization/google` -> `302`
+
+## 0-22) Google OAuth Auto-Provision & Link Fix (2026-02-23)
+- 목표:
+  - Google 계정 선택 후 즉시 로그인
+  - 기존 연결 계정이 없으면 자동 회원 생성 + 계정 연결 처리
+- 백엔드 변경:
+  - `CustomOauth2UserService`
+    - 기존 회원으로 OAuth 로그인 시 `google=true` 자동 보정(`ensureGoogleLinked`)
+  - `Oauth2MemberSuccessHandler`
+    - 성공 핸들러에서 회원 조회 실패 시 OAuth 사용자 자동 생성(`createOauthMember`)
+    - 이름 누락 시 이메일 prefix 기반 기본 이름 생성
+- 검증:
+  - `server`에서 `./gradlew.bat compileJava` 성공
+  - `server`에서 `./gradlew.bat clean bootJar` 성공
+  - 운영 컨테이너 재반영 후 `GET /api/oauth2/authorization/google` -> `302`
+  - `redirect_uri=https://ctfmon.shop/login/oauth2/code/google` 확인
+
+## 0-23) Login 500 Recovery (AuthDto Class Loading) (2026-02-23)
+- 증상:
+  - `POST /members/login` 호출 시 500 발생
+  - backend 로그: `ClassNotFoundException: community.auth.dto.AuthDto$Login`
+- 원인:
+  - `JwtAuthenticationFilter`의 DTO 직접 역직렬화 경로에서 클래스 로딩 불안정 발생
+- 조치:
+  - `JwtAuthenticationFilter.attemptAuthentication`를 DTO 타입 역직렬화에서 Map 기반 파싱으로 변경
+  - 파일 BOM/깨진 주석 정리 및 재빌드/재배포
+- 검증:
+  - backend 재기동 이후 브라우저 로그인 요청 `POST /api/members/login` 200 확인
+  - OAuth 진입/콜백 경로 정상 유지

@@ -8,11 +8,14 @@ import community.auth.utils.CustomAuthorityUtils;
 import community.auth.utils.ErrorResponder;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
+import community.member.entity.Level;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.security.web.authentication.SimpleUrlAuthenticationSuccessHandler;
 import org.springframework.stereotype.Component;
@@ -56,12 +59,8 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
         customAuthorityUtils.createRoles(email);
 
         Optional<Member> optionalMember = memberRepository.findByEmail(email);
-        if (optionalMember.isEmpty()) {
-            throw new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND);
-        }
-
-        Member member = optionalMember.get();
-        if (!member.getRoles().isEmpty() && "BAN".equals(member.getRoles().get(0))) {
+        Member member = optionalMember.orElseGet(() -> createOauthMember(oauth2User, email));
+        if (member.getRoles() != null && !member.getRoles().isEmpty() && "BAN".equals(member.getRoles().get(0))) {
             ErrorResponder.sendErrorResponse(response, HttpStatus.FORBIDDEN);
             return;
         }
@@ -110,7 +109,7 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
         MultiValueMap<String, String> queryParams = new LinkedMultiValueMap<>();
         queryParams.add("accessToken", accessToken);
         queryParams.add("refreshToken", refreshToken);
-        // 호환성 유지/for compatibility with older frontend parsing.
+        // 하위 호환 / Backward compatibility with older frontend token parsing.
         queryParams.add("access_token", accessToken);
         queryParams.add("refresh_token", refreshToken);
 
@@ -155,5 +154,29 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
         }
 
         return builder.build().toUri();
+    }
+
+    private Member createOauthMember(OAuth2User oauth2User, String email) {
+        // 자동 가입 + 연결 / Auto-provision member for first Google OAuth login.
+        Object nameAttr = oauth2User.getAttributes().get("name");
+        String defaultName = email != null && email.contains("@") ? email.substring(0, email.indexOf('@')) : "google-user";
+        Member member = new Member();
+        member.setEmail(email);
+        member.setName(nameAttr != null && !String.valueOf(nameAttr).isBlank() ? String.valueOf(nameAttr) : defaultName);
+        member.setGoogle(true);
+        member.setPassword(getPasswordEncoder().encode("oauth2member!"));
+        member.setRoles(customAuthorityUtils.createRoles(email));
+        member.setPoint(10000);
+
+        Level level = new Level();
+        level.setMember(member);
+        level.setUserName(member.getName());
+        member.setLevel(level);
+
+        return memberRepository.save(member);
+    }
+
+    private PasswordEncoder getPasswordEncoder() {
+        return new BCryptPasswordEncoder();
     }
 }

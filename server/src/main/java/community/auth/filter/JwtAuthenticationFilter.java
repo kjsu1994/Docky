@@ -1,7 +1,6 @@
 package community.auth.filter;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import community.auth.dto.AuthDto;
 import community.auth.jwt.JwtTokenizer;
 import community.auth.refreshtoken.RefreshToken;
 import community.auth.refreshtoken.RefreshTokenRepository;
@@ -45,12 +44,13 @@ public class JwtAuthenticationFilter extends UsernamePasswordAuthenticationFilte
     @Override
     public Authentication attemptAuthentication(HttpServletRequest request, HttpServletResponse response) throws AuthenticationException {
         ObjectMapper objectMapper = new ObjectMapper();
-        AuthDto.Login loginDto = objectMapper.readValue(request.getInputStream(), AuthDto.Login.class);
+        Map<String, String> loginBody = objectMapper.readValue(request.getInputStream(), Map.class);
+        String email = loginBody.getOrDefault("email", "");
+        String password = loginBody.getOrDefault("password", "");
 
-
-        /* 테스트 할 때 안되면 확인하기 */
+        // 로그인 본문(email/password) 파싱 후 인증 토큰 생성
         UsernamePasswordAuthenticationToken authenticationToken =
-                new UsernamePasswordAuthenticationToken(loginDto.getEmail(), loginDto.getPassword());
+                new UsernamePasswordAuthenticationToken(email, password);
 
         return authenticationManager.authenticate(authenticationToken);
     }
@@ -65,7 +65,7 @@ public class JwtAuthenticationFilter extends UsernamePasswordAuthenticationFilte
         String accessToken = delegateAccessToken(member);
         String refreshToken = delegateRefreshToken(member);
 
-        /*리프레쉬 토큰 저장*/
+        /* refresh token save */
         RefreshToken savedRefreshToken = new RefreshToken();
         savedRefreshToken.setRefreshToken(refreshToken);
         refreshTokenRepository.save(savedRefreshToken);
@@ -101,7 +101,7 @@ public class JwtAuthenticationFilter extends UsernamePasswordAuthenticationFilte
     }
 
     private String delegateRefreshToken(Member member) {
-        String subject = member.getEmail(); // 토큰 식별자 설정
+        String subject = member.getEmail(); // ?좏겙 ?앸퀎???ㅼ젙
         Date tokenExpiration = jwtTokenizer.getTokenExpiration(jwtTokenizer.getRefreshTokenExpirationMinutes());
         String base64EncodedSecretKey =
                 jwtTokenizer.encodeBase64SecretKey(jwtTokenizer.getSecretKey());

@@ -53,6 +53,7 @@ public class CustomOauth2UserService implements OAuth2UserService<OAuth2UserRequ
             member = saveMember(attributes);
         } else {
             member = repository.get();
+            ensureGoogleLinked(member);
             syncRoles(member);
         }
 
@@ -111,6 +112,14 @@ public class CustomOauth2UserService implements OAuth2UserService<OAuth2UserRequ
 
         if (changed) {
             member.setRoles(currentRoles.stream().distinct().sorted().collect(Collectors.toList()));
+            memberRepository.save(member);
+        }
+    }
+
+    private void ensureGoogleLinked(Member member) {
+        // OAuth 로그인 계정 연동 보정 / Link existing member with Google on first OAuth login.
+        if (!member.isGoogle()) {
+            member.setGoogle(true);
             memberRepository.save(member);
         }
     }
