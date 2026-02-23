@@ -50,8 +50,8 @@ public class VisitorTrackingFilter extends OncePerRequestFilter {
             String visitorId = resolveVisitorId(request);
             redisTemplate.opsForSet().add(todayKey, visitorId);
             redisTemplate.expire(todayKey, Duration.ofDays(2));
-        } catch (Exception e) {
-            // Do not block API traffic when visitor tracking storage is unavailable.
+        } catch (Throwable e) {
+            // Redis dependency/classpath issues must not block user traffic.
             log.warn("Visitor tracking skipped due to Redis error. path={}", request.getRequestURI(), e);
         }
 

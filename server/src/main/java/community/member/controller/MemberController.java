@@ -55,6 +55,15 @@ public class MemberController {
         );
     }
 
+    @GetMapping("/check-email")
+    public ResponseEntity<?> checkEmailDuplicate(@RequestParam("email") String email) {
+        boolean available = memberService.isEmailAvailable(email);
+        return new ResponseEntity<>(
+                new SingleResponseDto<>(new MemberDto.EmailCheckResponse(email, available, !available)),
+                HttpStatus.OK
+        );
+    }
+
     @PostMapping("/uploadProfile")
     public ResponseEntity<?> postProfile(@ModelAttribute MultipartFile[] file) throws Exception {
         Member uploadProfile = s3Service.userProfile(file);

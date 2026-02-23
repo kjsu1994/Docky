@@ -64,7 +64,7 @@ spring:
 
 mail:
   address:
-    master: kjsu1994@gmail.com
+    master: admin@gmail.com
 
 jwt:
   secret-key: jkdlsjvglkawljvajsdlkvgdjasigoweaisdnkjvnsadlkvnaskl=

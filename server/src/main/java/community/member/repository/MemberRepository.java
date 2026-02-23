@@ -12,6 +12,7 @@ import java.util.Optional;
 // DB에서 email로 사용자 정보 모두 조회
 public interface MemberRepository extends JpaRepository<Member, Long> {
     Optional<Member> findByEmail(String email);
+    boolean existsByEmail(String email);
 
     // 이름 또는 이메일로 회원 검색 (페이징 지원)
     Page<Member> findByNameContainingOrEmailContaining(String name, String email, Pageable pageable);

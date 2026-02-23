@@ -964,3 +964,31 @@ Frontend 권장 처리:
   - OAuth 성공 시 실제 리다이렉트 경로를 로그로 남기도록 `log.info(...)` 추가
 - 검증:
   - `server`에서 `./gradlew.bat compileJava` 성공
+
+## 0-26) Signup Password Validation Fix (2026-02-23)
+- 증상:
+  - `/api/members` 회원가입 시 유효해 보이는 비밀번호가 `INVALID_INPUT_VALUE`로 400 반환
+- 원인:
+  - `MemberDto.Post.password` 정규식이 모호한 문자셋 정의를 사용해 입력에 따라 불필요하게 검증 실패 가능
+- 조치:
+  - 비밀번호 패턴을 명확한 정규식으로 교체: `^[a-zA-Z0-9!@#\$%\^&*()_+\-=]{8,30}$`
+  - 가입/수정 DTO의 문자열 메시지 깨짐(닫는 따옴표 누락 포함) 컴파일 가능 상태로 복구
+- 검증:
+  - `server`에서 `./gradlew.bat compileJava` 성공
+  - 로컬 API 검증: `POST http://localhost/api/members` with `qjfRnfdhthfl12!` -> `201 Created`
+
+## 0-27) Signup Email Duplicate Check + Stability Guard (2026-02-23)
+- 회원가입 이메일 중복확인 API 추가:
+  - `GET /members/check-email?email={email}`
+  - 응답: `data.email`, `data.available`, `data.duplicated`
+- 프론트 회원가입 화면 개선:
+  - 이메일 입력 옆 `CHECK` 버튼 추가
+  - 중복확인 성공 후에만 가입 제출 가능
+  - 이메일을 변경하면 확인 상태 자동 초기화
+- 안정성 보강:
+  - `VisitorTrackingFilter`에서 Redis 클래스 로딩 오류(`NoClassDefFoundError`)가 발생해도 요청이 500으로 중단되지 않도록 예외 범위를 `Throwable`로 확장
+- 검증:
+  - `server` `./gradlew.bat compileJava` 성공
+  - `server` `./gradlew.bat bootJar` 성공
+  - `GET http://localhost:8080/members/check-email?email=qa_check@example.com` -> 200
+  - `GET http://localhost/api/members/check-email?email=qa_check@example.com` -> 200

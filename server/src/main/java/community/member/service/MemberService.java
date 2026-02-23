@@ -108,6 +108,10 @@ public class MemberService {
             throw new BusinessLogicException(ExceptionCode.MEMBER_EXISTS);
     }
 
+    public boolean isEmailAvailable(String email) {
+        return !memberRepository.findByEmail(email).isPresent();
+    }
+
     /*회원전체 정보 페이지*/
     public Page<Member> memberPage(Pageable pageable){
       return memberRepository.findAll(pageable);
