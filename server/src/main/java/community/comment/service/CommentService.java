@@ -5,6 +5,7 @@ import community.comment.repository.CommentRepository;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.member.entity.Member;
+import community.member.service.LevelService;
 import community.member.service.MemberService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -22,16 +23,23 @@ import java.util.Optional;
 public class CommentService {
     private final CommentRepository commentRepository;
     private final MemberService memberService;
+    private final LevelService levelService;
 
     public Comment createComment(Comment comment) {
-        Comment createComment = commentRepository.save(comment);
+        Comment createdComment = commentRepository.save(comment);
 
-        Member member = memberService.findMember(createComment.getMember().getMemberId());
+        Member member = memberService.findMember(createdComment.getMember().getMemberId());
         member.setCommentCount(member.getCommentCount() + 1);
 
-        creatorLevelUpdate();
+        boolean selfBoardComment = createdComment.getBoard() != null
+                && createdComment.getBoard().getMember() != null
+                && createdComment.getBoard().getMember().getMemberId() == member.getMemberId();
 
-        return createComment;
+        // 댓글 생성 XP 반영 후 작성자 레벨을 댓글 스냅샷에 동기화/sync creator level after xp grant.
+        levelService.grantCommentCreationExp(member, createdComment.getCommentId(), selfBoardComment);
+        createdComment.setCreatorLevel(member.getLevel().getLevel());
+
+        return createdComment;
     }
 
     public Comment updateComment(Comment comment) {
@@ -59,7 +67,6 @@ public class CommentService {
     public void deleteComment(long commentId) {
         Comment comment = findByCommentIncludingHidden(commentId);
         verifyCommentEditAuthority(comment);
-
         commentRepository.deleteById(commentId);
     }
 
@@ -85,13 +92,11 @@ public class CommentService {
     private void verifyCommentEditAuthority(Comment comment) {
         Member loginMember = memberService.loginMemberFindByToken();
 
-        boolean isOwner = comment.getMember() != null &&
-                comment.getMember().getMemberId() == loginMember.getMemberId();
+        boolean isOwner = comment.getMember() != null && comment.getMember().getMemberId() == loginMember.getMemberId();
         boolean isAdmin = loginMember.getRoles() != null &&
-                loginMember.getRoles().stream()
-                        .anyMatch(role ->
-                                "ROLE_ADMIN".equals(role) || "ADMIN".equals(role) ||
-                                        "ROLE_MASTER".equals(role) || "MASTER".equals(role));
+                loginMember.getRoles().stream().anyMatch(role ->
+                        "ROLE_ADMIN".equals(role) || "ADMIN".equals(role) ||
+                                "ROLE_MASTER".equals(role) || "MASTER".equals(role));
 
         if (!isOwner && !isAdmin) {
             throw new BusinessLogicException(ExceptionCode.COMMENT_CANNOT_CHANGE);

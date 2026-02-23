@@ -848,3 +848,23 @@ Frontend 권장 처리:
   - `server`: `./gradlew.bat compileJava` success
   - `server`: `./gradlew.bat test --tests "community.admin.role.AdminRoleSecuritySmokeTest"` success
   - `client`: `npm run build` success
+
+## 0-35) Level System Upgrade (2026-02-23)
+- XP ledger and anti-abuse:
+  - Added `LEVEL_XP_LEDGER_TB` with Flyway `V10__level_experience_ledger.sql`.
+  - Activity rewards are now persisted as event logs (board/comment/admin-adjust).
+  - Rapid repeated same-type events receive automatic penalty to reduce abuse.
+- Level progression model:
+  - Level is now recomputed from cumulative XP ledger (with legacy board/comment fallback).
+  - Auto legacy sync creates ledger entries when legacy counters are ahead, preventing empty XP history.
+  - Added richer level payload fields: `current_exp`, `next_level_exp`, `remaining_exp`, `progress_percent`, `reward_tier`, `badge_code`.
+- API extension:
+  - `GET /members/level`
+  - `GET /members/level/history?page=&size=`
+  - `PATCH /admin/members/{member-id}/level-exp` (admin manual adjustment)
+- Client mypage:
+  - Added XP history panel using `/members/level/history`.
+- Verification:
+  - `server`: `./gradlew.bat compileJava` success
+  - `server`: `./gradlew.bat test` success
+  - `client`: `npm run build` success

@@ -8,8 +8,10 @@ import community.comment.entity.Comment;
 import community.comment.repository.CommentRepository;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
+import community.member.dto.LevelDto;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
+import community.member.service.LevelService;
 import community.report.entity.ContentReport;
 import community.report.repository.ContentReportRepository;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +34,7 @@ public class AdminMemberService {
     private final CommentRepository commentRepository;
     private final AdminSanctionRepository adminSanctionRepository;
     private final ContentReportRepository contentReportRepository;
+    private final LevelService levelService;
 
     public AdminMemberDto.DetailResponse getMemberDetail(long memberId) {
         Member member = memberRepository.findById(memberId)
@@ -103,5 +106,13 @@ public class AdminMemberService {
                     .collect(Collectors.toList()));
         }
         return results;
+    }
+
+    @Transactional
+    public LevelDto adjustMemberLevelExp(long memberId, int deltaExp, String reason, String sourceIp) {
+        Member member = memberRepository.findById(memberId)
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));
+        levelService.grantManualAdjustment(member, deltaExp, reason, sourceIp);
+        return levelService.toLevelDto(member.getLevel());
     }
 }

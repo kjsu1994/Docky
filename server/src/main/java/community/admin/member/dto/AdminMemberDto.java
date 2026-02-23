@@ -5,6 +5,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import javax.validation.constraints.NotNull;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -89,5 +90,15 @@ public class AdminMemberDto {
         private String reason;
         private String reportStatus;
         private LocalDateTime createdAt;
+    }
+
+    @Getter
+    @Setter
+    @AllArgsConstructor
+    @NoArgsConstructor
+    public static class LevelAdjustRequest {
+        @NotNull
+        private Integer deltaExp;
+        private String reason;
     }
 }
