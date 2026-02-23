@@ -953,3 +953,14 @@ Frontend 권장 처리:
 - 검증:
   - backend 재기동 이후 브라우저 로그인 요청 `POST /api/members/login` 200 확인
   - OAuth 진입/콜백 경로 정상 유지
+
+## 0-25) OAuth2 Redirect Loop Hardening (2026-02-23)
+- 증상:
+  - Google 계정 선택 후 `/login` 화면으로만 복귀하는 간헐적 루프 발생
+- 원인 후보/리스크:
+  - OAuth 성공 리다이렉트 URL을 `X-Forwarded-*` 헤더 기반 절대경로로 조합할 때, 프록시/터널 헤더 조합에 따라 경로 계산이 흔들릴 수 있음
+- 조치:
+  - `Oauth2MemberSuccessHandler.memberCreateURI(...)`를 same-origin 상대경로(`/login?...`)로 고정
+  - OAuth 성공 시 실제 리다이렉트 경로를 로그로 남기도록 `log.info(...)` 추가
+- 검증:
+  - `server`에서 `./gradlew.bat compileJava` 성공

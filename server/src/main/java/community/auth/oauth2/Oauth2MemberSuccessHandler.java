@@ -84,6 +84,7 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
         response.setHeader("RefreshToken", refreshToken);
 
         URI memberUri = memberCreateURI(request, accessToken, refreshToken);
+        log.info("OAuth2 success redirect prepared. email={}, redirectPath={}", email, memberUri);
         getRedirectStrategy().sendRedirect(request, response, memberUri.toString());
     }
 
@@ -109,55 +110,20 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
         MultiValueMap<String, String> queryParams = new LinkedMultiValueMap<>();
         queryParams.add("accessToken", accessToken);
         queryParams.add("refreshToken", refreshToken);
-        // 하위 호환 / Backward compatibility with older frontend token parsing.
+        // 하위호환 + backward compatibility for legacy frontend token parsing.
         queryParams.add("access_token", accessToken);
         queryParams.add("refresh_token", refreshToken);
 
-        String forwardedProto = request.getHeader("X-Forwarded-Proto");
-        String forwardedHost = request.getHeader("X-Forwarded-Host");
-        String forwardedPort = request.getHeader("X-Forwarded-Port");
+        // 프록시 헤더/도메인 차이를 피하기 위해 same-origin 상대경로로 고정.
+        return UriComponentsBuilder.fromPath("/login")
+                .queryParams(queryParams)
+                .build()
+                .toUri();
 
-        String scheme = (forwardedProto != null && !forwardedProto.isBlank()) ? forwardedProto : request.getScheme();
-        String hostPort = (forwardedHost != null && !forwardedHost.isBlank()) ? forwardedHost : request.getServerName();
-
-        String host = hostPort;
-        Integer port = null;
-        if (hostPort.contains(":")) {
-            String[] split = hostPort.split(":", 2);
-            host = split[0];
-            try {
-                port = Integer.parseInt(split[1]);
-            } catch (NumberFormatException ignore) {
-                port = null;
-            }
-        } else if (forwardedPort != null && !forwardedPort.isBlank()) {
-            try {
-                int parsedPort = Integer.parseInt(forwardedPort);
-                if (!(("http".equalsIgnoreCase(scheme) && parsedPort == 80)
-                        || ("https".equalsIgnoreCase(scheme) && parsedPort == 443))) {
-                    port = parsedPort;
-                }
-            } catch (NumberFormatException ignore) {
-                port = null;
-            }
-        }
-
-        UriComponentsBuilder builder = UriComponentsBuilder
-                .newInstance()
-                .scheme(scheme)
-                .host(host)
-                .path("/login")
-                .queryParams(queryParams);
-
-        if (port != null) {
-            builder.port(port);
-        }
-
-        return builder.build().toUri();
     }
 
     private Member createOauthMember(OAuth2User oauth2User, String email) {
-        // 자동 가입 + 연결 / Auto-provision member for first Google OAuth login.
+        // ?먮룞 媛??+ ?곌껐 / Auto-provision member for first Google OAuth login.
         Object nameAttr = oauth2User.getAttributes().get("name");
         String defaultName = email != null && email.contains("@") ? email.substring(0, email.indexOf('@')) : "google-user";
         Member member = new Member();
