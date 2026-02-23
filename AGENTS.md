@@ -7,6 +7,7 @@
 ## 2) 환경 기준
 - OS/Shell: Windows + PowerShell
 - Java/Gradle 프로젝트 루트: `server`
+- Frontend 소스 루트: `C:/Users/honeybadger/Desktop/ctfmon_project/client`
 - 기본 컴파일 명령:
   - `cd server`
   - `.\gradlew.bat compileJava`
@@ -16,6 +17,9 @@
 - 빌드 산출물 명령:
   - `cd server`
   - `.\gradlew.bat bootJar`
+- 프론트 기본 빌드 명령:
+  - `cd C:/Users/honeybadger/Desktop/ctfmon_project/client`
+  - `npm run build`
 
 ## 3) 완료 기준 (DoD)
 - 요청된 동작이 구현되어야 한다.

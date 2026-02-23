@@ -1,6 +1,6 @@
 ﻿# Community Server - Frontend Implementation Guide
 
-Last updated: 2026-02-17
+Last updated: 2026-02-23
 Backend base URL: `http://localhost:8080`
 
 ## 0) API Collaboration Quick Start (2026-02-21)
@@ -1021,3 +1021,93 @@ Frontend 권장 처리:
   - `/api/image/view?path=...` 형태는 그대로 사용하고, legacy 절대 URL은 proxy 경로로 변환
 - 검증:
   - `client/api-client-ui`: `npm run build` 성공
+
+## 0-38) Blue-Green Semi-Auto Deploy Bootstrap (2026-02-24)
+- 적용 경로(운영 호스트):
+  - `C:/compose/docker-compose.yml`
+  - `C:/compose/nginx/nginx.conf`
+  - `C:/compose/nginx/backend-upstream.inc`
+  - `C:/compose/deploy/deploy.ps1`
+  - `C:/compose/deploy/active-color.txt`
+- 반영 내용:
+  - backend 단일 서비스에서 `spring-backend-blue` / `spring-backend-green` 2슬롯 구조로 전환
+  - nginx upstream include(`backend-upstream.inc`)로 active 슬롯 라우팅 분리
+  - `deploy.ps1`로 inactive 슬롯 배포 -> readiness 확인 -> nginx switch/reload 자동화
+  - readiness 기본 경로를 `/swagger-ui/index.html`로 설정 (`/actuator/health` 미노출 환경 대응)
+- 초기 검증:
+  - `docker compose -f C:/compose/docker-compose.yml config` 성공
+  - `docker compose up -d backend-blue backend-green nginx` 기동 성공
+  - `http://localhost/api/swagger-ui/index.html` -> `200`
+  - `powershell -ExecutionPolicy Bypass -File C:/compose/deploy/deploy.ps1 -JarPath C:/compose/backend/blue/app.jar` 전환 성공
+  - `powershell -ExecutionPolicy Bypass -File C:/compose/deploy/deploy.ps1 -JarPath C:/compose/backend/green/app.jar` 역전환 성공
+
+## 0-39) Frontend Static Serving Migration (2026-02-24)
+- 적용 목적:
+  - 운영 환경에서 Vite dev 서버를 제거하고 Nginx 정적 서빙으로 전환해 메모리/안정성 개선
+- 반영 파일(운영 호스트):
+  - `C:/compose/docker-compose.yml`
+  - `C:/compose/nginx/nginx.conf`
+  - 백업:
+    - `C:/compose/docker-compose.yml.bak-static-20260224-035544`
+    - `C:/compose/nginx/nginx.conf.bak-static-20260224-035544`
+- 반영 내용:
+  - `nodeapp(vite-client)` 서비스 제거
+  - Nginx에 `./minio-data/client/api-client-ui/dist:/usr/share/nginx/html:ro` 마운트 추가
+  - `/` 경로를 `try_files $uri /index.html;` 기반 SPA 정적 서빙으로 변경
+  - `/assets/` 캐시 헤더 추가
+  - `docker compose ... up -d nginx --remove-orphans` 실행으로 기존 `vite-client`, `spring-backend` orphan 정리
+- 검증:
+  - `npm run build` 성공 (`C:/compose/minio-data/client/api-client-ui`)
+  - `docker exec nginx nginx -t` 성공
+  - `GET http://localhost/` -> `200`
+  - `GET http://localhost/api/swagger-ui/index.html` -> `200`
+  - 메모리 측정(전환 후):
+    - `nginx` ~ `3.77MiB`
+    - `spring-backend-blue` ~ `464MiB`
+    - `spring-backend-green` ~ `574.8MiB`
+    - `oracle` ~ `1.033GiB`
+
+## 0-40) Frontend Build OutDir Relocation (2026-02-24)
+- 요청 반영:
+  - 프론트 빌드 산출물 경로를 `C:/compose/minio-data/client` 기준으로 고정
+- 변경 내용:
+  - `C:/compose/minio-data/client/api-client-ui/vite.config.js`
+    - `build.outDir: \"C:/compose/minio-data/client/dist\"`
+    - `build.emptyOutDir: true`
+  - `C:/compose/docker-compose.yml`
+    - nginx 정적 마운트 경로를 `./minio-data/client/dist:/usr/share/nginx/html:ro`로 동기화
+- 검증:
+  - `npm run build` 성공 (출력: `C:/compose/minio-data/client/dist`)
+  - `GET http://localhost/` -> `200`
+
+## 0-41) Current Ops Environment Summary (2026-02-24)
+- 배포/런타임 구조 요약:
+  - 백엔드: blue/green (`spring-backend-blue`, `spring-backend-green`)
+  - 프론트: Nginx 정적 서빙 (`C:/compose/minio-data/client/dist`)
+  - 오케스트레이션: `C:/compose/docker-compose.yml`
+- 현재 핵심 파일:
+  - `C:/compose/deploy/deploy.ps1`
+  - `C:/compose/deploy/active-color.txt`
+  - `C:/compose/nginx/nginx.conf`
+  - `C:/compose/nginx/backend-upstream.inc`
+  - `C:/compose/minio-data/client/api-client-ui/vite.config.js`
+- 운영 명령(백엔드):
+  - 빌드: `server`에서 `./gradlew.bat clean bootJar`
+  - 배포 전환: `powershell -ExecutionPolicy Bypass -File C:/compose/deploy/deploy.ps1`
+  - 특정 JAR 지정: `powershell -ExecutionPolicy Bypass -File C:/compose/deploy/deploy.ps1 -JarPath "C:/Users/honeybadger/Desktop/CommunityServer/server/build/libs/app.jar"`
+- 운영 명령(프론트):
+  - 빌드: `C:/compose/minio-data/client/api-client-ui`에서 `npm run build`
+  - 출력 경로: `C:/compose/minio-data/client/dist`
+  - nginx 재적용(필요 시): `docker compose -f C:/compose/docker-compose.yml up -d nginx`
+- 점검 포인트:
+  - 프론트: `GET http://localhost/` -> `200`
+  - API: `GET http://localhost/api/swagger-ui/index.html` -> `200`
+
+## 0-42) Frontend Source Path & Build Command Note (2026-02-23)
+- 현재 프론트 소스 경로(로컬 작업 기준):
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client`
+- 클라이언트 빌드는 `npm run build`를 기준으로 유지한다.
+- docker compose 런타임 정적 서빙 경로는 기존대로 `C:/compose/minio-data/client/dist`를 사용한다.
+- 운영 반영 시 체크:
+  - 소스 변경 후 `C:/Users/honeybadger/Desktop/ctfmon_project/client`에서 `npm run build`
+  - 필요 시 `docker compose -f C:/compose/docker-compose.yml up -d nginx`로 정적 파일 재반영
