@@ -1111,3 +1111,125 @@ Frontend 권장 처리:
 - 운영 반영 시 체크:
   - 소스 변경 후 `C:/Users/honeybadger/Desktop/ctfmon_project/client`에서 `npm run build`
   - 필요 시 `docker compose -f C:/compose/docker-compose.yml up -d nginx`로 정적 파일 재반영
+
+## 0-43) Image Upload 500 Fix (2026-02-24)
+- 이슈:
+  - 게시글 본문 이미지(`/image/upload`)와 채팅 이미지(`/chat/room/{roomId}/file`) 업로드가 공통으로 500 발생
+  - 공통 원인: `AWSConfig`에서 MinIO endpoint가 `http://host.docker.internal:9000`으로 하드코딩되어 실행 환경과 불일치 시 S3 PutObject 예외 발생
+- 변경 파일:
+  - `server/src/main/java/community/config/AWSConfig.java`
+  - `server/src/main/resources/application.yml`
+- 변경 내용:
+  - MinIO endpoint 하드코딩 제거
+  - `cloud.aws.s3.endpoint` 설정값 주입으로 환경 분리
+  - 기본값: `${S3_ENDPOINT:http://${MINIO_HOST:minio}:9000}`
+- 운영 메모:
+  - 로컬에서 서버를 직접 실행할 때는 필요 시 `S3_ENDPOINT=http://localhost:9000`로 오버라이드
+  - docker compose 환경은 기본값(`minio`) 그대로 사용 가능
+- 검증:
+  - `cd server && .\gradlew.bat compileJava` 성공
+
+## 0-44) Blue-Green Deploy Script Runtime Fix (2026-02-24)
+- 이슈:
+  - `C:/compose/deploy/deploy.ps1` 실행 시 jar 기본 경로 변수 할당 줄이 깨진 주석과 합쳐져 무중단 배포가 실패할 수 있는 상태
+- 변경 파일:
+  - `C:/compose/deploy/deploy.ps1`
+  - `README.md`
+- 변경 내용:
+  - `Resolve-JarPath`의 기본 경로 할당(`$defaultLibPath`)을 정상 라인으로 복구
+  - 스크립트 주석을 한글+영문 혼합으로 정리해 인코딩 깨짐 재발 가능성 축소
+  - `ComposePath`, `UpstreamFilePath` 사전 존재 검증 추가
+  - `active-color.txt` 저장을 UTF-8 BOM 없는 방식으로 통일
+- 운영 명령:
+  - `powershell -ExecutionPolicy Bypass -File C:/compose/deploy/deploy.ps1`
+  - 필요 시 jar 지정: `powershell -ExecutionPolicy Bypass -File C:/compose/deploy/deploy.ps1 -JarPath "C:/compose/backend/app.jar"`
+- 검증:
+  - `deploy.ps1` PowerShell 파싱 검증(`ScriptBlock::Create`) 통과
+
+## 0-45) Blue-Green Switching Failure Root Cause & Recovery (2026-02-24)
+- 장애 원인:
+  - `C:/compose/backend/app.jar`의 `BOOT-INF/classes/application.yml`에 UTF-8 BOM이 포함되어 Spring Boot 기동 시 `ReaderException: special characters are not allowed` 발생
+  - 결과적으로 inactive 슬롯 readiness가 계속 실패하여 upstream 전환이 중단됨
+- 변경 파일:
+  - `C:/compose/deploy/deploy.ps1`
+  - `server/src/main/resources/application.yml`
+  - `README.md`
+- 수정 내용:
+  - `deploy.ps1` 배포 순서를 `inactive stop -> jar copy -> force recreate`로 변경
+  - `server/src/main/resources/application.yml`을 UTF-8 BOM 없는 형식으로 정규화
+  - `server`의 `bootJar` 재빌드로 `C:/compose/backend/app.jar` 갱신
+- 검증:
+  - `cd server && .\\gradlew.bat bootJar` 성공
+  - `powershell -ExecutionPolicy Bypass -File C:/compose/deploy/deploy.ps1` 성공
+  - 상태 확인:
+    - `active-color.txt = green`
+    - `backend-upstream.inc = spring-backend-green`
+  - `http://localhost:18081/swagger-ui/index.html` -> `200`
+  - `http://localhost:18082/swagger-ui/index.html` -> `200`
+  - `http://localhost/api/swagger-ui/index.html` -> `200`
+
+## 0-46) White Screen Mitigation (2026-02-24)
+- 증상:
+  - 운영 화면 진입 시 간헐적으로 흰 화면(White Screen) 발생
+- 점검 결과:
+  - 정적파일 자체(`index.html`, `assets/*.js`, `assets/*.css`)는 `200` 정상 응답
+  - `C:/compose/minio-data/client/dist` 기준 빌드 산출물 재생성 후 nginx 정적 서빙 정상 확인
+- 조치:
+  - 프론트 운영 빌드 재실행:
+    - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build`
+  - `C:/compose/nginx/nginx.conf`에 SPA shell 캐시 차단 규칙 추가
+    - `location = /index.html`에 `Cache-Control: no-store`
+    - `location /`에도 no-cache 헤더 적용
+  - nginx 문법검사/리로드 수행
+- 검증:
+  - `GET http://localhost/` 응답 헤더:
+    - `Cache-Control: no-store, no-cache, must-revalidate`
+    - `Pragma: no-cache`
+    - `Expires: 0`
+  - `GET /assets/index-okdnR0Sd.js` 등 핵심 정적파일 `200`
+
+## 0-47) Module MIME Error Mitigation (2026-02-24)
+- 증상:
+  - 브라우저 콘솔: `Failed to load module script ... MIME type of "text/plain"`
+- 대응:
+  - 프론트 빌드 설정에서 dist 정리 옵션 변경
+    - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/vite.config.js`
+    - `build.emptyOutDir: false`
+  - 목적:
+    - 캐시된 구버전 `index.html`이 예전 해시 asset을 요청하더라도 기존 파일을 유지해 404/MIME 오류 가능성을 낮춤
+  - 재빌드 수행:
+    - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build`
+- 확인:
+  - 로컬 기준 `GET /assets/*.js` 응답 `Content-Type: application/javascript`
+
+## 0-48) Nginx MIME Rule Hardening & Config Recovery (2026-02-24)
+- 이슈:
+  - 모듈 스크립트(`utils-zHDQ676f.js`)에서 MIME 오류가 지속 발생
+  - 중간 수정 과정에서 `nginx.conf` 주석 깨짐으로 `location` 구문 오염 가능성 확인
+- 조치:
+  - `C:/compose/nginx/nginx.conf` 전체를 clean 재작성
+  - `.js/.mjs` 요청에 대한 MIME 강제 규칙 추가:
+    - `location ~* \\.m?js$` -> `application/javascript`
+  - `/assets` 블록에 `types` 명시 및 `X-Content-Type-Options: nosniff` 추가
+  - nginx `-t` 통과 후 reload 수행
+- 검증:
+  - `GET http://localhost/assets/index-okdnR0Sd.js` -> `200`, `Content-Type: application/javascript`
+  - `GET http://localhost/assets/utils-zHDQ676f.js` -> `200`, `Content-Type: application/javascript`
+
+## 0-49) Image Upload 500 (Multipart Header) Fix (2026-02-24)
+- 이슈:
+  - 게시글/메신저 이미지 업로드 시 `500`
+  - 백엔드 로그: `MultipartException: Current request is not a multipart request`
+- 원인:
+  - `client/api-client-ui/src/utils/api.js`의 공통 axios 헤더(`Content-Type: application/json`)가 FormData 요청에도 적용됨
+  - 결과적으로 `/image/upload`가 multipart로 파싱되지 않아 500 발생
+- 변경 파일:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/utils/api.js`
+  - `README.md`
+- 조치:
+  - 요청 인터셉터에서 `FormData` 요청 감지 시 `Content-Type` 제거
+  - 일반 요청에만 `application/json` 기본값 적용
+  - `uploadFiles`를 공통 `api` 인스턴스 기반으로 통일
+- 검증:
+  - `client/api-client-ui`에서 `npm run build` 성공
+  - `server`에서 `./gradlew.bat compileJava` 성공

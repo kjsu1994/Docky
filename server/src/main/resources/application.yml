@@ -76,6 +76,7 @@ cloud: # MinIO/S3 연동 계정 설정
     region:
       static: us-east-1
     s3:
+      endpoint: ${S3_ENDPOINT:http://${MINIO_HOST:minio}:9000}
       bucket: upload-files
       credentials:
         access-key: admin
