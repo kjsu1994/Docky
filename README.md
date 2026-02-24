@@ -3,6 +3,44 @@
 Last updated: 2026-02-24
 Backend base URL: `http://localhost:8080`
 
+## 0-57) DB Timestamp Timezone Fix (2026-02-25)
+- 이슈:
+  - DB 반영 시간이 서버/컨테이너 기본 타임존 영향으로 실제 기대 시간과 어긋나 보이는 문제가 발생.
+- 백엔드 변경:
+  - `server/src/main/resources/application.yml`
+    - `spring.jackson.time-zone: Asia/Seoul` 추가
+    - `spring.jpa.properties.hibernate.jdbc.time_zone: Asia/Seoul` 추가
+  - `server/src/main/java/community/CommunityApplication.java`
+    - 애플리케이션 시작 시 JVM 기본 타임존을 `Asia/Seoul`로 고정하도록 설정
+- 안정화 보정:
+  - `application.yml` 내 깨진 인코딩/주석 문자열을 UTF-8 안전 형태로 정리하여 테스트 중 `snakeyaml ReaderException` 재발 방지.
+- 검증:
+  - `server`에서 `.\gradlew.bat compileJava` 성공
+  - `server`에서 `.\gradlew.bat test --tests "community.admin.role.AdminRoleSecuritySmokeTest"` 성공
+  - `server`에서 `.\gradlew.bat test` 성공
+
+## 0-58) Chat Timestamp Forward Fix (2026-02-25)
+- 이슈:
+  - 채팅 시간이 몇 시간 과거로 표시되는 현상이 발생.
+  - 원인: 백엔드 채팅 `createdAt`이 타임존 없는 문자열(`yyyy-MM-dd HH:mm:ss`)로 내려오고, 프론트에서 `new Date(...)`로 파싱하면서 브라우저별 해석 차이가 생김.
+- 백엔드 변경:
+  - `server/src/main/java/community/chat/service/ChatService.java`
+    - 채팅 `createdAt` 응답을 KST 오프셋 포함 ISO-8601(`2026-02-25T01:09:00+09:00`)으로 통일.
+    - 적용 대상: 메시지 조회, 메시지 전송 브로드캐스트, 퇴장 시스템 메시지.
+- 프론트 변경:
+  - `client/api-client-ui/src/utils/helpers.js`
+    - `normalizeChatTimestamp()` 추가:
+      - legacy 포맷(`yyyy-MM-dd HH:mm:ss`, timezone-less ISO)을 KST(`+09:00`) 기준으로 보정.
+  - `client/api-client-ui/src/pages/Chat.jsx`
+  - `client/api-client-ui/src/components/FloatingChat.jsx`
+    - 채팅 메시지 normalize 시 `normalizeChatTimestamp()` 적용.
+- 안정화 보정:
+  - `Chat.jsx`에 남아 있던 깨진 JSX 문자열/태그를 최소 범위로 복구해 빌드 가능 상태로 정리.
+- 검증:
+  - `server`에서 `.\gradlew.bat compileJava` 성공
+  - `server`에서 `.\gradlew.bat test` 성공
+  - `client/api-client-ui`에서 `npm run build` 성공
+
 ## 0-11) Member Withdrawal Soft-Delete Update (2026-02-24)
 - 배경:
   - 회원탈퇴 시 물리 `DELETE`로 인해 Oracle FK 제약(예: `ORA-02292`)이 발생할 수 있어 탈퇴 처리 방식을 상태 전환으로 변경.
