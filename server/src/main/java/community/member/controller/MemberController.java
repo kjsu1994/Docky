@@ -2,6 +2,8 @@ package community.member.controller;
 
 import community.board.service.S3Service;
 import community.globaldto.MultiResponseDto;
+import community.exception.BusinessLogicException;
+import community.exception.ExceptionCode;
 import community.globaldto.SingleResponseDto;
 import community.member.dto.LevelDto;
 import community.member.dto.MemberDto;
@@ -119,6 +121,16 @@ public class MemberController {
     public ResponseEntity<?> deleteMember() {
         memberService.deleteMember();
         return new ResponseEntity<>("회원탈퇴 완료.", HttpStatus.NO_CONTENT);
+    }
+    @PostMapping("/withdraw/reauth")
+    public ResponseEntity<?> grantWithdrawReauth() {
+        Member member = memberService.loginMemberFindByToken();
+        if (member.getAuthProvider() != Member.AuthProvider.GOOGLE) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        memberService.grantWithdrawReauth(member.getMemberId());
+        return new ResponseEntity<>(new SingleResponseDto<>("OAuth re-authentication granted."), HttpStatus.OK);
+
     }
 
     @GetMapping("/donationRanks")

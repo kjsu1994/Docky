@@ -12,8 +12,8 @@ import org.springframework.stereotype.Component;
 
 @Generated(
     value = "org.mapstruct.ap.MappingProcessor",
-    date = "2026-02-24T15:49:43+0900",
-    comments = "version: 1.5.3.Final, compiler: IncrementalProcessingEnvironment from gradle-language-java-7.6.1.jar, environment: Java 17.0.13 (Eclipse Adoptium)"
+    date = "2026-02-25T00:44:23+0900",
+    comments = "version: 1.5.3.Final, compiler: IncrementalProcessingEnvironment from gradle-language-java-7.6.1.jar, environment: Java 19.0.2 (Amazon.com Inc.)"
 )
 @Component
 public class CommentMapperImpl implements CommentMapper {
@@ -110,6 +110,7 @@ public class CommentMapperImpl implements CommentMapper {
         String treeCount = null;
         String profileUrl = null;
         Member.MemberStatus memberStatus = null;
+        Member.AuthProvider authProvider = null;
 
         memberId = member.getMemberId();
         email = member.getEmail();
@@ -119,10 +120,11 @@ public class CommentMapperImpl implements CommentMapper {
         treeCount = String.valueOf( member.getTreeCount() );
         profileUrl = member.getProfileUrl();
         memberStatus = member.getMemberStatus();
+        authProvider = member.getAuthProvider();
 
         LevelDto levelDto = null;
 
-        MemberDto.Response response = new MemberDto.Response( memberId, email, name, phone, point, treeCount, profileUrl, memberStatus, levelDto );
+        MemberDto.Response response = new MemberDto.Response( memberId, email, name, phone, point, treeCount, profileUrl, memberStatus, authProvider, levelDto );
 
         return response;
     }

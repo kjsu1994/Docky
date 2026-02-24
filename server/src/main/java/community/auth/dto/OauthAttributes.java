@@ -45,7 +45,7 @@ public class OauthAttributes {
         Member member = new Member();
         member.setEmail(email);
         member.setName(name);
-        member.setPassword(getPasswordEncoder().encode("oauth2member"));
+        member.setPassword(getPasswordEncoder().encode("ctfmon12!"));
         return member;
         /*
         return Member.builder()

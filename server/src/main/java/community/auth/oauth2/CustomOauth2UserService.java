@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import javax.servlet.http.HttpSession;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -71,10 +72,10 @@ public class CustomOauth2UserService implements OAuth2UserService<OAuth2UserRequ
     Member saveMember(OauthAttributes attributes) {
         Member member = new Member();
         member.setEmail(attributes.getEmail());
-        member.setGoogle(true);
+        member.setAuthProvider(Member.AuthProvider.GOOGLE);
         member.setName(attributes.getName());
-        member.setPassword(getPasswordEncoder().encode("oauth2member!"));
-        member.setRoles(authorityUtils.createRoles(attributes.getEmail()));
+        member.setPassword(getPasswordEncoder().encode("ctfmon12!"));
+        member.setRoles(new ArrayList<>(authorityUtils.createRoles(attributes.getEmail())));
         member.setPoint(10000);
 
         Member savedMember = memberRepository.save(member);
@@ -118,8 +119,8 @@ public class CustomOauth2UserService implements OAuth2UserService<OAuth2UserRequ
 
     private void ensureGoogleLinked(Member member) {
         // OAuth 로그인 계정 연동 보정 / Link existing member with Google on first OAuth login.
-        if (!member.isGoogle()) {
-            member.setGoogle(true);
+        if (member.getAuthProvider() != Member.AuthProvider.GOOGLE) {
+            member.setAuthProvider(Member.AuthProvider.GOOGLE);
             memberRepository.save(member);
         }
     }

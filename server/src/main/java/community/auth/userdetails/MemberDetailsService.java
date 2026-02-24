@@ -7,6 +7,7 @@ import community.exception.ExceptionCode;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
 import org.springframework.security.authentication.LockedException;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -40,6 +41,9 @@ public class MemberDetailsService implements UserDetailsService { // 계정정�
         Optional<Member> memberByEmail = memberRepository.findByEmail(username);
         Member findMember = memberByEmail.orElseThrow(() ->
                 new BusinessLogicException(MEMBER_NOT_FOUND));
+        if (findMember.getMemberStatus() == Member.MemberStatus.MEMBER_QUIT) {
+            throw new DisabledException(ExceptionCode.ACCOUNT_DISABLED.getMessage());
+        }
         if (adminSanctionService.isMemberSanctionActive(findMember.getMemberId())) {
             throw new LockedException(ExceptionCode.ACCOUNT_LOCKED.getMessage());
         }

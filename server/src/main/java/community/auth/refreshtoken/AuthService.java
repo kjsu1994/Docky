@@ -41,7 +41,11 @@ public class AuthService {
         String email = (String)jsonArray.get("sub");
         RefreshToken findRefreshToken = refreshTokenRepository.findByRefreshToken(refreshToken)
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.REFRESH_TOKEN_NOT_FOUND));
-        Member member = memberRepository.findByEmail(email).get();
+        Member member = memberRepository.findByEmail(email)
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));
+        if (member.getMemberStatus() == Member.MemberStatus.MEMBER_QUIT) {
+            throw new BusinessLogicException(ExceptionCode.ACCOUNT_DISABLED);
+        }
         String accessToken = oauth2MemberSuccessHandler.delegateAccessToken(member);
         Map<String, String> accessTokenResponseMap = new HashMap<>();
 

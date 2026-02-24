@@ -24,6 +24,8 @@ public class QMember extends EntityPathBase<Member> {
 
     public final community.config.QAuditingFields _super = new community.config.QAuditingFields(this);
 
+    public final EnumPath<Member.AuthProvider> authProvider = createEnum("authProvider", Member.AuthProvider.class);
+
     public final NumberPath<Integer> boardCount = createNumber("boardCount", Integer.class);
 
     public final ListPath<community.board.entity.Board, community.board.entity.QBoard> boards = this.<community.board.entity.Board, community.board.entity.QBoard>createList("boards", community.board.entity.Board.class, community.board.entity.QBoard.class, PathInits.DIRECT2);
@@ -36,8 +38,6 @@ public class QMember extends EntityPathBase<Member> {
     public final DateTimePath<java.time.LocalDateTime> createdAt = _super.createdAt;
 
     public final StringPath email = createString("email");
-
-    public final BooleanPath google = createBoolean("google");
 
     public final QLevel level;
 

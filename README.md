@@ -1,7 +1,37 @@
 ﻿# Community Server - Frontend Implementation Guide
 
-Last updated: 2026-02-23
+Last updated: 2026-02-24
 Backend base URL: `http://localhost:8080`
+
+## 0-11) Member Withdrawal Soft-Delete Update (2026-02-24)
+- 배경:
+  - 회원탈퇴 시 물리 `DELETE`로 인해 Oracle FK 제약(예: `ORA-02292`)이 발생할 수 있어 탈퇴 처리 방식을 상태 전환으로 변경.
+- 백엔드 변경:
+  - `DELETE /members` 호출 시 회원 레코드를 삭제하지 않고 `member_status=MEMBER_QUIT`로 전환.
+  - 탈퇴 계정 재인증 차단:
+    - 일반 로그인(`MemberDetailsService`)에서 `MEMBER_QUIT` 계정은 `ACCOUNT_DISABLED` 처리.
+    - 리프레시 토큰 재발급(`auth/refreshtoken/AuthService`) 차단.
+    - OAuth2 로그인 성공 경로(`Oauth2MemberSuccessHandler`)에서도 차단.
+  - 토큰 기반 사용자 조회 경로(`MemberService.loginMemberFindByToken`)에서 탈퇴 계정 접근 차단.
+- 프론트 변경:
+  - `client/api-client-ui/src/pages/Mypage.jsx` 탈퇴 버튼에 처리중 상태(`deletingAccount`) 추가.
+  - 중복 클릭 방지(`disabled`) 및 성공/실패 토스트 메시지 반영.
+- 검증:
+  - 백엔드: `server`에서 `.\gradlew.bat compileJava` 성공.
+  - 프론트: `client/api-client-ui`에서 `npm run build` 성공.
+  - 백엔드 테스트: `server`에서 `.\gradlew.bat test` 실행, `QueueControllerIntegrationTest.joinAndStatusTest` 1건 실패(라인 `63`, 기대 rank=0 불일치), 나머지 8건 통과/1건 스킵.
+
+## 0-12) Member Reactivation Signup Update (2026-02-24)
+- 요구사항:
+  - 탈퇴(`MEMBER_QUIT`) 회원이 동일 이메일로 재가입 시 신규 row 생성이 아니라 기존 계정 복구 방식으로 처리.
+- 백엔드 변경:
+  - `MemberService.createMember`에 분기 추가:
+    - 이메일 미존재: 신규 가입 유지
+    - 이메일 존재 + `MEMBER_QUIT`: 계정 복구(`MEMBER_ACTIVE`) 후 입력값(이름/전화/비밀번호) 갱신
+    - 이메일 존재 + 활성계정: 기존대로 `MEMBER_EXISTS(409)`
+  - `/members/check-email`의 가용성 판단에서 `MEMBER_QUIT`은 가입 가능(`available=true`)으로 처리.
+- 검증:
+  - `server`에서 `.\gradlew.bat compileJava` 성공.
 
 ## 0) API Collaboration Quick Start (2026-02-21)
 - API 단일 소스는 `OpenAPI`로 관리한다. (`/swagger-ui/index.html`, `/v3/api-docs`)
@@ -1233,3 +1263,131 @@ Frontend 권장 처리:
 - 검증:
   - `client/api-client-ui`에서 `npm run build` 성공
   - `server`에서 `./gradlew.bat compileJava` 성공
+
+## 0-50) Withdrawn Member Reactivation Signup (2026-02-24)
+- 요구사항:
+  - 탈퇴(`MEMBER_QUIT`) 회원이 동일 이메일로 다시 가입할 때 신규 회원 생성이 아니라 기존 계정 복구 방식 적용.
+- 백엔드 변경:
+  - `MemberService.createMember` 분기:
+    - 이메일 미존재: 기존 신규가입 처리 유지
+    - 이메일 존재 + `MEMBER_QUIT`: 계정 상태를 `MEMBER_ACTIVE`로 복구하고 가입 입력값(이름/전화/비밀번호) 갱신
+    - 이메일 존재 + 활성계정: `MEMBER_EXISTS(409)` 유지
+  - `/members/check-email` 가용성 판단:
+    - 기존: 이메일 존재 시 무조건 불가
+    - 변경: `MEMBER_QUIT` 이메일은 `available=true`
+- 변경 파일:
+  - `server/src/main/java/community/member/service/MemberService.java`
+  - `README.md`
+- 검증:
+  - `server`에서 `.\gradlew.bat compileJava` 성공
+
+## 0-51) Reactivation E2E Test Added (2026-02-24)
+- 추가 테스트:
+  - `server/src/test/java/community/member/MemberReactivationIntegrationTest.java`
+- 검증 시나리오:
+  - 가입(`POST /members`)
+  - 탈퇴(`DELETE /members`) -> `MEMBER_QUIT` 상태 변경 확인
+  - 이메일 중복확인(`GET /members/check-email`) -> `available=true` 확인
+  - 동일 이메일 재가입(`POST /members`) -> 기존 `member_id` 유지 + `MEMBER_ACTIVE` 복구 확인
+  - 로그인(`POST /members/login`) -> `Authorization` 헤더 발급 확인
+- 실행 결과:
+  - `server`에서 `.\gradlew.bat test --tests "community.member.MemberReactivationIntegrationTest"` 성공
+
+## 0-52) OAuth2 Withdrawn Account Reactivation Fix (2026-02-25)
+- 이슈:
+  - 탈퇴(`MEMBER_QUIT`) 후 동일 구글 계정으로 OAuth2 로그인 시 `ACCOUNT_DISABLED(403)` 반환.
+- 원인:
+  - `Oauth2MemberSuccessHandler`가 `MEMBER_QUIT` 계정을 차단만 수행하고 복구 처리하지 않음.
+- 조치:
+  - OAuth2 로그인 성공 핸들러에서 `MEMBER_QUIT` 감지 시 자동 복구:
+    - `member_status` -> `MEMBER_ACTIVE`
+    - `google=true` 보정
+    - roles 비어있으면 기본 role 재세팅 후 저장
+  - 이후 기존 OAuth2 토큰 발급 흐름 유지.
+- 변경 파일:
+  - `server/src/main/java/community/auth/oauth2/Oauth2MemberSuccessHandler.java`
+  - `README.md`
+- 검증:
+  - `server`에서 `.\gradlew.bat compileJava` 성공
+
+## 0-53) OAuth2 Reactivation Test Added (2026-02-25)
+- 추가 테스트:
+  - `server/src/test/java/community/auth/oauth2/Oauth2MemberSuccessHandlerTest.java`
+- 검증 내용:
+  - `MEMBER_QUIT` + 동일 구글 이메일 OAuth2 로그인 성공 시
+    - `member_status`가 `MEMBER_ACTIVE`로 복구되는지
+    - `google=true` 보정되는지
+    - 토큰 헤더(`Authorization`, `RefreshToken`)가 발급되는지
+- 실행 결과:
+  - `server`에서 `.\gradlew.bat test --tests "community.auth.oauth2.Oauth2MemberSuccessHandlerTest"` 성공
+
+## 0-54) Reactivation Smoke Task Added (2026-02-25)
+- Gradle 태스크 추가:
+  - `server/build.gradle`
+  - `reactivationSmokeTest` (verification 그룹)
+- 포함 테스트:
+  - `community.member.MemberReactivationIntegrationTest`
+  - `community.auth.oauth2.Oauth2MemberSuccessHandlerTest`
+- 실행:
+  - `cd server && .\gradlew.bat reactivationSmokeTest`
+- 결과:
+  - BUILD SUCCESSFUL
+
+## 0-55) authProvider Conversion + OAuth Reauth Withdrawal (2026-02-25)
+- 목표:
+  - 기존 `google` 플래그를 `authProvider`로 전환하고, 소셜 로그인 회원 탈퇴를 OAuth 재인증 기반으로 처리.
+- 백엔드 변경:
+  - 엔티티:
+    - `Member`에 `AuthProvider { LOCAL, GOOGLE }` 추가
+    - `google` 필드 사용 로직 제거, `authProvider` 기준으로 전환
+  - 회원가입/복구:
+    - 일반 가입 및 탈퇴계정 재가입 복구 시 `authProvider=LOCAL`
+    - OAuth 가입/로그인 복구 시 `authProvider=GOOGLE`
+  - 탈퇴 정책:
+    - LOCAL: 기존 흐름(비밀번호 확인 후 탈퇴)
+    - GOOGLE: 최근 OAuth 재인증 키(5분 TTL) 없으면 `ACCOUNT_REAUTH_REQUIRED` 반환
+  - OAuth 성공 처리:
+    - 로그인 성공 시 `withdraw:reauth:{memberId}` 키 5분 발급
+  - 재인증 엔드포인트:
+    - `POST /members/withdraw/reauth` (GOOGLE 회원만 허용, 재인증 키 갱신)
+  - 에러코드:
+    - `ACCOUNT_REAUTH_REQUIRED(403)` 추가
+- DB 마이그레이션:
+  - `server/src/main/resources/db/migration/V2__member_auth_provider.sql`
+  - `AUTH_PROVIDER` 컬럼 추가 + 기존 `google` 플래그 기반 백필
+- 프론트 변경:
+  - `Mypage` 탈퇴 모달 분기:
+    - `auth_provider=LOCAL`: 비밀번호 입력
+    - `auth_provider=GOOGLE`: Google 재인증 -> 최종 탈퇴
+  - Google 재인증 시:
+    - `/api/oauth2/authorization/google?prompt=select_account` 이동
+    - 복귀 경로 `postOauthRedirect=/app/mypage?withdraw_reauth=1` 저장
+    - 복귀 후 `POST /members/withdraw/reauth` 호출하여 재인증 완료 플래그 세팅
+  - `AuthContext.loginWithTokens`에 `postOauthRedirect` 우선 이동 로직 추가
+- 변경 파일:
+  - `server/src/main/java/community/member/entity/Member.java`
+  - `server/src/main/java/community/member/service/MemberService.java`
+  - `server/src/main/java/community/member/controller/MemberController.java`
+  - `server/src/main/java/community/member/dto/MemberDto.java`
+  - `server/src/main/java/community/auth/oauth2/CustomOauth2UserService.java`
+  - `server/src/main/java/community/auth/oauth2/Oauth2MemberSuccessHandler.java`
+  - `server/src/main/java/community/exception/ExceptionCode.java`
+  - `server/src/main/resources/db/migration/V2__member_auth_provider.sql`
+  - `server/src/test/java/community/auth/oauth2/Oauth2MemberSuccessHandlerTest.java`
+  - `client/api-client-ui/src/contexts/AuthContext.jsx`
+  - `client/api-client-ui/src/pages/Mypage.jsx`
+  - `README.md`
+- 검증:
+  - `server`: `.\gradlew.bat compileJava` 성공
+  - `server`: `.\gradlew.bat reactivationSmokeTest` 성공
+  - `client/api-client-ui`: `npm run build` 성공
+  - `server`: `.\gradlew.bat test` (전체 테스트) 성공
+
+## 0-56) Legacy GOOGLE Column Drop Migration (2026-02-25)
+- 배경:
+  - `auth_provider` 전환 완료로 `MEMBER.GOOGLE` 레거시 컬럼이 중복 상태가 되어 제거.
+- 마이그레이션 추가:
+  - `server/src/main/resources/db/migration/V3__drop_member_google_column.sql`
+  - 내용: `ALTER TABLE MEMBER DROP COLUMN GOOGLE`
+- 검증:
+  - `server`에서 `.\gradlew.bat compileJava` 성공

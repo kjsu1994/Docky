@@ -18,6 +18,7 @@ public enum ExceptionCode {
     AUTHENTICATION_FAILED(401, "Authentication failed"),
     BAD_CREDENTIALS(401, "Invalid email or password"),
     ACCOUNT_LOCKED(423, "Account is locked"),
+    ACCOUNT_REAUTH_REQUIRED(403, "OAuth re-authentication is required"),
     ACCOUNT_DISABLED(403, "Account is disabled"),
     ACCOUNT_EXPIRED(401, "Account has expired"),
     CREDENTIALS_EXPIRED(401, "Credentials have expired"),

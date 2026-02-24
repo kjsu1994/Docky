@@ -40,11 +40,12 @@ public class Member extends AuditingFields {
     private String phone;
     @Column
     String password;
-//    private String likeStatus; // 좋아요 눌렀는지 여부
+//    private String likeStatus; // ???レ뿴????????? ???
     String profileUrl;
 
-    @Column(nullable = false)
-    boolean google;
+    @Enumerated(value = EnumType.STRING)
+    @Column(length = 20, nullable = false)
+    private AuthProvider authProvider = AuthProvider.LOCAL;
 
     @Column(columnDefinition = "integer default 0", nullable = false)
     private int point;
@@ -55,15 +56,15 @@ public class Member extends AuditingFields {
     @Column(columnDefinition = "integer default 0", nullable = false)
     private int commentCount;
     @OneToMany(mappedBy = "member", cascade = CascadeType.ALL, orphanRemoval = true)
-    @JsonIgnore //26.02.12 순환참조 개선
+    @JsonIgnore //26.02.12 ????瑗띰┼?Ｂ蹂?덫????좊즵獒뺣돀??
     private List<Board> boards = new ArrayList<>();
 
     @OneToMany(mappedBy = "member", cascade = CascadeType.ALL, orphanRemoval = true)
-    @JsonIgnore //26.02.12 순환참조 개선
+    @JsonIgnore //26.02.12 ????瑗띰┼?Ｂ蹂?덫????좊즵獒뺣돀??
     private List<Comment> comments = new ArrayList<>();
 
-    @JsonIgnore // 순환참조 방지
-    @OneToOne(cascade = CascadeType.ALL, orphanRemoval = true) //생명주기 동일하게 관리
+    @JsonIgnore // ????瑗띰┼?Ｂ蹂?덫???袁⑸젻泳?
+    @OneToOne(cascade = CascadeType.ALL, orphanRemoval = true) //??筌뤾쑨???낆뒩??곷뎨?????곕럡????곕쿊 ???굿??
     @JoinColumn(name = "level_id")
     private Level level;
 
@@ -84,6 +85,10 @@ public class Member extends AuditingFields {
         MemberStatus(String status){
             this.status=status;
         }
+    }
+    public enum AuthProvider {
+        LOCAL,
+        GOOGLE
     }
 
     @ElementCollection(fetch = FetchType.EAGER)

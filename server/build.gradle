@@ -77,6 +77,15 @@ tasks.named('test') {
     useJUnitPlatform()
 }
 
+tasks.register('reactivationSmokeTest', Test) {
+    description = 'Runs member reactivation smoke tests (signup reactivation + oauth2 reactivation).'
+    group = 'verification'
+    useJUnitPlatform()
+    include '**/community/member/MemberReactivationIntegrationTest.class'
+    include '**/community/auth/oauth2/Oauth2MemberSuccessHandlerTest.class'
+    shouldRunAfter tasks.named('test')
+}
+
     // Querydsl 설정부
         def generated = 'src/main/generated'  //파일경로
 // build디렉터리 안에 있는걸 눈에 보이게 꺼내옴

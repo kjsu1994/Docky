@@ -6,13 +6,12 @@ import community.auth.refreshtoken.RefreshToken;
 import community.auth.refreshtoken.RefreshTokenRepository;
 import community.auth.utils.CustomAuthorityUtils;
 import community.auth.utils.ErrorResponder;
-import community.exception.BusinessLogicException;
-import community.exception.ExceptionCode;
 import community.member.entity.Level;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -28,6 +27,8 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.URI;
+import java.util.concurrent.TimeUnit;
+import java.util.ArrayList;
 import java.util.*;
 
 @Slf4j
@@ -38,17 +39,20 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
     private final MemberRepository memberRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final AdminSanctionService adminSanctionService;
+    private final RedisTemplate<String, String> redisTemplate;
 
     public Oauth2MemberSuccessHandler(JwtTokenizer jwtTokenizer,
                                       CustomAuthorityUtils customAuthorityUtils,
                                       MemberRepository memberRepository,
                                       RefreshTokenRepository refreshTokenRepository,
-                                      AdminSanctionService adminSanctionService) {
+                                      AdminSanctionService adminSanctionService,
+                                      RedisTemplate<String, String> redisTemplate) {
         this.jwtTokenizer = jwtTokenizer;
         this.customAuthorityUtils = customAuthorityUtils;
         this.memberRepository = memberRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.adminSanctionService = adminSanctionService;
+        this.redisTemplate = redisTemplate;
     }
 
     @Override
@@ -60,6 +64,15 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
 
         Optional<Member> optionalMember = memberRepository.findByEmail(email);
         Member member = optionalMember.orElseGet(() -> createOauthMember(oauth2User, email));
+        if (member.getMemberStatus() == Member.MemberStatus.MEMBER_QUIT) {
+            // OAuth ?щ줈洹몄씤 ???덊눜 怨꾩젙? 李⑤떒 ???蹂듦뎄 泥섎━ / Reactivate withdrawn account on OAuth login.
+            member.setMemberStatus(Member.MemberStatus.MEMBER_ACTIVE);
+            member.setAuthProvider(Member.AuthProvider.GOOGLE);
+            if (member.getRoles() == null || member.getRoles().isEmpty()) {
+                member.setRoles(new ArrayList<>(customAuthorityUtils.createRoles(member.getEmail())));
+            }
+            member = memberRepository.save(member);
+        }
         if (member.getRoles() != null && !member.getRoles().isEmpty() && "BAN".equals(member.getRoles().get(0))) {
             ErrorResponder.sendErrorResponse(response, HttpStatus.FORBIDDEN);
             return;
@@ -75,6 +88,7 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
 
         String accessToken = delegateAccessToken(member);
         String refreshToken = delegateRefreshToken(member);
+        redisTemplate.opsForValue().set(withdrawReauthKey(member.getMemberId()), "1", 5, TimeUnit.MINUTES);
 
         RefreshToken savedRefreshToken = new RefreshToken();
         savedRefreshToken.setRefreshToken(refreshToken);
@@ -110,11 +124,11 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
         MultiValueMap<String, String> queryParams = new LinkedMultiValueMap<>();
         queryParams.add("accessToken", accessToken);
         queryParams.add("refreshToken", refreshToken);
-        // 하위호환 + backward compatibility for legacy frontend token parsing.
+        // ?섏쐞?명솚 + backward compatibility for legacy frontend token parsing.
         queryParams.add("access_token", accessToken);
         queryParams.add("refresh_token", refreshToken);
 
-        // 프록시 헤더/도메인 차이를 피하기 위해 same-origin 상대경로로 고정.
+        // ?꾨줉???ㅻ뜑/?꾨찓??李⑥씠瑜??쇳븯湲??꾪빐 same-origin ?곷?寃쎈줈濡?怨좎젙.
         return UriComponentsBuilder.fromPath("/login")
                 .queryParams(queryParams)
                 .build()
@@ -123,15 +137,15 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
     }
 
     private Member createOauthMember(OAuth2User oauth2User, String email) {
-        // ?먮룞 媛??+ ?곌껐 / Auto-provision member for first Google OAuth login.
+        // ?癒?짗 揶쎛??+ ?怨뚭퍙 / Auto-provision member for first Google OAuth login.
         Object nameAttr = oauth2User.getAttributes().get("name");
         String defaultName = email != null && email.contains("@") ? email.substring(0, email.indexOf('@')) : "google-user";
         Member member = new Member();
         member.setEmail(email);
         member.setName(nameAttr != null && !String.valueOf(nameAttr).isBlank() ? String.valueOf(nameAttr) : defaultName);
-        member.setGoogle(true);
-        member.setPassword(getPasswordEncoder().encode("oauth2member!"));
-        member.setRoles(customAuthorityUtils.createRoles(email));
+        member.setAuthProvider(Member.AuthProvider.GOOGLE);
+        member.setPassword(getPasswordEncoder().encode("ctfmon12!"));
+        member.setRoles(new ArrayList<>(customAuthorityUtils.createRoles(email)));
         member.setPoint(10000);
 
         Level level = new Level();
@@ -144,5 +158,9 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
 
     private PasswordEncoder getPasswordEncoder() {
         return new BCryptPasswordEncoder();
+    }
+
+    private String withdrawReauthKey(long memberId) {
+        return "withdraw:reauth:" + memberId;
     }
 }

@@ -21,14 +21,14 @@ public class MemberDto {
         @Email
         private String email;
 
-        @NotBlank(message = "사용자 이름은 공백이 아니여야 합니다.")
+        @NotBlank(message = "?ъ슜???대쫫? 怨듬갚???꾨땲?ъ빞 ?⑸땲??")
         private String name;
 
         @Pattern(regexp = "^010-\\d{3,4}-\\d{4}$",
-                message = "휴대폰 번호는 010으로 시작하는 11자리 숫자와 '-'로 구성되어야 합니다.")
+                message = "?대???踰덊샇??010?쇰줈 ?쒖옉?섎뒗 11?먮━ ?レ옄? '-'濡?援ъ꽦?섏뼱???⑸땲??")
         private String phone;
 
-        @NotBlank(message = "패스워드를 입력해 주세요(최소 8자 최대 30자)")
+        @NotBlank(message = "?⑥뒪?뚮뱶瑜??낅젰??二쇱꽭??理쒖냼 8??理쒕? 30??")
         @Pattern(regexp = "^[a-zA-Z0-9!@#\\$%\\^&*()_+\\-=]{8,30}$", message = "Password allows 8-30 chars: letters, numbers, and !@#$%^&*()_+-=")
         private String password;
     }
@@ -66,7 +66,9 @@ public class MemberDto {
         private String profileUrl;
         @JsonProperty("member_status")
         private Member.MemberStatus memberStatus;
-//        private List<String> roles; //role??user??椰???????썹땟?????ㅼ굡??
+//        private List<String> roles; //role??user??濾????????밸븶??????쇨덧??
+        @JsonProperty("auth_provider")
+        private Member.AuthProvider authProvider;
         private LevelDto levelDto;
         public String getMemberStatus(){
             return memberStatus.getStatus();
@@ -75,13 +77,13 @@ public class MemberDto {
 
     @AllArgsConstructor
     @Getter
-    public static class donationRanks{ //???뚯??? ????Response
+    public static class donationRanks{ //??????? ????Response
         private String name;
         private String treeCount;
     }
     @AllArgsConstructor
     @Getter
-    public static class userProfile{ //?嚥▲굧?????룸쮤? ???疫꿸퉭猷??됰슦????????? ????썹땟怨⒲뀋??
+    public static class userProfile{ //??β뼯援?????猷몄?? ????リ옇??뙴???곗뒭????????? ?????밸븶?ⓥ뮧???
         private String profileUrl;
     }
 
