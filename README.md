@@ -41,6 +41,107 @@ Backend base URL: `http://localhost:8080`
   - `server`에서 `.\gradlew.bat test` 성공
   - `client/api-client-ui`에서 `npm run build` 성공
 
+## 0-59) Parking CSV Import + Search API (2026-02-25)
+- 배경:
+  - 공공데이터포털 `전국주차장정보표준데이터.csv`를 운영 기능(주차장 찾기/요금비교)으로 활용하기 위해 CSV 원본 기반 적재/조회 API를 추가.
+- 파일 소스:
+  - CSV 경로: `C:/compose/minio-data/csv_data/전국주차장정보표준데이터.csv`
+- 백엔드 변경:
+  - 마이그레이션:
+    - `server/src/main/resources/db/migration/V4__parking_lot_table.sql`
+    - `PARKING_LOT_TB`, `PARKING_LOT_SEQ`, 좌표/이름 인덱스 생성
+  - 도메인/서비스/API:
+    - `community.parking.entity.ParkingLot`
+    - `community.parking.repository.ParkingLotRepository`
+    - `community.parking.service.ParkingService`
+      - CSV import(전체 재적재), 반경 기반 검색, 거리(km) 계산, 요금 정렬 지원
+    - `community.parking.controller.ParkingController`
+      - `GET /parking/lots`
+    - `community.parking.controller.AdminParkingController`
+      - `POST /admin/parking/import` (수동 재적재)
+  - 설정:
+    - `application.yml`
+      - `parking.csv.path`
+      - `parking.csv.auto-import-on-startup`
+  - 의존성:
+    - `org.apache.commons:commons-csv:1.10.0` 추가
+- API 요약:
+  - `GET /parking/lots?latitude={lat}&longitude={lng}&radius_km=3&paid_only=false&keyword=&sort=distance|base_fee&limit=50`
+  - `POST /admin/parking/import?csv_path=...` (미지정 시 기본 경로 사용)
+- 검증:
+  - `server`에서 `.\gradlew.bat compileJava` 성공
+  - `server`에서 `.\gradlew.bat test` 성공
+
+## 0-60) Parking Finder Screen (2026-02-25)
+- 목표:
+  - 주차장 찾기/요금비교 기능을 먼저 사용할 수 있도록 프론트 화면 구성 및 라우팅 연결.
+- 프론트 변경:
+  - 신규 페이지:
+    - `client/api-client-ui/src/pages/ParkingFinder.jsx`
+    - 기능:
+      - 현재 위치 기준 검색
+      - 반경/키워드/유료만/정렬/limit 필터
+      - 검색 결과 카드(거리, 1시간 예상요금, 운영시간, 기본요금/기본시간)
+      - 좌표 기반 분포 미리보기 패널
+  - 라우팅:
+    - `client/api-client-ui/src/App.jsx`
+    - `GET /app/parking` 화면 추가
+  - 네비게이션:
+    - `client/api-client-ui/src/components/Header.jsx`에 주차장 메뉴 추가
+    - `client/api-client-ui/src/pages/AllMenu.jsx`에 주차장 메뉴 추가
+- 백엔드 보정:
+  - `ParkingController` 요청 파라미터를 snake_case 기반으로 수신하도록 정렬
+    - `radius_km`
+    - `paid_only`
+- 검증:
+  - `server`에서 `.\gradlew.bat compileJava` 성공
+  - `server`에서 `.\gradlew.bat test` 성공
+  - `client/api-client-ui`에서 `npm run build` 성공
+
+## 0-61) Parking Finder Advanced UI (2026-02-25)
+- 요청사항 반영:
+  - 네이버 지도 실마커 연동
+  - 리스트-지도 선택 연동
+  - 관리자 CSV 재적재 버튼 추가
+- 프론트 변경:
+  - `client/api-client-ui/src/pages/ParkingFinder.jsx`
+    - Naver Maps SDK 로딩 체크 훅 추가
+    - 검색 결과 마커 렌더링 및 선택 마커 하이라이트
+    - 리스트 클릭 시 지도 pan/선택 동기화
+    - 관리자(`ROLE_ADMIN`, `ROLE_MASTER`) 전용 CSV 재적재 패널/버튼 추가
+      - `POST /admin/parking/import` 호출
+  - `client/api-client-ui/src/components/Header.jsx`
+    - 상단 메뉴/전체메뉴에 `주차장` 메뉴 노출
+  - `client/api-client-ui/src/pages/AllMenu.jsx`
+    - `주차장 찾기` 메뉴 노출 및 깨진 문자열 정리
+- 검증:
+  - `client/api-client-ui`에서 `npm run build` 성공
+  - `server`에서 `.\gradlew.bat compileJava` 성공
+  - `server`에서 `.\gradlew.bat test` 성공 (UP-TO-DATE)
+
+## 0-62) Parking CSV Encoding Fallback Fix (2026-02-25)
+- 배경:
+  - 운영 CSV(`Parking_Dataset.csv`)가 CP949(MS949) 인코딩인 환경에서, UTF-8 고정 파싱으로 헤더 매칭이 실패해 적재 건수가 0으로 떨어질 수 있는 문제 확인.
+- 백엔드 변경:
+  - `server/src/main/java/community/parking/service/ParkingService.java`
+    - CSV 적재를 `parseParkingCsv(path, charset)`로 분리.
+    - UTF-8 파싱 시 필수 헤더(`주차장관리번호`, `주차장명`, `위도`, `경도`) 미검출이면 `IllegalStateException` 발생.
+    - 실패 시 `MS949`로 자동 재시도하는 fallback 추가.
+    - UTF-8 디코딩 단계에서 발생하는 `MalformedInputException`(=`IOException`)도 fallback 대상으로 포함해 CP949 파일을 안정적으로 재시도.
+- 운영 메모:
+  - 공공데이터포털 CSV는 배포/수집 경로에 따라 UTF-8/CP949가 혼재될 수 있으므로, 현재 적재 로직은 두 인코딩을 모두 허용.
+  - CSV 원본에 동일 `주차장관리번호` 중복 행이 포함될 수 있어, 적재 시 중복 관리번호를 건너뛰도록 보정(Oracle `UK_PARKING_LOT_TB_MGMT` 충돌 방지).
+
+## 0-63) Parking Map White-Screen Fix (2026-02-25)
+- 배경:
+  - `https://ctfmon.shop/app/parking` 진입 시 콘솔에 `TypeError: ... isEmpty is not a function`이 발생하며 흰 화면 노출.
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/ParkingFinder.jsx`
+    - Naver bounds 객체의 `isEmpty()` 의존을 제거하고, 마커 좌표가 실제로 추가되었는지 `hasBoundsPoint` 플래그로 `fitBounds` 실행 여부를 판단하도록 변경.
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+  - 빌드 산출물: `C:/compose/minio-data/client/dist`
+
 ## 0-11) Member Withdrawal Soft-Delete Update (2026-02-24)
 - 배경:
   - 회원탈퇴 시 물리 `DELETE`로 인해 Oracle FK 제약(예: `ORA-02292`)이 발생할 수 있어 탈퇴 처리 방식을 상태 전환으로 변경.

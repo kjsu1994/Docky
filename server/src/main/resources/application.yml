@@ -97,3 +97,8 @@ jasypt:
 
 server:
   forward-headers-strategy: framework
+
+parking:
+  csv:
+    path: ${PARKING_CSV_PATH:C:/compose/minio-data/csv_data/Parking_Dataset.csv}
+    auto-import-on-startup: true
