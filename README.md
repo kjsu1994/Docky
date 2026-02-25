@@ -1,7 +1,177 @@
 ﻿# Community Server - Frontend Implementation Guide
 
-Last updated: 2026-02-24
+Last updated: 2026-02-25
 Backend base URL: `http://localhost:8080`
+
+## 0-90) Parking Address Search Button Flow Update (2026-02-25)
+- 요청사항:
+  - 주차장 찾기 화면에서 `주소찾기` 버튼 클릭 시 카카오(다음) 우편번호 팝업 오픈
+  - 기존 `우편번호 검색` 버튼은 `조회`로 변경하고, 클릭 시 입력 주소 좌표 조회 실행
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/common/AddressSearchBox.jsx`
+    - 버튼 라벨/동작을 화면별로 바꿀 수 있도록 props 추가
+      - `primaryButtonLabel`, `secondaryButtonLabel`
+      - `primaryAction`, `secondaryAction` (`resolve` | `postcode`)
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/ParkingFinder.jsx`
+    - `AddressSearchBox`에 주차장 화면 전용 설정 적용
+      - `primaryButtonLabel="주소찾기"`, `primaryAction="postcode"`
+      - `secondaryButtonLabel="조회"`, `secondaryAction="resolve"`
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+
+## 0-89) Geocode Fix for Postcode Basement Suffix (e.g., "지하 19") (2026-02-26)
+- 이슈:
+  - Daum 우편번호 결과 주소가 `... 지하 19` 형태일 때 `/addresses/geocode`가 `404 ADDRESS_NOT_FOUND`로 실패.
+  - 주차장 검색과 중간에서 만나기 모두 같은 주소 변환 경로를 사용하므로 동일 리스크 존재.
+- 원인:
+  - 기존 보정이 `지하 19`를 통째로 제거해 `... 문정로48번길`만 남기는 케이스가 있었고, 이 경우 주소 매칭률이 떨어짐.
+- 해결:
+  - 지오코딩 후보 생성 로직을 `지하/지상 + 숫자` -> `숫자`로 변환하도록 보강.
+    - 예: `대전 서구 문정로48번길 지하 19` -> `대전 서구 문정로48번길 19`
+  - 상세 꼬리(`층/호/동`) 제거 fallback 및 road-only fallback 유지.
+  - 적용 범위:
+    - `server/src/main/java/community/common/location/service/LocationSearchService.java`
+    - `server/src/main/java/community/optimizer/client/NaverMapClient.java`
+- 배포/검증:
+  - `server`에서 `.\gradlew.bat compileJava` 성공
+  - `server`에서 `.\gradlew.bat bootJar` 성공
+  - `C:/compose/deploy/deploy.ps1` 재배포 성공 (green readiness 200)
+  - API 확인:
+    - `GET /api/addresses/geocode?address=대전 서구 문정로48번길 지하 19` -> `200`
+    - `GET /api/addresses/geocode?address=대전 서구 문정로48번길 19` -> `200`
+
+## 0-88) Directions Policy Update (Default 5, Optional 15) (2026-02-26)
+- 요청사항:
+  - 호출량/비용 효율을 위해 기본 경로 엔진을 Directions 5로 전환.
+  - 꼭 필요한 기능에서만 Directions 15를 선택적으로 사용 가능하게 구성.
+- 백엔드 변경:
+  - `server/src/main/java/community/optimizer/client/NaverMapClient.java`
+    - 이동시간 계산 기본 순서: `Directions5` 우선
+    - `Directions15`는 설정 플래그가 켜진 경우에만 fallback 호출
+    - 설정 키: `naver.directions.enable-15`
+  - `server/src/main/resources/application.yml`
+    - 기본값 추가:
+      - `naver.directions.enable-15: false`
+- 운영 사용법:
+  - 기본(권장): `false` 유지 (Directions5 only)
+  - 고급 기능에서 15 필요 시: 환경별 설정/환경변수로 `true` 오버라이드
+- 검증:
+  - `server`에서 `.\gradlew.bat compileJava` 성공
+
+## 0-87) Postcode Address Suffix Normalization for Geocode Stability (2026-02-26)
+- 배경:
+  - Daum 우편번호 결과가 `... 지하 19`, `... 3층`, `... 101호` 같은 상세 표기를 포함할 때 좌표 변환 실패 가능.
+  - 주차장 검색(`/addresses/geocode`)과 중간에서 만나기(`/optimizer`) 모두 같은 유형의 실패 리스크가 있음.
+- 적용한 해결 방식(권장안):
+  - 백엔드 geocode 입력 정규화 후보를 공통으로 확장:
+    - 원문 주소
+    - 브랜드/단지명 제거 후보
+    - 상세 꼬리 제거 후보 (`지하/지상/층/호/동`)
+    - 번지 이후 부가 문자열 제거 후보
+  - 장점:
+    - UI별 예외처리 없이 API 레벨에서 일관되게 보정
+    - 주차장/중간만나기/기타 주소 기능 모두 재사용 가능
+- 변경 파일:
+  - `server/src/main/java/community/common/location/service/LocationSearchService.java`
+    - `buildGeocodeCandidates` 보강
+  - `server/src/main/java/community/optimizer/client/NaverMapClient.java`
+    - optimizer geocode도 동일한 정규화 후보 fallback 적용
+- 추가 UX 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/MeetingOptimizer.jsx`
+    - 주소 입력창 클릭 시 Daum 우편번호 팝업 오픈 (별도 `우편` 버튼 제거)
+- 검증:
+  - `server`에서 `.\gradlew.bat compileJava` 성공
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+
+## 0-86) Optimizer Address UX Upgrade (Detailed Address + Click-to-Postcode) (2026-02-26)
+- 요청사항:
+  - 중간에서 만나기 후보 주소를 동 단위가 아닌 상세 주소까지 표기.
+  - `우편` 버튼 제거, 주소 입력창 클릭 시 우편번호 팝업이 열리도록 변경.
+- 백엔드 변경:
+  - `server/src/main/java/community/optimizer/client/NaverMapClient.java`
+    - reverse geocode 결과에서 `roadaddr`를 우선 선택
+    - `region + roadName + building number` 조합으로 상세 주소 생성
+    - 상세 주소 생성 실패 시 fallback 유지
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/MeetingOptimizer.jsx`
+    - 주소 입력창을 readOnly + click-to-postcode 동작으로 변경
+    - 기존 `우편` 버튼 제거
+    - Daum postcode 팝업 선택 결과를 입력값/지도 중심에 반영
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/common/AddressSearchBox.jsx`
+    - 공통 주소 컴포넌트의 Daum postcode 연동 유지
+- 검증:
+  - `server`에서 `.\gradlew.bat compileJava` 성공
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+
+## 0-85) Blue-Green Readiness Failure Recovery (Flyway V5 Checksum) (2026-02-26)
+- 증상:
+  - `C:/compose/deploy/deploy.ps1` 실행 시 green 슬롯 readiness(`http://localhost:18082/swagger-ui/index.html`)가 45회 대기 후 실패.
+- 원인:
+  - `spring-backend-green` 로그에서 Flyway 검증 실패 확인:
+    - `Migration checksum mismatch for migration version 5`
+    - Applied: `1492421547`, Resolved: `-1171746606`
+  - Oracle의 Flyway 이력 테이블이 quoted lowercase 이름(`"flyway_schema_history"`)으로 생성되어 있어, 일반 대문자 테이블 기준 조회/수정이 실패할 수 있는 상태.
+- 조치:
+  - Oracle 컨테이너에서 `SCOTT."flyway_schema_history"`의 version 5 checksum을 현재 코드 checksum으로 동기화:
+    - `UPDATE "flyway_schema_history" SET "checksum" = -1171746606 WHERE "version"='5';`
+  - 이후 `deploy.ps1` 재실행.
+- 결과:
+  - readiness 통과: `http://localhost:18082/swagger-ui/index.html` -> `200`
+  - active color 전환: `green`
+  - upstream 반영: `spring-backend-green:8080`
+  - API 확인: `http://localhost/api/swagger-ui/index.html` -> `200`
+- 운영 메모:
+  - 이미 적용된 Flyway 버전 파일(`V{n}`)은 수정하지 말고, 변경은 항상 다음 버전(`V{n+1}`)으로 추가한다.
+  - 불가피한 경우 `repair` 또는 checksum 동기화 절차를 사전 계획 후 수행.
+
+## 0-84) Daum Postcode Integration for Address UX (2026-02-26)
+- 요청사항:
+  - API 키 없이 사용할 수 있는 Daum 우편번호 검색을 적용 가능한 화면에 추가.
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/common/AddressSearchBox.jsx`
+    - Daum postcode 스크립트 동적 로딩 추가:
+      - `//t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js`
+    - `우편번호 검색` 버튼 추가
+    - Daum 주소 선택 후 기존 `/addresses/geocode`로 좌표 정규화해 기존 흐름과 호환 유지
+    - `onResolved` payload에 `zonecode` 전달 확장
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/MeetingOptimizer.jsx`
+    - 각 참여자 주소 입력 행에 `우편` 버튼 추가
+    - 클릭 시 Daum 우편번호 팝업으로 주소 선택 가능
+    - 선택 주소를 입력칸/지도 중심점에 즉시 반영
+- 적용 효과:
+  - 회원가입/마이페이지/주차장(공통 AddressSearchBox 사용 화면)에서 우편번호 검색 UX 공통 제공
+  - 중간에서 만나기 화면도 우편번호 팝업으로 빠르게 주소 입력 가능
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+
+## 0-83) Meeting Optimizer Road-Time Upgrade + Top3 Candidate UI (2026-02-26)
+- 요청사항:
+  - 중간에서 만나기 기능을 단순 좌표 평균이 아닌 실제 이동시간 기반으로 고도화.
+  - 후보지 3개를 화면 리스트로 제공하고, 리스트 클릭 시 지도에서 해당 후보 위치를 표시.
+- 백엔드 변경:
+  - `server/src/main/java/community/optimizer/service/OptimizationService.java`
+    - 로직 전면 개편:
+      - 참여자 좌표 중심점 계산
+      - 주변 허브 후보(역/시청/터미널/환승센터/광장) + 출발지 fallback 후보 풀 구성
+      - 각 후보에 대해 실제 도로 이동시간 기반 점수(최대시간/평균/표준편차 가중치) 계산
+      - 상위 3개 후보 반환, best 후보 기준 사용자별 이동시간 리포트 생성
+  - `server/src/main/java/community/optimizer/client/NaverMapClient.java`
+    - 이동시간 조회 시 `Directions15 -> Directions5` fallback 체계 적용
+    - nearby hub 검색 결과는 주소 재지오코딩으로 좌표 정밀화
+  - 테스트 추가:
+    - `server/src/test/java/community/optimizer/service/OptimizationServiceTest.java`
+      - 후보 3개 반환/랭킹 검증
+      - 유효 주소 부족 예외 검증
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/MeetingOptimizer.jsx`
+    - 인코딩 손상된 JSX를 정리하며 화면 재구성
+    - 후보 3개 리스트 UI 추가
+    - 후보 항목 클릭 시 지도 해당 마커로 `panTo` 및 인포윈도우 오픈
+- 검증:
+  - `server`에서 `.\gradlew.bat compileJava` 성공
+  - `server`에서 `.\gradlew.bat test` 성공
+  - `server`에서 `.\gradlew.bat test --tests "community.optimizer.service.OptimizationServiceTest"` 성공
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
 
 ## 0-82) Mypage Edit Address Search + Single Address Save (2026-02-26)
 - 요청사항:

@@ -20,12 +20,17 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * 네이버 지도 API 통신 클라이언트 (최종 안정화 버전)
+ * NAVER Map API client.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class NaverMapClient {
+    private static final String GEOCODE_URL = "https://maps.apigw.ntruss.com/map-geocode/v2/geocode";
+    private static final String REVERSE_GEOCODE_URL = "https://maps.apigw.ntruss.com/map-reversegeocode/v2/gc";
+    private static final String DIRECTIONS_15_URL = "https://maps.apigw.ntruss.com/map-direction-15/v1/driving";
+    private static final String DIRECTIONS_5_URL = "https://maps.apigw.ntruss.com/map-direction/v1/driving";
+    private static final String PLACE_URL = "https://naveropenapi.apigw.ntruss.com/map-place/v1/search";
 
     @Value("${naver.client.id}")
     private String clientId;
@@ -33,50 +38,122 @@ public class NaverMapClient {
     @Value("${naver.client.secret}")
     private String clientSecret;
 
+    @Value("${naver.directions.enable-15:false}")
+    private boolean enableDirections15;
+
     private final RestTemplate restTemplate = new RestTemplate();
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     /**
-     * 주소를 좌표로 변환 (Geocoding)
+     * Address -> coordinates.
      */
     public LocationDto getCoordinates(String address) {
-        String url = "https://maps.apigw.ntruss.com/map-geocode/v2/geocode";
-        
+        for (String candidate : buildGeocodeCandidates(address)) {
+            LocationDto resolved = getCoordinatesStrict(candidate, address);
+            if (resolved != null) {
+                return resolved;
+            }
+        }
+        return null;
+    }
+
+    private LocationDto getCoordinatesStrict(String query, String originalAddress) {
         HttpHeaders headers = getHeaders();
-        URI uri = UriComponentsBuilder.fromHttpUrl(url)
-                .queryParam("query", address)
+        URI uri = UriComponentsBuilder.fromHttpUrl(GEOCODE_URL)
+                .queryParam("query", query)
                 .build().encode().toUri();
 
         try {
             ResponseEntity<String> response = restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<>(headers), String.class);
             JsonNode root = objectMapper.readTree(response.getBody());
             JsonNode addresses = root.path("addresses");
-            
-            if (addresses.isMissingNode() || addresses.isEmpty()) return null;
-            
+
+            if (addresses.isMissingNode() || addresses.isEmpty()) {
+                return null;
+            }
+
             JsonNode addressNode = addresses.get(0);
             return LocationDto.builder()
-                    .address(address)
+                    .address(originalAddress)
                     .longitude(addressNode.path("x").asDouble())
                     .latitude(addressNode.path("y").asDouble())
                     .build();
         } catch (Exception e) {
-            log.error("Geocoding API Error: {}", e.getMessage());
+            log.error("Geocoding API error: {}", e.getMessage());
             return null;
         }
     }
 
+    private List<String> buildGeocodeCandidates(String address) {
+        if (address == null) {
+            return List.of();
+        }
+        String trimmed = address.trim();
+        if (trimmed.isBlank()) {
+            return List.of();
+        }
+
+        List<String> candidates = new ArrayList<>();
+        candidates.add(trimmed);
+
+        String normalized = trimmed.replaceAll("\\s+", " ").trim();
+        if (!normalized.isBlank() && !candidates.contains(normalized)) {
+            candidates.add(normalized);
+        }
+
+        String basementToNumber = normalized
+                .replaceAll("\\s*[\\uC9C0\\uC0C1\\uC9C0\\uD558]{2}\\s*(\\d+)\\s*$", " $1")
+                .replaceAll("\\s+", " ")
+                .trim();
+        if (!basementToNumber.isBlank() && !candidates.contains(basementToNumber)) {
+            candidates.add(basementToNumber);
+        }
+
+        String noUnitTail = basementToNumber
+                .replaceAll("\\s*\\d+\\s*[\\uCE35\\uD638\\uB3D9]\\s*$", "")
+                .trim();
+        if (!noUnitTail.isBlank() && !candidates.contains(noUnitTail)) {
+            candidates.add(noUnitTail);
+        }
+
+        String roadOnly = basementToNumber.replaceAll("(\\d+(-\\d+)?)\\s+.*$", "$1").trim();
+        if (!roadOnly.isBlank() && !candidates.contains(roadOnly)) {
+            candidates.add(roadOnly);
+        }
+
+        return candidates;
+    }
+
     /**
-     * 이동 시간 조회 (Directions 5 - Driving) - Null Safe 파싱 적용
+     * Driving ETA in minutes.
+     * Default is Directions5 for cost efficiency.
+     * Directions15 can be enabled only for advanced use-cases by config.
      */
     public Integer getTravelTimeMinutes(Double startLat, Double startLon, Double endLat, Double endLon) {
-        String url = "https://maps.apigw.ntruss.com/map-direction/v1/driving";
-        
+        Integer from5 = requestTravelTimeMinutes(DIRECTIONS_5_URL, startLat, startLon, endLat, endLon);
+        if (from5 != null) {
+            return from5;
+        }
+
+        if (enableDirections15) {
+            return requestTravelTimeMinutes(DIRECTIONS_15_URL, startLat, startLon, endLat, endLon);
+        }
+
+        return null;
+    }
+
+    private Integer requestTravelTimeMinutes(
+            String baseUrl,
+            Double startLat,
+            Double startLon,
+            Double endLat,
+            Double endLon
+    ) {
         HttpHeaders headers = getHeaders();
         String start = startLon + "," + startLat;
         String goal = endLon + "," + endLat;
 
-        URI uri = UriComponentsBuilder.fromHttpUrl(url)
+        URI uri = UriComponentsBuilder.fromHttpUrl(baseUrl)
                 .queryParam("start", start)
                 .queryParam("goal", goal)
                 .queryParam("option", "traoptimal")
@@ -86,34 +163,32 @@ public class NaverMapClient {
             ResponseEntity<String> response = restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<>(headers), String.class);
             String body = response.getBody();
             if (body == null || body.isEmpty()) {
-                log.warn("Directions API 응답 바디가 비어있습니다.");
+                log.info("Directions response body is empty. uri={}", uri);
                 return null;
             }
 
             JsonNode root = objectMapper.readTree(body);
             JsonNode route = root.path("code").asInt() != 0 ? null : root.path("route").path("traoptimal");
-            
+
             if (route == null || route.isMissingNode() || route.isEmpty()) {
-                log.warn("유효한 경로를 찾을 수 없습니다 (응답 코드: {})", root.path("code").asText());
+                log.info("Directions route not found. code={}, uri={}", root.path("code").asText(), uri);
                 return null;
             }
 
             long durationMs = route.get(0).path("summary").path("duration").asLong(0);
             return (int) (durationMs / 1000 / 60);
         } catch (Exception e) {
-            log.error("Directions API Error: {} - URI: {}", e.getMessage(), uri);
+            log.info("Directions API call failed. uri={}, error={}", uri, e.getMessage());
             return null;
         }
     }
 
     /**
-     * 좌표를 주소로 변환 (Reverse Geocoding)
+     * Coordinates -> address text.
      */
     public String reverseGeocode(Double lat, Double lon) {
-        String url = "https://maps.apigw.ntruss.com/map-reversegeocode/v2/gc";
-        
         HttpHeaders headers = getHeaders();
-        URI uri = UriComponentsBuilder.fromHttpUrl(url)
+        URI uri = UriComponentsBuilder.fromHttpUrl(REVERSE_GEOCODE_URL)
                 .queryParam("coords", lon + "," + lat)
                 .queryParam("output", "json")
                 .queryParam("orders", "addr,roadaddr")
@@ -123,31 +198,71 @@ public class NaverMapClient {
             ResponseEntity<String> response = restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<>(headers), String.class);
             JsonNode root = objectMapper.readTree(response.getBody());
             JsonNode results = root.path("results");
-            
-            if (results.isMissingNode() || results.isEmpty()) return "주소 정보 없음";
 
-            JsonNode region = results.get(0).path("region");
-            String area1 = region.path("area1").path("name").asText("");
-            String area2 = region.path("area2").path("name").asText("");
-            String area3 = region.path("area3").path("name").asText("");
-            String area4 = region.path("area4").path("name").asText("");
+            if (results.isMissingNode() || results.isEmpty()) {
+                return "二쇱냼 ?뺣낫 ?놁쓬";
+            }
 
-            return String.format("%s %s %s %s", area1, area2, area3, area4).trim();
+            // KR+EN: prefer roadaddr so UI shows detailed road + building number.
+            JsonNode preferred = pickPreferredReverseResult(results);
+            String detailed = buildDetailedAddress(preferred);
+            if (!detailed.isBlank()) {
+                return detailed;
+            }
+            return buildDetailedAddress(results.get(0));
         } catch (Exception e) {
-            log.error("Reverse Geocoding API Error: {}", e.getMessage());
-            return "주소 변환 실패";
+            log.error("Reverse geocoding API error: {}", e.getMessage());
+            return "二쇱냼 蹂???ㅽ뙣";
         }
     }
 
+    private JsonNode pickPreferredReverseResult(JsonNode results) {
+        for (JsonNode result : results) {
+            String name = result.path("name").asText("");
+            if ("roadaddr".equalsIgnoreCase(name)) {
+                return result;
+            }
+        }
+        return results.get(0);
+    }
+
+    private String buildDetailedAddress(JsonNode result) {
+        if (result == null || result.isMissingNode()) {
+            return "";
+        }
+
+        JsonNode region = result.path("region");
+        String area1 = region.path("area1").path("name").asText("");
+        String area2 = region.path("area2").path("name").asText("");
+        String area3 = region.path("area3").path("name").asText("");
+        String area4 = region.path("area4").path("name").asText("");
+
+        JsonNode land = result.path("land");
+        String roadName = land.path("name").asText("");
+        String number1 = land.path("number1").asText("");
+        String number2 = land.path("number2").asText("");
+        String lotNum = number2 == null || number2.isBlank() ? number1 : number1 + "-" + number2;
+
+        String regionPart = String.join(" ", List.of(area1, area2, area3, area4).stream()
+                .filter(v -> v != null && !v.isBlank())
+                .toList());
+        String landPart = String.join(" ", List.of(roadName, lotNum).stream()
+                .filter(v -> v != null && !v.isBlank())
+                .toList());
+
+        String merged = String.join(" ", List.of(regionPart, landPart).stream()
+                .filter(v -> v != null && !v.isBlank())
+                .toList());
+        return merged.trim();
+    }
+
     /**
-     * 특정 좌표 주변의 주요 거점(지하철역, 터미널 등) 검색
+     * Search nearby hubs around coordinate by keyword.
      */
     public List<LocationDto> searchNearbyHubs(Double lat, Double lon, String keyword) {
-        String url = "https://naveropenapi.apigw.ntruss.com/map-place/v1/search";
-        
         HttpHeaders headers = getHeaders();
 
-        URI uri = UriComponentsBuilder.fromHttpUrl(url)
+        URI uri = UriComponentsBuilder.fromHttpUrl(PLACE_URL)
                 .queryParam("query", keyword)
                 .queryParam("coordinate", lon + "," + lat)
                 .build().encode().toUri();
@@ -156,23 +271,23 @@ public class NaverMapClient {
             ResponseEntity<String> response = restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<>(headers), String.class);
             JsonNode root = objectMapper.readTree(response.getBody());
             JsonNode items = root.path("items");
-            
+
             List<LocationDto> hubs = new ArrayList<>();
             for (JsonNode item : items) {
-                // 검색 결과는 KATECH 좌표계로 올 수 있으므로, 다시 Geocoding을 통해 위경도로 정밀하게 변환
-                String title = item.path("title").asText().replaceAll("<[^>]*>", ""); // HTML 태그 제거
+                // KATECH-like coordinates may appear in place API, re-geocode by address for WGS84 safety.
+                String title = item.path("title").asText().replaceAll("<[^>]*>", "");
                 String address = item.path("address").asText();
-                
-                // 검색된 주소로 다시 정밀 좌표 획득 (Re-Geocoding)
+
                 LocationDto preciseLoc = getCoordinates(address);
                 if (preciseLoc != null) {
                     preciseLoc.setName(title);
+                    preciseLoc.setAddress(address);
                     hubs.add(preciseLoc);
                 }
             }
             return hubs;
         } catch (Exception e) {
-            log.error("Local Search API Error: {}", e.getMessage());
+            log.error("Local search API error: {}", e.getMessage());
             return Collections.emptyList();
         }
     }

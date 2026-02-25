@@ -11,10 +11,8 @@ public interface ParkingLotRepository extends JpaRepository<ParkingLot, Long> {
 
     @Query("select p from ParkingLot p " +
             "where (:keyword is null " +
-            "or lower(p.parkingName) like lower(concat('%', :keyword, '%')) " +
-            "or lower(coalesce(p.roadAddress, '')) like lower(concat('%', :keyword, '%')) " +
-            "or lower(coalesce(p.lotAddress, '')) like lower(concat('%', :keyword, '%'))) " +
-            "and (:paidOnly = false or p.feeInfo = '유료') " +
+            "or lower(p.parkingName) like lower(concat('%', :keyword, '%'))) " +
+            "and (:paidOnly = false or p.feeInfo = '?좊즺') " +
             "and p.latitude between :minLat and :maxLat " +
             "and p.longitude between :minLng and :maxLng")
     List<ParkingLot> searchInRadius(@Param("keyword") String keyword,

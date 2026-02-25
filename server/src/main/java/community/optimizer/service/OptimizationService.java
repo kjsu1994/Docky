@@ -7,85 +7,237 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
- * 정직한 중간 지점 산출 엔진
- * (역/거점에 구애받지 않고 수학적으로 가장 공평한 지점을 도출)
+ * Optimizer for practical meeting points based on road travel time.
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class OptimizationService {
 
+    private static final int CANDIDATE_LIMIT = 3;
+    private static final List<String> HUB_KEYWORDS = List.of("역", "시청", "터미널", "환승센터", "광장");
+
     private final NaverMapClient naverMapClient;
 
     public OptimizationResponseDto optimize(List<String> addresses) {
-        // 1. 모든 참여자 주소를 좌표로 변환
         List<LocationDto> userLocations = addresses.stream()
                 .map(naverMapClient::getCoordinates)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toList());
 
-        if (userLocations.size() < 2) throw new RuntimeException("유효한 주소가 부족합니다.");
-
-        // 2. [수학적 엔진] 기하학적 중앙값(Geometric Median) 산출
-        // 단순 평균보다 훨씬 공평한 지점을 찾음
-        double midLat = userLocations.stream().mapToDouble(LocationDto::getLatitude).average().orElse(0);
-        double midLon = userLocations.stream().mapToDouble(LocationDto::getLongitude).average().orElse(0);
-
-        // 3. 해당 지점의 실제 지명 획득 (Reverse Geocoding)
-        String midAddress = naverMapClient.reverseGeocode(midLat, midLon);
-        
-        LocationDto midpoint = LocationDto.builder()
-                .name("참여자들의 중간 지점")
-                .address(midAddress)
-                .latitude(midLat)
-                .longitude(midLon)
-                .build();
-
-        // 4. 이 중간 지점까지의 실제 이동 시간 분석
-        List<Integer> times = new ArrayList<>();
-        for (LocationDto user : userLocations) {
-            Integer time = naverMapClient.getTravelTimeMinutes(user.getLatitude(), user.getLongitude(), midLat, midLon);
-            // 도로가 없는 곳일 경우 직선거리 기반 연산 (1km당 2분)
-            times.add(time != null ? time : (int)(calculateDistance(user.getLatitude(), user.getLongitude(), midLat, midLon) * 2));
+        if (userLocations.size() < 2) {
+            throw new RuntimeException("유효한 주소가 부족합니다.");
         }
 
-        double avg = times.stream().mapToInt(Integer::intValue).average().orElse(0);
-        double stdDev = calculateStdDev(times, avg);
+        double centerLat = userLocations.stream().mapToDouble(LocationDto::getLatitude).average().orElse(0);
+        double centerLon = userLocations.stream().mapToDouble(LocationDto::getLongitude).average().orElse(0);
 
-        return buildResponse(midpoint, avg, stdDev, times, userLocations);
+        List<LocationDto> candidatePool = buildCandidatePool(userLocations, centerLat, centerLon);
+
+        List<CandidateEvaluation> ranked = candidatePool.stream()
+                .map(candidate -> evaluateCandidate(candidate, userLocations))
+                .filter(Objects::nonNull)
+                .sorted(Comparator.comparingDouble(CandidateEvaluation::score))
+                .limit(CANDIDATE_LIMIT)
+                .collect(Collectors.toList());
+
+        if (ranked.isEmpty()) {
+            throw new RuntimeException("중간 지점을 계산할 수 없습니다.");
+        }
+
+        CandidateEvaluation best = ranked.get(0);
+        List<LocationDto> topCandidates = ranked.stream()
+                .map(CandidateEvaluation::candidate)
+                .collect(Collectors.toList());
+
+        return buildResponse(topCandidates, best, userLocations);
     }
 
-    private double calculateDistance(double lat1, double lon1, double lat2, double lon2) {
-        return Math.sqrt(Math.pow(lat1 - lat2, 2) + Math.pow(lon1 - lon2, 2)) * 111;
+    private List<LocationDto> buildCandidatePool(List<LocationDto> userLocations, double centerLat, double centerLon) {
+        Map<String, LocationDto> dedup = new LinkedHashMap<>();
+
+        // KR+EN: 중심 좌표는 기준점(anchor)으로 유지하고, 실제 후보는 도로/장소 기반으로 확장한다.
+        String centerAddress = naverMapClient.reverseGeocode(centerLat, centerLon);
+        addCandidate(dedup, LocationDto.builder()
+                .name("중심 기준점")
+                .address(centerAddress)
+                .latitude(centerLat)
+                .longitude(centerLon)
+                .build());
+
+        for (String keyword : HUB_KEYWORDS) {
+            List<LocationDto> hubs = naverMapClient.searchNearbyHubs(centerLat, centerLon, keyword);
+            for (LocationDto hub : hubs) {
+                if (hub.getName() == null || hub.getName().isBlank()) {
+                    hub.setName(keyword + " 후보지");
+                }
+                addCandidate(dedup, hub);
+                if (dedup.size() >= 12) {
+                    break;
+                }
+            }
+            if (dedup.size() >= 12) {
+                break;
+            }
+        }
+
+        // Fallback candidates from participant origins (always reachable points).
+        for (int i = 0; i < userLocations.size(); i++) {
+            LocationDto user = userLocations.get(i);
+            addCandidate(dedup, LocationDto.builder()
+                    .name("참여자 " + (i + 1) + " 출발지")
+                    .address(user.getAddress())
+                    .latitude(user.getLatitude())
+                    .longitude(user.getLongitude())
+                    .build());
+        }
+
+        return new ArrayList<>(dedup.values());
     }
 
-    private double calculateStdDev(List<Integer> times, double avg) {
-        double variance = times.stream().mapToDouble(t -> Math.pow(t - avg, 2)).average().orElse(0);
-        return Math.sqrt(variance);
+    private void addCandidate(Map<String, LocationDto> dedup, LocationDto candidate) {
+        if (candidate == null || candidate.getLatitude() == null || candidate.getLongitude() == null) {
+            return;
+        }
+        String key = String.format("%.6f,%.6f", candidate.getLatitude(), candidate.getLongitude());
+        dedup.putIfAbsent(key, candidate);
     }
 
-    private OptimizationResponseDto buildResponse(LocationDto best, double avg, double stdDev, List<Integer> times, List<LocationDto> userLocations) {
-        String reason = String.format("참여자들의 위치를 수학적으로 분석한 '절대 중간 지점'입니다. (표준편차 %.1f분)", stdDev);
+    private CandidateEvaluation evaluateCandidate(LocationDto candidate, List<LocationDto> userLocations) {
+        List<Integer> travelTimes = new ArrayList<>();
+
+        for (LocationDto user : userLocations) {
+            Integer time = naverMapClient.getTravelTimeMinutes(
+                    user.getLatitude(),
+                    user.getLongitude(),
+                    candidate.getLatitude(),
+                    candidate.getLongitude()
+            );
+
+            // KR+EN: external routing fail 시 hard-fail 대신 직선거리 근사치로 degrade.
+            if (time == null) {
+                double fallbackMinutes = calculateDistanceKm(
+                        user.getLatitude(),
+                        user.getLongitude(),
+                        candidate.getLatitude(),
+                        candidate.getLongitude()
+                ) * 2;
+                time = (int) Math.round(fallbackMinutes);
+            }
+            travelTimes.add(Math.max(time, 1));
+        }
+
+        if (travelTimes.isEmpty()) {
+            return null;
+        }
+
+        double avg = travelTimes.stream().mapToInt(Integer::intValue).average().orElse(0);
+        double stdDev = calculateStdDev(travelTimes, avg);
+        int max = travelTimes.stream().mapToInt(Integer::intValue).max().orElse(0);
+
+        // Fairness-first score: 낮을수록 좋음.
+        double score = (max * 0.6) + (avg * 0.3) + (stdDev * 0.1);
+
+        return new CandidateEvaluation(candidate, travelTimes, avg, stdDev, max, score);
+    }
+
+    private OptimizationResponseDto buildResponse(
+            List<LocationDto> topCandidates,
+            CandidateEvaluation best,
+            List<LocationDto> userLocations
+    ) {
+        String reason = String.format(
+                "후보 %d개 중 실제 도로 이동시간 기준으로 가장 공정한 지점을 선택했습니다. (최대 %d분, 표준편차 %.1f분)",
+                topCandidates.size(),
+                best.maxTravelTime(),
+                best.stdDev()
+        );
 
         List<OptimizationResponseDto.UserTravelInfo> userResults = new ArrayList<>();
         for (int i = 0; i < userLocations.size(); i++) {
             userResults.add(OptimizationResponseDto.UserTravelInfo.builder()
                     .name("참여자 " + (i + 1))
-                    .travelTime(times.get(i))
+                    .travelTime(best.travelTimes().get(i))
                     .summary("출발지: " + userLocations.get(i).getAddress())
                     .build());
         }
 
         return OptimizationResponseDto.builder()
-                .candidates(Collections.singletonList(best))
-                .avgTravelTime(avg)
-                .travelTimeStdDev(stdDev)
+                .candidates(topCandidates)
+                .avgTravelTime(best.avg())
+                .travelTimeStdDev(best.stdDev())
                 .recommendedReason(reason)
                 .userResults(userResults)
                 .build();
+    }
+
+    private double calculateDistanceKm(double lat1, double lon1, double lat2, double lon2) {
+        return Math.sqrt(Math.pow(lat1 - lat2, 2) + Math.pow(lon1 - lon2, 2)) * 111;
+    }
+
+    private double calculateStdDev(List<Integer> times, double avg) {
+        double variance = times.stream()
+                .mapToDouble(t -> Math.pow(t - avg, 2))
+                .average()
+                .orElse(0);
+        return Math.sqrt(variance);
+    }
+
+    private static final class CandidateEvaluation {
+        private final LocationDto candidate;
+        private final List<Integer> travelTimes;
+        private final double avg;
+        private final double stdDev;
+        private final int maxTravelTime;
+        private final double score;
+
+        private CandidateEvaluation(
+                LocationDto candidate,
+                List<Integer> travelTimes,
+                double avg,
+                double stdDev,
+                int maxTravelTime,
+                double score
+        ) {
+            this.candidate = candidate;
+            this.travelTimes = travelTimes;
+            this.avg = avg;
+            this.stdDev = stdDev;
+            this.maxTravelTime = maxTravelTime;
+            this.score = score;
+        }
+
+        public LocationDto candidate() {
+            return candidate;
+        }
+
+        public List<Integer> travelTimes() {
+            return travelTimes;
+        }
+
+        public double avg() {
+            return avg;
+        }
+
+        public double stdDev() {
+            return stdDev;
+        }
+
+        public int maxTravelTime() {
+            return maxTravelTime;
+        }
+
+        public double score() {
+            return score;
+        }
     }
 }

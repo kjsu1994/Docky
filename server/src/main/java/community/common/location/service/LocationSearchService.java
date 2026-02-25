@@ -84,7 +84,7 @@ public class LocationSearchService {
     }
 
     public LocationSearchDto.NearbyResponse nearby(double latitude, double longitude, double radiusKm, String keyword, int limit) {
-        String query = StringUtils.hasText(keyword) ? keyword.trim() : "관광지";
+        String query = StringUtils.hasText(keyword) ? keyword.trim() : "??㉱??⑹탳?";
         int fetchSize = Math.max(limit * 3, limit);
         List<LocationSearchDto.NearbyItem> candidates = searchNearbyFromNaver(latitude, longitude, query, radiusKm, fetchSize);
 
@@ -149,9 +149,9 @@ public class LocationSearchService {
             return direct.get(0);
         }
 
-        // 단지명/브랜드명이 섞인 키워드 fallback (예: 둔산자이 -> 둔산)
+        // ???嶺???곗뒧???類ㅺ뎄????濡?데 ???깅쐳??fallback (?? ??븐슙????逾?-> ??븐슙??
         // Normalize apartment/brand suffixes before external place fallback.
-        for (String candidate : buildRelaxedQueries(query)) {
+        for (String candidate : buildGeocodeCandidates(query)) {
             List<AddressNode> relaxedRows = geocodeQueryStrict(candidate, 1);
             if (!relaxedRows.isEmpty()) {
                 return relaxedRows.get(0);
@@ -196,7 +196,7 @@ public class LocationSearchService {
                 String category = item.path("category").asText("");
 
                 // Place search may return non-WGS84 coords; geocode by address for stable lat/lng in map rendering.
-                // Local search API 좌표계 차이를 피하기 위해 address 기준으로 재지오코딩.
+                // Local search API ??レ뒭筌뤿떥??嶺뚢뼰維?醫귣ご????몃┃???熬곥굥??address ?リ옇????怨쀬Ŧ ??????노쭨??
                 LocationSearchDto.GeocodeResponse geocoded = geocodeSafe(StringUtils.hasText(roadAddress) ? roadAddress : address);
                 if (geocoded == null || geocoded.getLatitude() == null || geocoded.getLongitude() == null) continue;
 
@@ -242,7 +242,7 @@ public class LocationSearchService {
             String address = first.path("address").asText("");
             return StringUtils.hasText(address) ? address : null;
         } catch (HttpClientErrorException.Unauthorized e) {
-            // map-place API 미구독 환경은 401 발생. 이 경우 place fallback은 skip.
+            // map-place API 亦껋꼶???????삵렱?? 401 ?꾩룇裕뉑틦? ???롪퍔???place fallback?? skip.
             // Skip place fallback when API subscription is unavailable.
             log.warn("Place-search API unauthorized. fallback skipped. query={}", query);
             return null;
@@ -251,23 +251,39 @@ public class LocationSearchService {
         }
     }
 
-    private List<String> buildRelaxedQueries(String query) {
+    private List<String> buildGeocodeCandidates(String query) {
         String trimmed = query == null ? "" : query.trim();
         if (!StringUtils.hasText(trimmed)) return List.of();
 
         Set<String> candidates = new LinkedHashSet<>();
         candidates.add(trimmed);
 
-        String[] removeTokens = new String[]{
-                "아파트", "자이", "아이파크", "힐스테이트", "더샵", "푸르지오", "래미안", "e편한세상"
-        };
-        String normalized = trimmed;
-        for (String token : removeTokens) {
-            normalized = normalized.replace(token, " ");
-        }
-        normalized = normalized.replaceAll("\\s+", " ").trim();
+        String normalized = trimmed.replaceAll("\\s+", " ").trim();
         if (StringUtils.hasText(normalized) && !trimmed.equals(normalized)) {
             candidates.add(normalized);
+        }
+
+        // Convert basement/surface floor suffix to building number candidate.
+        String basementToNumber = normalized
+                .replaceAll("\\s*[\\uC9C0\\uC0C1\\uC9C0\\uD558]{2}\\s*(\\d+)\\s*$", " $1")
+                .replaceAll("\\s+", " ")
+                .trim();
+        if (StringUtils.hasText(basementToNumber) && !candidates.contains(basementToNumber)) {
+            candidates.add(basementToNumber);
+        }
+
+        // Remove tail unit expressions (층/호/동) as fallback.
+        String noUnitTail = basementToNumber
+                .replaceAll("\\s*\\d+\\s*[\\uCE35\\uD638\\uB3D9]\\s*$", "")
+                .trim();
+        if (StringUtils.hasText(noUnitTail) && !candidates.contains(noUnitTail)) {
+            candidates.add(noUnitTail);
+        }
+
+        // Keep road + lot number, trim trailing noisy tokens.
+        String roadOnly = basementToNumber.replaceAll("(\\d+(-\\d+)?)\\s+.*$", "$1").trim();
+        if (StringUtils.hasText(roadOnly) && !candidates.contains(roadOnly)) {
+            candidates.add(roadOnly);
         }
 
         String compact = normalized.replace(" ", "");
