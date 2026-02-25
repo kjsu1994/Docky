@@ -43,6 +43,11 @@
 - UI 액션(버튼/폼 제출/상태 변경)은 사용자 피드백을 기본 제공한다. (예: 처리중 로딩, 성공/실패 메시지, 중복 클릭 방지)
 - API payload 네이밍 규칙: 백엔드 `application.yml`이 `jackson.property-naming-strategy: SNAKE_CASE`이면 요청/응답 JSON 필드는 snake_case를 기본으로 사용한다. (호환 alias가 없는 DTO는 camelCase 사용 금지)
 - DB 쿼리는 축약 기법보다 가독성과 명시성을 우선한다.
+- DB 문법은 표준 SQL(ANSI SQL) 호환을 우선하고, 특정 DB 전용 문법은 불가피한 경우에만 최소 범위로 사용한다.
+- DB 전용 문법을 사용할 때는 이유와 대체 가능성을 주석/마이그레이션 메모에 남겨, 향후 DB 전환(MySQL/PostgreSQL 등) 비용을 낮춘다.
+- 공통 재사용 모듈은 `common` 폴더 하위에 작성한다.
+  - 백엔드 공통 로직: `server/src/main/java/community/common/**`
+  - 프론트 공통 컴포넌트: `client/api-client-ui/src/common/**`
 
 ## 5) 배포 고려사항
 - 현재 docker compose 환경 동작을 기본 전제로 구현한다.

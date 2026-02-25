@@ -38,9 +38,11 @@ public class Member extends AuditingFields {
     private String email;
     @Column
     private String phone;
+    @Column(length = 200)
+    private String address;
     @Column
     String password;
-//    private String likeStatus; // ???レ뿴????????? ???
+//    private String likeStatus;
     String profileUrl;
 
     @Enumerated(value = EnumType.STRING)

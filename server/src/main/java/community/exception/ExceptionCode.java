@@ -34,6 +34,7 @@ public enum ExceptionCode {
     COMMENT_CANNOT_CHANGE(403, "You do not have permission to modify this comment"),
 
     MEMBER_NOT_FOUND(404, "Member not found"),
+    ADDRESS_NOT_FOUND(404, "Address not found"),
     BOARD_NOT_FOUND(404, "Board not found"),
     COMMENT_NOT_FOUND(404, "Comment not found"),
     UPLOAD_FILE_NOT_FOUND(404, "Upload file not found"),
@@ -48,6 +49,7 @@ public enum ExceptionCode {
     DATA_INTEGRITY_VIOLATION(409, "Data integrity violation"),
 
     LIKE_NOT_ACCEPTED(400, "Like is not accepted"),
+    UPSTREAM_API_ERROR(502, "Upstream API error"),
     INTERNAL_SERVER_ERROR(500, "Internal server error");
 
     private final int status;

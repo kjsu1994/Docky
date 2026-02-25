@@ -3,6 +3,177 @@
 Last updated: 2026-02-24
 Backend base URL: `http://localhost:8080`
 
+## 0-82) Mypage Edit Address Search + Single Address Save (2026-02-26)
+- 요청사항:
+  - 마이페이지 수정 화면에서도 주소를 검색/입력할 수 있게 적용.
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/MypageEdit.jsx`
+    - 주소 검색 팝업(`AddressSearchBox`) 추가
+    - 기본주소 + 상세주소 입력칸 추가
+    - 저장 시 `address + addressDetail`을 단일 `address` 필드로 합쳐 전송
+  - 변경 감지(`isDirty`)에 주소 변경 포함
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+
+## 0-81) Register Address Persisted as Single Field (2026-02-26)
+- 요청사항:
+  - 회원가입에서 기본주소/상세주소를 별도 저장하지 않고 하나의 주소 문자열로 저장.
+- 백엔드 변경:
+  - `server/src/main/java/community/member/entity/Member.java`
+    - `address` 컬럼 필드 추가 (`length=500`)
+  - `server/src/main/java/community/member/dto/MemberDto.java`
+    - `Post`, `Patch`, `Response`에 `address` 필드 추가
+  - `server/src/main/java/community/member/service/MemberService.java`
+    - 탈퇴 계정 재가입 복구 시 `address`도 함께 갱신
+  - Flyway:
+    - `server/src/main/resources/db/migration/V5__member_address_column.sql`
+    - `ALTER TABLE MEMBER ADD ADDRESS VARCHAR2(500 CHAR);`
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/Register.jsx`
+    - 회원가입 전송 시 `address + addressDetail`을 공백으로 합쳐 `address` 단일 필드로 전송
+- 검증:
+  - `server`에서 `.\gradlew.bat compileJava` 성공
+  - `server`에서 `.\gradlew.bat test` 성공
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+
+## 0-80) Register Detail Address Field Added (2026-02-26)
+- 요청사항:
+  - 회원가입 주소 입력 영역에 하위 상세주소 입력칸 추가.
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/Register.jsx`
+    - `addressDetail` 상태값 추가
+    - 기본주소(주소검색) 아래에 `상세주소 (동/호수/층수 등)` 입력칸 추가
+  - 동작:
+    - 기본주소는 주소 검색 팝업으로 선택
+    - 상세주소는 사용자가 직접 입력
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+
+## 0-79) Geocode 502 Mitigation for Place API Unauthorized (2026-02-26)
+- 이슈:
+  - `/addresses/geocode?address=둔산자이` 요청 시 일부 환경에서 `502` 발생.
+  - 원인 로그: 네이버 `map-place` fallback 호출이 `401 Permission Denied (API subscription required)` 반환.
+- 백엔드 보강:
+  - `LocationSearchService`
+    - place fallback `401 Unauthorized`는 예외 승격 대신 fallback skip 처리
+    - 키워드 정규화 fallback 추가 (단지명/브랜드 토큰 제거)
+      - 예: `둔산자이` -> `둔산` 재지오코딩 시도
+  - 기대 동작:
+    - 구독 없는 환경에서도 불필요한 `502`를 줄이고, 가능한 경우 키워드 정규화로 결과 반환
+- 검증:
+  - `server`에서 `.\gradlew.bat compileJava` 성공
+  - `server`에서 `.\gradlew.bat test` 성공
+
+## 0-78) Geocode Error Code Split + Keyword Fallback (2026-02-26)
+- 이슈:
+  - `/addresses/geocode`에서 검색 결과 없음과 외부 API 실패가 모두 `406 Not Acceptable`로 내려가 원인 구분이 어려웠음.
+  - 아파트/단지명 키워드(예: `둔산자이`)는 일반 주소 지오코딩에서 매칭 실패 가능성이 있음.
+- 백엔드 변경:
+  - `server/src/main/java/community/common/location/service/LocationSearchService.java`
+    - 주소 미탐색: `404 ADDRESS_NOT_FOUND`
+    - 외부 API 실패: `502 UPSTREAM_API_ERROR`
+    - geocode fallback 추가:
+      - 1차: Geocoding 직접 조회
+      - 2차: Place 키워드 검색 -> 상위 주소 추출 -> 재지오코딩
+  - `server/src/main/java/community/exception/ExceptionCode.java`
+    - `ADDRESS_NOT_FOUND(404)` 추가
+    - `UPSTREAM_API_ERROR(502)` 추가
+- 검증:
+  - `server`에서 `.\gradlew.bat compileJava` 성공
+  - `server`에서 `.\gradlew.bat test` 성공
+
+## 0-77) Full Verification Run for Address Search/Register Changes (2026-02-26)
+- 실행 목적:
+  - 주소 공통 API/컴포넌트 및 회원가입 주소 팝업 변경 이후 전체 검증 수행.
+- 실행 결과:
+  - `server`에서 `.\gradlew.bat test` 성공 (BUILD SUCCESSFUL)
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+- 참고:
+  - 프론트 `package.json`에는 별도 테스트 스크립트(`test`)가 없어, 현재 검증은 빌드 검증 기준으로 수행.
+
+## 0-76) Register Optional Address Input + Address Search Popup (2026-02-26)
+- 요청사항:
+  - 회원가입 화면에 선택 입력 주소 칸을 추가하고, 팝업 주소 검색으로 입력할 수 있도록 적용.
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/Register.jsx`
+    - `Address (Optional)` 입력 영역 추가
+    - `주소 검색` 버튼 클릭 시 모달 팝업 오픈
+    - 팝업에서 공통 컴포넌트 `AddressSearchBox`를 사용해 주소 검색/선택
+    - 선택된 주소를 회원가입 주소 입력칸에 자동 반영
+  - 주소 항목은 현재 선택 입력(선택 사항)으로 적용되며, 기존 회원가입 API 계약은 유지
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+
+## 0-75) Common Address APIs + Shared Address Component (2026-02-26)
+- 목표:
+  - 주소 기반 공통 검색 기능을 서비스 전반(회원가입/지도 검색/주변 목록 조회)에서 재사용할 수 있도록 공통 API + 공통 컴포넌트 구축.
+- 백엔드 변경:
+  - 공통 패키지 추가: `server/src/main/java/community/common/location/**`
+    - `LocationSearchController`
+      - `GET /addresses/suggest?query=...&limit=...`
+      - `GET /addresses/geocode?address=...`
+      - `GET /places/nearby?latitude=...&longitude=...&radius_km=...&keyword=...&limit=...`
+    - `LocationSearchService`
+      - 네이버 Geocoding/Place API 연동
+      - 주소 자동완성, 주소->좌표 변환, 좌표 기반 주변 장소 목록 변환 로직 제공
+  - DTO 추가:
+    - `LocationSearchDto` (`SuggestResponse`, `GeocodeResponse`, `NearbyResponse`)
+- 프론트 변경:
+  - 공통 컴포넌트 추가: `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/common/AddressSearchBox.jsx`
+    - 주소 자동완성 목록
+    - 주소 선택/직접 입력 후 좌표 조회
+  - `ParkingFinder`에 공통 컴포넌트 연동:
+    - 주소 선택 시 지도 중심/기준점 마커 이동
+    - 이동 직후 1회 `fitBounds`/자동 `panTo` 차단으로 사용자가 지정한 기준점 유지
+- 규칙 문서 반영:
+  - `AGENTS.md` 코딩 규칙에 공통 모듈 위치 규칙 추가
+    - 백엔드: `community/common/**`
+    - 프론트: `src/common/**`
+- 검증:
+  - `server`에서 `.\gradlew.bat compileJava` 성공
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+
+## 0-74) Parking Current Location Retry Button (2026-02-25)
+- 요청사항:
+  - 현재 위치 정확도 향상을 위해 사용자가 즉시 다시 위치 탐색을 실행할 수 있는 재시도 액션 추가.
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/ParkingFinder.jsx`
+  - `현재 위치 재시도` 버튼 추가
+  - 위치 조회 중 로딩 문구(`재시도 중...`) 표시 및 중복 클릭 방지(`disabled`) 적용
+  - 기존 위치 조회 로직(`enableHighAccuracy`)을 동일하게 재사용
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+
+## 0-73) Parking Current Location Accuracy + Auto-Move Guard (2026-02-25)
+- 이슈:
+  - 현재 위치 버튼 사용 후 지도가 사용자 위치가 아닌 다른 위치로 이동해 보이는 현상.
+- 원인:
+  - 현재 위치 반영 직후에도 `fitBounds`와 첫 항목 자동 `panTo`가 실행되어 지도 중심이 다시 이동함.
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/ParkingFinder.jsx`
+  - 현재 위치 성공 시:
+    - one-shot 플래그로 `fitBounds` 자동 이동 1회 차단
+    - one-shot 플래그로 첫 주차장 자동 `panTo` 1회 차단
+    - 지도 중심을 현재 위치로 즉시 이동하고 줌을 15로 설정
+    - 정확도(`coords.accuracy`)를 토스트에 `±Xm`으로 표시
+  - Geolocation 옵션 보정:
+    - `timeout: 7000 -> 15000`
+    - `maximumAge: 0` 추가
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+
+## 0-72) SQL Portability Rule Added (2026-02-25)
+- 배경:
+  - 향후 Oracle 외 DB(MySQL/PostgreSQL) 전환 가능성을 열어두기 위해 SQL 작성 기준을 명확히 할 필요가 있음.
+- 반영 문서:
+  - `AGENTS.md`
+- 반영 내용:
+  - DB 쿼리는 표준 SQL(ANSI SQL) 호환을 우선한다.
+  - DB 전용 문법은 불가피한 경우에만 최소 범위로 사용한다.
+  - DB 전용 문법 사용 시 이유/대체 가능성을 주석 또는 마이그레이션 메모로 남긴다.
+- 기대 효과:
+  - 특정 DB 벤더 종속을 낮추고, 향후 DB 전환 시 수정 범위와 리스크를 줄인다.
+
 ## 0-57) DB Timestamp Timezone Fix (2026-02-25)
 - 이슈:
   - DB 반영 시간이 서버/컨테이너 기본 타임존 영향으로 실제 기대 시간과 어긋나 보이는 문제가 발생.
@@ -138,6 +309,122 @@ Backend base URL: `http://localhost:8080`
 - 프론트 변경:
   - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/ParkingFinder.jsx`
     - Naver bounds 객체의 `isEmpty()` 의존을 제거하고, 마커 좌표가 실제로 추가되었는지 `hasBoundsPoint` 플래그로 `fitBounds` 실행 여부를 판단하도록 변경.
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+  - 빌드 산출물: `C:/compose/minio-data/client/dist`
+
+## 0-64) Admin Parking CSV Path Fix (2026-02-25)
+- 배경:
+  - 운영 관리자 화면에서 CSV 재적재 버튼 클릭 시 `csvPath=C:/compose/...`가 전달되어, 리눅스 컨테이너 내부 경로 미존재로 `500 Internal Server Error` 발생.
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/ParkingFinder.jsx`
+    - 관리자 재적재 기본 경로를 `C:/compose/minio-data/csv_data/Parking_Dataset.csv` -> `/data/csv_data/Parking_Dataset.csv`로 변경.
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+  - 빌드 산출물: `C:/compose/minio-data/client/dist`
+
+## 0-65) Parking Map Manual Location Pick (2026-02-25)
+- 요청사항 반영:
+  - 서버 변경 없이 프론트에서 지도 기준 위치를 직접 선택해 주변 주차장을 재검색할 수 있도록 구현.
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/ParkingFinder.jsx`
+    - PC `rightclick` 이벤트로 클릭 좌표를 기준점으로 반영.
+    - 모바일 `longtap` 이벤트로 길게 누른 좌표를 기준점으로 반영.
+    - 선택 좌표에 전용 마커(초록색) 표시.
+    - 좌표 반영 시 기존 검색 로직(`latitude`, `longitude`)을 재사용해 자동 재조회.
+    - 지도 패널에 사용 가이드 문구(우클릭/길게 누르기) 추가.
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+  - 빌드 산출물: `C:/compose/minio-data/client/dist`
+
+## 0-66) Parking Long-Press Fallback (2026-02-25)
+- 배경:
+  - 일부 모바일 브라우저/SDK 조합에서 Naver `longtap` 이벤트 미발생 가능성이 있어 길게 누르기 기반 위치 선택이 동작하지 않을 수 있음.
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/ParkingFinder.jsx`
+    - `touchstart/touchmove/touchend/touchcancel` 기반 long-press fallback 추가(650ms, 이동 임계값 12px).
+    - 화면 좌표를 지도 좌표로 변환해(`projection.fromOffsetToCoord`/`fromPointToCoord`) 기준 위치 선택 로직과 연결.
+    - 중복 이벤트(기본 `longtap` + fallback)로 인한 중복 토스트/중복 선택을 시간+좌표 기준 dedupe 처리.
+    - 지도 영역 기본 컨텍스트 메뉴를 막아 우클릭 선택 UX 안정화.
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+  - 빌드 산출물: `C:/compose/minio-data/client/dist`
+
+## 0-67) Parking Selected-Lot Detail Panel (2026-02-25)
+- 요청사항 반영:
+  - 주차장 리스트가 표시된 상태에서 항목 클릭 시, 응답으로 이미 받은 상세 필드를 재활용해 상세정보를 바로 노출.
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/ParkingFinder.jsx`
+    - `selectedLotId` 기준 `selectedItem` 계산 로직 추가.
+    - 지도 하단/리스트 상단 영역에 `선택 주차장 상세` 패널 추가.
+    - 노출 항목:
+      - 주차장명, 주소
+      - 요금정책(유/무료, 기본/추가 요금 및 시간)
+      - 운영시간(평일/토요일/공휴일)
+      - 결제방법/전화번호
+      - 주차면수/장애인구역 여부
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+  - 빌드 산출물: `C:/compose/minio-data/client/dist`
+
+## 0-68) Mobile Detail Transition + Marker Cleanup (2026-02-25)
+- 배경:
+  - 모바일에서 길게 누른 뒤 기준점 선택 시 초록 마커 옆에 주황 선택 마커가 누적되어 여러 개 보이는 현상.
+  - 모바일 리스트 클릭 시 상세정보를 같은 화면 패널이 아닌 별도 상세 화면처럼 보고 싶은 요구사항.
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/ParkingFinder.jsx`
+    - 마커 정리 시 기존 주황 선택 마커(`selectedMarkerRef`)를 `setMap(null)`로 명시 제거해 누적 렌더링 방지.
+    - 리스트 클릭 핸들러(`handleSelectLotFromList`) 추가.
+    - 모바일(`lg:hidden`) 전용 상세 오버레이 패널 추가:
+      - 리스트 항목 클릭 시 상세 패널 오픈
+      - 닫기 버튼(`X`) 제공
+      - 요금/운영시간/결제/연락 정보 표시
+    - 선택 항목이 사라지면 모바일 상세 패널 자동 닫힘 처리.
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+  - 빌드 산출물: `C:/compose/minio-data/client/dist`
+
+## 0-69) Parking Fee Filter 3-State + Enter Search (2026-02-25)
+- 요청사항 반영:
+  - 검색 조건의 요금 필터를 `모두 / 무료 / 유료` 3단계로 확장.
+  - 키워드/숫자 입력 필드에서 `Enter` 입력 시 즉시 검색 실행.
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/ParkingFinder.jsx`
+    - 기존 `paidOnly` 체크박스를 `feeFilter` 셀렉트(`all`, `free`, `paid`)로 교체.
+    - 백엔드 요청은 `paid_only`를 `feeFilter === "paid"`일 때만 `true`로 전송.
+    - `free` 선택 시 응답 목록에서 `fee_info === "무료"` 항목만 프론트에서 추가 필터링.
+    - `handleSearchEnter` 추가:
+      - `Enter` 입력(IME 조합 중 제외) 시 `fetchLots()` 즉시 호출.
+      - 키워드, 반경, 최대개수 입력 필드에 `onKeyDown` 연결.
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+  - 빌드 산출물: `C:/compose/minio-data/client/dist`
+
+## 0-70) Parking Keyword-to-Center Geocode (2026-02-25)
+- 요청사항 반영:
+  - 키워드(지역명/주소)를 단순 필터가 아니라 기준 위치로 사용해 반경 검색할 수 있도록 개선.
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/ParkingFinder.jsx`
+    - `키워드 기준 위치 설정` 버튼 추가.
+    - Naver Maps geocoder(`window.naver.maps.Service.geocode`)로 키워드를 좌표로 변환.
+    - 변환된 좌표를 `center`로 반영하고 지도 중심/줌 갱신, 기준 마커 표시.
+    - 기존 반경 검색 로직은 `center` 변경 트리거를 재사용해 자동 재조회.
+    - 지오코딩 진행 중 버튼 로딩 상태(`위치 찾는 중...`) 노출.
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+  - 빌드 산출물: `C:/compose/minio-data/client/dist`
+
+## 0-71) Parking Action Button Layout Update (2026-02-25)
+- 요청사항 반영:
+  - `키워드 기준 위치 설정`과 `검색하기` 버튼의 역할 구분이 직관적으로 보이도록 위치 재배치.
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/ParkingFinder.jsx`
+    - 좌측 검색 조건 카드:
+      - `키워드 기준 위치 설정` 버튼을 주요(primary) 액션 스타일로 유지.
+      - 기존 하단 `검색하기` 버튼 제거.
+    - 지도 패널 상단:
+      - 결과 건수 배지 옆에 `검색하기` 버튼 배치.
+      - 현재 지도/필터 상태 기준 재조회라는 맥락을 지도 영역에서 바로 실행 가능하도록 구성.
 - 검증:
   - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
   - 빌드 산출물: `C:/compose/minio-data/client/dist`

@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 
 @Generated(
     value = "org.mapstruct.ap.MappingProcessor",
-    date = "2026-02-25T03:14:10+0900",
+    date = "2026-02-26T01:34:23+0900",
     comments = "version: 1.5.3.Final, compiler: IncrementalProcessingEnvironment from gradle-language-java-7.6.1.jar, environment: Java 19.0.2 (Amazon.com Inc.)"
 )
 @Component
@@ -169,6 +169,7 @@ public class BoardMapperImpl implements BoardMapper {
         String email = null;
         String name = null;
         String phone = null;
+        String address = null;
         String point = null;
         String treeCount = null;
         String profileUrl = null;
@@ -179,6 +180,7 @@ public class BoardMapperImpl implements BoardMapper {
         email = member.getEmail();
         name = member.getName();
         phone = member.getPhone();
+        address = member.getAddress();
         point = String.valueOf( member.getPoint() );
         treeCount = String.valueOf( member.getTreeCount() );
         profileUrl = member.getProfileUrl();
@@ -187,7 +189,7 @@ public class BoardMapperImpl implements BoardMapper {
 
         LevelDto levelDto = null;
 
-        MemberDto.Response response = new MemberDto.Response( memberId, email, name, phone, point, treeCount, profileUrl, memberStatus, authProvider, levelDto );
+        MemberDto.Response response = new MemberDto.Response( memberId, email, name, phone, address, point, treeCount, profileUrl, memberStatus, authProvider, levelDto );
 
         return response;
     }

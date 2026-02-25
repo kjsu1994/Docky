@@ -24,6 +24,8 @@ public class QMember extends EntityPathBase<Member> {
 
     public final community.config.QAuditingFields _super = new community.config.QAuditingFields(this);
 
+    public final StringPath address = createString("address");
+
     public final EnumPath<Member.AuthProvider> authProvider = createEnum("authProvider", Member.AuthProvider.class);
 
     public final NumberPath<Integer> boardCount = createNumber("boardCount", Integer.class);

@@ -72,6 +72,7 @@ public class MemberService {
         quitMember.setMemberStatus(Member.MemberStatus.MEMBER_ACTIVE);
         quitMember.setName(requestMember.getName());
         quitMember.setPhone(requestMember.getPhone());
+        quitMember.setAddress(requestMember.getAddress());
         quitMember.setAuthProvider(Member.AuthProvider.LOCAL);
 
         String rawPassword = requestMember.getPassword();
