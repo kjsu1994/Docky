@@ -48,13 +48,11 @@
     baseline-on-migrate: true
     locations: classpath:db/migration
 
-
   data: # Spring Data REST 관련 설정
     rest:
       base-path: /api  # endpoint 시작 경로
       detection-strategy: annotated
-  profiles:
-    include: api-key   # 별도 API 키 설정 파일 포함
+
   servlet:
     multipart:
       max-file-size: 10MB
@@ -83,6 +81,9 @@ cloud: # MinIO/S3 연동 계정 설정
       auto: false
 
 naver:  # Naver API 설정 환경변수 설정
+  client:
+    id: ${NAVER_MAP_CLIENT_ID:}
+    secret: ${NAVER_MAP_CLIENT_SECRET:}
   openapi:
     client-id: ${NAVER_OPENAPI_CLIENT_ID:}
     client-secret: ${NAVER_OPENAPI_CLIENT_SECRET:}

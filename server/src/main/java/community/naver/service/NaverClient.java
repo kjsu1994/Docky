@@ -20,10 +20,10 @@ import java.net.URI;
 @RequiredArgsConstructor
 public class NaverClient {
 
-    @Value("${naver_open.id}")
+    @Value("${naver.openapi.client-id}")
     private String naverClientId;
 
-    @Value("${naver_open.secret}")
+    @Value("${naver.openapi.client-secret}")
     private String naverClientSecret;
 
     @Value("${naver.url.search.news}")

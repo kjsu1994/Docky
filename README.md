@@ -33,3 +33,7 @@ Backend base URL: `http://localhost:8080`
 - Address suggest now returns up to 5 relevance-ranked candidates with place-search fallback.
 - Address suggest fallback chain includes OpenAPI local search when NCP place-search is unauthorized.
 - OpenAPI local-search can use dedicated credentials via `NAVER_OPENAPI_CLIENT_ID` / `NAVER_OPENAPI_CLIENT_SECRET`.
+- News API (`naver_open`) and OpenAPI local-search now share `NAVER_OPENAPI_CLIENT_ID` / `NAVER_OPENAPI_CLIENT_SECRET`.
+- Naver news client now reads `naver.openapi.client-id/client-secret` directly.
+- NCP map/geocode key now reads `NAVER_MAP_CLIENT_ID` / `NAVER_MAP_CLIENT_SECRET` from env.
+- API key config is now unified in `server/src/main/resources/application.yml` (no separate `application-api-key.yml`).

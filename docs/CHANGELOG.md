@@ -3,6 +3,64 @@
 Last updated: 2026-02-27
 Backend base URL: `http://localhost:8080`
 
+## 0-117) API Key Config Unified Into `application.yml` (2026-02-27)
+- Request:
+  - Manage API key settings in a single file (`application.yml`) instead of `application-api-key.yml`.
+- Changes:
+  - Updated:
+    - `server/src/main/resources/application.yml`
+      - Added/kept unified key settings:
+        - `naver.client.id: ${NAVER_MAP_CLIENT_ID:}`
+        - `naver.client.secret: ${NAVER_MAP_CLIENT_SECRET:}`
+        - `naver.openapi.client-id: ${NAVER_OPENAPI_CLIENT_ID:}`
+        - `naver.openapi.client-secret: ${NAVER_OPENAPI_CLIENT_SECRET:}`
+      - Removed `spring.profiles.include: api-key`.
+  - Deleted:
+    - `server/src/main/resources/application-api-key.yml`
+- Validation:
+  - `cd server && .\\gradlew.bat compileJava` passed.
+
+## 0-116) NAVER_MAP_CLIENT_* Environment Variable Conversion (2026-02-27)
+- Request:
+  - Convert `NAVER_MAP_CLIENT_ID` and secret to environment-variable based configuration.
+- Changes:
+  - Updated:
+    - `server/src/main/resources/application-api-key.yml`
+      - `naver.client.id: ${NAVER_MAP_CLIENT_ID:}`
+      - `naver.client.secret: ${NAVER_MAP_CLIENT_SECRET:}`
+  - Deployment env wiring:
+    - `C:/compose/docker-compose.yml`
+      - Added `NAVER_MAP_CLIENT_ID`, `NAVER_MAP_CLIENT_SECRET` for `backend-blue` / `backend-green`
+    - `C:/compose/.env`
+      - Added empty placeholders for `NAVER_MAP_CLIENT_ID`, `NAVER_MAP_CLIENT_SECRET`
+- Validation:
+  - `cd server && .\\gradlew.bat compileJava` passed.
+
+## 0-115) Naver News Key Source Unified to `naver.openapi.*` (2026-02-27)
+- Request:
+  - Make news search read the same key source as address local-search (`naver.openapi.*`).
+- Changes:
+  - Updated:
+    - `server/src/main/java/community/naver/service/NaverClient.java`
+  - Property binding:
+    - `naver_open.id` -> `naver.openapi.client-id`
+    - `naver_open.secret` -> `naver.openapi.client-secret`
+- Validation:
+  - `cd server && .\\gradlew.bat compileJava` passed.
+
+## 0-114) News/OpenAPI Key Unification via Env (2026-02-27)
+- Request:
+  - Use the same env-based OpenAPI key for News API and address local-search fallback.
+- Changes:
+  - Updated:
+    - `server/src/main/resources/application-api-key.yml`
+  - `naver_open.id/secret` now read from:
+    - `NAVER_OPENAPI_CLIENT_ID`
+    - `NAVER_OPENAPI_CLIENT_SECRET`
+  - `naver.client.id/secret` switched to env-first form (`NAVER_MAP_CLIENT_*`) with existing defaults.
+- Validation:
+  - `cd server && .\\gradlew.bat compileJava` passed.
+
 ## 0-113) Address Suggest Key-Split Support (2026-02-27)
 - Issue:
   - Building-name suggest still empty because both place-search fallbacks returned `401 Unauthorized`.
