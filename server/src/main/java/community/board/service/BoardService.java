@@ -2,12 +2,12 @@ package community.board.service;
 
 import community.board.entity.Board;
 import community.board.repository.BoardRepository;
+import community.board.search.SearchType;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.member.entity.Member;
 import community.member.service.LevelService;
 import community.member.service.MemberService;
-import community.type.SearchType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -72,11 +72,14 @@ public class BoardService {
             return boardRepository.findAllByKindOfBoardAndHiddenYnFalse(kindOfBoard, pageable);
         }
 
-        switch (searchType) {
+        SearchType resolvedType = searchType == null ? SearchType.ALL : searchType;
+        switch (resolvedType) {
             case TITLE:
                 return boardRepository.findByKindOfBoardAndTitleContainingAndHiddenYnFalse(kindOfBoard, searchKeyword, pageable);
             case CONTENTS:
                 return boardRepository.findByKindOfBoardAndContentsContainingAndHiddenYnFalse(kindOfBoard, searchKeyword, pageable);
+            case NAME:
+                return boardRepository.findByKindOfBoardAndBoardCreatorContainingAndHiddenYnFalse(kindOfBoard, searchKeyword, pageable);
             default:
                 return boardRepository.findAllByKindOfBoardAndHiddenYnFalse(kindOfBoard, pageable);
         }

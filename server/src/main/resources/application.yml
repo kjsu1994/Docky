@@ -90,9 +90,6 @@ naver:  # Naver API 설정
   directions:
     enable-15: false
 
-chat-gpt:
-  secret-key: REDACTED_OPENAI_API_KEY
-
 jasypt:
   encryptor:
     password: dummy  # jasypt config 클래스 초기화를 위한 더미값

@@ -2,7 +2,7 @@ package community.common.location.controller;
 
 import community.common.location.dto.LocationSearchDto;
 import community.common.location.service.LocationSearchService;
-import community.globaldto.SingleResponseDto;
+import community.common.dto.SingleResponseDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;

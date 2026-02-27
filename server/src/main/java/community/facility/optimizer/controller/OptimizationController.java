@@ -1,7 +1,7 @@
-package community.optimizer.controller;
+package community.facility.optimizer.controller;
 
-import community.optimizer.dto.OptimizationResponseDto;
-import community.optimizer.service.OptimizationService;
+import community.facility.optimizer.dto.OptimizationResponseDto;
+import community.facility.optimizer.service.OptimizationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;

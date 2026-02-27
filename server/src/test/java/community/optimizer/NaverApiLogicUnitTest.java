@@ -1,9 +1,9 @@
 package community.optimizer;
 
-import community.optimizer.client.NaverMapClient;
-import community.optimizer.dto.LocationDto;
-import community.optimizer.dto.OptimizationResponseDto;
-import community.optimizer.service.OptimizationService;
+import community.facility.optimizer.client.NaverMapClient;
+import community.facility.optimizer.dto.LocationDto;
+import community.facility.optimizer.dto.OptimizationResponseDto;
+import community.facility.optimizer.service.OptimizationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

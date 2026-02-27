@@ -1,6 +1,6 @@
 package community.admin.report.controller;
 
-import community.globaldto.SingleResponseDto;
+import community.common.dto.SingleResponseDto;
 import community.admin.report.dto.ReportDto;
 import community.admin.report.service.ReportService;
 import lombok.RequiredArgsConstructor;

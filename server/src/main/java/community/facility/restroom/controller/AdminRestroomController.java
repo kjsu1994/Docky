@@ -1,6 +1,6 @@
 package community.facility.restroom.controller;
 
-import community.globaldto.SingleResponseDto;
+import community.common.dto.SingleResponseDto;
 import community.facility.restroom.dto.RestroomDto;
 import community.facility.restroom.service.RestroomService;
 import lombok.RequiredArgsConstructor;

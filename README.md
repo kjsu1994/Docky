@@ -3,6 +3,100 @@
 Last updated: 2026-02-27
 Backend base URL: `http://localhost:8080`
 
+## 0-106) Calculator + ChatGPT Module Removal (2026-02-27)
+- 요청사항:
+  - 미사용 기능으로 판단된 `calculator`, `chatgpt` 모듈 제거.
+- 변경 파일:
+  - 삭제:
+    - `server/src/main/java/community/calculator/controller/CalculatorController.java`
+    - `server/src/main/java/community/calculator/service/CalculatorService.java`
+    - `server/src/main/java/community/calculator/dto/Calculator.java`
+    - `server/src/main/java/community/chatgpt/controller/ChatGptController.java`
+    - `server/src/main/java/community/chatgpt/service/ChatGptService.java`
+    - `server/src/main/java/community/chatgpt/dto/ChatGptDto.java`
+    - `server/src/main/java/community/config/ChatGptConfig.java`
+  - 수정:
+    - `server/src/main/resources/application.yml` (`chat-gpt.secret-key` 설정 제거)
+    - `README.md`
+- 검증:
+  - 참조 잔여 검색:
+    - `community.calculator`, `community.chatgpt`, `ChatGptConfig`, `/calculators`, `/gpt`, `chat-gpt` 미검출
+  - `cd server && .\\gradlew.bat compileJava` 성공
+
+## 0-105) globaldto -> common/dto Migration (2026-02-27)
+- 요청사항:
+  - `globaldto` 공통 응답 래퍼를 `common` 영역으로 정리.
+- 변경 파일:
+  - `server/src/main/java/community/common/dto/SingleResponseDto.java` (신규)
+  - `server/src/main/java/community/common/dto/MultiResponseDto.java` (신규)
+  - `server/src/main/java/community/common/dto/PageInfo.java` (신규)
+  - `server/src/main/java/community/globaldto/SingleResponseDto.java` (삭제)
+  - `server/src/main/java/community/globaldto/MultiResponseDto.java` (삭제)
+  - `server/src/main/java/community/globaldto/PageInfo.java` (삭제)
+  - `server/src/main/java/community/**/controller/*.java` (import 경로 일괄 변경)
+  - `README.md`
+- 반영 내용:
+  - 패키지 기준을 `community.globaldto` -> `community.common.dto`로 통일.
+  - 기존 컨트롤러 응답 래퍼 사용 방식은 유지하고 import만 교체.
+- 검증:
+  - `cd server && .\\gradlew.bat compileJava` 성공
+
+## 0-104) Board SearchType Refactor (Step 1~3) (2026-02-27)
+- 요청사항:
+  - `type/searchType` 구조를 안전성/정합성/유지보수성 기준으로 리팩터링.
+- 변경 파일:
+  - `server/src/main/java/community/board/search/SearchType.java` (신규)
+  - `server/src/main/java/community/board/controller/BoardController.java`
+  - `server/src/main/java/community/board/service/BoardService.java`
+  - `server/src/main/java/community/board/repository/BoardRepository.java`
+  - `server/src/main/java/community/type/SearchType.java` (삭제)
+  - `README.md`
+- 반영 내용:
+  - 1단계(안전성):
+    - 컨트롤러에서 `searchType`을 문자열로 받고 `SearchType.from(...)`으로 안전 파싱.
+    - 값 누락/오입력 시 `ALL` fallback으로 처리해 검색 API가 깨지지 않도록 보강.
+  - 2단계(기능 정합성):
+    - 기존 enum에 있던 `NAME` 검색을 실제 구현.
+    - `BoardRepository.findByKindOfBoardAndBoardCreatorContainingAndHiddenYnFalse(...)` 추가.
+  - 3단계(구조 정리):
+    - `SearchType`을 `community.type`에서 게시판 도메인 내부 `community.board.search`로 이동.
+- 검증:
+  - `cd server && .\\gradlew.bat compileJava` 성공
+
+## 0-103) Auth Error JSON Snapshot Test Added (2026-02-27)
+- 요청사항:
+  - 인증 실패 응답 포맷 변경 회귀를 방지하기 위한 스냅샷 성격 테스트 추가.
+- 변경 파일:
+  - `server/src/test/java/community/auth/utils/ErrorResponderTest.java`
+  - `README.md`
+- 검증 범위:
+  - `ErrorResponder.sendErrorResponse(HttpStatus)`
+  - `ErrorResponder.sendErrorResponse(ExceptionCode)`
+  - `ErrorResponder.sendErrorResponse(ExceptionCode, message)`
+  - `ErrorResponder.sendAccountLockedResponse(...)`
+- 검증 포인트:
+  - 핵심 계약 필드(`status`, `code`, `message`)가 기대값으로 유지되는지 확인.
+  - 인증 실패 응답에서 불필요한 validation 상세 필드가 포함되지 않는지 확인.
+- 실행:
+  - `cd server && .\\gradlew.bat test --tests "community.auth.utils.ErrorResponderTest"` 성공
+
+## 0-102) ErrorResponse Single-Source Refactor (2026-02-27)
+- 요청사항:
+  - `response`/`exception` 폴더에 중복된 `ErrorResponse`를 단일 모델로 정리.
+- 변경 파일:
+  - `server/src/main/java/community/auth/utils/ErrorResponder.java`
+  - `server/src/main/java/community/response/ErrorResponse.java` (삭제)
+  - `README.md`
+- 반영 내용:
+  - 인증/인가 실패 응답 유틸(`ErrorResponder`)을 `community.exception.ErrorResponse` 단일 모델로 전환.
+  - HTTP Status 기반 응답 생성은 `ErrorResponse.of(httpStatus, httpStatus.getReasonPhrase())`로 매핑해 기존 메시지 의미를 유지.
+  - 더 이상 참조되지 않는 `community.response.ErrorResponse` 제거.
+- 안정성 메모:
+  - `ErrorResponder`가 실제로 내려주는 기본 필드(`status`, `code`, `message`)는 기존과 동일하게 유지된다.
+  - validation 상세 필드 구조(`field_errors`, `violation_errors`)는 전역 예외 컨트롤러와 동일 모델을 사용하게 되어 일관성이 개선된다.
+- 검증:
+  - `cd server && .\\gradlew.bat compileJava` 성공
+
 ## 0-101) Parking Import Post-Trigger Geocode Backfill (2026-02-27)
 - 요청사항:
   - 주차장 CSV 적재에도 화장실과 동일한 주소 기반 좌표 보강 자동화를 적용.

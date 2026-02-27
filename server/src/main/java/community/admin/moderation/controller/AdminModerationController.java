@@ -2,7 +2,7 @@ package community.admin.moderation.controller;
 
 import community.admin.moderation.dto.AdminModerationDto;
 import community.admin.moderation.service.AdminModerationService;
-import community.globaldto.SingleResponseDto;
+import community.common.dto.SingleResponseDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;

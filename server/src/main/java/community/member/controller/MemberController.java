@@ -1,10 +1,10 @@
 package community.member.controller;
 
 import community.board.service.S3Service;
-import community.globaldto.MultiResponseDto;
+import community.common.dto.MultiResponseDto;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
-import community.globaldto.SingleResponseDto;
+import community.common.dto.SingleResponseDto;
 import community.member.dto.LevelDto;
 import community.member.dto.MemberDto;
 import community.member.entity.Level;
@@ -120,7 +120,7 @@ public class MemberController {
     @DeleteMapping
     public ResponseEntity<?> deleteMember() {
         memberService.deleteMember();
-        return new ResponseEntity<>("회원탈퇴 완료.", HttpStatus.NO_CONTENT);
+        return new ResponseEntity<>("?뚯썝?덊눜 ?꾨즺.", HttpStatus.NO_CONTENT);
     }
     @PostMapping("/withdraw/reauth")
     public ResponseEntity<?> grantWithdrawReauth() {

@@ -5,8 +5,8 @@ import community.comment.dto.CommentDto;
 import community.comment.entity.Comment;
 import community.comment.mapper.CommentMapper;
 import community.comment.service.CommentService;
-import community.globaldto.MultiResponseDto;
-import community.globaldto.SingleResponseDto;
+import community.common.dto.MultiResponseDto;
+import community.common.dto.SingleResponseDto;
 import community.like.service.CommentLikeService;
 import community.member.service.MemberService;
 import lombok.RequiredArgsConstructor;
@@ -69,7 +69,7 @@ public class CommentController {
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
 
-    //gets 26.02.12 게시글에 대한 댓글목록 조회되도록 개선
+    //gets 26.02.12 寃뚯떆湲??????볤?紐⑸줉 議고쉶?섎룄濡?媛쒖꽑
     @GetMapping
     public ResponseEntity getComments(  @RequestParam @Positive long boardId,
                                         @RequestParam int page, int size) {
@@ -88,7 +88,7 @@ public class CommentController {
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/{comment-id}/Like")  // 좋아요
+    @PostMapping("/{comment-id}/Like")  // 醫뗭븘??
     public ResponseEntity<?> upLikeComment(@PathVariable("comment-id") long commentId) {
 
         Comment likeComment = commentLikeService.commentLikeUp(commentId);

@@ -1,8 +1,8 @@
-package community.optimizer.client;
+package community.facility.optimizer.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import community.optimizer.dto.LocationDto;
+import community.facility.optimizer.dto.LocationDto;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;

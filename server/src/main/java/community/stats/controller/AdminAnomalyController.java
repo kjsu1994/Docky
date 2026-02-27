@@ -1,6 +1,6 @@
 package community.stats.controller;
 
-import community.globaldto.SingleResponseDto;
+import community.common.dto.SingleResponseDto;
 import community.stats.admin.AdminAnomalyDto;
 import community.stats.admin.AdminAnomalyService;
 import lombok.RequiredArgsConstructor;

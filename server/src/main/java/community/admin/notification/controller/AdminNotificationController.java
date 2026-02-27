@@ -2,7 +2,7 @@ package community.admin.notification.controller;
 
 import community.admin.notification.dto.AdminNotificationDto;
 import community.admin.notification.service.AdminNotificationService;
-import community.globaldto.SingleResponseDto;
+import community.common.dto.SingleResponseDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;

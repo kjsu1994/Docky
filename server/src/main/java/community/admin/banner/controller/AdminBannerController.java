@@ -2,7 +2,7 @@ package community.admin.banner.controller;
 
 import community.admin.banner.dto.AdminBannerDto;
 import community.admin.banner.service.AdminBannerService;
-import community.globaldto.SingleResponseDto;
+import community.common.dto.SingleResponseDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;

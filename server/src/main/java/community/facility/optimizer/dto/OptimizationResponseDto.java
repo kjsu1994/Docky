@@ -1,4 +1,4 @@
-package community.optimizer.dto;
+package community.facility.optimizer.dto;
 
 import lombok.*;
 import java.util.List;

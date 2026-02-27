@@ -2,7 +2,7 @@ package community.admin.audit.controller;
 
 import community.admin.audit.dto.AdminAuditDto;
 import community.admin.audit.service.AdminAuditService;
-import community.globaldto.SingleResponseDto;
+import community.common.dto.SingleResponseDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;

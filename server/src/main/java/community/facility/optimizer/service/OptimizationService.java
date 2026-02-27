@@ -1,8 +1,8 @@
-package community.optimizer.service;
+package community.facility.optimizer.service;
 
-import community.optimizer.client.NaverMapClient;
-import community.optimizer.dto.LocationDto;
-import community.optimizer.dto.OptimizationResponseDto;
+import community.facility.optimizer.client.NaverMapClient;
+import community.facility.optimizer.dto.LocationDto;
+import community.facility.optimizer.dto.OptimizationResponseDto;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;

@@ -39,6 +39,7 @@ public interface BoardRepository extends JpaRepository<Board, Long>,
 
     Page<Board> findByKindOfBoardAndTitleContainingAndHiddenYnFalse(Board.KindOfBoard kindOfBoard, String title, Pageable pageable);
     Page<Board> findByKindOfBoardAndContentsContainingAndHiddenYnFalse(Board.KindOfBoard kindOfBoard, String contents, Pageable pageable);
+    Page<Board> findByKindOfBoardAndBoardCreatorContainingAndHiddenYnFalse(Board.KindOfBoard kindOfBoard, String boardCreator, Pageable pageable);
 
     @Query("select count(b) " +
             "from Board b " +

@@ -1,6 +1,6 @@
 package community.facility.parking.controller;
 
-import community.globaldto.SingleResponseDto;
+import community.common.dto.SingleResponseDto;
 import community.facility.parking.dto.ParkingDto;
 import community.facility.parking.service.ParkingService;
 import lombok.RequiredArgsConstructor;

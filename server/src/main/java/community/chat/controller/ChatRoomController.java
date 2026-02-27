@@ -27,7 +27,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
-import community.globaldto.MultiResponseDto;
+import community.common.dto.MultiResponseDto;
 
 @RequiredArgsConstructor
 @RestController
@@ -42,22 +42,22 @@ public class ChatRoomController {
     private final MemberMapper memberMapper;
 
     /**
-     * 채팅 파일 업로드
+     * 梨꾪똿 ?뚯씪 ?낅줈??
      */
     @PostMapping("/room/{roomId}/file")
     public ResponseEntity uploadChatFile(@PathVariable Long roomId, @RequestParam("file") MultipartFile file) throws Exception {
-        String fileUrl = s3Service.uploadEditorImage(file); // S3Service의 이미지 업로드 재사용
+        String fileUrl = s3Service.uploadEditorImage(file); // S3Service???대?吏 ?낅줈???ъ궗??
         return new ResponseEntity<>(fileUrl, HttpStatus.OK);
     }
 
     /**
-     * 읽음 처리 (안 읽은 메시지 수 초기화)
+     * ?쎌쓬 泥섎━ (???쎌? 硫붿떆吏 ??珥덇린??
      */
     @PatchMapping("/room/{roomId}/read")
     public ResponseEntity readRoom(@PathVariable Long roomId) {
         Member loginMember = memberService.loginMemberFindByToken();
         ChatRoomMember roomMember = chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(roomId, loginMember.getMemberId())
-                .orElseThrow(() -> new RuntimeException("채팅방 멤버가 아닙니다."));
+                .orElseThrow(() -> new RuntimeException("梨꾪똿諛?硫ㅻ쾭媛 ?꾨떃?덈떎."));
 
         roomMember.resetUnreadCount();
         chatRoomMemberRepository.save(roomMember);
@@ -66,31 +66,31 @@ public class ChatRoomController {
     }
 
     /**
-     * 채팅방 생성
+     * 梨꾪똿諛??앹꽦
      */
     @Transactional
     @PostMapping("/room")
     public ResponseEntity createRoom(@RequestBody ChatRoomDto.Post post) {
         Member loginMember = memberService.loginMemberFindByToken();
 
-        // 1. 방 생성 및 저장
+        // 1. 諛??앹꽦 諛????
         ChatRoom room = ChatRoom.builder()
                 .title(post.getTitle())
                 .type(post.getType())
                 .build();
         ChatRoom savedRoom = chatRoomRepository.save(room);
 
-        // 2. 방 참여자 추가 (작성자 본인 포함)
+        // 2. 諛?李몄뿬??異붽? (?묒꽦??蹂몄씤 ?ы븿)
         ChatRoomMember creatorMember = ChatRoomMember.builder()
                 .chatRoom(savedRoom)
                 .member(loginMember)
                 .build();
         chatRoomMemberRepository.save(creatorMember);
 
-        // 3. 초대받은 다른 참여자들 추가 (본인이 중복되지 않게 처리)
+        // 3. 珥덈?諛쏆? ?ㅻⅨ 李몄뿬?먮뱾 異붽? (蹂몄씤??以묐났?섏? ?딄쾶 泥섎━)
         if (post.getMemberIds() != null) {
             for (Long memberId : post.getMemberIds()) {
-                if (memberId == loginMember.getMemberId()) continue; // 본인은 이미 위에서 추가함
+                if (memberId == loginMember.getMemberId()) continue; // 蹂몄씤? ?대? ?꾩뿉??異붽???
                 
                 Member member = memberService.findVerifiedMember(memberId);
                 ChatRoomMember roomMember = ChatRoomMember.builder()
@@ -101,22 +101,22 @@ public class ChatRoomController {
             }
         }
 
-        // 4. Redis 토픽 초기화
+        // 4. Redis ?좏뵿 珥덇린??
         chatService.enterChatRoom(savedRoom.getChatRoomId());
 
         return new ResponseEntity<>(savedRoom.getChatRoomId(), HttpStatus.CREATED);
     }
 
     /**
-     * 채팅방 멤버 초대
+     * 梨꾪똿諛?硫ㅻ쾭 珥덈?
      */
     @PostMapping("/room/{roomId}/invite")
     public ResponseEntity inviteMember(@PathVariable Long roomId, @RequestBody List<Long> memberIds) {
         ChatRoom room = chatRoomRepository.findById(roomId)
-                .orElseThrow(() -> new RuntimeException("채팅방을 찾을 수 없습니다."));
+                .orElseThrow(() -> new RuntimeException("梨꾪똿諛⑹쓣 李얠쓣 ???놁뒿?덈떎."));
 
         for (Long memberId : memberIds) {
-            // 이미 참여 중인지 확인
+            // ?대? 李몄뿬 以묒씤吏 ?뺤씤
             if (chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(roomId, memberId).isPresent()) {
                 continue;
             }
@@ -133,7 +133,7 @@ public class ChatRoomController {
     }
 
     /**
-     * 채팅방 나가기
+     * 梨꾪똿諛??섍?湲?
      */
     @DeleteMapping("/room/{roomId}/leave")
     public ResponseEntity leaveRoom(@PathVariable Long roomId) {
@@ -143,7 +143,7 @@ public class ChatRoomController {
     }
 
     /**
-     * 채팅방 멤버 목록 조회
+     * 梨꾪똿諛?硫ㅻ쾭 紐⑸줉 議고쉶
      */
     @GetMapping("/room/{roomId}/members")
     public ResponseEntity getRoomMembers(@PathVariable Long roomId) {
@@ -152,7 +152,7 @@ public class ChatRoomController {
         List<MemberDto.Response> responses = roomMembers.stream()
                 .map(rm -> {
                     Member member = rm.getMember();
-                    // 랭킹/레벨 정보 제외하고 기본 정보만 매핑
+                    // ??궧/?덈꺼 ?뺣낫 ?쒖쇅?섍퀬 湲곕낯 ?뺣낫留?留ㅽ븨
                     return memberMapper.memberToMemberResponse(member, null);
                 })
                 .collect(Collectors.toList());
@@ -161,7 +161,7 @@ public class ChatRoomController {
     }
 
     /**
-     * 채팅 내역 조회
+     * 梨꾪똿 ?댁뿭 議고쉶
      */
     @GetMapping("/room/{roomId}/messages")
     public ResponseEntity getMessages(@PathVariable Long roomId,
@@ -173,7 +173,7 @@ public class ChatRoomController {
     }
 
     /**
-     * 나의 채팅방 목록 조회
+     * ?섏쓽 梨꾪똿諛?紐⑸줉 議고쉶
      */
     @GetMapping("/rooms")
     public ResponseEntity<List<ChatRoomDto.Response>> getMyRooms() {

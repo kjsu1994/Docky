@@ -2,7 +2,7 @@ package community.admin.sanction.controller;
 
 import community.admin.sanction.dto.AdminSanctionDto;
 import community.admin.sanction.service.AdminSanctionService;
-import community.globaldto.SingleResponseDto;
+import community.common.dto.SingleResponseDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;

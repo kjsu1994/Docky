@@ -2,7 +2,7 @@ package community.admin.member.controller;
 
 import community.admin.member.dto.AdminMemberDto;
 import community.admin.member.service.AdminMemberService;
-import community.globaldto.SingleResponseDto;
+import community.common.dto.SingleResponseDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;

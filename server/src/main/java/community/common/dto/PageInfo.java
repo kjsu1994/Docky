@@ -1,4 +1,4 @@
-package community.globaldto;
+package community.common.dto;
 
 import lombok.AllArgsConstructor;
 import lombok.Getter;

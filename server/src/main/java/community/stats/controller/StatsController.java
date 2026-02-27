@@ -1,6 +1,6 @@
 package community.stats.controller;
 
-import community.globaldto.SingleResponseDto;
+import community.common.dto.SingleResponseDto;
 import community.stats.dto.StatsDto;
 import community.stats.service.AnomalyDetectionService;
 import community.stats.service.StatsService;
