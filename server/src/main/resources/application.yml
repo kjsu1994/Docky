@@ -100,7 +100,7 @@ server:
 parking:
   csv:
     path: ${PARKING_CSV_PATH:C:/compose/minio-data/csv_data/Parking_Dataset.csv}
-    auto-import-on-startup: true
+    auto-import-on-startup: false  # startup 중복 import 방지 / prevent duplicate startup imports across instances
   geocode:
     enabled: true
     batch-size: 500
@@ -110,7 +110,17 @@ parking:
 restroom:
   csv:
     path: ${RESTROOM_CSV_PATH:C:/compose/minio-data/csv_data/Restroom_Dataset.csv}
-    auto-import-on-startup: true
+    auto-import-on-startup: false  # startup 중복 import 방지 / prevent duplicate startup imports across instances
+  geocode:
+    enabled: true
+    batch-size: 500
+    throttle-ms: 120
+    max-api-calls-per-run: 25000
+
+library:
+  csv:
+    path: ${LIBRARY_CSV_PATH:C:/compose/minio-data/csv_data/Library_Dataset.csv}
+    auto-import-on-startup: false  # startup 중복 import 방지 / prevent duplicate startup imports across instances
   geocode:
     enabled: true
     batch-size: 500
