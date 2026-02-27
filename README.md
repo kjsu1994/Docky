@@ -3,6 +3,83 @@
 Last updated: 2026-02-27
 Backend base URL: `http://localhost:8080`
 
+## 0-101) Parking Import Post-Trigger Geocode Backfill (2026-02-27)
+- 요청사항:
+  - 주차장 CSV 적재에도 화장실과 동일한 주소 기반 좌표 보강 자동화를 적용.
+- 변경 파일:
+  - `server/src/main/java/community/facility/parking/service/ParkingService.java`
+  - `server/src/main/java/community/facility/parking/service/ParkingCoordinateBackfillService.java`
+  - `server/src/main/java/community/facility/parking/repository/ParkingLotRepository.java`
+  - `server/src/main/java/community/facility/parking/controller/AdminParkingController.java`
+  - `server/src/main/java/community/facility/parking/dto/ParkingDto.java`
+  - `server/src/main/java/community/config/ParkingGeocodeExecutorConfig.java`
+  - `server/src/main/resources/application.yml`
+  - `README.md`
+- 반영 내용:
+  - 주차장 import 시 좌표 누락 행도 저장하고, import 직후 비동기 backfill 자동 실행.
+  - 공통 `AddressCoordinateService` 재사용으로 주소->좌표 변환 로직 중복 제거.
+  - 주소 캐시/실패 캐시/호출 throttle/실행당 최대 호출수 제한 적용.
+  - `/admin/parking/import` 응답 확장:
+    - `geocode_job_started`
+    - `estimated_target_count`
+  - 기존 응답 필드(`csv_path`, `imported_count`)는 유지.
+- 설정 추가:
+  - `parking.geocode.enabled`
+  - `parking.geocode.batch-size`
+  - `parking.geocode.throttle-ms`
+  - `parking.geocode.max-api-calls-per-run`
+- 검증:
+  - `cd server && .\\gradlew.bat compileJava` 성공
+
+## 0-100) Restroom Import Post-Trigger Geocode Backfill (2026-02-27)
+- 요청사항:
+  - 화장실 CSV 적재 시 좌표 누락 행도 저장하고, 적재 직후 주소 기반 좌표 보강을 자동 실행.
+  - 주소 -> 좌표 변환 로직은 공통 폴더에서 재사용 가능하게 관리.
+- 변경 파일:
+  - `server/src/main/java/community/common/location/service/AddressCoordinateService.java`
+  - `server/src/main/java/community/facility/restroom/service/RestroomCoordinateBackfillService.java`
+  - `server/src/main/java/community/facility/restroom/service/RestroomService.java`
+  - `server/src/main/java/community/facility/restroom/repository/RestroomLotRepository.java`
+  - `server/src/main/java/community/config/RestroomGeocodeExecutorConfig.java`
+  - `server/src/main/resources/application.yml`
+  - `README.md`
+- 반영 내용:
+  - `RestroomService.importFromCsv`에서 좌표 누락 행을 더 이상 drop하지 않고 저장.
+  - import 완료 후 비동기 `RestroomCoordinateBackfillService` 실행:
+    - 좌표 누락 ID 스냅샷 조회 후 batch 처리
+    - 도로명 우선/지번 fallback 주소를 공통 서비스(`AddressCoordinateService`)로 지오코딩
+    - 동일 주소 캐시로 중복 API 호출 절감
+    - 호출 간 throttle 및 run당 최대 호출 수 제한 지원
+  - 설정 추가:
+    - `restroom.geocode.enabled`
+    - `restroom.geocode.batch-size`
+    - `restroom.geocode.throttle-ms`
+    - `restroom.geocode.max-api-calls-per-run`
+- 운영 메모:
+  - 컨테이너 환경에서는 `RESTROOM_CSV_PATH=/data/csv_data/Restroom_Dataset.csv` 설정을 권장.
+  - import 응답 확장:
+    - `geocode_job_started`: 백그라운드 좌표 보강 작업 시작 여부
+    - `estimated_target_count`: 좌표 보강 대상 추정 건수
+  - 기본 필드(`csv_path`, `imported_count`)는 유지된다.
+- 검증:
+  - `cd server && .\\gradlew.bat compileJava` 성공
+
+## 0-99) CSV Ingest Parser Common Utility Refactor (Behavior Preserved) (2026-02-27)
+- 요청사항:
+  - 기존 동작은 유지하고, CSV 적재 파싱부만 공통 유틸로 재사용 가능하게 정리.
+- 변경 파일:
+  - `server/src/main/java/community/common/csv/CsvValueParser.java`
+  - `server/src/main/java/community/facility/parking/service/ParkingService.java`
+  - `server/src/main/java/community/facility/restroom/service/RestroomService.java`
+  - `README.md`
+- 반영 내용:
+  - 공통 유틸 `CsvValueParser`에 CSV 값 파싱 로직을 집중:
+    - `getString`, `getInt`, `getDouble`, `getDate`, `normalizeYn`
+  - `ParkingService`, `RestroomService`의 기존 private 파서 메서드는 공통 유틸 위임 방식으로 전환.
+  - import/search/필터/정렬/저장 로직은 변경하지 않아 기존 기능 영향 최소화.
+- 검증:
+  - `cd server && .\\gradlew.bat compileJava` 성공
+
 ## 0-96) Oracle XE Usage Check Script (Host Log Storage) (2026-02-27)
 - 요청사항:
   - Oracle XE 용량 점검 결과를 도커 내부가 아닌 호스트 파일에 저장.
@@ -546,13 +623,13 @@ Backend base URL: `http://localhost:8080`
     - `server/src/main/resources/db/migration/V4__parking_lot_table.sql`
     - `PARKING_LOT_TB`, `PARKING_LOT_SEQ`, 좌표/이름 인덱스 생성
   - 도메인/서비스/API:
-    - `community.parking.entity.ParkingLot`
-    - `community.parking.repository.ParkingLotRepository`
-    - `community.parking.service.ParkingService`
+    - `community.facility.entity.parking.ParkingLot`
+    - `community.facility.repository.parking.ParkingLotRepository`
+    - `community.facility.service.parking.ParkingService`
       - CSV import(전체 재적재), 반경 기반 검색, 거리(km) 계산, 요금 정렬 지원
-    - `community.parking.controller.ParkingController`
+    - `community.facility.controller.parking.ParkingController`
       - `GET /parking/lots`
-    - `community.parking.controller.AdminParkingController`
+    - `community.facility.controller.parking.AdminParkingController`
       - `POST /admin/parking/import` (수동 재적재)
   - 설정:
     - `application.yml`

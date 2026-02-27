@@ -104,8 +104,18 @@ parking:
   csv:
     path: ${PARKING_CSV_PATH:C:/compose/minio-data/csv_data/Parking_Dataset.csv}
     auto-import-on-startup: true
+  geocode:
+    enabled: true
+    batch-size: 500
+    throttle-ms: 120
+    max-api-calls-per-run: 25000
 
 restroom:
   csv:
     path: ${RESTROOM_CSV_PATH:C:/compose/minio-data/csv_data/Restroom_Dataset.csv}
     auto-import-on-startup: true
+  geocode:
+    enabled: true
+    batch-size: 500
+    throttle-ms: 120
+    max-api-calls-per-run: 25000
