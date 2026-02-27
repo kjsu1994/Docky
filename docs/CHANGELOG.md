@@ -3,6 +3,68 @@
 Last updated: 2026-02-27
 Backend base URL: `http://localhost:8080`
 
+## 0-113) Address Suggest Key-Split Support (2026-02-27)
+- Issue:
+  - Building-name suggest still empty because both place-search fallbacks returned `401 Unauthorized`.
+- Changes:
+  - Updated:
+    - `server/src/main/java/community/common/location/service/LocationSearchService.java`
+    - `server/src/main/resources/application.yml`
+  - Added separate OpenAPI key config:
+    - `naver.openapi.client-id` (`NAVER_OPENAPI_CLIENT_ID`)
+    - `naver.openapi.client-secret` (`NAVER_OPENAPI_CLIENT_SECRET`)
+  - OpenAPI fallback now uses dedicated keys first, then falls back to existing `naver.client.*`.
+- Validation:
+  - `cd server && .\\gradlew.bat compileJava` passed.
+
+## 0-112) Address Suggest OpenAPI Local Fallback (2026-02-27)
+- Request:
+  - Make building-name queries (e.g. apartment names) return relevant suggestions.
+- Root cause found:
+  - NCP place-search (`map-place`) was unauthorized in runtime, so suggest fallback was skipped.
+- Backend changes:
+  - Updated:
+    - `server/src/main/java/community/common/location/service/LocationSearchService.java`
+  - Added fallback chain:
+    - geocode suggest -> NCP place-search -> OpenAPI local search
+  - Added relevance ranking and dedup merge for fallback candidates.
+- Validation:
+  - `cd server && .\\gradlew.bat compileJava` passed.
+
+## 0-111) Address Suggest Relevance Fallback (Top 5) (2026-02-27)
+- Request:
+  - Return relevant address candidates (3~5) even for partial road names or building names.
+- Backend changes:
+  - Updated:
+    - `server/src/main/java/community/common/location/service/LocationSearchService.java`
+  - Suggest strategy:
+    - First, use geocode-native candidates.
+    - If insufficient, fallback to place-search candidates.
+    - Merge deduplicated candidates and sort fallback candidates by relevance score.
+- Frontend changes:
+  - Updated:
+    - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/common/AddressSearchBox.jsx`
+  - Request `limit` changed from `8` to `5`.
+- Validation:
+  - `cd server && .\\gradlew.bat compileJava` passed.
+  - `cd C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui && npm run build` passed.
+
+## 0-110) Address Suggest IME/Duplicate Request Guard (2026-02-27)
+- Request:
+  - Investigate why address suggest seemed to fire twice with one empty and one valid response.
+- Root cause:
+  - Input composition states (Korean IME) sent intermediate query values.
+  - Same query value could be re-requested by local input transitions.
+- Frontend changes:
+  - Updated:
+    - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/common/AddressSearchBox.jsx`
+  - Added guards:
+    - Skip suggest calls while IME composition is in progress.
+    - Prevent duplicate suggest requests for the same trimmed keyword.
+    - Clear suggestion state on short query and after geocode selection.
+- Validation:
+  - `cd C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui && npm run build` passed.
+
 ## 0-109) Disable Startup CSV Auto-Import (2026-02-27)
 - Request:
   - Prevent duplicate startup imports.

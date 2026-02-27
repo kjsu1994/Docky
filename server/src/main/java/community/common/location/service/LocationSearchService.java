@@ -33,12 +33,19 @@ public class LocationSearchService {
 
     private static final String NAVER_GEOCODE_URL = "https://maps.apigw.ntruss.com/map-geocode/v2/geocode";
     private static final String NAVER_LOCAL_SEARCH_URL = "https://naveropenapi.apigw.ntruss.com/map-place/v1/search";
+    private static final String NAVER_OPENAPI_LOCAL_SEARCH_URL = "https://openapi.naver.com/v1/search/local.json";
 
     @Value("${naver.client.id}")
     private String clientId;
 
     @Value("${naver.client.secret}")
     private String clientSecret;
+
+    @Value("${naver.openapi.client-id:}")
+    private String openApiClientId;
+
+    @Value("${naver.openapi.client-secret:}")
+    private String openApiClientSecret;
 
     private final ObjectMapper objectMapper;
     private final RestTemplate restTemplate = new RestTemplate();
@@ -50,9 +57,50 @@ public class LocationSearchService {
                     .items(List.of())
                     .build();
         }
-        List<LocationSearchDto.SuggestItem> items = geocodeQuery(query, limit).stream()
-                .map(this::toSuggestItem)
-                .collect(Collectors.toList());
+
+        String keyword = query.trim();
+        int cappedLimit = Math.max(1, Math.min(limit, 20));
+        Set<String> dedup = new LinkedHashSet<>();
+        List<LocationSearchDto.SuggestItem> items = new ArrayList<>();
+
+        // 1) Prefer geocode-native address candidates first (best precision for exact road/jibun input).
+        List<AddressNode> geocodeRows = geocodeQuery(keyword, cappedLimit);
+        for (AddressNode node : geocodeRows) {
+            if (items.size() >= cappedLimit) break;
+            String uniqueKey = normalizeSuggestKey(resolveAddress(node));
+            if (dedup.add(uniqueKey)) {
+                items.add(toSuggestItem(node));
+            }
+        }
+
+        // 2) Fallback to place-search candidates for building/apartment/landmark keywords.
+        if (items.size() < cappedLimit) {
+            List<PlaceCandidate> placeCandidates = searchPlaceCandidates(keyword, Math.max(cappedLimit * 2, 10));
+            if (placeCandidates.isEmpty()) {
+                placeCandidates = searchPlaceCandidatesFromOpenApi(keyword, Math.max(cappedLimit * 2, 10));
+            }
+
+            List<PlaceCandidate> ranked = placeCandidates.stream()
+                    .sorted((a, b) -> Integer.compare(scorePlaceCandidate(keyword, b), scorePlaceCandidate(keyword, a)))
+                    .collect(Collectors.toList());
+
+            for (PlaceCandidate place : ranked) {
+                if (items.size() >= cappedLimit) break;
+                String address = StringUtils.hasText(place.roadAddress) ? place.roadAddress : place.address;
+                if (!StringUtils.hasText(address)) continue;
+
+                String uniqueKey = normalizeSuggestKey(address);
+                if (!dedup.add(uniqueKey)) continue;
+
+                items.add(LocationSearchDto.SuggestItem.builder()
+                        .address(address)
+                        .roadAddress(emptyToNull(place.roadAddress))
+                        .jibunAddress(emptyToNull(place.address))
+                        .latitude(null)
+                        .longitude(null)
+                        .build());
+            }
+        }
 
         return LocationSearchDto.SuggestResponse.builder()
                 .totalCount(items.size())
@@ -251,6 +299,108 @@ public class LocationSearchService {
         }
     }
 
+    private List<PlaceCandidate> searchPlaceCandidates(String query, int display) {
+        URI uri = UriComponentsBuilder.fromHttpUrl(NAVER_LOCAL_SEARCH_URL)
+                .queryParam("query", query)
+                .queryParam("display", Math.max(1, Math.min(display, 50)))
+                .build()
+                .encode()
+                .toUri();
+
+        try {
+            ResponseEntity<String> response = restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<>(buildHeaders()), String.class);
+            JsonNode root = objectMapper.readTree(response.getBody());
+            JsonNode items = root.path("items");
+            if (items.isMissingNode() || items.isEmpty()) {
+                return List.of();
+            }
+
+            List<PlaceCandidate> rows = new ArrayList<>();
+            for (JsonNode item : items) {
+                rows.add(new PlaceCandidate(
+                        stripHtml(item.path("title").asText("")),
+                        item.path("roadAddress").asText(""),
+                        item.path("address").asText("")
+                ));
+            }
+            return rows;
+        } catch (HttpClientErrorException.Unauthorized e) {
+            log.warn("Place-search API unauthorized. suggest fallback skipped. query={}", query);
+            return List.of();
+        } catch (Exception e) {
+            log.error("Place-search suggest fallback failed. query={}", query, e);
+            return List.of();
+        }
+    }
+
+    private List<PlaceCandidate> searchPlaceCandidatesFromOpenApi(String query, int display) {
+        URI uri = UriComponentsBuilder.fromHttpUrl(NAVER_OPENAPI_LOCAL_SEARCH_URL)
+                .queryParam("query", query)
+                .queryParam("display", Math.max(1, Math.min(display, 10)))
+                .queryParam("start", 1)
+                .build()
+                .encode()
+                .toUri();
+
+        try {
+            ResponseEntity<String> response = restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<>(buildOpenApiHeaders()), String.class);
+            JsonNode root = objectMapper.readTree(response.getBody());
+            JsonNode items = root.path("items");
+            if (items.isMissingNode() || items.isEmpty()) {
+                return List.of();
+            }
+
+            List<PlaceCandidate> rows = new ArrayList<>();
+            for (JsonNode item : items) {
+                rows.add(new PlaceCandidate(
+                        stripHtml(item.path("title").asText("")),
+                        item.path("roadAddress").asText(""),
+                        item.path("address").asText("")
+                ));
+            }
+            return rows;
+        } catch (HttpClientErrorException.Unauthorized e) {
+            log.warn("OpenAPI local-search unauthorized. suggest fallback skipped. query={}", query);
+            return List.of();
+        } catch (Exception e) {
+            log.error("OpenAPI local-search suggest fallback failed. query={}", query, e);
+            return List.of();
+        }
+    }
+
+    private int scorePlaceCandidate(String query, PlaceCandidate item) {
+        String normalizedQuery = normalizeSuggestKey(query);
+        String title = normalizeSuggestKey(item.title);
+        String road = normalizeSuggestKey(item.roadAddress);
+        String address = normalizeSuggestKey(item.address);
+
+        int score = 0;
+        score += scoreContains(normalizedQuery, title, 120, 90);
+        score += scoreContains(normalizedQuery, road, 110, 80);
+        score += scoreContains(normalizedQuery, address, 100, 70);
+
+        String[] tokens = normalizedQuery.split(" ");
+        for (String token : tokens) {
+            if (!StringUtils.hasText(token) || token.length() < 2) continue;
+            if (title.contains(token) || road.contains(token) || address.contains(token)) {
+                score += 10;
+            }
+        }
+        return score;
+    }
+
+    private int scoreContains(String keyword, String target, int startsWithScore, int containsScore) {
+        if (!StringUtils.hasText(keyword) || !StringUtils.hasText(target)) return 0;
+        if (target.startsWith(keyword)) return startsWithScore;
+        if (target.contains(keyword)) return containsScore;
+        return 0;
+    }
+
+    private String normalizeSuggestKey(String value) {
+        if (!StringUtils.hasText(value)) return "";
+        return value.trim().replaceAll("\\s+", " ").toLowerCase();
+    }
+
     private List<String> buildGeocodeCandidates(String query) {
         String trimmed = query == null ? "" : query.trim();
         if (!StringUtils.hasText(trimmed)) return List.of();
@@ -316,6 +466,15 @@ public class LocationSearchService {
         return headers;
     }
 
+    private HttpHeaders buildOpenApiHeaders() {
+        HttpHeaders headers = new HttpHeaders();
+        String resolvedClientId = StringUtils.hasText(openApiClientId) ? openApiClientId : clientId;
+        String resolvedClientSecret = StringUtils.hasText(openApiClientSecret) ? openApiClientSecret : clientSecret;
+        headers.set("X-Naver-Client-Id", resolvedClientId);
+        headers.set("X-Naver-Client-Secret", resolvedClientSecret);
+        return headers;
+    }
+
     private LocationSearchDto.SuggestItem toSuggestItem(AddressNode node) {
         return LocationSearchDto.SuggestItem.builder()
                 .address(resolveAddress(node))
@@ -376,6 +535,18 @@ public class LocationSearchService {
             this.jibunAddress = jibunAddress;
             this.latitude = latitude;
             this.longitude = longitude;
+        }
+    }
+
+    private static class PlaceCandidate {
+        private final String title;
+        private final String roadAddress;
+        private final String address;
+
+        private PlaceCandidate(String title, String roadAddress, String address) {
+            this.title = title;
+            this.roadAddress = roadAddress;
+            this.address = address;
         }
     }
 

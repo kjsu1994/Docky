@@ -29,3 +29,7 @@ Backend base URL: `http://localhost:8080`
 - Keep detailed operation/change records in `docs/CHANGELOG.md`.
 - Keep `README.md` as a short entry guide.
 - Facility CSV(`parking/restroom/library`) startup auto-import is disabled; use admin manual import endpoints.
+- Address suggest now skips IME composition-state requests and same-keyword duplicate requests.
+- Address suggest now returns up to 5 relevance-ranked candidates with place-search fallback.
+- Address suggest fallback chain includes OpenAPI local search when NCP place-search is unauthorized.
+- OpenAPI local-search can use dedicated credentials via `NAVER_OPENAPI_CLIENT_ID` / `NAVER_OPENAPI_CLIENT_SECRET`.
