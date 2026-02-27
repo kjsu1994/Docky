@@ -104,3 +104,8 @@ parking:
   csv:
     path: ${PARKING_CSV_PATH:C:/compose/minio-data/csv_data/Parking_Dataset.csv}
     auto-import-on-startup: true
+
+restroom:
+  csv:
+    path: ${RESTROOM_CSV_PATH:C:/compose/minio-data/csv_data/Restroom_Dataset.csv}
+    auto-import-on-startup: true

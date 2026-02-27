@@ -1,0 +1,24 @@
+package community.restroom.repository;
+
+import community.restroom.entity.RestroomLot;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.List;
+
+public interface RestroomLotRepository extends JpaRepository<RestroomLot, Long> {
+
+    @Query("select r from RestroomLot r " +
+            "where (:keyword is null " +
+            "or lower(r.restroomName) like lower(concat('%', :keyword, '%'))) " +
+            "and (:restroomType is null or r.restroomType = :restroomType) " +
+            "and r.latitude between :minLat and :maxLat " +
+            "and r.longitude between :minLng and :maxLng")
+    List<RestroomLot> searchInRadius(@Param("keyword") String keyword,
+                                     @Param("restroomType") String restroomType,
+                                     @Param("minLat") double minLat,
+                                     @Param("maxLat") double maxLat,
+                                     @Param("minLng") double minLng,
+                                     @Param("maxLng") double maxLng);
+}

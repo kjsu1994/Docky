@@ -1,7 +1,161 @@
 ﻿# Community Server - Frontend Implementation Guide
 
-Last updated: 2026-02-25
+Last updated: 2026-02-27
 Backend base URL: `http://localhost:8080`
+
+## 0-96) Oracle XE Usage Check Script (Host Log Storage) (2026-02-27)
+- 요청사항:
+  - Oracle XE 용량 점검 결과를 도커 내부가 아닌 호스트 파일에 저장.
+- 변경 파일:
+  - `C:/compose/scripts/check_oracle_usage.sh`
+  - `C:/compose/scripts/ORACLE_USAGE_GUIDE.md`
+  - `README.md`
+- 동작:
+  - Oracle 컨테이너(`oracle`)에서 `XEPDB1` 기준 사용자 데이터 사용량(MB)을 조회.
+  - XE 한도 12GB(`12288MB`) 대비 사용률/잔여량 계산.
+  - 결과를 호스트 로그 파일(`C:/compose/logs/oracle-usage.log`)에 append.
+  - 임계치:
+    - `WARN`: 80% 이상
+    - `CRITICAL`: 90% 이상
+- 실행:
+  - `cd /mnt/c/compose && bash scripts/check_oracle_usage.sh`
+  - 커스텀 변수 예시:
+    - `CONTAINER_NAME=oracle PDB_NAME=XEPDB1 LOG_FILE=./logs/oracle-usage.log bash /mnt/c/compose/scripts/check_oracle_usage.sh`
+- 로그 확인:
+  - `tail -n 50 /mnt/c/compose/logs/oracle-usage.log`
+- 자동 실행(cron) 예시:
+  - `0 9 * * * cd /opt/compose && /bin/bash scripts/check_oracle_usage.sh >> /opt/compose/logs/oracle-usage.log 2>&1`
+
+## 0-97) Facility Finder Tab Integration (Parking + Restroom) (2026-02-27)
+- 요청사항:
+  - 기존 주차장 찾기와 동일한 흐름으로 공중화장실 데이터셋(`Restroom_Dataset.csv`)을 조회.
+  - 화면은 `편의시설 찾기` 단일 메뉴로 통합하고, 내부 탭(`주차장`/`화장실`)으로 전환.
+  - 화장실 필터는 `개방구분` 기준(`전체/공중화장실/개방화장실`) 적용.
+- 백엔드 변경:
+  - 신규 모듈 추가:
+    - `server/src/main/java/community/restroom/entity/RestroomLot.java`
+    - `server/src/main/java/community/restroom/dto/RestroomDto.java`
+    - `server/src/main/java/community/restroom/repository/RestroomLotRepository.java`
+    - `server/src/main/java/community/restroom/service/RestroomService.java`
+    - `server/src/main/java/community/restroom/controller/RestroomController.java`
+    - `server/src/main/java/community/restroom/controller/AdminRestroomController.java`
+  - 설정 추가:
+    - `server/src/main/resources/application.yml`
+      - `restroom.csv.path: ${RESTROOM_CSV_PATH:C:/compose/minio-data/csv_data/Restroom_Dataset.csv}`
+      - `restroom.csv.auto-import-on-startup: true`
+  - DB 마이그레이션 추가:
+    - `server/src/main/resources/db/migration/V6__restroom_lot_table.sql`
+      - `RESTROOM_LOT_TB`, `RESTROOM_LOT_SEQ`, 인덱스 생성
+- 프론트 변경:
+  - 신규 페이지:
+    - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/RestroomFinder.jsx`
+    - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/FacilityFinder.jsx`
+    - `RestroomFinder`를 주차장 화면과 유사한 UX로 정렬:
+      - 지도 렌더링 + 마커 선택
+      - 선택 항목 상세 카드
+      - 현재위치/주소 기준점 이동
+      - 개방구분/반경/정렬/최대개수 필터 + 관리자 CSV 재적재
+  - 라우트/메뉴명 변경:
+    - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/App.jsx`
+      - `/app/facility` 추가
+      - 기존 `/app/parking`은 `/app/facility`로 리다이렉트(하위 호환)
+    - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/components/Header.jsx`
+    - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/AllMenu.jsx`
+    - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/Home.jsx`
+      - 메뉴 라벨 `주차장 찾기` -> `편의시설 찾기`
+- 검증:
+  - `cd server && .\\gradlew.bat compileJava` 성공
+  - `cd C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui && npm run build` 성공
+
+## 0-98) Restroom CSV Import Precision Hotfix (2026-02-27)
+- 이슈:
+  - 공중화장실 CSV 재적재 시 `ORA-01438: value larger than specified precision allowed for this column` 발생.
+- 조치:
+  - `server/src/main/resources/db/migration/V7__expand_restroom_numeric_precision.sql` 추가
+  - `RESTROOM_LOT_TB` 숫자 컬럼 정밀도 확장:
+    - 변기/소변기 관련 카운트 컬럼 `NUMBER(19,0)`로 확장
+    - 좌표 컬럼 `LATITUDE`, `LONGITUDE`를 `NUMBER(20,12)`로 확장
+- 운영 메모:
+  - 신규 마이그레이션 적용 후 `/admin/restroom/import`를 재실행한다.
+
+## 0-95) Meeting Optimizer Korean Copy Unification (2026-02-25)
+- 요청사항:
+  - 중간장소 화면의 사용자 노출 문구를 한국어로 통일.
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/MeetingOptimizer.jsx`
+    - 버튼/안내/라벨/빈상태/토스트 문구를 한국어로 일괄 치환
+    - 추천 카드 요약 단위 표기를 `min` -> `분`으로 통일
+    - 시간 편차 표기를 `±` 형식으로 정리
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+
+## 0-94) Meeting Optimizer Frontend UX Upgrade Bundle (2026-02-25)
+- 요청사항:
+  - 프론트만으로 가능한 중간장소 화면 개선 사항 일괄 적용.
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/MeetingOptimizer.jsx`
+    - 주소 검증 강화:
+      - 빈값/짧은 주소/중복 주소 즉시 검증
+      - 문제 주소 인덱스 안내 + 주소행 하단 에러 표시
+      - 유효하지 않으면 `Find Midpoint` 비활성화
+    - 로딩/실패 UX:
+      - 최적화 진행 중 단계형 로딩 문구(`Calculating -> Comparing -> Ranking`) 순환
+      - 실패 메시지에 원인 메시지 연결 표시
+    - 후보 카드 인터랙션:
+      - 선택 카드 시각 강조(배경/테두리/쉐도우/Selected 배지)
+      - 추천 이유 블록 강화
+      - `Max/Avg/Std` 요약 배지 추가
+    - 지도 사용성:
+      - 현재 지도 입력 대상(`Participant n`) 상단 배지 표시
+      - 우클릭/롱프레스 안내 배지 표시
+      - 우클릭(모바일 롱프레스)으로 선택 참여자 주소 채우기 유지
+    - 시간 포맷 일관화:
+      - 결과 수신 시 `avg_travel_time`, `travel_time_std_dev`, `user_results[].travel_time` 반올림 정수 처리
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+
+## 0-93) Meeting Optimizer Map-Pick Label Korean Localization (2026-02-25)
+- 요청사항:
+  - 중간장소 지도 입력 관련 신규 문구를 한국어로 변경.
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/MeetingOptimizer.jsx`
+    - `Map Pick Target` -> `지도 입력 대상`
+    - 대상 옵션 `Participant n` -> `참여자 n`
+    - 안내 문구를 한국어로 변경
+    - 우클릭/길게 누르기 토스트 문구를 한국어로 변경
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+
+## 0-92) Meeting Optimizer Time Display + Map Pick Target UX (2026-02-25)
+- 요청사항:
+  - 중간장소 결과의 소요시간(분) 표시는 소수점 없이 화면에 표시.
+  - 지도 우클릭(모바일 롱프레스)으로 위치를 찍고, 어느 참여자 주소(1번/2번/...)에 반영할지 선택 가능하도록 개선.
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/MeetingOptimizer.jsx`
+    - 결과 수신 시 `avg_travel_time`, `travel_time_std_dev`, `user_results[].travel_time` 값을 반올림해 화면 표시값을 정수 분으로 통일.
+    - `Map Pick Target` 셀렉트 추가(참여자 인덱스 선택).
+    - 지도 우클릭/`longtap` 이벤트 + 터치 롱프레스 fallback 추가.
+    - 선택 지점에 마커 표시 후 reverse geocode로 선택한 참여자 주소칸을 자동 갱신.
+    - 지도 영역 `onContextMenu` 차단으로 우클릭 입력 UX 안정화.
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
+
+## 0-91) Parking Keyword Local Filter + Numeric Input UX Fix (2026-02-25)
+- 요청사항:
+  - 주차장 키워드는 서버 재검색이 아니라 현재 조회된 목록 내에서 필터로 동작.
+  - 반경/최대개수 입력 시 앞에 `0`이 자동으로 붙는 UX 제거.
+- 프론트 변경:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/ParkingFinder.jsx`
+    - 키워드 파라미터를 `/parking/lots` API 요청에서 제거.
+    - 마지막 조회 결과(`fetchedItems`)를 상태로 보관하고 `주차장명` 기준 로컬 필터 적용.
+    - 키워드 변경 시 현재 목록 즉시 필터 반영.
+    - 반경/최대개수 입력을 문자열 상태로 전환:
+      - 입력 중 빈값 허용 (자동 `0` 강제 표시 제거)
+      - blur 시 범위 보정(반경 0~30, 최대개수 1~200)
+      - 검색 실행 시 숫자 파싱 기본값 반경 3, 최대개수 50
+    - 키워드 placeholder를 `주차장명`으로 조정.
+- 검증:
+  - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`에서 `npm run build` 성공
 
 ## 0-90) Parking Address Search Button Flow Update (2026-02-25)
 - 요청사항:
