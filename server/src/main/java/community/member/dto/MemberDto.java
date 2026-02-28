@@ -11,6 +11,7 @@ import lombok.ToString;
 import javax.validation.constraints.Email;
 import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.Pattern;
+import java.time.LocalDateTime;
 
 public class MemberDto {
     @Getter
@@ -99,5 +100,41 @@ public class MemberDto {
         private String email;
         private boolean available;
         private boolean duplicated;
+    }
+
+    @Getter
+    @Setter
+    public static class EmailVerificationSendRequest {
+        @NotBlank
+        @Email
+        private String email;
+    }
+
+    @Getter
+    @Setter
+    public static class EmailVerificationConfirmRequest {
+        @NotBlank
+        @Email
+        private String email;
+
+        @NotBlank
+        @Pattern(regexp = "^\\d{6}$", message = "Verification code must be 6 digits")
+        private String code;
+    }
+
+    @Getter
+    @AllArgsConstructor
+    public static class EmailVerificationSendResponse {
+        private String email;
+        private boolean verificationSent;
+        private LocalDateTime expiresAt;
+    }
+
+    @Getter
+    @AllArgsConstructor
+    public static class EmailVerificationConfirmResponse {
+        private String email;
+        private boolean verified;
+        private LocalDateTime verifiedAt;
     }
 }

@@ -5,18 +5,28 @@ import community.member.entity.Member;
 import community.member.repository.MemberRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -29,6 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class MemberReactivationIntegrationTest {
+    private static final Pattern CODE_PATTERN = Pattern.compile("Code:\\s*(\\d{6})");
 
     @Autowired
     private MockMvc mockMvc;
@@ -42,8 +53,36 @@ class MemberReactivationIntegrationTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @MockBean
+    private JavaMailSender javaMailSender;
+
     @Test
-    @DisplayName("탈퇴 회원은 동일 이메일 재가입 시 계정 복구 후 로그인 가능하다")
+    @DisplayName("이메일 인증을 완료해야 회원가입이 진행된다")
+    void signupRequiresVerifiedEmailBeforeCreation() throws Exception {
+        String email = "verified-user@test.com";
+
+        Map<String, Object> signupRequest = new HashMap<>();
+        signupRequest.put("email", email);
+        signupRequest.put("name", "verified-name");
+        signupRequest.put("phone", "010-3333-3333");
+        signupRequest.put("password", "Verified123!");
+
+        mockMvc.perform(post("/members")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(signupRequest)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("EMAIL_VERIFICATION_REQUIRED"));
+
+        completeEmailVerification(email);
+
+        mockMvc.perform(post("/members")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(signupRequest)))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("탈퇴 회원은 이메일 인증 후 동일 이메일로 재가입할 수 있다")
     void withdrawnMemberCanRejoinByReactivation() throws Exception {
         String email = "reactivate-user@test.com";
         String firstPassword = "FirstPass123!";
@@ -55,6 +94,8 @@ class MemberReactivationIntegrationTest {
         firstJoinRequest.put("phone", "010-1111-1111");
         firstJoinRequest.put("password", firstPassword);
 
+        completeEmailVerification(email);
+
         mockMvc.perform(post("/members")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(firstJoinRequest)))
@@ -63,7 +104,8 @@ class MemberReactivationIntegrationTest {
         Member firstJoined = memberRepository.findByEmail(email).orElseThrow();
         long originalMemberId = firstJoined.getMemberId();
 
-        // 회원탈퇴 API는 물리삭제가 아니라 MEMBER_QUIT 상태 변경을 기대한다.
+        // 탈퇴 API는 물리 삭제 대신 상태값만 바꿔서 기존 연관 데이터를 보존한다.
+        // Withdrawal keeps the row and flips status only so reactivation can reuse the same member id.
         mockMvc.perform(delete("/members").with(user(email).roles("USER")))
                 .andExpect(status().isNoContent());
 
@@ -80,6 +122,8 @@ class MemberReactivationIntegrationTest {
         rejoinRequest.put("name", "second-name");
         rejoinRequest.put("phone", "010-2222-2222");
         rejoinRequest.put("password", rejoinPassword);
+
+        completeEmailVerification(email);
 
         mockMvc.perform(post("/members")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -102,5 +146,40 @@ class MemberReactivationIntegrationTest {
                         .content(objectMapper.writeValueAsString(loginRequest)))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Authorization", org.hamcrest.Matchers.startsWith("Bearer ")));
+    }
+
+    private void completeEmailVerification(String email) throws Exception {
+        reset(javaMailSender);
+        doNothing().when(javaMailSender).send(any(SimpleMailMessage.class));
+
+        Map<String, Object> sendRequest = new HashMap<>();
+        sendRequest.put("email", email);
+
+        mockMvc.perform(post("/members/email-verification/send")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(sendRequest)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.verification_sent").value(true));
+
+        ArgumentCaptor<SimpleMailMessage> mailCaptor = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(javaMailSender).send(mailCaptor.capture());
+
+        String code = extractCode(mailCaptor.getValue().getText());
+
+        Map<String, Object> confirmRequest = new HashMap<>();
+        confirmRequest.put("email", email);
+        confirmRequest.put("code", code);
+
+        mockMvc.perform(post("/members/email-verification/confirm")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(confirmRequest)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.verified").value(true));
+    }
+
+    private String extractCode(String mailBody) {
+        Matcher matcher = CODE_PATTERN.matcher(mailBody == null ? "" : mailBody);
+        assertThat(matcher.find()).isTrue();
+        return matcher.group(1);
     }
 }

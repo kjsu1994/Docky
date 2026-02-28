@@ -48,6 +48,18 @@
     baseline-on-migrate: true
     locations: classpath:db/migration
 
+  mail:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${SMTP_AUTH:true}
+          starttls:
+            enable: ${SMTP_STARTTLS_ENABLE:true}
+
   data: # Spring Data REST 관련 설정
     rest:
       base-path: /api  # endpoint 시작 경로
@@ -60,7 +72,11 @@
 
 mail:
   address:
-    master: admin@gmail.com
+    master: ${MAIL_ADDRESS_MASTER:vsjskim@gmail.com}
+
+signup:
+  email-verification:
+    expire-minutes: ${SIGNUP_EMAIL_VERIFICATION_EXPIRE_MINUTES:30}
 
 jwt:
   secret-key: jkdlsjvglkawljvajsdlkvgdjasigoweaisdnkjvnsadlkvnaskl=

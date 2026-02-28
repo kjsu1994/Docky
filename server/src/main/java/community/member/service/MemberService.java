@@ -36,17 +36,24 @@ public class MemberService {
     private final JwtTokenizer jwtTokenizer;
     private final PasswordEncoder passwordEncoder;
     private final RedisTemplate<String, String> redisTemplate;
+    private final SignupVerificationService signupVerificationService;
 
     public Member createMember(Member member){
         Optional<Member> existingMember = memberRepository.findByEmail(member.getEmail());
         if (existingMember.isPresent()) {
             Member foundMember = existingMember.get();
             if (foundMember.getMemberStatus() == Member.MemberStatus.MEMBER_QUIT) {
-                return reactivateQuitMember(foundMember, member);
+                signupVerificationService.assertVerifiedEmailForSignup(member.getEmail());
+                Member reactivatedMember = reactivateQuitMember(foundMember, member);
+                signupVerificationService.consumeVerifiedEmail(member.getEmail());
+                return reactivatedMember;
             }
             throw new BusinessLogicException(ExceptionCode.MEMBER_EXISTS);
         }
-        return registerNewMember(member);
+        signupVerificationService.assertVerifiedEmailForSignup(member.getEmail());
+        Member createdMember = registerNewMember(member);
+        signupVerificationService.consumeVerifiedEmail(member.getEmail());
+        return createdMember;
     }
 
     private Member registerNewMember(Member member) {

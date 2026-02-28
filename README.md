@@ -40,3 +40,7 @@ Backend base URL: `http://localhost:8080`
 - `docs/API_CHANGE_CHECKLIST.md` Korean text encoding was restored to readable UTF-8.
 - Bunker facility dataset support now uses `C:/compose/minio-data/csv_data/Bunker_Dataset.csv` with `/bunkers/lots` and `/admin/bunker/import`.
 - Bunker admin import UI now defaults to `/data/csv_data/Bunker_Dataset.csv`, and backend import also falls back from `C:/compose/minio-data/csv_data/...` to container path when needed.
+- Local signup now requires `GET /members/check-email` followed by `POST /members/email-verification/send` and `POST /members/email-verification/confirm` before `POST /members`.
+- SMTP is configured from `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_AUTH`, and `SMTP_STARTTLS_ENABLE`.
+- Copy `.env.example` to `.env` and fill `MAIL_ADDRESS_MASTER`, SMTP values, and `SIGNUP_EMAIL_VERIFICATION_EXPIRE_MINUTES` before using signup email verification.
+- Docker runtime also needs the same values in `C:/compose/.env`, because `C:/compose/docker-compose.yml` now forwards them to both backend containers.

@@ -2553,3 +2553,73 @@ Frontend 沅뚯옣 泥섎━:
   - ?댁슜: `ALTER TABLE MEMBER DROP COLUMN GOOGLE`
 - 寃利?
   - `server`?먯꽌 `.\gradlew.bat compileJava` ?깃났
+## 0-121) Signup Email Verification Gate (2026-02-28)
+- Scope:
+  - Local signup now blocks `POST /members` until the email address has completed verification.
+  - Registration UI now guides duplicate email check, verification-code send, verification-code confirm, and final signup submit.
+- Backend:
+  - Added `signup_verification` table and `V10__signup_verification_table.sql`.
+  - Added `POST /members/email-verification/send`.
+  - Added `POST /members/email-verification/confirm`.
+  - Added domain errors:
+    - `EMAIL_VERIFICATION_REQUIRED`
+    - `EMAIL_VERIFICATION_NOT_FOUND`
+    - `EMAIL_VERIFICATION_CODE_INVALID`
+    - `EMAIL_VERIFICATION_CODE_EXPIRED`
+- Frontend:
+  - Updated `client/api-client-ui/src/pages/Register.jsx` for the new gated signup flow.
+- Config:
+  - Added SMTP placeholders in `server/src/main/resources/application.yml`:
+    - `SMTP_HOST`
+    - `SMTP_PORT`
+    - `SMTP_USERNAME`
+    - `SMTP_PASSWORD`
+    - `SMTP_AUTH`
+    - `SMTP_STARTTLS_ENABLE`
+- Verification:
+  - `cd server && .\gradlew.bat compileJava`
+  - `cd server && .\gradlew.bat test --tests "community.member.MemberReactivationIntegrationTest"`
+  - `cd C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui && npm run build`
+
+## 0-122) SMTP .env Template Added (2026-02-28)
+- Scope:
+  - Added a project `.env` template for signup email verification settings.
+- Changes:
+  - Added `.env.example` with:
+    - `MAIL_ADDRESS_MASTER`
+    - `SMTP_HOST`
+    - `SMTP_PORT`
+    - `SMTP_USERNAME`
+    - `SMTP_PASSWORD`
+    - `SMTP_AUTH`
+    - `SMTP_STARTTLS_ENABLE`
+    - `SIGNUP_EMAIL_VERIFICATION_EXPIRE_MINUTES`
+  - Updated `.gitignore` to exclude local `.env` files while keeping `.env.example` committed.
+  - Updated `server/src/main/resources/application.yml` so sender address and verification expiry also read from env.
+- Verification:
+  - `cd server && .\gradlew.bat compileJava`
+
+## 0-123) Compose SMTP Env Wiring (2026-02-28)
+- Scope:
+  - Wired Gmail SMTP-related env vars into docker compose backend containers.
+- Changes:
+  - Updated `C:/compose/docker-compose.yml`:
+    - added `MAIL_ADDRESS_MASTER`
+    - added `SMTP_HOST`
+    - added `SMTP_PORT`
+    - added `SMTP_USERNAME`
+    - added `SMTP_PASSWORD`
+    - added `SMTP_AUTH`
+    - added `SMTP_STARTTLS_ENABLE`
+    - added `SIGNUP_EMAIL_VERIFICATION_EXPIRE_MINUTES`
+  - Updated `C:/compose/.env` with Gmail-oriented placeholders:
+    - `MAIL_ADDRESS_MASTER=yourgmail@gmail.com`
+    - `SMTP_HOST=smtp.gmail.com`
+    - `SMTP_PORT=587`
+    - `SMTP_USERNAME=yourgmail@gmail.com`
+    - `SMTP_PASSWORD=`
+    - `SMTP_AUTH=true`
+    - `SMTP_STARTTLS_ENABLE=true`
+    - `SIGNUP_EMAIL_VERIFICATION_EXPIRE_MINUTES=30`
+- Note:
+  - `SMTP_PASSWORD` must be filled with a Google app password, not the normal account password.

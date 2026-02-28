@@ -41,6 +41,7 @@ public enum ExceptionCode {
     TOKEN_NOT_FOUND(404, "Token not found"),
     NOT_AUTHORIZED(403, "Not authorized"),
     PASSWORD_NOT_CONFIRMED(401, "Password is not confirmed"),
+    EMAIL_VERIFICATION_NOT_FOUND(404, "Email verification request not found"),
 
     MEMBER_EXISTS(409, "Member already exists"),
     ACTIVE_SANCTION_EXISTS(409, "Active sanction already exists"),
@@ -49,6 +50,9 @@ public enum ExceptionCode {
     DATA_INTEGRITY_VIOLATION(409, "Data integrity violation"),
 
     LIKE_NOT_ACCEPTED(400, "Like is not accepted"),
+    EMAIL_VERIFICATION_REQUIRED(400, "Email verification is required"),
+    EMAIL_VERIFICATION_CODE_INVALID(400, "Email verification code is invalid"),
+    EMAIL_VERIFICATION_CODE_EXPIRED(400, "Email verification code has expired"),
     UPSTREAM_API_ERROR(502, "Upstream API error"),
     INTERNAL_SERVER_ERROR(500, "Internal server error");
 

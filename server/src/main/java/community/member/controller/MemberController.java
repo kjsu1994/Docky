@@ -12,6 +12,7 @@ import community.member.entity.Member;
 import community.member.mapper.MemberMapper;
 import community.member.service.LevelService;
 import community.member.service.MemberService;
+import community.member.service.SignupVerificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.ToString;
 import lombok.extern.slf4j.Slf4j;
@@ -43,6 +44,7 @@ public class MemberController {
     private final MemberMapper mapper;
     private final LevelService levelService;
     private final S3Service s3Service;
+    private final SignupVerificationService signupVerificationService;
 
     @PostMapping
     public ResponseEntity<?> postMember(@Valid @RequestBody MemberDto.Post requestBody) {
@@ -64,6 +66,20 @@ public class MemberController {
                 new SingleResponseDto<>(new MemberDto.EmailCheckResponse(email, available, !available)),
                 HttpStatus.OK
         );
+    }
+
+    @PostMapping("/email-verification/send")
+    public ResponseEntity<?> sendEmailVerification(@Valid @RequestBody MemberDto.EmailVerificationSendRequest requestBody) {
+        MemberDto.EmailVerificationSendResponse response =
+                signupVerificationService.sendVerificationCode(requestBody.getEmail());
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
+    @PostMapping("/email-verification/confirm")
+    public ResponseEntity<?> confirmEmailVerification(@Valid @RequestBody MemberDto.EmailVerificationConfirmRequest requestBody) {
+        MemberDto.EmailVerificationConfirmResponse response =
+                signupVerificationService.confirmVerificationCode(requestBody.getEmail(), requestBody.getCode());
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
 
     @PostMapping("/uploadProfile")
