@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -39,7 +40,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class MemberReactivationIntegrationTest {
-    private static final Pattern CODE_PATTERN = Pattern.compile("Code:\\s*(\\d{6})");
+    private static final Pattern CODE_PATTERN = Pattern.compile("\\b(\\d{6})\\b");
+    private static final String EMAIL_COOLDOWN_KEY_PREFIX = "signup:email-verification:cooldown:";
 
     @Autowired
     private MockMvc mockMvc;
@@ -53,13 +55,16 @@ class MemberReactivationIntegrationTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @Autowired
+    private RedisTemplate<String, String> redisTemplate;
+
     @MockBean
     private JavaMailSender javaMailSender;
 
     @Test
     @DisplayName("이메일 인증을 완료해야 회원가입이 진행된다")
     void signupRequiresVerifiedEmailBeforeCreation() throws Exception {
-        String email = "verified-user@test.com";
+        String email = uniqueEmail("verified-user");
 
         Map<String, Object> signupRequest = new HashMap<>();
         signupRequest.put("email", email);
@@ -82,9 +87,72 @@ class MemberReactivationIntegrationTest {
     }
 
     @Test
+    @DisplayName("같은 이메일 인증코드는 쿨다운 동안 재요청할 수 없다")
+    void emailVerificationSendShouldBeRateLimitedDuringCooldown() throws Exception {
+        String email = uniqueEmail("cooldown-user");
+
+        reset(javaMailSender);
+        doNothing().when(javaMailSender).send(any(SimpleMailMessage.class));
+
+        Map<String, Object> sendRequest = new HashMap<>();
+        sendRequest.put("email", email);
+
+        mockMvc.perform(post("/members/email-verification/send")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(sendRequest)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.verification_sent").value(true));
+
+        mockMvc.perform(post("/members/email-verification/send")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(sendRequest)))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("EMAIL_VERIFICATION_REQUEST_RATE_LIMITED"));
+    }
+
+    @Test
+    @DisplayName("인증코드를 5회 틀리면 추가 확인 요청이 차단된다")
+    void emailVerificationConfirmShouldBeBlockedAfterFiveFailures() throws Exception {
+        String email = uniqueEmail("verify-fail-user");
+
+        reset(javaMailSender);
+        doNothing().when(javaMailSender).send(any(SimpleMailMessage.class));
+
+        Map<String, Object> sendRequest = new HashMap<>();
+        sendRequest.put("email", email);
+
+        mockMvc.perform(post("/members/email-verification/send")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(sendRequest)))
+                .andExpect(status().isOk());
+
+        for (int i = 0; i < 5; i++) {
+            Map<String, Object> confirmRequest = new HashMap<>();
+            confirmRequest.put("email", email);
+            confirmRequest.put("code", "000000");
+
+            mockMvc.perform(post("/members/email-verification/confirm")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(confirmRequest)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("EMAIL_VERIFICATION_CODE_INVALID"));
+        }
+
+        Map<String, Object> blockedRequest = new HashMap<>();
+        blockedRequest.put("email", email);
+        blockedRequest.put("code", "000000");
+
+        mockMvc.perform(post("/members/email-verification/confirm")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(blockedRequest)))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED"));
+    }
+
+    @Test
     @DisplayName("탈퇴 회원은 이메일 인증 후 동일 이메일로 재가입할 수 있다")
     void withdrawnMemberCanRejoinByReactivation() throws Exception {
-        String email = "reactivate-user@test.com";
+        String email = uniqueEmail("reactivate-user");
         String firstPassword = "FirstPass123!";
         String rejoinPassword = "SecondPass123!";
 
@@ -104,7 +172,7 @@ class MemberReactivationIntegrationTest {
         Member firstJoined = memberRepository.findByEmail(email).orElseThrow();
         long originalMemberId = firstJoined.getMemberId();
 
-        // 탈퇴 API는 물리 삭제 대신 상태값만 바꿔서 기존 연관 데이터를 보존한다.
+        // 탈퇴는 물리 삭제 대신 상태 전환만 수행해 기존 연관 데이터를 유지한다.
         // Withdrawal keeps the row and flips status only so reactivation can reuse the same member id.
         mockMvc.perform(delete("/members").with(user(email).roles("USER")))
                 .andExpect(status().isNoContent());
@@ -123,6 +191,7 @@ class MemberReactivationIntegrationTest {
         rejoinRequest.put("phone", "010-2222-2222");
         rejoinRequest.put("password", rejoinPassword);
 
+        redisTemplate.delete(EMAIL_COOLDOWN_KEY_PREFIX + email);
         completeEmailVerification(email);
 
         mockMvc.perform(post("/members")
@@ -181,5 +250,9 @@ class MemberReactivationIntegrationTest {
         Matcher matcher = CODE_PATTERN.matcher(mailBody == null ? "" : mailBody);
         assertThat(matcher.find()).isTrue();
         return matcher.group(1);
+    }
+
+    private String uniqueEmail(String prefix) {
+        return prefix + "-" + System.nanoTime() + "@test.com";
     }
 }

@@ -44,3 +44,6 @@ Backend base URL: `http://localhost:8080`
 - SMTP is configured from `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_AUTH`, and `SMTP_STARTTLS_ENABLE`.
 - Copy `.env.example` to `.env` and fill `MAIL_ADDRESS_MASTER`, SMTP values, and `SIGNUP_EMAIL_VERIFICATION_EXPIRE_MINUTES` before using signup email verification.
 - Docker runtime also needs the same values in `C:/compose/.env`, because `C:/compose/docker-compose.yml` now forwards them to both backend containers.
+- Email verification request limits default to `60s cooldown`, `5 requests per email per hour`, and `20 requests per IP per hour`, and can be overridden with `SIGNUP_EMAIL_VERIFICATION_REQUEST_COOLDOWN_SECONDS`, `SIGNUP_EMAIL_VERIFICATION_REQUEST_MAX_PER_EMAIL_PER_HOUR`, and `SIGNUP_EMAIL_VERIFICATION_REQUEST_MAX_PER_IP_PER_HOUR`.
+- Email verification confirm attempts are limited to `5` by default and can be overridden with `SIGNUP_EMAIL_VERIFICATION_CONFIRM_MAX_FAILURES`.
+- Register UI now shows resend countdown and remaining verification attempts to match the server-side email verification limits.

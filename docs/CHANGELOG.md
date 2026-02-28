@@ -2623,3 +2623,52 @@ Frontend 沅뚯옣 泥섎━:
     - `SIGNUP_EMAIL_VERIFICATION_EXPIRE_MINUTES=30`
 - Note:
   - `SMTP_PASSWORD` must be filled with a Google app password, not the normal account password.
+
+## 0-124) Signup Email Verification Request Rate Limit (2026-02-28)
+- Scope:
+  - Added server-side throttling for signup email verification send requests.
+- Changes:
+  - Backend:
+    - Added `EMAIL_VERIFICATION_REQUEST_RATE_LIMITED(429)`.
+    - Added Redis-backed email verification request limits in `SignupVerificationService`.
+    - Added `ClientIpResolver` for `X-Forwarded-For` aware IP extraction.
+  - Default limits:
+    - same email cooldown: `60s`
+    - per-email hourly limit: `5`
+    - per-IP hourly limit: `20`
+  - Config overrides:
+    - `SIGNUP_EMAIL_VERIFICATION_REQUEST_COOLDOWN_SECONDS`
+    - `SIGNUP_EMAIL_VERIFICATION_REQUEST_MAX_PER_EMAIL_PER_HOUR`
+    - `SIGNUP_EMAIL_VERIFICATION_REQUEST_MAX_PER_IP_PER_HOUR`
+  - Updated `.env.example` and `README.md`.
+- Verification:
+  - `cd server && .\gradlew.bat compileJava`
+  - `cd server && .\gradlew.bat test --tests "community.member.MemberReactivationIntegrationTest"`
+
+## 0-125) Signup Email Verification Confirm Failure Limit (2026-02-28)
+- Scope:
+  - Added server-side limit for invalid email verification code confirmations.
+- Changes:
+  - Backend:
+    - Added `EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED(429)`.
+    - Count invalid verification code attempts per email in Redis.
+    - Block further confirm requests after `5` invalid attempts by default.
+    - Clear failure count when a new verification code is issued or verification succeeds.
+  - Config override:
+    - `SIGNUP_EMAIL_VERIFICATION_CONFIRM_MAX_FAILURES`
+    - default: `5`
+- Verification:
+  - `cd server && .\gradlew.bat compileJava`
+  - `cd server && .\gradlew.bat test --tests "community.member.MemberReactivationIntegrationTest"`
+
+## 0-126) Signup Verification UX Feedback (2026-02-28)
+- Scope:
+  - Added frontend feedback for signup email verification cooldown and remaining confirmation attempts.
+- Changes:
+  - Updated `client/api-client-ui/src/pages/Register.jsx`:
+    - resend button shows countdown while cooldown is active
+    - confirmation area shows remaining verification attempts
+    - verification status text is surfaced more clearly
+  - Also rewrote the page as readable UTF-8 text to remove the previous broken UI strings.
+- Verification:
+  - `cd C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui && npm run build`

@@ -5,6 +5,7 @@ import community.common.dto.MultiResponseDto;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.common.dto.SingleResponseDto;
+import community.common.web.ClientIpResolver;
 import community.member.dto.LevelDto;
 import community.member.dto.MemberDto;
 import community.member.entity.Level;
@@ -27,6 +28,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import javax.servlet.http.HttpServletRequest;
 import javax.validation.Valid;
 import javax.validation.constraints.Positive;
 import java.util.List;
@@ -45,6 +47,7 @@ public class MemberController {
     private final LevelService levelService;
     private final S3Service s3Service;
     private final SignupVerificationService signupVerificationService;
+    private final ClientIpResolver clientIpResolver;
 
     @PostMapping
     public ResponseEntity<?> postMember(@Valid @RequestBody MemberDto.Post requestBody) {
@@ -69,9 +72,13 @@ public class MemberController {
     }
 
     @PostMapping("/email-verification/send")
-    public ResponseEntity<?> sendEmailVerification(@Valid @RequestBody MemberDto.EmailVerificationSendRequest requestBody) {
+    public ResponseEntity<?> sendEmailVerification(@Valid @RequestBody MemberDto.EmailVerificationSendRequest requestBody,
+                                                   HttpServletRequest httpServletRequest) {
         MemberDto.EmailVerificationSendResponse response =
-                signupVerificationService.sendVerificationCode(requestBody.getEmail());
+                signupVerificationService.sendVerificationCode(
+                        requestBody.getEmail(),
+                        clientIpResolver.resolve(httpServletRequest)
+                );
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
 

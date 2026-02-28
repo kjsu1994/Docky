@@ -10,6 +10,7 @@ import community.member.repository.SignupVerificationRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Optional;
 
@@ -27,11 +29,16 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class SignupVerificationService {
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final String EMAIL_COOLDOWN_KEY_PREFIX = "signup:email-verification:cooldown:";
+    private static final String EMAIL_HOURLY_KEY_PREFIX = "signup:email-verification:email-hourly:";
+    private static final String IP_HOURLY_KEY_PREFIX = "signup:email-verification:ip-hourly:";
+    private static final String VERIFY_FAILURE_KEY_PREFIX = "signup:email-verification:verify-fail:";
 
     private final SignupVerificationRepository signupVerificationRepository;
     private final MemberRepository memberRepository;
     private final PasswordEncoder passwordEncoder;
     private final JavaMailSender javaMailSender;
+    private final RedisTemplate<String, String> redisTemplate;
 
     @Value("${mail.address.master:${mail.address.admin:no-reply@ctfmon.shop}}")
     private String senderAddress;
@@ -39,9 +46,22 @@ public class SignupVerificationService {
     @Value("${signup.email-verification.expire-minutes:30}")
     private long verificationExpireMinutes;
 
-    public MemberDto.EmailVerificationSendResponse sendVerificationCode(String rawEmail) {
+    @Value("${signup.email-verification.request.cooldown-seconds:60}")
+    private long requestCooldownSeconds;
+
+    @Value("${signup.email-verification.request.max-per-email-per-hour:5}")
+    private long maxRequestsPerEmailPerHour;
+
+    @Value("${signup.email-verification.request.max-per-ip-per-hour:20}")
+    private long maxRequestsPerIpPerHour;
+
+    @Value("${signup.email-verification.confirm.max-failures:5}")
+    private long maxVerificationFailures;
+
+    public MemberDto.EmailVerificationSendResponse sendVerificationCode(String rawEmail, String clientIp) {
         String email = normalizeEmail(rawEmail);
         verifyEmailAvailable(email);
+        enforceRequestRateLimit(email, normalizeClientIp(clientIp));
 
         String code = generateVerificationCode();
         LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(verificationExpireMinutes);
@@ -53,6 +73,8 @@ public class SignupVerificationService {
 
         signupVerificationRepository.save(signupVerification);
         sendVerificationMail(email, code, expiresAt);
+        recordRequestRateLimit(email, normalizeClientIp(clientIp));
+        clearVerificationFailures(email);
 
         return new MemberDto.EmailVerificationSendResponse(email, true, expiresAt);
     }
@@ -66,11 +88,15 @@ public class SignupVerificationService {
             throw new BusinessLogicException(ExceptionCode.EMAIL_VERIFICATION_CODE_EXPIRED);
         }
 
+        enforceVerificationFailureLimit(email, signupVerification.getExpiresAt());
+
         if (!passwordEncoder.matches(code, signupVerification.getVerificationCodeHash())) {
+            recordVerificationFailure(email, signupVerification.getExpiresAt());
             throw new BusinessLogicException(ExceptionCode.EMAIL_VERIFICATION_CODE_INVALID);
         }
 
         signupVerification.markVerified(LocalDateTime.now());
+        clearVerificationFailures(email);
 
         return new MemberDto.EmailVerificationConfirmResponse(
                 email,
@@ -138,5 +164,76 @@ public class SignupVerificationService {
 
     private String normalizeEmail(String email) {
         return email == null ? null : email.trim();
+    }
+
+    private String normalizeClientIp(String clientIp) {
+        if (clientIp == null || clientIp.isBlank()) {
+            return "unknown";
+        }
+        return clientIp.trim();
+    }
+
+    private void enforceRequestRateLimit(String email, String clientIp) {
+        String cooldownKey = EMAIL_COOLDOWN_KEY_PREFIX + email;
+        if (Boolean.TRUE.equals(redisTemplate.hasKey(cooldownKey))) {
+            Long remainingSeconds = redisTemplate.getExpire(cooldownKey);
+            long waitSeconds = (remainingSeconds == null || remainingSeconds < 1L) ? requestCooldownSeconds : remainingSeconds;
+            throw new BusinessLogicException(
+                    ExceptionCode.EMAIL_VERIFICATION_REQUEST_RATE_LIMITED,
+                    "Please wait " + waitSeconds + " seconds before requesting another verification code."
+            );
+        }
+
+        ensureWindowAllowance(EMAIL_HOURLY_KEY_PREFIX + email, maxRequestsPerEmailPerHour,
+                "This email has reached the hourly verification request limit.");
+        ensureWindowAllowance(IP_HOURLY_KEY_PREFIX + clientIp, maxRequestsPerIpPerHour,
+                "This IP has reached the hourly verification request limit.");
+    }
+
+    private void ensureWindowAllowance(String key, long maxAllowed, String message) {
+        String currentValue = redisTemplate.opsForValue().get(key);
+        long currentCount = currentValue == null ? 0L : Long.parseLong(currentValue);
+        if (currentCount >= maxAllowed) {
+            throw new BusinessLogicException(ExceptionCode.EMAIL_VERIFICATION_REQUEST_RATE_LIMITED, message);
+        }
+    }
+
+    private void recordRequestRateLimit(String email, String clientIp) {
+        incrementWithTtl(EMAIL_COOLDOWN_KEY_PREFIX + email, Duration.ofSeconds(requestCooldownSeconds));
+        incrementWithTtl(EMAIL_HOURLY_KEY_PREFIX + email, Duration.ofHours(1));
+        incrementWithTtl(IP_HOURLY_KEY_PREFIX + clientIp, Duration.ofHours(1));
+    }
+
+    private void incrementWithTtl(String key, Duration ttl) {
+        Long updated = redisTemplate.opsForValue().increment(key);
+        if (updated != null && updated == 1L) {
+            redisTemplate.expire(key, ttl);
+        }
+    }
+
+    private void enforceVerificationFailureLimit(String email, LocalDateTime expiresAt) {
+        String key = VERIFY_FAILURE_KEY_PREFIX + email;
+        String currentValue = redisTemplate.opsForValue().get(key);
+        long currentCount = currentValue == null ? 0L : Long.parseLong(currentValue);
+        if (currentCount >= maxVerificationFailures) {
+            long remainingMinutes = Math.max(1L, Duration.between(LocalDateTime.now(), expiresAt).toMinutes());
+            throw new BusinessLogicException(
+                    ExceptionCode.EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED,
+                    "Too many invalid verification attempts. Request a new code or try again after " + remainingMinutes + " minutes."
+            );
+        }
+    }
+
+    private void recordVerificationFailure(String email, LocalDateTime expiresAt) {
+        String key = VERIFY_FAILURE_KEY_PREFIX + email;
+        Long updated = redisTemplate.opsForValue().increment(key);
+        if (updated != null && updated == 1L) {
+            Duration ttl = Duration.between(LocalDateTime.now(), expiresAt);
+            redisTemplate.expire(key, ttl.isNegative() ? Duration.ofMinutes(1) : ttl);
+        }
+    }
+
+    private void clearVerificationFailures(String email) {
+        redisTemplate.delete(VERIFY_FAILURE_KEY_PREFIX + email);
     }
 }

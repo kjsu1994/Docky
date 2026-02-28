@@ -77,6 +77,12 @@ mail:
 signup:
   email-verification:
     expire-minutes: ${SIGNUP_EMAIL_VERIFICATION_EXPIRE_MINUTES:30}
+    request:
+      cooldown-seconds: ${SIGNUP_EMAIL_VERIFICATION_REQUEST_COOLDOWN_SECONDS:60}
+      max-per-email-per-hour: ${SIGNUP_EMAIL_VERIFICATION_REQUEST_MAX_PER_EMAIL_PER_HOUR:5}
+      max-per-ip-per-hour: ${SIGNUP_EMAIL_VERIFICATION_REQUEST_MAX_PER_IP_PER_HOUR:20}
+    confirm:
+      max-failures: ${SIGNUP_EMAIL_VERIFICATION_CONFIRM_MAX_FAILURES:5}
 
 jwt:
   secret-key: jkdlsjvglkawljvajsdlkvgdjasigoweaisdnkjvnsadlkvnaskl=

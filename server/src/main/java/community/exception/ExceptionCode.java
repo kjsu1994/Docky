@@ -53,6 +53,8 @@ public enum ExceptionCode {
     EMAIL_VERIFICATION_REQUIRED(400, "Email verification is required"),
     EMAIL_VERIFICATION_CODE_INVALID(400, "Email verification code is invalid"),
     EMAIL_VERIFICATION_CODE_EXPIRED(400, "Email verification code has expired"),
+    EMAIL_VERIFICATION_REQUEST_RATE_LIMITED(429, "Email verification request is rate limited"),
+    EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED(429, "Email verification attempts exceeded"),
     UPSTREAM_API_ERROR(502, "Upstream API error"),
     INTERNAL_SERVER_ERROR(500, "Internal server error");
 
