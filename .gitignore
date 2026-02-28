@@ -5,3 +5,12 @@
 .env
 .env.*
 !.env.example
+
+# Local security / secret override files
+/server/src/main/resources/application-local.yml
+/server/src/main/resources/application-secret.yml
+/server/src/main/resources/application-*.local.yml
+
+# Private security notes and local audit artifacts
+/docs/SECURITY_REVIEW_PRIVATE*.md
+/docs/security-private/

@@ -6,6 +6,7 @@ Backend base URL: `http://localhost:8080`
 ## Docs
 - Change history: `docs/CHANGELOG.md`
 - Project rules: `AGENTS.md`
+- Security review: `docs/SECURITY_REVIEW_2026-02-28.md`
 
 ## Paths
 - Backend root: `server`
@@ -47,3 +48,4 @@ Backend base URL: `http://localhost:8080`
 - Email verification request limits default to `60s cooldown`, `5 requests per email per hour`, and `20 requests per IP per hour`, and can be overridden with `SIGNUP_EMAIL_VERIFICATION_REQUEST_COOLDOWN_SECONDS`, `SIGNUP_EMAIL_VERIFICATION_REQUEST_MAX_PER_EMAIL_PER_HOUR`, and `SIGNUP_EMAIL_VERIFICATION_REQUEST_MAX_PER_IP_PER_HOUR`.
 - Email verification confirm attempts are limited to `5` by default and can be overridden with `SIGNUP_EMAIL_VERIFICATION_CONFIRM_MAX_FAILURES`.
 - Register UI now shows resend countdown and remaining verification attempts to match the server-side email verification limits.
+- Security review and remediation guidance for the current codebase is documented in `docs/SECURITY_REVIEW_2026-02-28.md`.
