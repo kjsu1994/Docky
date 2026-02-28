@@ -130,3 +130,13 @@ library:
     batch-size: 500
     throttle-ms: 120
     max-api-calls-per-run: 25000
+
+bunker:
+  csv:
+    path: ${BUNKER_CSV_PATH:C:/compose/minio-data/csv_data/Bunker_Dataset.csv}
+    auto-import-on-startup: false  # startup 중복 import 방지 / prevent duplicate startup imports across instances
+  geocode:
+    enabled: true
+    batch-size: 500
+    throttle-ms: 120
+    max-api-calls-per-run: 25000

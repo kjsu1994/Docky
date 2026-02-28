@@ -1,7 +1,66 @@
 # Community Server - Change Log
 
-Last updated: 2026-02-27
+Last updated: 2026-02-28
 Backend base URL: `http://localhost:8080`
+
+## 0-119) Bunker Facility Finder Added (2026-02-28)
+- Request:
+  - Add `Bunker_Dataset.csv` support with the same facility flow used by the existing finder modules.
+- Backend changes:
+  - Added bunker module:
+    - `server/src/main/java/community/facility/bunker/entity/BunkerLot.java`
+    - `server/src/main/java/community/facility/bunker/dto/BunkerDto.java`
+    - `server/src/main/java/community/facility/bunker/repository/BunkerLotRepository.java`
+    - `server/src/main/java/community/facility/bunker/service/BunkerService.java`
+    - `server/src/main/java/community/facility/bunker/service/BunkerCoordinateBackfillService.java`
+    - `server/src/main/java/community/facility/bunker/controller/BunkerController.java`
+    - `server/src/main/java/community/facility/bunker/controller/AdminBunkerController.java`
+  - Added config and migration:
+    - `server/src/main/java/community/config/BunkerGeocodeExecutorConfig.java`
+    - `server/src/main/resources/db/migration/V9__bunker_lot_table.sql`
+    - `server/src/main/resources/application.yml`
+  - New APIs:
+    - `GET /bunkers/lots`
+    - `POST /admin/bunker/import`
+- Frontend changes:
+  - Added:
+    - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/BunkerFinder.jsx`
+  - Updated:
+    - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/FacilityFinder.jsx`
+      - Added bunker tab with the shared map/list/detail flow.
+- Validation:
+  - `cd server && .\\gradlew.bat compileJava` passed.
+  - `cd C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui && npm run build` passed.
+
+## 0-120) Bunker CSV Import Path Fix (2026-02-28)
+- Issue:
+  - Bunker admin import sent `C:/compose/minio-data/csv_data/Bunker_Dataset.csv`, which fails inside docker runtime where facility CSV files are mounted under `/data/csv_data`.
+- Changes:
+  - Updated:
+    - `server/src/main/java/community/facility/bunker/service/BunkerService.java`
+      - Added bunker CSV path fallback from Windows host path to container path.
+      - Changed missing-file handling to return a validation error instead of a generic 500.
+    - `server/src/main/java/community/exception/BusinessLogicException.java`
+    - `server/src/main/java/community/exception/ExceptionController.java`
+      - Business exceptions can now expose a specific message.
+    - `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui/src/pages/BunkerFinder.jsx`
+      - Default CSV path changed to `/data/csv_data/Bunker_Dataset.csv`.
+- Validation:
+  - `cd server && .\\gradlew.bat compileJava` passed.
+  - `cd C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui && npm run build` passed.
+
+## 0-118) API Change Checklist UTF-8 Recovery (2026-02-28)
+- Request:
+  - Restore broken Korean text encoding in `docs/API_CHANGE_CHECKLIST.md`.
+- Changes:
+  - Updated:
+    - `docs/API_CHANGE_CHECKLIST.md`
+      - Rewrote the checklist with readable UTF-8 Korean content.
+    - `README.md`
+      - Added an operation note about the checklist encoding recovery.
+- Validation:
+  - Re-opened the markdown files and confirmed readable Korean text.
+  - Compile/test skipped because this was a docs-only change.
 
 ## 0-117) API Key Config Unified Into `application.yml` (2026-02-27)
 - Request:

@@ -43,7 +43,7 @@ public class ExceptionController {
 
     @ExceptionHandler(BusinessLogicException.class)
     public ResponseEntity<ErrorResponse> handleBusinessException(BusinessLogicException e) {
-        ErrorResponse response = ErrorResponse.of(e.getExceptionCode());
+        ErrorResponse response = ErrorResponse.of(e.getExceptionCode(), e.getMessage());
         return ResponseEntity.status(e.getExceptionCode().getStatus()).body(response);
     }
 
