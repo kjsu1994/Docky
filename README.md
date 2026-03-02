@@ -11,6 +11,7 @@ Backend base URL: `http://localhost:8080`
 ## Paths
 - Backend root: `server`
 - Frontend root: `C:/Users/honeybadger/Desktop/ctfmon_project/client`
+- Frontend app source: `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`
 
 ## Common Commands
 - Backend compile:
@@ -23,7 +24,7 @@ Backend base URL: `http://localhost:8080`
   - `cd server`
   - `.\gradlew.bat bootJar`
 - Frontend build:
-  - `cd C:/Users/honeybadger/Desktop/ctfmon_project/client`
+  - `cd C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`
   - `npm run build`
 
 ## Notes
@@ -49,3 +50,5 @@ Backend base URL: `http://localhost:8080`
 - Email verification confirm attempts are limited to `5` by default and can be overridden with `SIGNUP_EMAIL_VERIFICATION_CONFIRM_MAX_FAILURES`.
 - Register UI now shows resend countdown and remaining verification attempts to match the server-side email verification limits.
 - Security review and remediation guidance for the current codebase is documented in `docs/SECURITY_REVIEW_2026-02-28.md`.
+- Todo calendar is now available at `/app/todos` with weekly default view, monthly/day switching, quick date buttons, and immediate create/update/delete actions.
+- Todo backend uses `community.todo` with `V11__todo_item_table.sql`, authenticated `/todos` CRUD, and range query params `from_date` / `to_date`.

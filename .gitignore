@@ -12,5 +12,5 @@
 /server/src/main/resources/application-*.local.yml
 
 # Private security notes and local audit artifacts
-/docs/SECURITY_REVIEW_PRIVATE*.md
+/docs/SECURITY_REVIEW*.md
 /docs/security-private/

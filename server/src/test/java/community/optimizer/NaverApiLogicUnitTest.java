@@ -7,6 +7,7 @@ import community.facility.optimizer.service.OptimizationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Arrays;
@@ -17,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Naver API Logic Unit Test (No DB Dependency)
  */
+@EnabledIfEnvironmentVariable(named = "RUN_REAL_API_TESTS", matches = "true")
 public class NaverApiLogicUnitTest {
 
     private NaverMapClient naverMapClient;

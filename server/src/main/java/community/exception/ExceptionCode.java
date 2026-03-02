@@ -32,11 +32,13 @@ public enum ExceptionCode {
     // Domain
     BOARD_CANNOT_CHANGE(403, "You do not have permission to modify this board"),
     COMMENT_CANNOT_CHANGE(403, "You do not have permission to modify this comment"),
+    TODO_CANNOT_CHANGE(403, "You do not have permission to modify this todo"),
 
     MEMBER_NOT_FOUND(404, "Member not found"),
     ADDRESS_NOT_FOUND(404, "Address not found"),
     BOARD_NOT_FOUND(404, "Board not found"),
     COMMENT_NOT_FOUND(404, "Comment not found"),
+    TODO_NOT_FOUND(404, "Todo not found"),
     UPLOAD_FILE_NOT_FOUND(404, "Upload file not found"),
     TOKEN_NOT_FOUND(404, "Token not found"),
     NOT_AUTHORIZED(403, "Not authorized"),
