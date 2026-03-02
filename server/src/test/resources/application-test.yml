@@ -23,6 +23,10 @@ spring:
             client-secret: dummy
   flyway:
     enabled: false
+  servlet:
+    multipart:
+      max-file-size: 3GB
+      max-request-size: 3GB
 
 # 필수 환경변수 더미값 설정
 jwt:
@@ -57,3 +61,14 @@ naver:
   client:
     id: dummy
     secret: dummy
+
+streaming:
+  storage:
+    root: ${java.io.tmpdir}/community-streaming-test
+  upload:
+    max-bytes: 3221225472
+  ffmpeg:
+    binary: ffmpeg
+    ffprobe-binary: ffprobe
+  hls:
+    segment-duration: 10

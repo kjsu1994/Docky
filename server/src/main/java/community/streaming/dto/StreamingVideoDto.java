@@ -1,0 +1,83 @@
+package community.streaming.dto;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import community.streaming.entity.StreamingVideo;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import javax.validation.constraints.NotBlank;
+import java.time.LocalDateTime;
+import java.util.List;
+
+public class StreamingVideoDto {
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class Response {
+        private Long videoId;
+        private String title;
+        private String description;
+        private String status;
+        private String sourceExtension;
+        private String contentType;
+        private Long fileSize;
+        private Long durationSeconds;
+        private String thumbnailUrl;
+        private String playlistUrl;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private String failureReason;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private String createdByName;
+        private LocalDateTime createdAt;
+        private LocalDateTime modifiedAt;
+    }
+
+    @Getter
+    @AllArgsConstructor
+    public static class ListResponse {
+        private List<Response> items;
+    }
+
+    @Getter
+    @Builder
+    public static class PlayResponse {
+        private Long videoId;
+        private String title;
+        private String playlistUrl;
+        private String thumbnailUrl;
+        private Long durationSeconds;
+        private String status;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class CreateRequest {
+        @NotBlank
+        private String title;
+        private String description;
+    }
+
+    public static Response fromEntity(StreamingVideo video, boolean includeFailureReason) {
+        Response response = new Response();
+        response.setVideoId(video.getVideoId());
+        response.setTitle(video.getTitle());
+        response.setDescription(video.getDescription());
+        response.setStatus(video.getStatus().name());
+        response.setSourceExtension(video.getSourceExtension());
+        response.setContentType(video.getContentType());
+        response.setFileSize(video.getFileSize());
+        response.setDurationSeconds(video.getDurationSeconds());
+        response.setThumbnailUrl(video.getThumbnailPath() == null ? null : "/api/streaming/videos/" + video.getVideoId() + "/thumbnail");
+        response.setPlaylistUrl(video.getPlaylistPath() == null ? null : "/api/streaming/videos/" + video.getVideoId() + "/hls/index.m3u8");
+        response.setFailureReason(includeFailureReason ? video.getFailureReason() : null);
+        response.setCreatedByName(video.getCreatedBy() == null ? null : video.getCreatedBy().getName());
+        response.setCreatedAt(video.getCreatedAt());
+        response.setModifiedAt(video.getModifiedAt());
+        return response;
+    }
+}

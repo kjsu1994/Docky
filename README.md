@@ -1,6 +1,6 @@
 # CommunityServer
 
-Last updated: 2026-02-28
+Last updated: 2026-03-03
 Backend base URL: `http://localhost:8080`
 
 ## Docs
@@ -46,6 +46,7 @@ Backend base URL: `http://localhost:8080`
 - SMTP is configured from `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_AUTH`, and `SMTP_STARTTLS_ENABLE`.
 - Copy `.env.example` to `.env` and fill `MAIL_ADDRESS_MASTER`, SMTP values, and `SIGNUP_EMAIL_VERIFICATION_EXPIRE_MINUTES` before using signup email verification.
 - Docker runtime also needs the same values in `C:/compose/.env`, because `C:/compose/docker-compose.yml` now forwards them to both backend containers.
+- Host-specific docker compose paths are now configurable in `C:/compose/.env` through `BACKEND_BLUE_JAR_PATH`, `BACKEND_GREEN_JAR_PATH`, `CSV_DATA_HOST_PATH`, `ORACLE_DATA_HOST_PATH`, and `STREAMING_HOST_PATH`.
 - Email verification request limits default to `60s cooldown`, `5 requests per email per hour`, and `20 requests per IP per hour`, and can be overridden with `SIGNUP_EMAIL_VERIFICATION_REQUEST_COOLDOWN_SECONDS`, `SIGNUP_EMAIL_VERIFICATION_REQUEST_MAX_PER_EMAIL_PER_HOUR`, and `SIGNUP_EMAIL_VERIFICATION_REQUEST_MAX_PER_IP_PER_HOUR`.
 - Email verification confirm attempts are limited to `5` by default and can be overridden with `SIGNUP_EMAIL_VERIFICATION_CONFIRM_MAX_FAILURES`.
 - Register UI now shows resend countdown and remaining verification attempts to match the server-side email verification limits.
@@ -60,3 +61,13 @@ Backend base URL: `http://localhost:8080`
 - Chat now supports general file attachments in addition to images: uploaded file metadata is stored with chat messages, images render inline through `/api/chat/file/view`, and non-image attachments are downloaded through `/api/chat/file/download`.
 - Chat attachment UX was improved on both full chat and floating chat: image uploads appear inline immediately with filename context, while non-image files render as download cards with a download icon, filename, and file size.
 - Chat attachment uploads now expose client-side progress via `uploadFiles(..., config)`; both chat UIs show an upload progress badge while sending and keep file-type labels on downloadable attachments.
+- HLS-based video streaming is now available through `community.streaming` with admin upload APIs at `/admin/streaming/videos` and user playback APIs at `/streaming/videos`.
+- Streaming uploads are admin-only, allow `mp4`, `mov`, `mkv`, `webm`, and enforce a `3GB` limit with async processing states `UPLOADING/PROCESSING/READY/FAILED`.
+- Admin streaming studio now supports batch upload through `/admin/streaming/videos/batch`; when multiple files are selected, each file is registered in one request and defaults its title to the original filename.
+- Nginx upload proxy limit for streaming is now `3G` with request buffering disabled on `/api/` so large video uploads can reach the backend instead of stopping at the old `10M` proxy ceiling.
+- Admin streaming studio now shows staged upload feedback: `파일 업로드 중 -> 서버 처리 중 -> 변환 중`, and it polls the video list while ffmpeg conversion is still running.
+- Streaming assets are mounted to `/data/streaming` inside docker runtime, and the host path is controlled by `STREAMING_HOST_PATH` in `C:/compose/.env` (default `./minio-data/streaming` relative to the compose file). The same `.env` file also controls backend jar paths, CSV data mount, and Oracle data mount for machine migration.
+- Backend runtime now uses prebuilt image `ffmpeg-runtime:latest`, and `server/scripts/export-runtime-image.ps1` builds/exports it to `C:/compose/backend/ffmpeg-runtime.tar` for machine migration. Additional operator notes are documented in `C:/compose/backend/ffmpeg 설명서.md`.
+- Frontend streaming entry points are `/app/streaming` for users and `/app/admin/streaming` for admins. Streaming thumbnails and playlist URLs are served through `/api/streaming/videos/**` so nginx forwards them correctly, and non-Safari browsers use `hls.js` for HLS playback.
+- Streaming list thumbnails in both user and admin views now use contain-fit styling so the full generated thumbnail is visible without cropping inside the card frame.
+- The HLS player now consumes `/api/streaming/videos/{id}/hls/index.m3u8` so relative segment requests resolve to `/hls/segment_*.ts` instead of the wrong playlist root path.

@@ -1,0 +1,63 @@
+package community.streaming.controller;
+
+import community.common.dto.SingleResponseDto;
+import community.streaming.dto.StreamingVideoDto;
+import community.streaming.service.StreamingVideoService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+import javax.validation.Valid;
+import javax.validation.constraints.Positive;
+
+@RestController
+@RequestMapping("/admin/streaming/videos")
+@Validated
+@RequiredArgsConstructor
+public class AdminStreamingController {
+
+    private final StreamingVideoService streamingVideoService;
+
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<SingleResponseDto<StreamingVideoDto.Response>> createVideo(
+            @Valid @ModelAttribute StreamingVideoDto.CreateRequest requestBody,
+            @ModelAttribute("file") MultipartFile file) {
+        return new ResponseEntity<>(
+                new SingleResponseDto<>(streamingVideoService.createVideo(requestBody.getTitle(), requestBody.getDescription(), file)),
+                HttpStatus.CREATED
+        );
+    }
+
+    @PostMapping(path = "/batch", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<SingleResponseDto<StreamingVideoDto.ListResponse>> createVideos(
+            @RequestParam(value = "title", required = false) String title,
+            @RequestParam(value = "description", required = false) String description,
+            @RequestParam("files") java.util.List<MultipartFile> files) {
+        return new ResponseEntity<>(
+                new SingleResponseDto<>(streamingVideoService.createVideos(title, description, files)),
+                HttpStatus.CREATED
+        );
+    }
+
+    @GetMapping
+    public ResponseEntity<SingleResponseDto<StreamingVideoDto.ListResponse>> getAdminVideos() {
+        return ResponseEntity.ok(new SingleResponseDto<>(streamingVideoService.getAdminVideos()));
+    }
+
+    @DeleteMapping("/{video-id}")
+    public ResponseEntity<Void> deleteVideo(@PathVariable("video-id") @Positive Long videoId) {
+        streamingVideoService.deleteVideo(videoId);
+        return ResponseEntity.noContent().build();
+    }
+}

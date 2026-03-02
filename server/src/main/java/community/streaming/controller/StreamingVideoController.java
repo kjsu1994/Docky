@@ -1,0 +1,101 @@
+package community.streaming.controller;
+
+import community.common.dto.SingleResponseDto;
+import community.streaming.dto.StreamingVideoDto;
+import community.streaming.service.StreamingStorageService;
+import community.streaming.service.StreamingVideoService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import javax.validation.constraints.Positive;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
+
+@RestController
+@RequestMapping("/streaming/videos")
+@Validated
+@RequiredArgsConstructor
+public class StreamingVideoController {
+
+    private static final MediaType HLS_PLAYLIST = MediaType.parseMediaType("application/vnd.apple.mpegurl");
+    private static final MediaType MPEG_TS = MediaType.parseMediaType("video/mp2t");
+
+    private final StreamingVideoService streamingVideoService;
+    private final StreamingStorageService streamingStorageService;
+
+    @GetMapping
+    public ResponseEntity<SingleResponseDto<StreamingVideoDto.ListResponse>> getReadyVideos() {
+        return ResponseEntity.ok(new SingleResponseDto<>(streamingVideoService.getReadyVideos()));
+    }
+
+    @GetMapping("/{video-id}")
+    public ResponseEntity<SingleResponseDto<StreamingVideoDto.Response>> getVideo(
+            @PathVariable("video-id") @Positive Long videoId) {
+        return ResponseEntity.ok(new SingleResponseDto<>(streamingVideoService.getVideo(videoId, false)));
+    }
+
+    @GetMapping("/{video-id}/play")
+    public ResponseEntity<SingleResponseDto<StreamingVideoDto.PlayResponse>> getPlayInfo(
+            @PathVariable("video-id") @Positive Long videoId) {
+        return ResponseEntity.ok(new SingleResponseDto<>(streamingVideoService.getPlayInfo(videoId)));
+    }
+
+    @GetMapping("/{video-id}/playlist.m3u8")
+    public ResponseEntity<Resource> getPlaylist(@PathVariable("video-id") @Positive Long videoId) {
+        return fileResponse(streamingVideoService.resolvePlaylistPath(videoId), HLS_PLAYLIST, 30);
+    }
+
+    @GetMapping("/{video-id}/hls/index.m3u8")
+    public ResponseEntity<Resource> getPlaylistFromHlsDirectory(@PathVariable("video-id") @Positive Long videoId) {
+        return fileResponse(streamingVideoService.resolvePlaylistPath(videoId), HLS_PLAYLIST, 30);
+    }
+
+    @GetMapping("/{video-id}/hls/{file-name:.+}")
+    public ResponseEntity<Resource> getHlsSegment(
+            @PathVariable("video-id") @Positive Long videoId,
+            @PathVariable("file-name") String fileName) {
+        return fileResponse(streamingVideoService.resolveHlsAssetPath(videoId, fileName), detectMediaType(fileName), 30);
+    }
+
+    @GetMapping("/{video-id}/thumbnail")
+    public ResponseEntity<Resource> getThumbnail(@PathVariable("video-id") @Positive Long videoId) {
+        return fileResponse(streamingVideoService.resolveThumbnailPath(videoId), MediaType.IMAGE_JPEG, 300);
+    }
+
+    private ResponseEntity<Resource> fileResponse(Path path, MediaType mediaType, int cacheSeconds) {
+        Resource resource = streamingStorageService.toResource(path);
+        if (!resource.exists()) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok()
+                .contentType(mediaType)
+                .cacheControl(CacheControl.maxAge(cacheSeconds, TimeUnit.SECONDS).cachePublic())
+                .header(HttpHeaders.ACCEPT_RANGES, "bytes")
+                .body(resource);
+    }
+
+    private MediaType detectMediaType(String fileName) {
+        if (fileName.endsWith(".m3u8")) {
+            return HLS_PLAYLIST;
+        }
+        if (fileName.endsWith(".ts")) {
+            return MPEG_TS;
+        }
+        try {
+            String probe = Files.probeContentType(Path.of(fileName));
+            return probe == null ? MediaType.APPLICATION_OCTET_STREAM : MediaType.parseMediaType(probe);
+        } catch (Exception ignored) {
+            return MediaType.APPLICATION_OCTET_STREAM;
+        }
+    }
+}

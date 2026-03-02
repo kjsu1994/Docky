@@ -67,8 +67,8 @@
 
   servlet:
     multipart:
-      max-file-size: 10MB
-      max-request-size: 10MB
+      max-file-size: 3GB
+      max-request-size: 3GB
 
 mail:
   address:
@@ -125,7 +125,7 @@ server:
 
 parking:
   csv:
-    path: ${PARKING_CSV_PATH:C:/compose/minio-data/csv_data/Parking_Dataset.csv}
+    path: ${PARKING_CSV_PATH:}
     auto-import-on-startup: false  # startup 중복 import 방지 / prevent duplicate startup imports across instances
   geocode:
     enabled: true
@@ -135,7 +135,7 @@ parking:
 
 restroom:
   csv:
-    path: ${RESTROOM_CSV_PATH:C:/compose/minio-data/csv_data/Restroom_Dataset.csv}
+    path: ${RESTROOM_CSV_PATH:}
     auto-import-on-startup: false  # startup 중복 import 방지 / prevent duplicate startup imports across instances
   geocode:
     enabled: true
@@ -145,7 +145,7 @@ restroom:
 
 library:
   csv:
-    path: ${LIBRARY_CSV_PATH:C:/compose/minio-data/csv_data/Library_Dataset.csv}
+    path: ${LIBRARY_CSV_PATH:}
     auto-import-on-startup: false  # startup 중복 import 방지 / prevent duplicate startup imports across instances
   geocode:
     enabled: true
@@ -155,10 +155,21 @@ library:
 
 bunker:
   csv:
-    path: ${BUNKER_CSV_PATH:C:/compose/minio-data/csv_data/Bunker_Dataset.csv}
+    path: ${BUNKER_CSV_PATH:}
     auto-import-on-startup: false  # startup 중복 import 방지 / prevent duplicate startup imports across instances
   geocode:
     enabled: true
     batch-size: 500
     throttle-ms: 120
     max-api-calls-per-run: 25000
+
+streaming:
+  storage:
+    root: ${STREAMING_STORAGE_ROOT:}
+  upload:
+    max-bytes: ${STREAMING_UPLOAD_MAX_BYTES:3221225472}
+  ffmpeg:
+    binary: ${STREAMING_FFMPEG_BINARY:ffmpeg}
+    ffprobe-binary: ${STREAMING_FFPROBE_BINARY:ffprobe}
+  hls:
+    segment-duration: ${STREAMING_HLS_SEGMENT_DURATION:10}
