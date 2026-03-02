@@ -22,6 +22,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.List;
 
 import static org.hamcrest.Matchers.hasSize;
@@ -163,7 +165,7 @@ class StreamingVideoControllerIntegrationTest {
         mockMvc.perform(get("/streaming/videos/{video-id}/play", readyVideo.getVideoId())
                         .with(user("viewer@test.com").roles("USER")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.playlist_url").value("/streaming/videos/" + readyVideo.getVideoId() + "/playlist.m3u8"));
+                .andExpect(jsonPath("$.data.playlist_url").value("/api/streaming/videos/" + readyVideo.getVideoId() + "/hls/index.m3u8"));
 
         mockMvc.perform(get("/streaming/videos/{video-id}/playlist.m3u8", readyVideo.getVideoId()))
                 .andExpect(status().isOk())
@@ -188,6 +190,73 @@ class StreamingVideoControllerIntegrationTest {
 
         org.assertj.core.api.Assertions.assertThat(streamingVideoRepository.findById(readyVideo.getVideoId())).isEmpty();
         org.assertj.core.api.Assertions.assertThat(Files.exists(streamingStorageService.resolvePlaylistPath(readyVideo.getVideoId()))).isFalse();
+    }
+
+    @Test
+    @DisplayName("admin can scan inbox and see ready or blocked files")
+    void adminCanScanInboxFiles() throws Exception {
+        String adminEmail = uniqueEmail("stream-inbox-scan");
+        createMember(adminEmail, "ROLE_ADMIN");
+
+        Path inboxDir = streamingStorageService.resolveInboxDirectory();
+        Files.createDirectories(inboxDir);
+
+        Path readyFile = inboxDir.resolve("movie.mp4");
+        Files.write(readyFile, "ready-video".getBytes(StandardCharsets.UTF_8));
+        Files.setLastModifiedTime(readyFile, FileTime.from(Instant.now().minusSeconds(30)));
+
+        Path unsupportedFile = inboxDir.resolve("legacy.avi");
+        Files.write(unsupportedFile, "legacy-video".getBytes(StandardCharsets.UTF_8));
+        Files.setLastModifiedTime(unsupportedFile, FileTime.from(Instant.now().minusSeconds(30)));
+
+        Path copyingFile = inboxDir.resolve("copying.webm");
+        Files.write(copyingFile, "recent-video".getBytes(StandardCharsets.UTF_8));
+
+        mockMvc.perform(get("/admin/streaming/videos/inbox")
+                        .with(user(adminEmail).roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items", hasSize(3)))
+                .andExpect(jsonPath("$.data.items[?(@.file_name=='movie.mp4')].ready").value(org.hamcrest.Matchers.contains(true)))
+                .andExpect(jsonPath("$.data.items[?(@.file_name=='legacy.avi')].ready").value(org.hamcrest.Matchers.contains(false)))
+                .andExpect(jsonPath("$.data.items[?(@.file_name=='copying.webm')].ready").value(org.hamcrest.Matchers.contains(false)));
+    }
+
+    @Test
+    @DisplayName("admin can import ready inbox files and queue processing")
+    void adminCanImportInboxFiles() throws Exception {
+        String adminEmail = uniqueEmail("stream-inbox-import");
+        createMember(adminEmail, "ROLE_ADMIN");
+
+        Path inboxDir = streamingStorageService.resolveInboxDirectory();
+        Files.createDirectories(inboxDir);
+
+        Path inboxFile = inboxDir.resolve("batch-import.mp4");
+        Files.write(inboxFile, "import-video".getBytes(StandardCharsets.UTF_8));
+        Files.setLastModifiedTime(inboxFile, FileTime.from(Instant.now().minusSeconds(30)));
+
+        String requestBody = "{"
+                + "\"file_names\":[\"batch-import.mp4\"],"
+                + "\"description\":\"imported from inbox\""
+                + "}";
+
+        String response = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/admin/streaming/videos/inbox/import")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody)
+                        .with(user(adminEmail).roles("ADMIN")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.items", hasSize(1)))
+                .andExpect(jsonPath("$.data.items[0].title").value("batch-import"))
+                .andExpect(jsonPath("$.data.items[0].status").value("PROCESSING"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        long videoId = objectMapper.readTree(response).path("data").path("items").get(0).path("video_id").asLong();
+        verify(streamingProcessingService).processVideoAsync(videoId);
+
+        StreamingVideo saved = streamingVideoRepository.findById(videoId).orElseThrow();
+        org.assertj.core.api.Assertions.assertThat(saved.getSourcePath()).contains("raw/" + videoId + "/source.mp4");
+        org.assertj.core.api.Assertions.assertThat(Files.exists(inboxFile)).isFalse();
     }
 
     private Member createMember(String email, String role) {

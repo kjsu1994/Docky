@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -53,6 +54,20 @@ public class AdminStreamingController {
     @GetMapping
     public ResponseEntity<SingleResponseDto<StreamingVideoDto.ListResponse>> getAdminVideos() {
         return ResponseEntity.ok(new SingleResponseDto<>(streamingVideoService.getAdminVideos()));
+    }
+
+    @GetMapping("/inbox")
+    public ResponseEntity<SingleResponseDto<StreamingVideoDto.InboxListResponse>> getInboxFiles() {
+        return ResponseEntity.ok(new SingleResponseDto<>(streamingVideoService.getInboxFiles()));
+    }
+
+    @PostMapping(path = "/inbox/import", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<SingleResponseDto<StreamingVideoDto.ListResponse>> importInboxFiles(
+            @RequestBody StreamingVideoDto.InboxImportRequest requestBody) {
+        return new ResponseEntity<>(
+                new SingleResponseDto<>(streamingVideoService.importInboxFiles(requestBody.getFileNames(), requestBody.getDescription())),
+                HttpStatus.CREATED
+        );
     }
 
     @DeleteMapping("/{video-id}")

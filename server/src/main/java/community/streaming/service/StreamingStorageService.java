@@ -3,6 +3,7 @@ package community.streaming.service;
 import community.config.StreamingProperties;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
+import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
@@ -16,11 +17,21 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Comparator;
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
 public class StreamingStorageService {
+
+    private static final long INBOX_STABLE_SECONDS = 10L;
+    private static final List<String> SUPPORTED_EXTENSIONS = List.of("mp4", "mov", "mkv", "webm");
 
     private final StreamingProperties streamingProperties;
 
@@ -32,6 +43,7 @@ public class StreamingStorageService {
         try {
             Path root = resolveRoot();
             Files.createDirectories(root);
+            Files.createDirectories(root.resolve("inbox"));
             Files.createDirectories(root.resolve("raw"));
             Files.createDirectories(root.resolve("hls"));
             Files.createDirectories(root.resolve("thumb"));
@@ -44,23 +56,48 @@ public class StreamingStorageService {
 
     public String detectExtension(MultipartFile file) {
         String originalName = file == null ? null : file.getOriginalFilename();
+        return detectExtension(originalName);
+    }
+
+    public String detectExtension(String originalName) {
         if (!StringUtils.hasText(originalName) || !originalName.contains(".")) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "지원하지 않는 영상 파일 형식입니다.");
         }
 
         String extension = originalName.substring(originalName.lastIndexOf(".") + 1).toLowerCase();
-        switch (extension) {
-            case "mp4":
-            case "mov":
-            case "mkv":
-            case "webm":
-                return extension;
-            default:
-                throw new BusinessLogicException(
-                        ExceptionCode.INVALID_INPUT_VALUE,
-                        "현재는 MP4, MOV, MKV, WEBM 파일만 업로드할 수 있습니다."
-                );
+        if (!SUPPORTED_EXTENSIONS.contains(extension)) {
+            throw new BusinessLogicException(
+                    ExceptionCode.INVALID_INPUT_VALUE,
+                    "현재는 MP4, MOV, MKV, WEBM 파일만 업로드할 수 있습니다."
+            );
         }
+        return extension;
+    }
+
+    public Path resolveInboxDirectory() {
+        return resolveRoot().resolve("inbox");
+    }
+
+    public List<InboxFileItem> scanInboxFiles() {
+        ensureRoot();
+        try (Stream<Path> stream = Files.list(resolveInboxDirectory())) {
+            return stream
+                    .filter(Files::isRegularFile)
+                    .map(this::toInboxFileItem)
+                    .sorted(Comparator.comparing(InboxFileItem::getModifiedAt).reversed())
+                    .collect(Collectors.toList());
+        } catch (IOException e) {
+            throw new BusinessLogicException(ExceptionCode.INTERNAL_SERVER_ERROR, "inbox 파일 목록을 불러오지 못했습니다.");
+        }
+    }
+
+    public Path resolveInboxFile(String fileName) {
+        Path inboxDir = resolveInboxDirectory().normalize().toAbsolutePath();
+        Path resolved = inboxDir.resolve(fileName).normalize().toAbsolutePath();
+        if (!resolved.startsWith(inboxDir)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "잘못된 inbox 파일 경로입니다.");
+        }
+        return resolved;
     }
 
     public Path saveSourceFile(Long videoId, String extension, MultipartFile file) {
@@ -75,6 +112,19 @@ public class StreamingStorageService {
             return sourcePath;
         } catch (IOException e) {
             throw new BusinessLogicException(ExceptionCode.INTERNAL_SERVER_ERROR, "원본 영상을 저장하지 못했습니다.");
+        }
+    }
+
+    public Path moveInboxFileToRaw(Long videoId, String extension, Path inboxFilePath) {
+        ensureRoot();
+        Path sourceDir = resolveRoot().resolve("raw").resolve(String.valueOf(videoId));
+        Path sourcePath = sourceDir.resolve("source." + extension);
+        try {
+            Files.createDirectories(sourceDir);
+            Files.move(inboxFilePath, sourcePath, StandardCopyOption.REPLACE_EXISTING);
+            return sourcePath;
+        } catch (IOException e) {
+            throw new BusinessLogicException(ExceptionCode.INTERNAL_SERVER_ERROR, "inbox 영상을 원본 폴더로 이동하지 못했습니다.");
         }
     }
 
@@ -154,5 +204,72 @@ public class StreamingStorageService {
         } catch (IOException ignored) {
             // Cleanup failure should not block entity deletion.
         }
+    }
+
+    private InboxFileItem toInboxFileItem(Path path) {
+        String fileName = path.getFileName().toString();
+        long fileSize;
+        LocalDateTime modifiedAt;
+        try {
+            fileSize = Files.size(path);
+            FileTime lastModifiedTime = Files.getLastModifiedTime(path);
+            modifiedAt = LocalDateTime.ofInstant(Instant.ofEpochMilli(lastModifiedTime.toMillis()), ZoneId.systemDefault());
+        } catch (IOException e) {
+            throw new BusinessLogicException(ExceptionCode.INTERNAL_SERVER_ERROR, "inbox 파일 정보를 읽지 못했습니다.");
+        }
+
+        String sourceExtension = null;
+        boolean ready = true;
+        String blockedReason = null;
+        try {
+            sourceExtension = detectExtension(fileName);
+        } catch (BusinessLogicException ex) {
+            ready = false;
+            blockedReason = ex.getMessage();
+        }
+
+        if (fileSize <= 0) {
+            ready = false;
+            blockedReason = "비어 있는 파일은 가져올 수 없습니다.";
+        }
+
+        if (ready && modifiedAt.isAfter(LocalDateTime.now().minusSeconds(INBOX_STABLE_SECONDS))) {
+            ready = false;
+            blockedReason = "파일 복사가 끝나지 않았을 수 있어 잠시 후 다시 스캔해주세요.";
+        }
+
+        return new InboxFileItem(
+                fileName,
+                deriveTitleFromFilename(fileName),
+                sourceExtension,
+                fileSize,
+                modifiedAt,
+                ready,
+                blockedReason
+        );
+    }
+
+    private String deriveTitleFromFilename(String originalFilename) {
+        if (!StringUtils.hasText(originalFilename)) {
+            return "titleless-video";
+        }
+        String trimmed = originalFilename.trim();
+        int extensionIndex = trimmed.lastIndexOf('.');
+        if (extensionIndex <= 0) {
+            return trimmed;
+        }
+        return trimmed.substring(0, extensionIndex);
+    }
+
+    @Getter
+    @RequiredArgsConstructor
+    public static class InboxFileItem {
+        private final String fileName;
+        private final String title;
+        private final String sourceExtension;
+        private final Long fileSize;
+        private final LocalDateTime modifiedAt;
+        private final boolean ready;
+        private final String blockedReason;
     }
 }

@@ -16,6 +16,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -68,6 +69,14 @@ public class StreamingVideoService {
     }
 
     @Transactional(readOnly = true)
+    public StreamingVideoDto.InboxListResponse getInboxFiles() {
+        List<StreamingVideoDto.InboxItemResponse> items = streamingStorageService.scanInboxFiles().stream()
+                .map(StreamingVideoDto::fromInboxFile)
+                .collect(Collectors.toList());
+        return new StreamingVideoDto.InboxListResponse(items);
+    }
+
+    @Transactional(readOnly = true)
     public StreamingVideoDto.ListResponse getReadyVideos() {
         List<StreamingVideoDto.Response> items = streamingVideoRepository.findByStatusOrderByCreatedAtDesc(StreamingVideo.Status.READY).stream()
                 .map(video -> StreamingVideoDto.fromEntity(video, false))
@@ -100,6 +109,19 @@ public class StreamingVideoService {
         StreamingVideo video = findVideo(videoId);
         streamingStorageService.deleteVideoFiles(videoId);
         streamingVideoRepository.delete(video);
+    }
+
+    public StreamingVideoDto.ListResponse importInboxFiles(List<String> fileNames, String description) {
+        if (fileNames == null || fileNames.isEmpty()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "가져올 inbox 파일을 하나 이상 선택해주세요.");
+        }
+
+        Member loginMember = memberService.loginMemberFindByToken();
+        List<StreamingVideoDto.Response> items = new ArrayList<>();
+        for (String fileName : fileNames) {
+            items.add(importInboxFile(fileName, description, loginMember));
+        }
+        return new StreamingVideoDto.ListResponse(items);
     }
 
     @Transactional(readOnly = true)
@@ -164,6 +186,44 @@ public class StreamingVideoService {
         return StreamingVideoDto.fromEntity(savedVideo, true);
     }
 
+    private StreamingVideoDto.Response importInboxFile(String fileName, String description, Member loginMember) {
+        Path inboxFilePath = streamingStorageService.resolveInboxFile(fileName);
+        if (!Files.exists(inboxFilePath) || !Files.isRegularFile(inboxFilePath)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "선택한 inbox 파일을 찾을 수 없습니다.");
+        }
+
+        StreamingStorageService.InboxFileItem inboxFile = streamingStorageService.scanInboxFiles().stream()
+                .filter(item -> item.getFileName().equals(fileName))
+                .findFirst()
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "선택한 inbox 파일을 찾을 수 없습니다."));
+
+        if (!inboxFile.isReady()) {
+            throw new BusinessLogicException(
+                    ExceptionCode.INVALID_INPUT_VALUE,
+                    StringUtils.hasText(inboxFile.getBlockedReason()) ? inboxFile.getBlockedReason() : "아직 가져올 수 없는 inbox 파일입니다."
+            );
+        }
+
+        StreamingVideo video = new StreamingVideo();
+        video.setCreatedBy(loginMember);
+        video.setTitle(inboxFile.getTitle());
+        video.setDescription(StringUtils.hasText(description) ? description.trim() : null);
+        video.setStatus(StreamingVideo.Status.UPLOADING);
+        video.setSourceExtension(inboxFile.getSourceExtension());
+        video.setContentType(probeContentType(inboxFilePath));
+        video.setFileSize(inboxFile.getFileSize());
+        video.setSourcePath("pending");
+
+        StreamingVideo savedVideo = streamingVideoRepository.save(video);
+        Path sourcePath = streamingStorageService.moveInboxFileToRaw(savedVideo.getVideoId(), inboxFile.getSourceExtension(), inboxFilePath);
+        savedVideo.setSourcePath(relativeStoragePath(sourcePath));
+        savedVideo.markProcessing();
+        streamingVideoRepository.save(savedVideo);
+
+        queueVideoProcessing(savedVideo.getVideoId());
+        return StreamingVideoDto.fromEntity(savedVideo, true);
+    }
+
     private String deriveTitleFromFilename(String originalFilename) {
         if (!StringUtils.hasText(originalFilename)) {
             return "제목 없는 영상";
@@ -174,6 +234,14 @@ public class StreamingVideoService {
             return trimmed;
         }
         return trimmed.substring(0, extensionIndex);
+    }
+
+    private String probeContentType(Path sourcePath) {
+        try {
+            return Files.probeContentType(sourcePath);
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private void queueVideoProcessing(Long videoId) {

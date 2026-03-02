@@ -71,3 +71,5 @@ Backend base URL: `http://localhost:8080`
 - Frontend streaming entry points are `/app/streaming` for users and `/app/admin/streaming` for admins. Streaming thumbnails and playlist URLs are served through `/api/streaming/videos/**` so nginx forwards them correctly, and non-Safari browsers use `hls.js` for HLS playback.
 - Streaming list thumbnails in both user and admin views now use contain-fit styling so the full generated thumbnail is visible without cropping inside the card frame.
 - The HLS player now consumes `/api/streaming/videos/{id}/hls/index.m3u8` so relative segment requests resolve to `/hls/segment_*.ts` instead of the wrong playlist root path.
+- The user streaming page now opens with a board-style card list that shows thumbnail, title, description, and duration, then transitions into a separate detail playback view when a card is selected.
+- The admin streaming studio now supports an `inbox` intake flow. Operators can place large videos in `C:/compose/minio-data/streaming/inbox`, scan the folder from the admin UI, and import selected stable files into the normal raw -> HLS -> thumbnail pipeline without going through Cloudflare upload limits.

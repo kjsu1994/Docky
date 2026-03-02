@@ -62,6 +62,34 @@ public class StreamingVideoDto {
         private String description;
     }
 
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class InboxItemResponse {
+        private String fileName;
+        private String title;
+        private String sourceExtension;
+        private Long fileSize;
+        private LocalDateTime modifiedAt;
+        private boolean ready;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private String blockedReason;
+    }
+
+    @Getter
+    @AllArgsConstructor
+    public static class InboxListResponse {
+        private List<InboxItemResponse> items;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class InboxImportRequest {
+        private List<String> fileNames;
+        private String description;
+    }
+
     public static Response fromEntity(StreamingVideo video, boolean includeFailureReason) {
         Response response = new Response();
         response.setVideoId(video.getVideoId());
@@ -78,6 +106,18 @@ public class StreamingVideoDto {
         response.setCreatedByName(video.getCreatedBy() == null ? null : video.getCreatedBy().getName());
         response.setCreatedAt(video.getCreatedAt());
         response.setModifiedAt(video.getModifiedAt());
+        return response;
+    }
+
+    public static InboxItemResponse fromInboxFile(community.streaming.service.StreamingStorageService.InboxFileItem item) {
+        InboxItemResponse response = new InboxItemResponse();
+        response.setFileName(item.getFileName());
+        response.setTitle(item.getTitle());
+        response.setSourceExtension(item.getSourceExtension());
+        response.setFileSize(item.getFileSize());
+        response.setModifiedAt(item.getModifiedAt());
+        response.setReady(item.isReady());
+        response.setBlockedReason(item.getBlockedReason());
         return response;
     }
 }
