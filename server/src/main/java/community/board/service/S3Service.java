@@ -12,6 +12,7 @@ import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.member.entity.Member;
 import community.member.service.MemberService;
+import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -28,6 +29,7 @@ import java.util.UUID;
 @Transactional
 @Service
 public class S3Service {
+    private static final long CHAT_FILE_MAX_SIZE = 20L * 1024 * 1024;
 
     @Value("${cloud.aws.s3.bucket}")
     private String S3Bucket;
@@ -109,6 +111,36 @@ public class S3Service {
         );
 
         return amazonS3Client.getUrl(S3Bucket, fileName).toString();
+    }
+
+    public ChatAttachmentInfo uploadChatAttachment(MultipartFile file) throws Exception {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "빈 파일은 업로드할 수 없습니다.");
+        }
+        if (file.getSize() > CHAT_FILE_MAX_SIZE) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "채팅 첨부파일은 20MB 이하만 업로드할 수 있습니다.");
+        }
+
+        String originalName = file.getOriginalFilename();
+        String safeOriginalName = (originalName == null || originalName.isBlank()) ? "attachment" : originalName;
+        String ext = resolveExtension(safeOriginalName);
+        String objectKey = "chat/" + UUID.randomUUID() + ext;
+
+        ObjectMetadata objectMetaData = new ObjectMetadata();
+        objectMetaData.setContentType(file.getContentType());
+        objectMetaData.setContentLength(file.getSize());
+
+        amazonS3Client.putObject(
+                new PutObjectRequest(S3Bucket, objectKey, file.getInputStream(), objectMetaData)
+                        .withCannedAcl(CannedAccessControlList.PublicRead)
+        );
+
+        return new ChatAttachmentInfo(
+                objectKey,
+                safeOriginalName,
+                file.getContentType(),
+                file.getSize()
+        );
     }
 
     /* ── 유저 프로필 업로드 ─────────────────────────────── */
@@ -204,5 +236,14 @@ public class S3Service {
         return lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
                 lower.endsWith(".png") || lower.endsWith(".gif") ||
                 lower.endsWith(".webp") || lower.endsWith(".bmp");
+    }
+
+    @Getter
+    @RequiredArgsConstructor
+    public static class ChatAttachmentInfo {
+        private final String objectKey;
+        private final String originalFileName;
+        private final String contentType;
+        private final long size;
     }
 }

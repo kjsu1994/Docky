@@ -35,12 +35,35 @@ public class ChatMessage extends AuditingFields {
     @Column(name = "content", nullable = false, columnDefinition = "CLOB")
     private String message;
 
+    @Column(name = "attachment_url", length = 1000)
+    private String attachmentUrl;
+
+    @Column(name = "attachment_name", length = 255)
+    private String attachmentName;
+
+    @Column(name = "attachment_content_type", length = 255)
+    private String attachmentContentType;
+
+    @Column(name = "attachment_size")
+    private Long attachmentSize;
+
     @Builder
-    public ChatMessage(MessageType type, ChatRoom chatRoom, Member sender, String message) {
+    public ChatMessage(MessageType type,
+                       ChatRoom chatRoom,
+                       Member sender,
+                       String message,
+                       String attachmentUrl,
+                       String attachmentName,
+                       String attachmentContentType,
+                       Long attachmentSize) {
         this.type = type;
         this.chatRoom = chatRoom;
         this.sender = sender;
         this.message = message;
+        this.attachmentUrl = attachmentUrl;
+        this.attachmentName = attachmentName;
+        this.attachmentContentType = attachmentContentType;
+        this.attachmentSize = attachmentSize;
     }
 
     public enum MessageType {

@@ -95,6 +95,11 @@ public class ChatService {
                 .message(msg.getMessage())
                 .type(msg.getType())
                 .createdAt(formatChatCreatedAt(msg.getCreatedAt()))
+                .fileUrl(msg.getAttachmentUrl())
+                .fileName(msg.getAttachmentName())
+                .fileContentType(msg.getAttachmentContentType())
+                .fileSize(msg.getAttachmentSize())
+                .fileImage(isImageAttachment(msg.getAttachmentContentType(), msg.getAttachmentName()))
                 .build());
     }
 
@@ -108,7 +113,11 @@ public class ChatService {
                 .type(messageDto.getType())
                 .chatRoom(room)
                 .sender(sender)
-                .message(messageDto.getMessage())
+                .message(resolveStoredMessage(messageDto))
+                .attachmentUrl(messageDto.getFileUrl())
+                .attachmentName(messageDto.getFileName())
+                .attachmentContentType(messageDto.getFileContentType())
+                .attachmentSize(messageDto.getFileSize())
                 .build();
         chatMessage = chatMessageRepository.saveAndFlush(chatMessage);
 
@@ -123,6 +132,12 @@ public class ChatService {
 
         messageDto.setCreatedAt(formatChatCreatedAt(chatMessage.getCreatedAt()));
         messageDto.setSenderName(sender.getName());
+        messageDto.setMessage(chatMessage.getMessage());
+        messageDto.setFileUrl(chatMessage.getAttachmentUrl());
+        messageDto.setFileName(chatMessage.getAttachmentName());
+        messageDto.setFileContentType(chatMessage.getAttachmentContentType());
+        messageDto.setFileSize(chatMessage.getAttachmentSize());
+        messageDto.setFileImage(isImageAttachment(chatMessage.getAttachmentContentType(), chatMessage.getAttachmentName()));
 
         ChannelTopic topic = topics.get(room.getChatRoomId());
         if (topic == null) {
@@ -131,6 +146,29 @@ public class ChatService {
             topics.put(room.getChatRoomId(), topic);
         }
         redisPublisher.publish(topic, messageDto);
+    }
+
+    private String resolveStoredMessage(ChatMessageDto messageDto) {
+        if (messageDto.getType() == ChatMessage.MessageType.FILE) {
+            if (messageDto.getFileName() != null && !messageDto.getFileName().isBlank()) {
+                return messageDto.getFileName();
+            }
+        }
+        return messageDto.getMessage();
+    }
+
+    private boolean isImageAttachment(String contentType, String fileName) {
+        if (contentType != null && contentType.startsWith("image/")) {
+            return true;
+        }
+        if (fileName == null) {
+            return false;
+        }
+        String lower = fileName.toLowerCase();
+        return lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
+                lower.endsWith(".png") || lower.endsWith(".gif") ||
+                lower.endsWith(".webp") || lower.endsWith(".bmp") ||
+                lower.endsWith(".svg");
     }
 
     public void enterChatRoom(Long roomId) {

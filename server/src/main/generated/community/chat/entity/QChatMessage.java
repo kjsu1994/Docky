@@ -24,6 +24,14 @@ public class QChatMessage extends EntityPathBase<ChatMessage> {
 
     public final community.config.QAuditingFields _super = new community.config.QAuditingFields(this);
 
+    public final StringPath attachmentContentType = createString("attachmentContentType");
+
+    public final StringPath attachmentName = createString("attachmentName");
+
+    public final NumberPath<Long> attachmentSize = createNumber("attachmentSize", Long.class);
+
+    public final StringPath attachmentUrl = createString("attachmentUrl");
+
     public final QChatRoom chatRoom;
 
     //inherited

@@ -86,6 +86,7 @@ public class SecurityConfiguration {
 
                         .antMatchers(HttpMethod.GET, "/boards/*").permitAll()
                         .antMatchers(HttpMethod.GET, "/file/**").permitAll()
+                        .antMatchers(HttpMethod.GET, "/chat/file/**").permitAll()
 
                         .antMatchers(HttpMethod.POST, "/image/upload").hasRole("USER")
                         .antMatchers(HttpMethod.POST, "/boards/free").hasRole("USER")

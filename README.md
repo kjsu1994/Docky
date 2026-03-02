@@ -52,3 +52,11 @@ Backend base URL: `http://localhost:8080`
 - Security review and remediation guidance for the current codebase is documented in `docs/SECURITY_REVIEW_2026-02-28.md`.
 - Todo calendar is now available at `/app/todos` with weekly default view, monthly/day switching, quick date buttons, and immediate create/update/delete actions.
 - Todo backend uses `community.todo` with `V11__todo_item_table.sql`, authenticated `/todos` CRUD, and range query params `from_date` / `to_date`.
+- Todo frontend labels in `TodoCalendar.jsx` were localized to Korean only; behavior, API wiring, and interaction logic were kept unchanged.
+- Weekly todo view now lays out the full Sunday-to-Saturday week horizontally on large screens and highlights today with a distinct border/ring while keeping the existing todo interactions unchanged.
+- Weekly todo cards were further compacted for readability: date headers now avoid awkward wrapping, and week-mode todo rows use denser text/action spacing while preserving the same CRUD interactions.
+- Todo now has a persistent header entry point: on desktop it appears left of the user profile control, and on mobile it is exposed as a top-right icon for faster access.
+- Todo was removed from the Home quick-service grid so the primary entry path is the persistent header shortcut across desktop and mobile.
+- Chat now supports general file attachments in addition to images: uploaded file metadata is stored with chat messages, images render inline through `/api/chat/file/view`, and non-image attachments are downloaded through `/api/chat/file/download`.
+- Chat attachment UX was improved on both full chat and floating chat: image uploads appear inline immediately with filename context, while non-image files render as download cards with a download icon, filename, and file size.
+- Chat attachment uploads now expose client-side progress via `uploadFiles(..., config)`; both chat UIs show an upload progress badge while sending and keep file-type labels on downloadable attachments.
