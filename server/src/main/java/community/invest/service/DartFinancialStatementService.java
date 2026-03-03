@@ -231,8 +231,13 @@ public class DartFinancialStatementService {
 
         List<InvestAssistantV3Dto.KrQuarterlyEarningsPoint> quarterly = new ArrayList<>();
         QuarterAccumulator previous = null;
+        InvestAssistantV3Dto.KrQuarterlyEarningsPoint previousQuarterPoint = null;
         for (QuarterAccumulator current : cumulativePoints) {
-            quarterly.add(toQuarterlyPoint(current, previous));
+            InvestAssistantV3Dto.KrQuarterlyEarningsPoint point = toQuarterlyPoint(current, previous, previousQuarterPoint);
+            quarterly.add(point);
+            if (point != null) {
+                previousQuarterPoint = point;
+            }
             previous = current;
         }
 
@@ -264,7 +269,8 @@ public class DartFinancialStatementService {
 
     private InvestAssistantV3Dto.KrQuarterlyEarningsPoint toQuarterlyPoint(
             QuarterAccumulator current,
-            QuarterAccumulator previous) {
+            QuarterAccumulator previous,
+            InvestAssistantV3Dto.KrQuarterlyEarningsPoint previousQuarterPoint) {
         BigDecimal revenue = deriveQuarterAmount(current.getRevenue(), previous == null ? null : previous.getRevenue());
         BigDecimal operatingIncome = deriveQuarterAmount(
                 current.getOperatingIncome(), previous == null ? null : previous.getOperatingIncome());
@@ -279,8 +285,12 @@ public class DartFinancialStatementService {
                 .businessYear(current.getBusinessYear())
                 .quarter(current.getQuarterLabel())
                 .revenue(revenue)
+                .revenueQoq(calculateGrowthRate(revenue, previousQuarterPoint == null ? null : previousQuarterPoint.getRevenue()))
                 .operatingIncome(operatingIncome)
+                .operatingIncomeQoq(calculateGrowthRate(
+                        operatingIncome, previousQuarterPoint == null ? null : previousQuarterPoint.getOperatingIncome()))
                 .netIncome(netIncome)
+                .netIncomeQoq(calculateGrowthRate(netIncome, previousQuarterPoint == null ? null : previousQuarterPoint.getNetIncome()))
                 .operatingMargin(calculateRatio(operatingIncome, revenue))
                 .netMargin(calculateRatio(netIncome, revenue))
                 .build();

@@ -7,10 +7,12 @@ import community.invest.dto.InvestChartDto;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -60,7 +62,7 @@ class InvestChartServiceTest {
         KisInvestPriceService kis = mock(KisInvestPriceService.class);
         InvestChartService chartService = new InvestChartService(kis);
 
-        when(kis.getOverseasDailyCandles("AAPL"))
+        when(kis.getOverseasDailyCandles(org.mockito.ArgumentMatchers.eq("AAPL"), any(LocalDate.class)))
                 .thenReturn(List.of(
                         candle("2026-03-02", "208.50", "211.00", "207.90", "210.12", "1000"),
                         candle("2026-03-03", "210.12", "212.40", "209.20", "211.85", "1200")
@@ -79,7 +81,7 @@ class InvestChartServiceTest {
         KisInvestPriceService kis = mock(KisInvestPriceService.class);
         InvestChartService chartService = new InvestChartService(kis);
 
-        when(kis.getOverseasDailyCandles("AAPL"))
+        when(kis.getOverseasDailyCandles(org.mockito.ArgumentMatchers.eq("AAPL"), any(LocalDate.class)))
                 .thenReturn(List.of());
         when(kis.getPriceSnapshot(InvestMarket.US, "AAPL"))
                 .thenReturn(InvestAssistantDto.PriceSnapshot.builder()
@@ -105,7 +107,7 @@ class InvestChartServiceTest {
         KisInvestPriceService kis = mock(KisInvestPriceService.class);
         InvestChartService chartService = new InvestChartService(kis);
 
-        when(kis.getOverseasDailyCandles("AAPL"))
+        when(kis.getOverseasDailyCandles(org.mockito.ArgumentMatchers.eq("AAPL"), any(LocalDate.class)))
                 .thenReturn(List.of());
         when(kis.getPriceSnapshot(InvestMarket.US, "AAPL"))
                 .thenThrow(new BusinessLogicException(ExceptionCode.INVEST_DATA_NOT_FOUND, "no snapshot"));
@@ -116,6 +118,29 @@ class InvestChartServiceTest {
         );
 
         assertEquals(ExceptionCode.INVEST_DATA_NOT_FOUND, ex.getExceptionCode());
+    }
+
+    @Test
+    void requestsLongerLookbackForWeeklyAndMonthlyCharts() {
+        KisInvestPriceService kis = mock(KisInvestPriceService.class);
+        InvestChartService chartService = new InvestChartService(kis);
+        when(kis.getDomesticDailyCandles(org.mockito.ArgumentMatchers.eq("005930"), any(LocalDate.class)))
+                .thenReturn(List.of(
+                        candle("2026-03-02", "100", "110", "95", "108", "1000"),
+                        candle("2026-03-03", "108", "112", "104", "111", "1500")
+                ));
+
+        chartService.getChart("KR", "005930", "WEEK");
+        org.mockito.Mockito.verify(kis).getDomesticDailyCandles(
+                org.mockito.ArgumentMatchers.eq("005930"),
+                org.mockito.ArgumentMatchers.argThat(date -> date != null && !date.isAfter(LocalDate.now().minusYears(3)))
+        );
+
+        chartService.getChart("KR", "005930", "MONTH");
+        org.mockito.Mockito.verify(kis).getDomesticDailyCandles(
+                org.mockito.ArgumentMatchers.eq("005930"),
+                org.mockito.ArgumentMatchers.argThat(date -> date != null && !date.isAfter(LocalDate.now().minusYears(10)))
+        );
     }
 
     private InvestChartDto.CandlePoint candle(String date, String open, String high, String low, String close, String volume) {

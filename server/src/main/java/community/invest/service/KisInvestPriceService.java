@@ -23,8 +23,12 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 @Slf4j
 @Service
@@ -76,16 +80,22 @@ public class KisInvestPriceService {
     }
 
     public List<InvestChartDto.CandlePoint> getDomesticDailyCandles(String symbol) {
+        return getDomesticDailyCandles(symbol, LocalDate.now().minusMonths(18));
+    }
+
+    public List<InvestChartDto.CandlePoint> getDomesticDailyCandles(String symbol, LocalDate startDate) {
         if (!isConfigured()) {
             return List.of();
         }
 
         String endDate = LocalDate.now().toString().replace("-", "");
-        String startDate = LocalDate.now().minusMonths(18).toString().replace("-", "");
+        String normalizedStartDate = (startDate == null ? LocalDate.now().minusMonths(18) : startDate)
+                .toString()
+                .replace("-", "");
         String uri = UriComponentsBuilder.fromHttpUrl(resolveBaseUrl() + DOMESTIC_DAILY_CHART_PATH)
                 .queryParam("FID_COND_MRKT_DIV_CODE", "J")
                 .queryParam("FID_INPUT_ISCD", normalizeSymbol(symbol))
-                .queryParam("FID_INPUT_DATE_1", startDate)
+                .queryParam("FID_INPUT_DATE_1", normalizedStartDate)
                 .queryParam("FID_INPUT_DATE_2", endDate)
                 .queryParam("FID_PERIOD_DIV_CODE", "D")
                 .queryParam("FID_ORG_ADJ_PRC", "0")
@@ -123,35 +133,71 @@ public class KisInvestPriceService {
     }
 
     public List<InvestChartDto.CandlePoint> getOverseasDailyCandles(String symbol) {
+        return getOverseasDailyCandles(symbol, LocalDate.now().minusMonths(18));
+    }
+
+    public List<InvestChartDto.CandlePoint> getOverseasDailyCandles(String symbol, LocalDate startDate) {
         if (!isConfigured()) {
             return List.of();
         }
 
         String normalizedSymbol = normalizeSymbol(symbol);
-        String endDate = LocalDate.now().toString().replace("-", "");
+        LocalDate normalizedStartDate = startDate == null ? LocalDate.now().minusMonths(18) : startDate;
 
         for (String exchangeCode : US_EXCHANGE_CODES) {
-            String uri = UriComponentsBuilder.fromHttpUrl(resolveBaseUrl() + OVERSEAS_DAILY_CHART_PATH)
-                    .queryParam("AUTH", "")
-                    .queryParam("EXCD", exchangeCode)
-                    .queryParam("SYMB", normalizedSymbol)
-                    .queryParam("GUBN", "0")
-                    .queryParam("BYMD", endDate)
-                    .queryParam("MODP", "1")
-                    .build()
-                    .toUriString();
+            LocalDate endDate = LocalDate.now();
+            Map<String, InvestChartDto.CandlePoint> collected = new LinkedHashMap<>();
 
-            JsonNode root = exchangeForNode(uri, OVERSEAS_DAILY_CHART_TR_ID);
-            JsonNode output = root.path("output2");
+            for (int page = 0; page < 12 && !endDate.isBefore(normalizedStartDate); page += 1) {
+                String uri = UriComponentsBuilder.fromHttpUrl(resolveBaseUrl() + OVERSEAS_DAILY_CHART_PATH)
+                        .queryParam("AUTH", "")
+                        .queryParam("EXCD", exchangeCode)
+                        .queryParam("SYMB", normalizedSymbol)
+                        .queryParam("GUBN", "0")
+                        .queryParam("BYMD", endDate.toString().replace("-", ""))
+                        .queryParam("MODP", "1")
+                        .build()
+                        .toUriString();
 
-            List<InvestChartDto.CandlePoint> points = new java.util.ArrayList<>();
-            if (output.isArray()) {
-                for (JsonNode candle : output) {
-                    addOverseasChartPoint(points, candle);
+                JsonNode root = exchangeForNode(uri, OVERSEAS_DAILY_CHART_TR_ID);
+                JsonNode output = root.path("output2");
+
+                List<InvestChartDto.CandlePoint> pagePoints = new ArrayList<>();
+                if (output.isArray()) {
+                    for (JsonNode candle : output) {
+                        addOverseasChartPoint(pagePoints, candle);
+                    }
                 }
+                if (pagePoints.isEmpty()) {
+                    break;
+                }
+
+                for (InvestChartDto.CandlePoint point : pagePoints) {
+                    if (point.getTradingDate() == null) {
+                        continue;
+                    }
+                    LocalDate tradingDate = LocalDate.parse(point.getTradingDate());
+                    if (!tradingDate.isBefore(normalizedStartDate)) {
+                        collected.putIfAbsent(point.getTradingDate(), point);
+                    }
+                }
+
+                LocalDate oldestDate = pagePoints.stream()
+                        .map(InvestChartDto.CandlePoint::getTradingDate)
+                        .filter(StringUtils::hasText)
+                        .map(LocalDate::parse)
+                        .min(LocalDate::compareTo)
+                        .orElse(null);
+
+                if (oldestDate == null || !oldestDate.isBefore(endDate)) {
+                    break;
+                }
+                endDate = oldestDate.minusDays(1);
             }
+
+            List<InvestChartDto.CandlePoint> points = new ArrayList<>(collected.values());
             if (!points.isEmpty()) {
-                points.sort(java.util.Comparator.comparing(InvestChartDto.CandlePoint::getTradingDate));
+                points.sort(Comparator.comparing(InvestChartDto.CandlePoint::getTradingDate));
                 return points;
             }
         }

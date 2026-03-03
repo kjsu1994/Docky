@@ -25,8 +25,13 @@ import java.util.Locale;
 @RequiredArgsConstructor
 public class InvestChartService {
 
-    private static final int DEFAULT_DAY_POINTS = 60;
-    private static final int DEFAULT_AGGREGATED_POINTS = 52;
+    private static final int DEFAULT_DAY_VISIBLE_POINTS = 60;
+    private static final int DEFAULT_AGGREGATED_VISIBLE_POINTS = 52;
+    private static final int INDICATOR_LOOKBACK_POINTS = 35;
+    private static final int DEFAULT_DAY_POINTS = DEFAULT_DAY_VISIBLE_POINTS + INDICATOR_LOOKBACK_POINTS;
+    private static final int DEFAULT_AGGREGATED_POINTS = DEFAULT_AGGREGATED_VISIBLE_POINTS + INDICATOR_LOOKBACK_POINTS;
+    private static final int WEEK_HISTORY_YEARS = 3;
+    private static final int MONTH_HISTORY_YEARS = 10;
 
     private final KisInvestPriceService kisInvestPriceService;
 
@@ -35,8 +40,8 @@ public class InvestChartService {
         ChartInterval interval = ChartInterval.from(intervalValue);
 
         ChartSeries series = market == InvestMarket.US
-                ? getUsDailyChartSeries(symbol)
-                : getKrDailyChartSeries(symbol);
+                ? getUsDailyChartSeries(symbol, interval)
+                : getKrDailyChartSeries(symbol, interval);
 
         List<InvestChartDto.CandlePoint> points = aggregate(series.getPoints(), interval);
         if (points.isEmpty()) {
@@ -55,8 +60,11 @@ public class InvestChartService {
                 .build();
     }
 
-    private ChartSeries getUsDailyChartSeries(String symbol) {
-        List<InvestChartDto.CandlePoint> points = kisInvestPriceService.getOverseasDailyCandles(symbol);
+    private ChartSeries getUsDailyChartSeries(String symbol, ChartInterval interval) {
+        List<InvestChartDto.CandlePoint> points = kisInvestPriceService.getOverseasDailyCandles(
+                symbol,
+                resolveHistoryStartDate(interval)
+        );
         if (points != null && !points.isEmpty()) {
             return ChartSeries.builder()
                     .source("KIS")
@@ -81,8 +89,11 @@ public class InvestChartService {
                 "US chart data is empty for symbol: " + symbol);
     }
 
-    private ChartSeries getKrDailyChartSeries(String symbol) {
-        List<InvestChartDto.CandlePoint> points = kisInvestPriceService.getDomesticDailyCandles(symbol);
+    private ChartSeries getKrDailyChartSeries(String symbol, ChartInterval interval) {
+        List<InvestChartDto.CandlePoint> points = kisInvestPriceService.getDomesticDailyCandles(
+                symbol,
+                resolveHistoryStartDate(interval)
+        );
         if (points == null || points.isEmpty()) {
             throw new BusinessLogicException(ExceptionCode.INVEST_DATA_NOT_FOUND,
                     "KR chart data is empty for symbol: " + symbol);
@@ -93,6 +104,17 @@ public class InvestChartService {
                 .points(points)
                 .limitations(List.of("KR chart uses KIS daily history and server-side weekly/monthly aggregation."))
                 .build();
+    }
+
+    private LocalDate resolveHistoryStartDate(ChartInterval interval) {
+        LocalDate today = LocalDate.now();
+        if (interval == ChartInterval.MONTH) {
+            return today.minusYears(MONTH_HISTORY_YEARS);
+        }
+        if (interval == ChartInterval.WEEK) {
+            return today.minusYears(WEEK_HISTORY_YEARS);
+        }
+        return today.minusMonths(6);
     }
 
     private InvestAssistantDto.PriceSnapshot tryGetUsSnapshot(String symbol) {

@@ -1,6 +1,6 @@
 # CommunityServer
 
-Last updated: 2026-03-03
+Last updated: 2026-03-04
 Backend base URL: `http://localhost:8080`
 
 ## Docs
@@ -36,6 +36,17 @@ Backend base URL: `http://localhost:8080`
 - Korea (`market=KR`) basic opinion now also reflects dividend interpretation in Korean, and the invest screen renders a three-year DART financial trend card for revenue, operating income, and net income.
 - Korea (`market=KR`) v3 now also includes `kr_quarterly_earnings` from recent DART quarter reports so the invest screen can show the latest four quarterly revenue, operating income, net income, and margin snapshots in Korean.
 - Frontend invest chart now renders volume bars below KR/US candlesticks, and the hover panel shows OHLC prices, per-price change rates, and volume in an HTS-style layout.
+- Korea (`market=KR`) quarterly earnings cards now also expose quarter-over-quarter growth rates for revenue, operating income, and net income.
+- Frontend invest chart now overlays `SMA 5` and `SMA 20` lines on the KR/US candlestick chart and shows the latest moving-average values in the hover panel.
+- Frontend invest chart now also calculates and renders Bollinger Bands, RSI(14), and MACD(12,26,9) directly from the loaded candle series for both KR and US symbols.
+- Frontend invest chart now exposes on/off toggles for moving averages, Bollinger Bands, RSI, and MACD so users can declutter the chart without changing the loaded data.
+- The base opinion card now also shows Korean helper commentary derived from the latest RSI, MACD, and Bollinger Band state when chart data is available.
+- Frontend invest chart now persists indicator toggle choices in browser local storage, so the user's preferred overlay visibility survives refreshes.
+- The displayed opinion score now blends the backend base score with a frontend technical-indicator score derived from RSI thresholds, MACD 0-line/signal-cross logic, and Bollinger band position.
+- Invest chart backend now returns extra hidden lookback candles beyond the visible window so moving averages, Bollinger Bands, RSI, and MACD are already stabilized from the first displayed candle.
+- Frontend technical-score badges now expose threshold-aware tooltip detail so users can see how RSI bands, MACD zero-line/signal logic, and Bollinger position contributed to the score.
+- Frontend invest chart now computes indicators from the full server-supplied candle series but renders only the latest visible window, so early visible candles no longer lose SMA/Bollinger/RSI/MACD overlays.
+- Invest chart backend now widens the raw KIS daily-history fetch window for weekly and monthly tabs before server aggregation, so week/month indicators are not starved by too-short source history.
 - Korea (`market=KR`) invest UI now separates 강점 / 주의 포인트 from the base opinion, shows ratio trends alongside the three-year financial history, and the KR/US candlestick hover panel now includes OHLC prices plus change rates versus the reference close like an HTS-style tooltip.
 - Invest opinion/recommendation summaries from `InvestOpinionEngine` are now localized to Korean for both KR and US stock analysis responses.
 - US symbol suggest now falls back to a direct ticker candidate for inputs like `AAPL` when the KIS overseas master directory does not have a better company-name match yet.

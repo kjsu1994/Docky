@@ -135,8 +135,11 @@ public class InvestAssistantV3Dto {
         private Integer businessYear;
         private String quarter;
         private BigDecimal revenue;
+        private BigDecimal revenueQoq;
         private BigDecimal operatingIncome;
+        private BigDecimal operatingIncomeQoq;
         private BigDecimal netIncome;
+        private BigDecimal netIncomeQoq;
         private BigDecimal operatingMargin;
         private BigDecimal netMargin;
     }
