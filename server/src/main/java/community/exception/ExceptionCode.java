@@ -57,6 +57,9 @@ public enum ExceptionCode {
     EMAIL_VERIFICATION_CODE_EXPIRED(400, "Email verification code has expired"),
     EMAIL_VERIFICATION_REQUEST_RATE_LIMITED(429, "Email verification request is rate limited"),
     EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED(429, "Email verification attempts exceeded"),
+    INVEST_SYMBOL_NOT_FOUND(404, "Invest symbol not found"),
+    INVEST_DATA_NOT_FOUND(404, "Invest data not found"),
+    INVEST_PROVIDER_NOT_CONFIGURED(500, "Invest provider is not configured"),
     UPSTREAM_API_ERROR(502, "Upstream API error"),
     INTERNAL_SERVER_ERROR(500, "Internal server error");
 

@@ -30,6 +30,33 @@ Backend base URL: `http://localhost:8080`
 ## Notes
 - Keep detailed operation/change records in `docs/CHANGELOG.md`.
 - Keep `README.md` as a short entry guide.
+- Invest assistant backend MVP is available at `GET /invest/analysis?market=KR|US&symbol=...`.
+- Korea (`market=KR`) now uses DART annual financial statements via `DART_API_KEY` to build a finance-based opinion summary.
+- Invest opinion/recommendation summaries from `InvestOpinionEngine` are now localized to Korean for both KR and US stock analysis responses.
+- US symbol suggest now falls back to a direct ticker candidate for inputs like `AAPL` when the KIS overseas master directory does not have a better company-name match yet.
+- US symbol suggest now normalizes formatted inputs such as `HRZN (HRZN)` back to the ticker for KIS-based fallback lookup, and the frontend suggest dropdown keeps showing full-name style labels.
+- US suggest display labels now prefer the full asset name with ticker formatting like `NEOS NASDAQ-100(R)(QQQI)`, while the frontend still extracts the raw ticker for analysis/chart requests.
+- Invest symbol suggest labels are now normalized to the same `회사명(종목코드)` pattern across KR and US markets, and the frontend dropdown/input keeps that exact display form after selection.
+- US symbol suggest no longer calls Alpha Vantage `SYMBOL_SEARCH`; it now uses the official KIS overseas master files as the primary directory so ticker-only inputs like `HRZN` can still resolve to full company or ETF names.
+- Korea (`market=KR`) can also use Korea Investment Open API price snapshots when `KIS_ENABLED=true` with `KIS_APP_KEY` / `KIS_APP_SECRET`.
+- US (`market=US`) now uses Alpha Vantage fundamentals/news and can override `price_snapshot` with Korea Investment Open API when KIS credentials are configured.
+- Invest assistant v2 contract is available at `GET /invest/analysis/v2?market=KR|US&symbol=...&compare_symbols=...`; design notes live in `docs/INVEST_ASSISTANT_V2.md`.
+- Invest assistant v3 contract is available at `GET /invest/analysis/v3?market=KR|US&symbol=...&compare_symbols=...` and adds `available_sections`, `valuation`, `sentiment_snapshot`, `etf_profile`, and weighted `recommendation` fields.
+- Invest chart contract is available at `GET /invest/chart?market=KR|US&symbol=...&interval=DAY|WEEK|MONTH` and returns server-shaped candle points for the invest screen chart tabs.
+- US and KR charts now both use KIS daily history as the primary source and rely on the same server-side weekly/monthly aggregation path; US falls back to a single KIS snapshot candle when daily history is empty.
+- Invest assistant v3 keeps KR on DART + Naver + optional KIS, while US combines Alpha Vantage fundamentals/news/technicals with optional KIS quotes.
+- US v2 currently includes news/issues, server-calculated technical indicators, and compare cards.
+- KR v2 now includes Naver-news issue cards plus DART-based comparison cards, while live KR price/technical data is still reported as a provider gap in `limitations`.
+- V3 recommendation percentages are server-side heuristic outputs, not broker advice, and confidence drops automatically when provider-backed sections are missing.
+- Frontend invest screen at `client/api-client-ui/src/pages/InvestAssistant.jsx` now uses `/invest/analysis/v3` together with v1/v2 and its Korean UI copy was restored from broken mojibake.
+- Frontend invest screen now also renders current-price charts with `일봉 / 주봉 / 월봉` tabs after symbol search.
+- Frontend invest chart now renders candlesticks and exposes `시가 / 고가 / 저가 / 종가` on candle hover.
+- Frontend invest chart now keeps US chart cards visible with a snapshot-based fallback candle when upstream history is temporarily unavailable.
+- Docker/runtime env for KIS should include `KIS_ENABLED`, `KIS_MOCK`, `KIS_APP_KEY`, and `KIS_APP_SECRET`.
+- Frontend invest workspace is available at `/app/invest`; the screen separates KR vs US analysis and leaves KR price/indicator slots visibly reserved for the upcoming Korea Investment API wiring.
+- Invest search input now supports `/invest/symbols/suggest` autocomplete so users can type company names or ETF names and select the matched symbol/code before running analysis.
+- KR autocomplete now also matches common Korean aliases for listed companies, so inputs like `네이버` can resolve to `NAVER (035420)`.
+- Docker runtime also needs `DART_API_KEY` in `C:/compose/.env`, and `C:/compose/docker-compose.yml` should forward it to both backend containers.
 - Facility CSV(`parking/restroom/library`) startup auto-import is disabled; use admin manual import endpoints.
 - Address suggest now skips IME composition-state requests and same-keyword duplicate requests.
 - Address suggest now returns up to 5 relevance-ranked candidates with place-search fallback.
@@ -68,6 +95,7 @@ Backend base URL: `http://localhost:8080`
 - Admin streaming studio now shows staged upload feedback: `파일 업로드 중 -> 서버 처리 중 -> 변환 중`, and it polls the video list while ffmpeg conversion is still running.
 - Streaming assets are mounted to `/data/streaming` inside docker runtime, and the host path is controlled by `STREAMING_HOST_PATH` in `C:/compose/.env` (default `./minio-data/streaming` relative to the compose file). The same `.env` file also controls backend jar paths, CSV data mount, and Oracle data mount for machine migration.
 - Backend runtime now uses prebuilt image `ffmpeg-runtime:latest`, and `server/scripts/export-runtime-image.ps1` builds/exports it to `C:/compose/backend/ffmpeg-runtime.tar` for machine migration. Additional operator notes are documented in `C:/compose/backend/ffmpeg 설명서.md`.
+- `docs/CHANGELOG.md` historical mojibake block was re-encoded on 2026-03-03 to improve readability of legacy entries.
 - Frontend streaming entry points are `/app/streaming` for users and `/app/admin/streaming` for admins. Streaming thumbnails and playlist URLs are served through `/api/streaming/videos/**` so nginx forwards them correctly, and non-Safari browsers use `hls.js` for HLS playback.
 - Streaming list thumbnails in both user and admin views now use contain-fit styling so the full generated thumbnail is visible without cropping inside the card frame.
 - The HLS player now consumes `/api/streaming/videos/{id}/hls/index.m3u8` so relative segment requests resolve to `/hls/segment_*.ts` instead of the wrong playlist root path.

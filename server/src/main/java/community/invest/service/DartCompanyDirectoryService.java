@@ -1,0 +1,248 @@
+package community.invest.service;
+
+import community.exception.BusinessLogicException;
+import community.exception.ExceptionCode;
+import community.invest.config.InvestProperties;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.UriComponentsBuilder;
+import org.w3c.dom.Document;
+import org.w3c.dom.NodeList;
+
+import javax.xml.parsers.DocumentBuilderFactory;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class DartCompanyDirectoryService {
+
+    private static final Map<String, List<String>> COMPANY_ALIASES = Map.of(
+            "035420", List.of("네이버"),
+            "035720", List.of("카카오"),
+            "005380", List.of("현대차"),
+            "012330", List.of("현대모비스"),
+            "068270", List.of("셀트리온"),
+            "000660", List.of("하이닉스", "에스케이하이닉스", "SK하이닉스")
+    );
+
+    private final InvestProperties investProperties;
+    private final RestTemplate restTemplate = new RestTemplate();
+    private final Map<String, DartCompany> stockCodeCache = new ConcurrentHashMap<>();
+
+    public DartCompany getByStockCode(String stockCode) {
+        validateApiKey();
+        if (stockCodeCache.isEmpty()) {
+            loadDirectory();
+        }
+        DartCompany company = stockCodeCache.get(stockCode);
+        if (company == null) {
+            throw new BusinessLogicException(ExceptionCode.INVEST_SYMBOL_NOT_FOUND,
+                    "DART corp code not found for stock code: " + stockCode);
+        }
+        return company;
+    }
+
+    public List<DartCompany> search(String query, int limit) {
+        validateApiKey();
+        if (stockCodeCache.isEmpty()) {
+            loadDirectory();
+        }
+
+        String normalized = normalize(query);
+        if (!StringUtils.hasText(normalized)) {
+            return List.of();
+        }
+
+        List<DartCompany> matches = new ArrayList<>();
+        for (DartCompany company : stockCodeCache.values()) {
+            String stockCode = normalize(company.getStockCode());
+            if (stockCode.startsWith(normalized) || matchesCompanyName(company, normalized)) {
+                matches.add(company);
+            }
+        }
+
+        matches.sort(Comparator
+                .comparing((DartCompany company) -> matchPriority(company, normalized))
+                .thenComparing(DartCompany::getCorpName, Comparator.nullsLast(String::compareTo))
+                .thenComparing(DartCompany::getStockCode, Comparator.nullsLast(String::compareTo)));
+
+        return matches.size() > limit ? new ArrayList<>(matches.subList(0, limit)) : matches;
+    }
+
+    public int resolveSearchPriority(DartCompany company, String query) {
+        return matchPriority(company, normalize(query));
+    }
+
+    private void validateApiKey() {
+        if (!StringUtils.hasText(investProperties.getDart().getApiKey())) {
+            throw new BusinessLogicException(ExceptionCode.INVEST_PROVIDER_NOT_CONFIGURED,
+                    "invest.dart.api-key is required");
+        }
+    }
+
+    private synchronized void loadDirectory() {
+        if (!stockCodeCache.isEmpty()) {
+            return;
+        }
+
+        String uri = UriComponentsBuilder.fromHttpUrl(investProperties.getDart().getBaseUrl() + "/corpCode.xml")
+                .queryParam("crtfc_key", investProperties.getDart().getApiKey())
+                .build()
+                .toUriString();
+
+        byte[] responseBytes = restTemplate.getForObject(uri, byte[].class);
+        if (responseBytes == null || responseBytes.length == 0) {
+            throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR, "Failed to load DART corpCode.xml");
+        }
+
+        try {
+            byte[] xmlBytes = unzipSingleEntry(responseBytes);
+            parseDirectory(xmlBytes);
+            log.info("Loaded DART corp directory entries: {}", stockCodeCache.size());
+        } catch (IOException ex) {
+            throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
+                    "Failed to unzip DART corpCode.xml response");
+        } catch (Exception ex) {
+            throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
+                    "Failed to parse DART corpCode.xml");
+        }
+    }
+
+    private byte[] unzipSingleEntry(byte[] zipBytes) throws IOException {
+        try (ZipInputStream zipInputStream = new ZipInputStream(new ByteArrayInputStream(zipBytes));
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            ZipEntry entry = zipInputStream.getNextEntry();
+            if (entry == null) {
+                throw new IOException("DART zip entry is missing");
+            }
+
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = zipInputStream.read(buffer)) != -1) {
+                outputStream.write(buffer, 0, read);
+            }
+            return outputStream.toByteArray();
+        }
+    }
+
+    private void parseDirectory(byte[] xmlBytes) throws Exception {
+        Document document = DocumentBuilderFactory.newInstance()
+                .newDocumentBuilder()
+                .parse(new ByteArrayInputStream(xmlBytes));
+
+        NodeList listNodes = document.getElementsByTagName("list");
+        for (int i = 0; i < listNodes.getLength(); i++) {
+            org.w3c.dom.Node node = listNodes.item(i);
+            NodeList children = node.getChildNodes();
+            String corpCode = null;
+            String corpName = null;
+            String stockCode = null;
+
+            for (int j = 0; j < children.getLength(); j++) {
+                org.w3c.dom.Node child = children.item(j);
+                String nodeName = child.getNodeName();
+                String nodeValue = child.getTextContent();
+                if ("corp_code".equals(nodeName)) {
+                    corpCode = trim(nodeValue);
+                } else if ("corp_name".equals(nodeName)) {
+                    corpName = trim(nodeValue);
+                } else if ("stock_code".equals(nodeName)) {
+                    stockCode = trim(nodeValue);
+                }
+            }
+
+            if (StringUtils.hasText(stockCode) && StringUtils.hasText(corpCode)) {
+                stockCodeCache.put(stockCode, new DartCompany(corpCode, corpName, stockCode));
+            }
+        }
+    }
+
+    private String trim(String value) {
+        return value == null ? null : value.trim();
+    }
+
+    private String normalize(String value) {
+        return value == null ? "" : value.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private boolean matchesCompanyName(DartCompany company, String normalizedQuery) {
+        for (String candidate : companySearchTerms(company)) {
+            if (candidate.contains(normalizedQuery)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int matchPriority(DartCompany company, String normalizedQuery) {
+        String stockCode = normalize(company.getStockCode());
+
+        if (stockCode.equals(normalizedQuery)) {
+            return 0;
+        }
+        if (stockCode.startsWith(normalizedQuery)) {
+            return 1;
+        }
+        if (hasExactCompanyNameMatch(company, normalizedQuery)) {
+            return 2;
+        }
+        if (hasPrefixCompanyNameMatch(company, normalizedQuery)) {
+            return 3;
+        }
+        return 4;
+    }
+
+    private boolean hasExactCompanyNameMatch(DartCompany company, String normalizedQuery) {
+        for (String candidate : companySearchTerms(company)) {
+            if (candidate.equals(normalizedQuery)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasPrefixCompanyNameMatch(DartCompany company, String normalizedQuery) {
+        for (String candidate : companySearchTerms(company)) {
+            if (candidate.startsWith(normalizedQuery)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Set<String> companySearchTerms(DartCompany company) {
+        Set<String> terms = new LinkedHashSet<>();
+        terms.add(normalize(company.getCorpName()));
+        for (String alias : COMPANY_ALIASES.getOrDefault(company.getStockCode(), List.of())) {
+            terms.add(normalize(alias));
+        }
+        return terms;
+    }
+
+    @Getter
+    @AllArgsConstructor
+    public static class DartCompany {
+        private final String corpCode;
+        private final String corpName;
+        private final String stockCode;
+    }
+}

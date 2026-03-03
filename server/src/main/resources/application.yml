@@ -173,3 +173,19 @@ streaming:
     ffprobe-binary: ${STREAMING_FFPROBE_BINARY:ffprobe}
   hls:
     segment-duration: ${STREAMING_HLS_SEGMENT_DURATION:10}
+
+invest:
+  dart:
+    api-key: ${DART_API_KEY:}
+    base-url: ${DART_BASE_URL:https://opendart.fss.or.kr/api}
+  kis:
+    enabled: ${KIS_ENABLED:false}
+    mock: ${KIS_MOCK:false}
+    app-key: ${KIS_APP_KEY:}
+    app-secret: ${KIS_APP_SECRET:}
+    base-url: ${KIS_BASE_URL:https://openapi.koreainvestment.com:9443}
+    mock-base-url: ${KIS_MOCK_BASE_URL:https://openapivts.koreainvestment.com:29443}
+  us:
+    alpha-vantage:
+      api-key: ${ALPHA_VANTAGE_API_KEY:}
+      base-url: ${ALPHA_VANTAGE_BASE_URL:https://www.alphavantage.co/query}

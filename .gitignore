@@ -1,5 +1,6 @@
 # 프로젝트 제외 경로
 /server/.gradle/
+/server/.gradle-test-home/
 /server/build/
 /server/build/classes/java/main/
 .env
