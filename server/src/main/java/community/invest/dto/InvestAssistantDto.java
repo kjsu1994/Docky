@@ -79,6 +79,8 @@ public class InvestAssistantDto {
         private BigDecimal debtRatio;
         private BigDecimal currentRatio;
         private BigDecimal revenueGrowthRate;
+        private BigDecimal operatingIncomeGrowthRate;
+        private BigDecimal netIncomeGrowthRate;
         private String currency;
         private BigDecimal marketCap;
         private BigDecimal per;
@@ -86,7 +88,10 @@ public class InvestAssistantDto {
         private BigDecimal ebitda;
         private BigDecimal profitMargin;
         private BigDecimal returnOnEquity;
+        private BigDecimal dividendPerShare;
         private BigDecimal dividendYield;
+        private BigDecimal dividendGrowthRate;
+        private BigDecimal dividendPayoutRatio;
     }
 
     @Getter

@@ -32,6 +32,11 @@ Backend base URL: `http://localhost:8080`
 - Keep `README.md` as a short entry guide.
 - Invest assistant backend MVP is available at `GET /invest/analysis?market=KR|US&symbol=...`.
 - Korea (`market=KR`) now uses DART annual financial statements via `DART_API_KEY` to build a finance-based opinion summary.
+- Korea (`market=KR`) now also enriches the invest response with DART-based 핵심 재무 지표(매출/영업이익/순이익/수익성/안정성) and dividend data such as DPS, payout ratio, three-year dividend history, and a KIS-current-price dividend yield.
+- Korea (`market=KR`) basic opinion now also reflects dividend interpretation in Korean, and the invest screen renders a three-year DART financial trend card for revenue, operating income, and net income.
+- Korea (`market=KR`) v3 now also includes `kr_quarterly_earnings` from recent DART quarter reports so the invest screen can show the latest four quarterly revenue, operating income, net income, and margin snapshots in Korean.
+- Frontend invest chart now renders volume bars below KR/US candlesticks, and the hover panel shows OHLC prices, per-price change rates, and volume in an HTS-style layout.
+- Korea (`market=KR`) invest UI now separates 강점 / 주의 포인트 from the base opinion, shows ratio trends alongside the three-year financial history, and the KR/US candlestick hover panel now includes OHLC prices plus change rates versus the reference close like an HTS-style tooltip.
 - Invest opinion/recommendation summaries from `InvestOpinionEngine` are now localized to Korean for both KR and US stock analysis responses.
 - US symbol suggest now falls back to a direct ticker candidate for inputs like `AAPL` when the KIS overseas master directory does not have a better company-name match yet.
 - US symbol suggest now normalizes formatted inputs such as `HRZN (HRZN)` back to the ticker for KIS-based fallback lookup, and the frontend suggest dropdown keeps showing full-name style labels.

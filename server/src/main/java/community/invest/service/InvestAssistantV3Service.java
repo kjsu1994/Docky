@@ -55,6 +55,22 @@ public class InvestAssistantV3Service {
             limitations.add("KR real-time quote is empty until KIS app key/app secret are configured.");
         }
 
+        InvestAssistantV3Dto.DividendSnapshot dividendSnapshot = buildKrDividendSnapshot(result.getDividendData(), priceSnapshot);
+        if (dividendSnapshot != null) {
+            availableSections.add("dividend_snapshot");
+            financialSummary = mergeDividendYield(financialSummary, dividendSnapshot);
+        }
+
+        InvestAssistantV3Dto.KrFinancialSnapshot krFinancialSnapshot = buildKrFinancialSnapshot(financialSummary);
+        List<InvestAssistantV3Dto.KrFinancialHistoryPoint> krFinancialHistory = buildKrFinancialHistory(result.getAnnualSummaries());
+        List<InvestAssistantV3Dto.KrQuarterlyEarningsPoint> krQuarterlyEarnings = result.getQuarterlyEarnings();
+        if (!krFinancialHistory.isEmpty()) {
+            availableSections.add("kr_financial_history");
+        }
+        if (krQuarterlyEarnings != null && !krQuarterlyEarnings.isEmpty()) {
+            availableSections.add("kr_quarterly_earnings");
+        }
+
         List<InvestAssistantV2Dto.NewsIssue> newsIssues = List.of();
         try {
             newsIssues = krInvestNewsService.getNewsIssues(result.getCompanyName());
@@ -95,6 +111,10 @@ public class InvestAssistantV3Service {
                 .technicalIndicators(null)
                 .sentimentSnapshot(buildSentimentSnapshot(newsIssues))
                 .newsIssues(newsIssues)
+                .krFinancialSnapshot(krFinancialSnapshot)
+                .krFinancialHistory(krFinancialHistory)
+                .krQuarterlyEarnings(krQuarterlyEarnings)
+                .dividendSnapshot(dividendSnapshot)
                 .etfProfile(etfProfile)
                 .comparisons(comparisons)
                 .recommendation(recommendation)
@@ -289,6 +309,135 @@ public class InvestAssistantV3Service {
                 .revenueGrowthRate(summary.getRevenueGrowthRate())
                 .valuationLabel(resolveValuationLabel(summary))
                 .build();
+    }
+
+    private InvestAssistantDto.FinancialSummary mergeDividendYield(
+            InvestAssistantDto.FinancialSummary summary,
+            InvestAssistantV3Dto.DividendSnapshot dividendSnapshot) {
+        if (summary == null || dividendSnapshot == null) {
+            return summary;
+        }
+        return InvestAssistantDto.FinancialSummary.builder()
+                .source(summary.getSource())
+                .businessYear(summary.getBusinessYear())
+                .reportCode(summary.getReportCode())
+                .revenue(summary.getRevenue())
+                .operatingIncome(summary.getOperatingIncome())
+                .netIncome(summary.getNetIncome())
+                .totalAssets(summary.getTotalAssets())
+                .totalLiabilities(summary.getTotalLiabilities())
+                .totalEquity(summary.getTotalEquity())
+                .currentAssets(summary.getCurrentAssets())
+                .currentLiabilities(summary.getCurrentLiabilities())
+                .debtRatio(summary.getDebtRatio())
+                .currentRatio(summary.getCurrentRatio())
+                .revenueGrowthRate(summary.getRevenueGrowthRate())
+                .operatingIncomeGrowthRate(summary.getOperatingIncomeGrowthRate())
+                .netIncomeGrowthRate(summary.getNetIncomeGrowthRate())
+                .currency(summary.getCurrency())
+                .marketCap(summary.getMarketCap())
+                .per(summary.getPer())
+                .eps(summary.getEps())
+                .ebitda(summary.getEbitda())
+                .profitMargin(summary.getProfitMargin())
+                .returnOnEquity(summary.getReturnOnEquity())
+                .dividendPerShare(summary.getDividendPerShare())
+                .dividendYield(dividendSnapshot.getDividendYield())
+                .dividendGrowthRate(summary.getDividendGrowthRate())
+                .dividendPayoutRatio(summary.getDividendPayoutRatio())
+                .build();
+    }
+
+    private InvestAssistantV3Dto.KrFinancialSnapshot buildKrFinancialSnapshot(InvestAssistantDto.FinancialSummary summary) {
+        if (summary == null) {
+            return null;
+        }
+        return InvestAssistantV3Dto.KrFinancialSnapshot.builder()
+                .revenue(summary.getRevenue())
+                .operatingIncome(summary.getOperatingIncome())
+                .netIncome(summary.getNetIncome())
+                .totalAssets(summary.getTotalAssets())
+                .totalLiabilities(summary.getTotalLiabilities())
+                .totalEquity(summary.getTotalEquity())
+                .profitMargin(summary.getProfitMargin())
+                .returnOnEquity(summary.getReturnOnEquity())
+                .debtRatio(summary.getDebtRatio())
+                .currentRatio(summary.getCurrentRatio())
+                .revenueGrowthRate(summary.getRevenueGrowthRate())
+                .operatingIncomeGrowthRate(summary.getOperatingIncomeGrowthRate())
+                .netIncomeGrowthRate(summary.getNetIncomeGrowthRate())
+                .build();
+    }
+
+    private List<InvestAssistantV3Dto.KrFinancialHistoryPoint> buildKrFinancialHistory(
+            List<InvestAssistantDto.FinancialSummary> annualSummaries) {
+        if (annualSummaries == null || annualSummaries.isEmpty()) {
+            return List.of();
+        }
+
+        List<InvestAssistantV3Dto.KrFinancialHistoryPoint> history = new ArrayList<>();
+        for (InvestAssistantDto.FinancialSummary item : annualSummaries) {
+            if (item == null || item.getBusinessYear() == null) {
+                continue;
+            }
+            history.add(InvestAssistantV3Dto.KrFinancialHistoryPoint.builder()
+                    .businessYear(item.getBusinessYear())
+                    .revenue(item.getRevenue())
+                    .operatingIncome(item.getOperatingIncome())
+                    .netIncome(item.getNetIncome())
+                    .totalEquity(item.getTotalEquity())
+                    .profitMargin(item.getProfitMargin())
+                    .returnOnEquity(item.getReturnOnEquity())
+                    .debtRatio(item.getDebtRatio())
+                    .currentRatio(item.getCurrentRatio())
+                    .build());
+        }
+        history.sort((left, right) -> Integer.compare(left.getBusinessYear(), right.getBusinessYear()));
+        return history;
+    }
+
+    private InvestAssistantV3Dto.DividendSnapshot buildKrDividendSnapshot(
+            DartFinancialStatementService.DividendData dividendData,
+            InvestAssistantDto.PriceSnapshot priceSnapshot) {
+        if (dividendData == null) {
+            return null;
+        }
+
+        BigDecimal dividendYield = null;
+        if (dividendData.getDividendPerShare() != null
+                && priceSnapshot != null
+                && priceSnapshot.getPrice() != null
+                && priceSnapshot.getPrice().compareTo(BigDecimal.ZERO) > 0) {
+            dividendYield = dividendData.getDividendPerShare()
+                    .multiply(BigDecimal.valueOf(100))
+                    .divide(priceSnapshot.getPrice(), 2, RoundingMode.HALF_UP);
+        }
+
+        return InvestAssistantV3Dto.DividendSnapshot.builder()
+                .dividendPerShare(dividendData.getDividendPerShare())
+                .dividendYield(dividendYield)
+                .dividendGrowthRate(dividendData.getDividendGrowthRate())
+                .dividendPayoutRatio(dividendData.getDividendPayoutRatio())
+                .dividendLabel(resolveDividendLabel(dividendYield, dividendData.getDividendGrowthRate()))
+                .history(dividendData.getHistory())
+                .build();
+    }
+
+    private String resolveDividendLabel(BigDecimal dividendYield, BigDecimal dividendGrowthRate) {
+        if (dividendYield == null && dividendGrowthRate == null) {
+            return "정보 부족";
+        }
+        if (dividendYield != null && dividendYield.compareTo(BigDecimal.valueOf(3)) >= 0
+                && dividendGrowthRate != null && dividendGrowthRate.compareTo(BigDecimal.ZERO) > 0) {
+            return "배당 매력 높음";
+        }
+        if (dividendYield != null && dividendYield.compareTo(BigDecimal.valueOf(1.5)) >= 0) {
+            return "배당 안정 구간";
+        }
+        if (dividendGrowthRate != null && dividendGrowthRate.compareTo(BigDecimal.ZERO) > 0) {
+            return "배당 성장 확인";
+        }
+        return "배당 보통";
     }
 
     private String resolveValuationLabel(InvestAssistantDto.FinancialSummary summary) {

@@ -24,6 +24,10 @@ public class InvestAssistantV3Dto {
         private InvestAssistantV2Dto.TechnicalIndicators technicalIndicators;
         private SentimentSnapshot sentimentSnapshot;
         private List<InvestAssistantV2Dto.NewsIssue> newsIssues;
+        private KrFinancialSnapshot krFinancialSnapshot;
+        private List<KrFinancialHistoryPoint> krFinancialHistory;
+        private List<KrQuarterlyEarningsPoint> krQuarterlyEarnings;
+        private DividendSnapshot dividendSnapshot;
         private EtfProfile etfProfile;
         private List<InvestAssistantV2Dto.ComparisonItem> comparisons;
         private Recommendation recommendation;
@@ -66,6 +70,75 @@ public class InvestAssistantV3Dto {
         private Boolean etf;
         private String summary;
         private List<String> highlights;
+    }
+
+    @Getter
+    @Builder
+    @AllArgsConstructor
+    public static class KrFinancialSnapshot {
+        private BigDecimal revenue;
+        private BigDecimal operatingIncome;
+        private BigDecimal netIncome;
+        private BigDecimal totalAssets;
+        private BigDecimal totalLiabilities;
+        private BigDecimal totalEquity;
+        private BigDecimal profitMargin;
+        private BigDecimal returnOnEquity;
+        private BigDecimal debtRatio;
+        private BigDecimal currentRatio;
+        private BigDecimal revenueGrowthRate;
+        private BigDecimal operatingIncomeGrowthRate;
+        private BigDecimal netIncomeGrowthRate;
+    }
+
+    @Getter
+    @Builder
+    @AllArgsConstructor
+    public static class DividendSnapshot {
+        private BigDecimal dividendPerShare;
+        private BigDecimal dividendYield;
+        private BigDecimal dividendGrowthRate;
+        private BigDecimal dividendPayoutRatio;
+        private String dividendLabel;
+        private List<DividendHistoryPoint> history;
+    }
+
+    @Getter
+    @Builder
+    @AllArgsConstructor
+    public static class DividendHistoryPoint {
+        private Integer businessYear;
+        private BigDecimal dividendPerShare;
+        private BigDecimal reportedDividendYield;
+    }
+
+    @Getter
+    @Builder
+    @AllArgsConstructor
+    public static class KrFinancialHistoryPoint {
+        private Integer businessYear;
+        private BigDecimal revenue;
+        private BigDecimal operatingIncome;
+        private BigDecimal netIncome;
+        private BigDecimal totalEquity;
+        private BigDecimal profitMargin;
+        private BigDecimal returnOnEquity;
+        private BigDecimal debtRatio;
+        private BigDecimal currentRatio;
+    }
+
+    @Getter
+    @Builder
+    @AllArgsConstructor
+    public static class KrQuarterlyEarningsPoint {
+        private String periodLabel;
+        private Integer businessYear;
+        private String quarter;
+        private BigDecimal revenue;
+        private BigDecimal operatingIncome;
+        private BigDecimal netIncome;
+        private BigDecimal operatingMargin;
+        private BigDecimal netMargin;
     }
 
     @Getter

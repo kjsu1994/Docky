@@ -6,6 +6,9 @@ import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.invest.config.InvestProperties;
 import community.invest.dto.InvestAssistantDto;
+import community.invest.dto.InvestAssistantV3Dto;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,6 +21,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 
@@ -27,6 +31,9 @@ import java.util.Objects;
 public class DartFinancialStatementService {
 
     private static final String REPORT_CODE_ANNUAL = "11011";
+    private static final String REPORT_CODE_Q1 = "11013";
+    private static final String REPORT_CODE_HALF = "11012";
+    private static final String REPORT_CODE_Q3 = "11014";
 
     private final DartCompanyDirectoryService dartCompanyDirectoryService;
     private final InvestProperties investProperties;
@@ -36,23 +43,23 @@ public class DartFinancialStatementService {
         DartCompanyDirectoryService.DartCompany company = dartCompanyDirectoryService.getByStockCode(stockCode);
 
         int startYear = LocalDate.now().getYear() - 1;
-        List<InvestAssistantDto.FinancialSummary> summaries = new ArrayList<>();
+        List<InvestAssistantDto.FinancialSummary> annualSummaries = new ArrayList<>();
 
-        // 최근 3개 연차를 조회해 growth와 건전성을 같이 계산한다. / Fetch recent annual snapshots for stable ratios.
         for (int year = startYear; year >= startYear - 2; year--) {
-            InvestAssistantDto.FinancialSummary summary = fetchAnnualSummary(company, year);
+            InvestAssistantDto.FinancialSummary summary = fetchSummary(company, year, REPORT_CODE_ANNUAL);
             if (summary != null) {
-                summaries.add(summary);
+                annualSummaries.add(summary);
             }
         }
 
-        if (summaries.isEmpty()) {
+        if (annualSummaries.isEmpty()) {
             throw new BusinessLogicException(ExceptionCode.INVEST_DATA_NOT_FOUND,
                     "No annual DART financial statement found for stock code: " + stockCode);
         }
 
-        InvestAssistantDto.FinancialSummary latest = summaries.get(0);
-        InvestAssistantDto.FinancialSummary previous = summaries.size() > 1 ? summaries.get(1) : null;
+        InvestAssistantDto.FinancialSummary latest = annualSummaries.get(0);
+        InvestAssistantDto.FinancialSummary previous = annualSummaries.size() > 1 ? annualSummaries.get(1) : null;
+        DividendData dividendData = fetchDividendData(company, latest.getBusinessYear());
 
         InvestAssistantDto.FinancialSummary merged = InvestAssistantDto.FinancialSummary.builder()
                 .source(latest.getSource())
@@ -69,19 +76,34 @@ public class DartFinancialStatementService {
                 .debtRatio(latest.getDebtRatio())
                 .currentRatio(latest.getCurrentRatio())
                 .revenueGrowthRate(calculateGrowthRate(latest.getRevenue(), previous == null ? null : previous.getRevenue()))
+                .operatingIncomeGrowthRate(calculateGrowthRate(
+                        latest.getOperatingIncome(), previous == null ? null : previous.getOperatingIncome()))
+                .netIncomeGrowthRate(calculateGrowthRate(
+                        latest.getNetIncome(), previous == null ? null : previous.getNetIncome()))
+                .profitMargin(calculateRatio(latest.getOperatingIncome(), latest.getRevenue()))
+                .returnOnEquity(calculateRatio(latest.getNetIncome(), latest.getTotalEquity()))
+                .dividendPerShare(dividendData == null ? null : dividendData.getDividendPerShare())
+                .dividendGrowthRate(dividendData == null ? null : dividendData.getDividendGrowthRate())
+                .dividendPayoutRatio(dividendData == null ? null : dividendData.getDividendPayoutRatio())
                 .build();
 
-        return new DartAnalysisResult(company.getCorpName(), merged);
+        return new DartAnalysisResult(
+                company.getCorpName(),
+                merged,
+                annualSummaries,
+                dividendData,
+                fetchRecentQuarterlyEarnings(company));
     }
 
-    private InvestAssistantDto.FinancialSummary fetchAnnualSummary(
+    private InvestAssistantDto.FinancialSummary fetchSummary(
             DartCompanyDirectoryService.DartCompany company,
-            int businessYear) {
+            int businessYear,
+            String reportCode) {
         String uri = UriComponentsBuilder.fromHttpUrl(investProperties.getDart().getBaseUrl() + "/fnlttSinglAcntAll.json")
                 .queryParam("crtfc_key", investProperties.getDart().getApiKey())
                 .queryParam("corp_code", company.getCorpCode())
                 .queryParam("bsns_year", businessYear)
-                .queryParam("reprt_code", REPORT_CODE_ANNUAL)
+                .queryParam("reprt_code", reportCode)
                 .queryParam("fs_div", "CFS")
                 .build()
                 .toUriString();
@@ -95,8 +117,8 @@ public class DartFinancialStatementService {
             if ("013".equals(response.getStatus()) || "014".equals(response.getStatus())) {
                 return null;
             }
-            log.warn("DART financial response error. year={}, corp={}, status={}, message={}",
-                    businessYear, company.getCorpCode(), response.getStatus(), response.getMessage());
+            log.warn("DART financial response error. year={}, corp={}, reportCode={}, status={}, message={}",
+                    businessYear, company.getCorpCode(), reportCode, response.getStatus(), response.getMessage());
             throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
                     "DART financial API error: " + response.getMessage());
         }
@@ -108,23 +130,196 @@ public class DartFinancialStatementService {
         StatementIndex statementIndex = new StatementIndex(response.getList());
         BigDecimal liabilities = statementIndex.findAmount("부채총계");
         BigDecimal equity = statementIndex.findAmount("자본총계");
+        BigDecimal currentAssets = statementIndex.findAmount("유동자산");
         BigDecimal currentLiabilities = statementIndex.findAmount("유동부채");
 
         return InvestAssistantDto.FinancialSummary.builder()
                 .source("DART")
                 .businessYear(businessYear)
-                .reportCode(REPORT_CODE_ANNUAL)
+                .reportCode(reportCode)
                 .revenue(statementIndex.findFirstAmount("매출액", "영업수익"))
                 .operatingIncome(statementIndex.findAmount("영업이익"))
                 .netIncome(statementIndex.findFirstAmount("당기순이익", "당기순이익(손실)"))
                 .totalAssets(statementIndex.findAmount("자산총계"))
                 .totalLiabilities(liabilities)
                 .totalEquity(equity)
-                .currentAssets(statementIndex.findAmount("유동자산"))
+                .currentAssets(currentAssets)
                 .currentLiabilities(currentLiabilities)
                 .debtRatio(calculateRatio(liabilities, equity))
-                .currentRatio(calculateRatio(statementIndex.findAmount("유동자산"), currentLiabilities))
+                .currentRatio(calculateRatio(currentAssets, currentLiabilities))
                 .build();
+    }
+
+    private DividendData fetchDividendData(DartCompanyDirectoryService.DartCompany company, Integer businessYear) {
+        if (businessYear == null) {
+            return null;
+        }
+
+        String uri = UriComponentsBuilder.fromHttpUrl(investProperties.getDart().getBaseUrl() + "/alotMatter.json")
+                .queryParam("crtfc_key", investProperties.getDart().getApiKey())
+                .queryParam("corp_code", company.getCorpCode())
+                .queryParam("bsns_year", businessYear)
+                .queryParam("reprt_code", REPORT_CODE_ANNUAL)
+                .build()
+                .toUriString();
+
+        DartDividendResponse response = restTemplate.getForObject(uri, DartDividendResponse.class);
+        if (response == null) {
+            throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR, "DART dividend API returned empty response");
+        }
+
+        if (!"000".equals(response.getStatus())) {
+            if ("013".equals(response.getStatus()) || "014".equals(response.getStatus())) {
+                return null;
+            }
+            log.warn("DART dividend response error. year={}, corp={}, status={}, message={}",
+                    businessYear, company.getCorpCode(), response.getStatus(), response.getMessage());
+            throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
+                    "DART dividend API error: " + response.getMessage());
+        }
+
+        if (response.getList() == null || response.getList().isEmpty()) {
+            return null;
+        }
+
+        DividendIndex dividendIndex = new DividendIndex(response.getList());
+        BigDecimal currentDps = dividendIndex.findCurrent("주당 현금배당금(원)", "보통주");
+        BigDecimal previousDps = dividendIndex.findPrevious("주당 현금배당금(원)", "보통주");
+        BigDecimal currentPayoutRatio = dividendIndex.findCurrent("현금배당성향(%)", null);
+
+        List<InvestAssistantV3Dto.DividendHistoryPoint> history = new ArrayList<>();
+        history.add(InvestAssistantV3Dto.DividendHistoryPoint.builder()
+                .businessYear(businessYear)
+                .dividendPerShare(currentDps)
+                .reportedDividendYield(dividendIndex.findCurrent("현금배당수익률(%)", "보통주"))
+                .build());
+        history.add(InvestAssistantV3Dto.DividendHistoryPoint.builder()
+                .businessYear(businessYear - 1)
+                .dividendPerShare(previousDps)
+                .reportedDividendYield(dividendIndex.findPrevious("현금배당수익률(%)", "보통주"))
+                .build());
+        history.add(InvestAssistantV3Dto.DividendHistoryPoint.builder()
+                .businessYear(businessYear - 2)
+                .dividendPerShare(dividendIndex.findTwoYearsAgo("주당 현금배당금(원)", "보통주"))
+                .reportedDividendYield(dividendIndex.findTwoYearsAgo("현금배당수익률(%)", "보통주"))
+                .build());
+        history.removeIf(point -> point.getDividendPerShare() == null && point.getReportedDividendYield() == null);
+
+        return DividendData.builder()
+                .businessYear(businessYear)
+                .dividendPerShare(currentDps)
+                .dividendGrowthRate(calculateGrowthRate(currentDps, previousDps))
+                .dividendPayoutRatio(currentPayoutRatio)
+                .history(history)
+                .build();
+    }
+
+    private List<InvestAssistantV3Dto.KrQuarterlyEarningsPoint> fetchRecentQuarterlyEarnings(
+            DartCompanyDirectoryService.DartCompany company) {
+        int currentYear = LocalDate.now().getYear();
+        List<QuarterAccumulator> cumulativePoints = new ArrayList<>();
+
+        for (int year = currentYear; year >= currentYear - 1; year--) {
+            addQuarterAccumulator(cumulativePoints, company, year, REPORT_CODE_Q1);
+            addQuarterAccumulator(cumulativePoints, company, year, REPORT_CODE_HALF);
+            addQuarterAccumulator(cumulativePoints, company, year, REPORT_CODE_Q3);
+            addQuarterAccumulator(cumulativePoints, company, year, REPORT_CODE_ANNUAL);
+        }
+
+        cumulativePoints.sort(Comparator.comparing(QuarterAccumulator::getBusinessYear)
+                .thenComparing(QuarterAccumulator::getQuarterOrder));
+
+        List<InvestAssistantV3Dto.KrQuarterlyEarningsPoint> quarterly = new ArrayList<>();
+        QuarterAccumulator previous = null;
+        for (QuarterAccumulator current : cumulativePoints) {
+            quarterly.add(toQuarterlyPoint(current, previous));
+            previous = current;
+        }
+
+        quarterly.removeIf(Objects::isNull);
+        if (quarterly.size() <= 4) {
+            return quarterly;
+        }
+        return quarterly.subList(quarterly.size() - 4, quarterly.size());
+    }
+
+    private void addQuarterAccumulator(
+            List<QuarterAccumulator> target,
+            DartCompanyDirectoryService.DartCompany company,
+            int businessYear,
+            String reportCode) {
+        InvestAssistantDto.FinancialSummary summary = fetchSummary(company, businessYear, reportCode);
+        if (summary == null) {
+            return;
+        }
+
+        target.add(new QuarterAccumulator(
+                businessYear,
+                resolveQuarterLabel(reportCode),
+                resolveQuarterOrder(reportCode),
+                summary.getRevenue(),
+                summary.getOperatingIncome(),
+                summary.getNetIncome()));
+    }
+
+    private InvestAssistantV3Dto.KrQuarterlyEarningsPoint toQuarterlyPoint(
+            QuarterAccumulator current,
+            QuarterAccumulator previous) {
+        BigDecimal revenue = deriveQuarterAmount(current.getRevenue(), previous == null ? null : previous.getRevenue());
+        BigDecimal operatingIncome = deriveQuarterAmount(
+                current.getOperatingIncome(), previous == null ? null : previous.getOperatingIncome());
+        BigDecimal netIncome = deriveQuarterAmount(current.getNetIncome(), previous == null ? null : previous.getNetIncome());
+
+        if (revenue == null && operatingIncome == null && netIncome == null) {
+            return null;
+        }
+
+        return InvestAssistantV3Dto.KrQuarterlyEarningsPoint.builder()
+                .periodLabel(current.getBusinessYear() + " " + current.getQuarterLabel())
+                .businessYear(current.getBusinessYear())
+                .quarter(current.getQuarterLabel())
+                .revenue(revenue)
+                .operatingIncome(operatingIncome)
+                .netIncome(netIncome)
+                .operatingMargin(calculateRatio(operatingIncome, revenue))
+                .netMargin(calculateRatio(netIncome, revenue))
+                .build();
+    }
+
+    private BigDecimal deriveQuarterAmount(BigDecimal currentCumulative, BigDecimal previousCumulative) {
+        if (currentCumulative == null) {
+            return null;
+        }
+        if (previousCumulative == null) {
+            return currentCumulative;
+        }
+        return currentCumulative.subtract(previousCumulative);
+    }
+
+    private String resolveQuarterLabel(String reportCode) {
+        if (REPORT_CODE_Q1.equals(reportCode)) {
+            return "1분기";
+        }
+        if (REPORT_CODE_HALF.equals(reportCode)) {
+            return "2분기";
+        }
+        if (REPORT_CODE_Q3.equals(reportCode)) {
+            return "3분기";
+        }
+        return "4분기";
+    }
+
+    private int resolveQuarterOrder(String reportCode) {
+        if (REPORT_CODE_Q1.equals(reportCode)) {
+            return 1;
+        }
+        if (REPORT_CODE_HALF.equals(reportCode)) {
+            return 2;
+        }
+        if (REPORT_CODE_Q3.equals(reportCode)) {
+            return 3;
+        }
+        return 4;
     }
 
     private BigDecimal calculateGrowthRate(BigDecimal currentValue, BigDecimal previousValue) {
@@ -142,6 +337,17 @@ public class DartFinancialStatementService {
         }
         return numerator.multiply(BigDecimal.valueOf(100))
                 .divide(denominator, 2, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal parseAmount(String rawValue) {
+        if (!StringUtils.hasText(rawValue)) {
+            return null;
+        }
+        String normalized = rawValue.replace(",", "").trim();
+        if (normalized.isEmpty() || "-".equals(normalized)) {
+            return null;
+        }
+        return new BigDecimal(normalized);
     }
 
     private static class StatementIndex {
@@ -169,16 +375,54 @@ public class DartFinancialStatementService {
             }
             return null;
         }
+    }
 
-        private BigDecimal parseAmount(String rawValue) {
-            if (!StringUtils.hasText(rawValue)) {
-                return null;
+    private static class DividendIndex {
+        private final List<DartDividendItem> items;
+
+        private DividendIndex(List<DartDividendItem> items) {
+            this.items = items;
+        }
+
+        private BigDecimal findCurrent(String section, String stockKind) {
+            return items.stream()
+                    .filter(item -> matches(item, section, stockKind))
+                    .map(item -> parseAmount(item.getCurrentValue()))
+                    .filter(Objects::nonNull)
+                    .findFirst()
+                    .orElse(null);
+        }
+
+        private BigDecimal findPrevious(String section, String stockKind) {
+            return items.stream()
+                    .filter(item -> matches(item, section, stockKind))
+                    .map(item -> parseAmount(item.getPreviousValue()))
+                    .filter(Objects::nonNull)
+                    .findFirst()
+                    .orElse(null);
+        }
+
+        private BigDecimal findTwoYearsAgo(String section, String stockKind) {
+            return items.stream()
+                    .filter(item -> matches(item, section, stockKind))
+                    .map(item -> parseAmount(item.getTwoYearsAgoValue()))
+                    .filter(Objects::nonNull)
+                    .findFirst()
+                    .orElse(null);
+        }
+
+        private boolean matches(DartDividendItem item, String section, String stockKind) {
+            if (!normalizeKey(item.getSection()).equals(normalizeKey(section))) {
+                return false;
             }
-            String normalized = rawValue.replace(",", "").trim();
-            if (normalized.isEmpty() || "-".equals(normalized)) {
-                return null;
+            if (!StringUtils.hasText(stockKind)) {
+                return !StringUtils.hasText(item.getStockKind()) || "보통주".equals(item.getStockKind());
             }
-            return new BigDecimal(normalized);
+            return stockKind.equals(item.getStockKind());
+        }
+
+        private String normalizeKey(String value) {
+            return value == null ? "" : value.replace(" ", "").trim();
         }
     }
 
@@ -187,6 +431,31 @@ public class DartFinancialStatementService {
     public static class DartAnalysisResult {
         private final String companyName;
         private final InvestAssistantDto.FinancialSummary summary;
+        private final List<InvestAssistantDto.FinancialSummary> annualSummaries;
+        private final DividendData dividendData;
+        private final List<InvestAssistantV3Dto.KrQuarterlyEarningsPoint> quarterlyEarnings;
+    }
+
+    @Getter
+    @Builder
+    @AllArgsConstructor
+    public static class DividendData {
+        private final Integer businessYear;
+        private final BigDecimal dividendPerShare;
+        private final BigDecimal dividendGrowthRate;
+        private final BigDecimal dividendPayoutRatio;
+        private final List<InvestAssistantV3Dto.DividendHistoryPoint> history;
+    }
+
+    @Getter
+    @RequiredArgsConstructor
+    private static class QuarterAccumulator {
+        private final Integer businessYear;
+        private final String quarterLabel;
+        private final Integer quarterOrder;
+        private final BigDecimal revenue;
+        private final BigDecimal operatingIncome;
+        private final BigDecimal netIncome;
     }
 
     @Getter
@@ -214,11 +483,53 @@ public class DartFinancialStatementService {
 
     @Getter
     @JsonIgnoreProperties(ignoreUnknown = true)
+    private static class DartDividendResponse {
+        private String status;
+        private String message;
+        private List<DartDividendItem> list;
+
+        @JsonProperty("message")
+        public void setMessage(String message) {
+            this.message = message;
+        }
+
+        @JsonProperty("status")
+        public void setStatus(String status) {
+            this.status = status;
+        }
+
+        @JsonProperty("list")
+        public void setList(List<DartDividendItem> list) {
+            this.list = list;
+        }
+    }
+
+    @Getter
+    @JsonIgnoreProperties(ignoreUnknown = true)
     private static class DartFinancialItem {
         @JsonProperty("account_nm")
         private String accountName;
 
         @JsonProperty("thstrm_amount")
         private String currentAmount;
+    }
+
+    @Getter
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private static class DartDividendItem {
+        @JsonProperty("se")
+        private String section;
+
+        @JsonProperty("stock_knd")
+        private String stockKind;
+
+        @JsonProperty("thstrm")
+        private String currentValue;
+
+        @JsonProperty("frmtrm")
+        private String previousValue;
+
+        @JsonProperty("lwfr")
+        private String twoYearsAgoValue;
     }
 }

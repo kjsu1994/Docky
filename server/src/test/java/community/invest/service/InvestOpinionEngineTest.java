@@ -26,11 +26,15 @@ class InvestOpinionEngineTest {
                 .debtRatio(BigDecimal.valueOf(80))
                 .currentRatio(BigDecimal.valueOf(180))
                 .revenueGrowthRate(BigDecimal.valueOf(12))
+                .dividendPerShare(BigDecimal.valueOf(1446))
+                .dividendYield(BigDecimal.valueOf(3.2))
+                .dividendGrowthRate(BigDecimal.valueOf(5.5))
                 .build();
 
         InvestAssistantDto.Opinion opinion = engine.buildOpinion(InvestMarket.KR, summary);
 
         assertEquals("POSITIVE", opinion.getSignal());
+        assertTrue(opinion.getSummary().contains("배당"));
     }
 
     @Test
@@ -43,11 +47,15 @@ class InvestOpinionEngineTest {
                 .debtRatio(BigDecimal.valueOf(320))
                 .currentRatio(BigDecimal.valueOf(50))
                 .revenueGrowthRate(BigDecimal.valueOf(-8))
+                .dividendYield(BigDecimal.valueOf(0.8))
+                .dividendGrowthRate(BigDecimal.valueOf(-15))
+                .dividendPayoutRatio(BigDecimal.valueOf(82))
                 .build();
 
         InvestAssistantDto.Opinion opinion = engine.buildOpinion(InvestMarket.KR, summary);
 
         assertEquals("CAUTION", opinion.getSignal());
+        assertTrue(opinion.getSummary().contains("배당"));
     }
 
     @Test

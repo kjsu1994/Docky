@@ -18,14 +18,17 @@ public class InvestOpinionEngine {
         if (market == InvestMarket.US) {
             return buildUsOpinion(financialSummary);
         }
+        return buildKrOpinion(financialSummary);
+    }
 
-        if (financialSummary == null) {
+    private InvestAssistantDto.Opinion buildKrOpinion(InvestAssistantDto.FinancialSummary summary) {
+        if (summary == null) {
             return InvestAssistantDto.Opinion.builder()
                     .signal("INSUFFICIENT_DATA")
                     .score(0)
                     .summary("DART 재무 데이터가 없어 국내 종목 의견을 계산할 수 없습니다.")
                     .positives(List.of())
-                    .risks(List.of("이 종목 코드에 대한 연간 DART 재무제표를 찾지 못했습니다."))
+                    .risks(List.of("해당 종목의 최근 결산 재무제표를 찾지 못했습니다."))
                     .build();
         }
 
@@ -33,8 +36,7 @@ public class InvestOpinionEngine {
         List<String> positives = new ArrayList<>();
         List<String> risks = new ArrayList<>();
 
-        // 재무 건전성/수익성 룰은 deterministic engine으로 고정하고, 설명만 확장 가능하게 유지한다.
-        if (isPositive(financialSummary.getOperatingIncome())) {
+        if (isPositive(summary.getOperatingIncome())) {
             score += 15;
             positives.add("영업이익이 흑자입니다.");
         } else {
@@ -42,7 +44,7 @@ public class InvestOpinionEngine {
             risks.add("영업이익이 적자입니다.");
         }
 
-        if (isPositive(financialSummary.getNetIncome())) {
+        if (isPositive(summary.getNetIncome())) {
             score += 10;
             positives.add("당기순이익이 흑자입니다.");
         } else {
@@ -50,7 +52,7 @@ public class InvestOpinionEngine {
             risks.add("당기순이익이 적자입니다.");
         }
 
-        BigDecimal revenueGrowthRate = financialSummary.getRevenueGrowthRate();
+        BigDecimal revenueGrowthRate = summary.getRevenueGrowthRate();
         if (revenueGrowthRate != null) {
             if (revenueGrowthRate.compareTo(BigDecimal.TEN) >= 0) {
                 score += 10;
@@ -63,10 +65,10 @@ public class InvestOpinionEngine {
                 risks.add("매출이 전년 대비 감소했습니다.");
             }
         } else {
-            risks.add("연간 DART 데이터만으로는 매출 성장률을 계산할 수 없습니다.");
+            risks.add("매출 성장률을 계산할 최근 결산 비교 데이터가 부족합니다.");
         }
 
-        BigDecimal debtRatio = financialSummary.getDebtRatio();
+        BigDecimal debtRatio = summary.getDebtRatio();
         if (debtRatio != null) {
             if (debtRatio.compareTo(BigDecimal.valueOf(100)) <= 0) {
                 score += 10;
@@ -80,7 +82,7 @@ public class InvestOpinionEngine {
             }
         }
 
-        BigDecimal currentRatio = financialSummary.getCurrentRatio();
+        BigDecimal currentRatio = summary.getCurrentRatio();
         if (currentRatio != null) {
             if (currentRatio.compareTo(BigDecimal.valueOf(150)) >= 0) {
                 score += 10;
@@ -90,50 +92,134 @@ public class InvestOpinionEngine {
                 positives.add("유동비율이 100% 이상입니다.");
             } else if (currentRatio.compareTo(BigDecimal.valueOf(70)) < 0) {
                 score -= 10;
-                risks.add("유동비율이 70% 미만이라 단기 유동성 부담 신호일 수 있습니다.");
+                risks.add("유동비율이 70% 미만이라 단기 자금 부담을 점검할 필요가 있습니다.");
             }
         }
 
-        if (!isPositive(financialSummary.getTotalEquity())) {
+        if (!isPositive(summary.getTotalEquity())) {
             score -= 20;
-            risks.add("자본총계가 양수가 아닙니다.");
+            risks.add("자본총계가 약하거나 음수일 가능성이 있습니다.");
         }
 
-        score = Math.max(0, Math.min(100, score));
+        applyKrDividendSignals(summary, positives, risks);
+        score += resolveKrDividendScore(summary);
+
+        score = clampInt(0, score, 100);
         String signal = score >= 70 ? "POSITIVE" : (score >= 45 ? "NEUTRAL" : "CAUTION");
-        String summary = buildSummary(signal, financialSummary);
 
         return InvestAssistantDto.Opinion.builder()
                 .signal(signal)
                 .score(score)
-                .summary(summary)
-                .positives(positives)
-                .risks(risks)
+                .summary(buildKrSummary(signal, summary))
+                .positives(limitList(positives, 4))
+                .risks(limitList(risks, 4))
                 .build();
     }
 
-    private String buildSummary(String signal, InvestAssistantDto.FinancialSummary financialSummary) {
+    private void applyKrDividendSignals(
+            InvestAssistantDto.FinancialSummary summary,
+            List<String> positives,
+            List<String> risks) {
+        BigDecimal dividendYield = summary.getDividendYield();
+        BigDecimal dividendGrowthRate = summary.getDividendGrowthRate();
+        BigDecimal payoutRatio = summary.getDividendPayoutRatio();
+        BigDecimal dividendPerShare = summary.getDividendPerShare();
+
+        if (dividendPerShare != null && dividendPerShare.compareTo(BigDecimal.ZERO) > 0) {
+            positives.add("최근 결산 기준 현금배당이 확인됩니다.");
+        }
+
+        if (dividendYield != null) {
+            if (dividendYield.compareTo(BigDecimal.valueOf(3)) >= 0) {
+                positives.add("현재 주가 기준 배당수익률이 3% 이상입니다.");
+            } else if (dividendYield.compareTo(BigDecimal.valueOf(1.5)) >= 0) {
+                positives.add("현재 주가 기준 배당수익률이 안정 구간입니다.");
+            }
+        }
+
+        if (dividendGrowthRate != null) {
+            if (dividendGrowthRate.compareTo(BigDecimal.ZERO) > 0) {
+                positives.add("주당 배당금이 전년 대비 증가했습니다.");
+            } else if (dividendGrowthRate.compareTo(BigDecimal.valueOf(-10)) < 0) {
+                risks.add("주당 배당금이 전년 대비 큰 폭으로 감소했습니다.");
+            }
+        }
+
+        if (payoutRatio != null && payoutRatio.compareTo(BigDecimal.valueOf(70)) >= 0) {
+            risks.add("현금배당성향이 높아 배당 지속 가능성을 점검할 필요가 있습니다.");
+        }
+    }
+
+    private int resolveKrDividendScore(InvestAssistantDto.FinancialSummary summary) {
+        int score = 0;
+        BigDecimal dividendYield = summary.getDividendYield();
+        BigDecimal dividendGrowthRate = summary.getDividendGrowthRate();
+        BigDecimal payoutRatio = summary.getDividendPayoutRatio();
+
+        if (dividendYield != null) {
+            if (dividendYield.compareTo(BigDecimal.valueOf(3)) >= 0) {
+                score += 8;
+            } else if (dividendYield.compareTo(BigDecimal.valueOf(1.5)) >= 0) {
+                score += 4;
+            }
+        }
+
+        if (dividendGrowthRate != null) {
+            if (dividendGrowthRate.compareTo(BigDecimal.ZERO) > 0) {
+                score += 5;
+            } else if (dividendGrowthRate.compareTo(BigDecimal.valueOf(-10)) < 0) {
+                score -= 6;
+            }
+        }
+
+        if (payoutRatio != null && payoutRatio.compareTo(BigDecimal.valueOf(80)) >= 0) {
+            score -= 5;
+        }
+        return score;
+    }
+
+    private String buildKrSummary(String signal, InvestAssistantDto.FinancialSummary summary) {
+        String dividendText = summarizeKrDividend(summary);
         if ("POSITIVE".equals(signal)) {
-            return "연간 DART 기준으로 수익성과 재무 안정성이 비교적 양호한 편입니다.";
+            return "최근 결산 기준 수익성과 재무안정성이 비교적 양호합니다. " + dividendText;
         }
         if ("NEUTRAL".equals(signal)) {
-            return "연간 DART 지표가 혼재되어 있어 차트, 밸류에이션, 최근 이슈를 함께 봐야 합니다.";
+            return "재무지표는 중립 구간으로 보이며, 차트와 최신 뉴스 흐름을 함께 볼 필요가 있습니다. " + dividendText;
         }
-        return "연간 DART 지표에서 재무 주의 신호가 보여 부채, 수익성, 최근 이슈를 먼저 점검하는 편이 좋습니다.";
+        return "최근 결산 기준 재무 주의 신호가 보여 추가 점검이 필요합니다. " + dividendText;
     }
 
-    private boolean isPositive(BigDecimal value) {
-        return value != null && value.compareTo(BigDecimal.ZERO) > 0;
+    private String summarizeKrDividend(InvestAssistantDto.FinancialSummary summary) {
+        BigDecimal dividendYield = summary.getDividendYield();
+        BigDecimal dividendGrowthRate = summary.getDividendGrowthRate();
+
+        if (dividendYield == null && dividendGrowthRate == null) {
+            return "배당 관련 해석에 필요한 데이터는 아직 제한적입니다.";
+        }
+        if (dividendYield != null && dividendYield.compareTo(BigDecimal.valueOf(3)) >= 0
+                && dividendGrowthRate != null && dividendGrowthRate.compareTo(BigDecimal.ZERO) > 0) {
+            return "현재 주가 기준 배당수익률과 배당 성장 흐름이 모두 양호합니다.";
+        }
+        if (dividendYield != null && dividendYield.compareTo(BigDecimal.valueOf(1.5)) >= 0) {
+            return "배당수익률은 안정 구간으로 볼 수 있습니다.";
+        }
+        if (dividendGrowthRate != null && dividendGrowthRate.compareTo(BigDecimal.ZERO) > 0) {
+            return "배당 규모는 전년 대비 개선되었습니다.";
+        }
+        if (dividendGrowthRate != null && dividendGrowthRate.compareTo(BigDecimal.ZERO) < 0) {
+            return "배당 규모가 전년보다 둔화되었는지 확인할 필요가 있습니다.";
+        }
+        return "배당은 유지 중이지만 추가 해석은 보수적으로 보는 편이 좋습니다.";
     }
 
-    private InvestAssistantDto.Opinion buildUsOpinion(InvestAssistantDto.FinancialSummary financialSummary) {
-        if (financialSummary == null) {
+    private InvestAssistantDto.Opinion buildUsOpinion(InvestAssistantDto.FinancialSummary summary) {
+        if (summary == null) {
             return InvestAssistantDto.Opinion.builder()
                     .signal("INSUFFICIENT_DATA")
                     .score(0)
-                    .summary("미국 종목 공급자 데이터가 없어 의견을 계산할 수 없습니다.")
+                    .summary("미국 종목 분석에 필요한 재무 데이터가 부족합니다.")
                     .positives(List.of())
-                    .risks(List.of("미국 실시간 가격 또는 재무 데이터 payload가 비어 있습니다."))
+                    .risks(List.of("미국 종목 재무 또는 시세 데이터가 비어 있습니다."))
                     .build();
         }
 
@@ -141,9 +227,8 @@ public class InvestOpinionEngine {
         List<String> positives = new ArrayList<>();
         List<String> risks = new ArrayList<>();
 
-        // US는 TTM/market metrics 기반으로 해석한다. / Use provider-native TTM metrics for deterministic scoring.
-        if (isPositive(financialSummary.getProfitMargin())) {
-            if (financialSummary.getProfitMargin().compareTo(BigDecimal.valueOf(10)) >= 0) {
+        if (isPositive(summary.getProfitMargin())) {
+            if (summary.getProfitMargin().compareTo(BigDecimal.valueOf(10)) >= 0) {
                 score += 15;
                 positives.add("이익률이 10% 이상입니다.");
             } else {
@@ -152,11 +237,11 @@ public class InvestOpinionEngine {
             }
         } else {
             score -= 15;
-            risks.add("이익률이 플러스가 아닙니다.");
+            risks.add("이익률이 낮거나 적자 구간입니다.");
         }
 
-        if (isPositive(financialSummary.getReturnOnEquity())) {
-            if (financialSummary.getReturnOnEquity().compareTo(BigDecimal.valueOf(12)) >= 0) {
+        if (isPositive(summary.getReturnOnEquity())) {
+            if (summary.getReturnOnEquity().compareTo(BigDecimal.valueOf(12)) >= 0) {
                 score += 12;
                 positives.add("ROE가 12% 이상입니다.");
             } else {
@@ -165,64 +250,68 @@ public class InvestOpinionEngine {
             }
         } else {
             score -= 10;
-            risks.add("ROE가 플러스가 아닙니다.");
+            risks.add("ROE가 낮거나 음수입니다.");
         }
 
-        BigDecimal growth = financialSummary.getRevenueGrowthRate();
+        BigDecimal growth = summary.getRevenueGrowthRate();
         if (growth != null) {
             if (growth.compareTo(BigDecimal.valueOf(10)) >= 0) {
                 score += 10;
                 positives.add("매출 성장률이 10% 이상입니다.");
             } else if (growth.compareTo(BigDecimal.ZERO) >= 0) {
                 score += 5;
-                positives.add("매출이 성장하고 있습니다.");
+                positives.add("매출이 성장 중입니다.");
             } else {
                 score -= 10;
-                risks.add("매출 성장률이 음수입니다.");
+                risks.add("매출 성장률이 마이너스입니다.");
             }
         } else {
-            risks.add("매출 성장률 지표가 제공되지 않았습니다.");
+            risks.add("매출 성장률 데이터가 충분하지 않습니다.");
         }
 
-        BigDecimal per = financialSummary.getPer();
+        BigDecimal per = summary.getPer();
         if (per != null) {
             if (per.compareTo(BigDecimal.valueOf(35)) > 0) {
                 score -= 5;
-                risks.add("PER이 35를 초과합니다.");
+                risks.add("PER이 35배를 초과합니다.");
             } else if (per.compareTo(BigDecimal.ZERO) > 0 && per.compareTo(BigDecimal.valueOf(25)) <= 0) {
                 score += 5;
-                positives.add("PER이 무난한 범위에 있습니다.");
+                positives.add("PER이 무난한 구간입니다.");
             }
         }
 
-        if (isPositive(financialSummary.getEbitda())) {
+        if (isPositive(summary.getEbitda())) {
             score += 8;
             positives.add("EBITDA가 플러스입니다.");
         } else {
             score -= 8;
-            risks.add("EBITDA가 플러스가 아닙니다.");
+            risks.add("EBITDA가 약합니다.");
         }
 
-        score = Math.max(0, Math.min(100, score));
+        score = clampInt(0, score, 100);
         String signal = score >= 70 ? "POSITIVE" : (score >= 45 ? "NEUTRAL" : "CAUTION");
 
         return InvestAssistantDto.Opinion.builder()
                 .signal(signal)
                 .score(score)
                 .summary(buildUsSummary(signal))
-                .positives(positives)
-                .risks(risks)
+                .positives(limitList(positives, 4))
+                .risks(limitList(risks, 4))
                 .build();
     }
 
     private String buildUsSummary(String signal) {
         if ("POSITIVE".equals(signal)) {
-            return "미국 공급자 지표상 수익성과 성장성은 양호하지만, 밸류에이션과 최근 이슈는 추가 점검이 필요합니다.";
+            return "미국 공급자 지표상 수익성과 성장성이 양호하지만 밸류에이션과 최신 뉴스는 함께 확인하는 편이 좋습니다.";
         }
         if ("NEUTRAL".equals(signal)) {
-            return "미국 공급자 지표가 혼재되어 있어 진입 전 가격 흐름, 기술지표, 최근 뉴스를 함께 봐야 합니다.";
+            return "미국 공급자 지표가 중립 구간이라 가격 흐름과 기술지표, 최신 이슈를 함께 보는 것이 좋습니다.";
         }
-        return "미국 공급자 지표에서 수익성 또는 성장성 주의 신호가 보여 밸류에이션, 추세, 최근 이슈를 먼저 점검하는 편이 좋습니다.";
+        return "미국 공급자 지표에서 수익성 또는 성장성 주의 신호가 보여 밸류에이션과 추세를 더 보수적으로 볼 필요가 있습니다.";
+    }
+
+    private boolean isPositive(BigDecimal value) {
+        return value != null && value.compareTo(BigDecimal.ZERO) > 0;
     }
 
     public InvestAssistantV3Dto.Recommendation buildRecommendation(
@@ -300,7 +389,7 @@ public class InvestOpinionEngine {
             score += isPositive(summary.getTotalEquity()) ? 8 : -8;
         }
         return scoredFactor("fundamentals", "기초체력", 25, score,
-                "핵심 수익성과 재무 안정성은 " + describeSignal(score) + " 수준입니다.");
+                "이익과 재무안정성은 " + describeSignal(score) + " 수준입니다.");
     }
 
     private InvestAssistantV3Dto.FactorScore buildGrowthFactor(InvestAssistantDto.FinancialSummary summary) {
@@ -309,7 +398,7 @@ public class InvestOpinionEngine {
         }
 
         BigDecimal growth = summary.getRevenueGrowthRate();
-        int score = 50;
+        int score;
         if (growth.compareTo(BigDecimal.valueOf(20)) >= 0) {
             score = 85;
         } else if (growth.compareTo(BigDecimal.TEN) >= 0) {
@@ -346,14 +435,14 @@ public class InvestOpinionEngine {
         }
 
         return scoredFactor("valuation", "밸류에이션", 15, score,
-                "현재 PER은 " + summary.getPer().stripTrailingZeros().toPlainString() + "입니다.");
+                "현재 PER은 " + summary.getPer().stripTrailingZeros().toPlainString() + "배입니다.");
     }
 
     private InvestAssistantV3Dto.FactorScore buildMomentumFactor(
             InvestAssistantDto.PriceSnapshot priceSnapshot,
             InvestAssistantV2Dto.TechnicalIndicators indicators) {
         if (priceSnapshot == null && indicators == null) {
-            return missingFactor("momentum", "모멘텀", 20, "가격 및 기술지표 데이터가 없습니다.");
+            return missingFactor("momentum", "모멘텀", 20, "가격 또는 기술지표 데이터가 없습니다.");
         }
 
         int score = 50;
@@ -388,7 +477,7 @@ public class InvestOpinionEngine {
         }
 
         return scoredFactor("momentum", "모멘텀", 20, score,
-                "가격 흐름과 기술적 추세는 " + describeSignal(score) + " 수준입니다.");
+                "가격 흐름과 기술 추세는 " + describeSignal(score) + " 수준입니다.");
     }
 
     private InvestAssistantV3Dto.FactorScore buildSentimentFactor(List<InvestAssistantV2Dto.NewsIssue> newsIssues) {
@@ -405,7 +494,7 @@ public class InvestOpinionEngine {
             }
         }
         if (counted == 0) {
-            return missingFactor("sentiment", "뉴스 감성", 20, "최근 기사에 감성 점수가 없습니다.");
+            return missingFactor("sentiment", "뉴스 감성", 20, "최근 기사 감성 점수가 없습니다.");
         }
 
         BigDecimal average = total.divide(BigDecimal.valueOf(counted), 4, RoundingMode.HALF_UP);
@@ -485,7 +574,7 @@ public class InvestOpinionEngine {
 
     private String buildRecommendationSummary(String signal, int confidence, int reasonsCount, int risksCount) {
         return signal + " 관점이며 신뢰도는 " + confidence + "%입니다. "
-                + "긍정 요인 " + reasonsCount + "개, 주의 요인 " + risksCount + "개가 반영됐습니다.";
+                + "긍정 요인 " + reasonsCount + "개와 주의 요인 " + risksCount + "개가 반영되었습니다.";
     }
 
     private String describeSignal(int score) {
@@ -493,9 +582,9 @@ public class InvestOpinionEngine {
             return "양호한";
         }
         if (score >= 45) {
-            return "혼재된";
+            return "중립적인";
         }
-        return "약한";
+        return "주의가 필요한";
     }
 
     private String summarizePercent(BigDecimal value) {
@@ -503,6 +592,13 @@ public class InvestOpinionEngine {
             return "확인 불가";
         }
         return value.stripTrailingZeros().toPlainString() + "%";
+    }
+
+    private List<String> limitList(List<String> source, int size) {
+        if (source.size() <= size) {
+            return source;
+        }
+        return new ArrayList<>(source.subList(0, size));
     }
 
     private int clampInt(int min, int value, int max) {
