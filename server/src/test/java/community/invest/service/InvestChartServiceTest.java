@@ -124,23 +124,72 @@ class InvestChartServiceTest {
     void requestsLongerLookbackForWeeklyAndMonthlyCharts() {
         KisInvestPriceService kis = mock(KisInvestPriceService.class);
         InvestChartService chartService = new InvestChartService(kis);
-        when(kis.getDomesticDailyCandles(org.mockito.ArgumentMatchers.eq("005930"), any(LocalDate.class)))
+        when(kis.getDomesticCandles(org.mockito.ArgumentMatchers.eq("005930"), org.mockito.ArgumentMatchers.anyString(), any(LocalDate.class)))
                 .thenReturn(List.of(
-                        candle("2026-03-02", "100", "110", "95", "108", "1000"),
-                        candle("2026-03-03", "108", "112", "104", "111", "1500")
+                        candle("2026-03-03", "100", "110", "95", "108", "1000"),
+                        candle("2026-03-10", "108", "112", "104", "111", "1500")
                 ));
 
         chartService.getChart("KR", "005930", "WEEK");
-        org.mockito.Mockito.verify(kis).getDomesticDailyCandles(
+        org.mockito.Mockito.verify(kis).getDomesticCandles(
                 org.mockito.ArgumentMatchers.eq("005930"),
-                org.mockito.ArgumentMatchers.argThat(date -> date != null && !date.isAfter(LocalDate.now().minusYears(3)))
+                org.mockito.ArgumentMatchers.eq("WEEK"),
+                org.mockito.ArgumentMatchers.argThat(date -> date != null && !date.isAfter(LocalDate.now().minusYears(4)))
         );
 
         chartService.getChart("KR", "005930", "MONTH");
-        org.mockito.Mockito.verify(kis).getDomesticDailyCandles(
+        org.mockito.Mockito.verify(kis).getDomesticCandles(
                 org.mockito.ArgumentMatchers.eq("005930"),
-                org.mockito.ArgumentMatchers.argThat(date -> date != null && !date.isAfter(LocalDate.now().minusYears(10)))
+                org.mockito.ArgumentMatchers.eq("MONTH"),
+                org.mockito.ArgumentMatchers.argThat(date -> date != null && !date.isAfter(LocalDate.now().minusYears(8)))
         );
+    }
+
+    @Test
+    void usesDirectWeeklyCandlesWithoutServerReaggregationWhenBoundariesMatch() {
+        KisInvestPriceService kis = mock(KisInvestPriceService.class);
+        InvestChartService chartService = new InvestChartService(kis);
+        when(kis.getDomesticCandles(org.mockito.ArgumentMatchers.eq("005930"), org.mockito.ArgumentMatchers.eq("WEEK"), any(LocalDate.class)))
+                .thenReturn(List.of(
+                        candle("2026-03-02", "100", "110", "95", "108", "1000"),
+                        candle("2026-03-09", "108", "112", "104", "111", "1500")
+                ));
+
+        InvestChartDto.ChartResponse response = chartService.getChart("KR", "005930", "WEEK");
+
+        assertEquals(2, response.getPoints().size());
+        assertEquals("2026-03-02", response.getPoints().get(0).getTradingDate());
+        assertEquals("2026-03-09", response.getPoints().get(1).getTradingDate());
+    }
+
+    @Test
+    void keepsExtendedWeeklyVisibleWindowWithoutFailingOnShortHistory() {
+        List<InvestChartDto.CandlePoint> weekly = service.aggregate(
+                List.of(
+                        candle("2026-01-05", "100", "110", "95", "108", "1000"),
+                        candle("2026-01-12", "108", "114", "104", "111", "1500"),
+                        candle("2026-01-19", "111", "116", "109", "113", "1200")
+                ),
+                InvestChartService.ChartInterval.WEEK
+        );
+
+        assertEquals(3, weekly.size());
+        assertEquals("2026-01-05", weekly.get(0).getTradingDate());
+    }
+
+    @Test
+    void keepsExtendedMonthlyVisibleWindowWithoutFailingOnShortHistory() {
+        List<InvestChartDto.CandlePoint> monthly = service.aggregate(
+                List.of(
+                        candle("2026-01-05", "100", "110", "95", "108", "1000"),
+                        candle("2026-02-12", "108", "114", "104", "111", "1500")
+                ),
+                InvestChartService.ChartInterval.MONTH
+        );
+
+        assertEquals(2, monthly.size());
+        assertEquals("2026-01-01", monthly.get(0).getTradingDate());
+        assertEquals("2026-02-01", monthly.get(1).getTradingDate());
     }
 
     private InvestChartDto.CandlePoint candle(String date, String open, String high, String low, String close, String volume) {

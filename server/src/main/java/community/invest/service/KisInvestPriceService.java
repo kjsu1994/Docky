@@ -84,6 +84,10 @@ public class KisInvestPriceService {
     }
 
     public List<InvestChartDto.CandlePoint> getDomesticDailyCandles(String symbol, LocalDate startDate) {
+        return getDomesticCandles(symbol, "DAY", startDate);
+    }
+
+    public List<InvestChartDto.CandlePoint> getDomesticCandles(String symbol, String interval, LocalDate startDate) {
         if (!isConfigured()) {
             return List.of();
         }
@@ -97,7 +101,7 @@ public class KisInvestPriceService {
                 .queryParam("FID_INPUT_ISCD", normalizeSymbol(symbol))
                 .queryParam("FID_INPUT_DATE_1", normalizedStartDate)
                 .queryParam("FID_INPUT_DATE_2", endDate)
-                .queryParam("FID_PERIOD_DIV_CODE", "D")
+                .queryParam("FID_PERIOD_DIV_CODE", resolveDomesticPeriodCode(interval))
                 .queryParam("FID_ORG_ADJ_PRC", "0")
                 .build()
                 .toUriString();
@@ -137,8 +141,19 @@ public class KisInvestPriceService {
     }
 
     public List<InvestChartDto.CandlePoint> getOverseasDailyCandles(String symbol, LocalDate startDate) {
+        return getOverseasCandles(symbol, "DAY", startDate);
+    }
+
+    public List<InvestChartDto.CandlePoint> getOverseasCandles(String symbol, String interval, LocalDate startDate) {
         if (!isConfigured()) {
             return List.of();
+        }
+
+        if (!"DAY".equalsIgnoreCase(interval)) {
+            List<InvestChartDto.CandlePoint> directPoints = getOverseasDirectPeriodCandles(symbol, interval);
+            if (!directPoints.isEmpty()) {
+                return directPoints;
+            }
         }
 
         String normalizedSymbol = normalizeSymbol(symbol);
@@ -202,6 +217,40 @@ public class KisInvestPriceService {
             }
         }
 
+        return List.of();
+    }
+
+    private List<InvestChartDto.CandlePoint> getOverseasDirectPeriodCandles(String symbol, String interval) {
+        String normalizedSymbol = normalizeSymbol(symbol);
+        String normalizedInterval = interval == null ? "DAY" : interval.trim().toUpperCase(Locale.ROOT);
+        String gubn = resolveOverseasPeriodCode(normalizedInterval);
+        String endDate = LocalDate.now().toString().replace("-", "");
+
+        for (String exchangeCode : US_EXCHANGE_CODES) {
+            String uri = UriComponentsBuilder.fromHttpUrl(resolveBaseUrl() + OVERSEAS_DAILY_CHART_PATH)
+                    .queryParam("AUTH", "")
+                    .queryParam("EXCD", exchangeCode)
+                    .queryParam("SYMB", normalizedSymbol)
+                    .queryParam("GUBN", gubn)
+                    .queryParam("BYMD", endDate)
+                    .queryParam("MODP", "1")
+                    .build()
+                    .toUriString();
+
+            JsonNode root = exchangeForNode(uri, OVERSEAS_DAILY_CHART_TR_ID);
+            JsonNode output = root.path("output2");
+
+            List<InvestChartDto.CandlePoint> points = new ArrayList<>();
+            if (output.isArray()) {
+                for (JsonNode candle : output) {
+                    addOverseasChartPoint(points, candle);
+                }
+            }
+            if (!points.isEmpty()) {
+                points.sort(Comparator.comparing(InvestChartDto.CandlePoint::getTradingDate));
+                return points;
+            }
+        }
         return List.of();
     }
 
@@ -407,6 +456,28 @@ public class KisInvestPriceService {
 
     private String normalizeSymbol(String symbol) {
         return symbol == null ? "" : symbol.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private String resolveDomesticPeriodCode(String interval) {
+        String normalized = interval == null ? "DAY" : interval.trim().toUpperCase(Locale.ROOT);
+        if ("WEEK".equals(normalized)) {
+            return "W";
+        }
+        if ("MONTH".equals(normalized)) {
+            return "M";
+        }
+        return "D";
+    }
+
+    private String resolveOverseasPeriodCode(String interval) {
+        String normalized = interval == null ? "DAY" : interval.trim().toUpperCase(Locale.ROOT);
+        if ("WEEK".equals(normalized)) {
+            return "1";
+        }
+        if ("MONTH".equals(normalized)) {
+            return "2";
+        }
+        return "0";
     }
 
     private String formatDate(String yyyymmdd) {

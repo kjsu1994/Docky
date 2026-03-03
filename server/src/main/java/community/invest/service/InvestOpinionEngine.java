@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 
@@ -32,36 +33,28 @@ public class InvestOpinionEngine {
                     .build();
         }
 
-        int score = 50;
         List<String> positives = new ArrayList<>();
         List<String> risks = new ArrayList<>();
 
         if (isPositive(summary.getOperatingIncome())) {
-            score += 15;
             positives.add("영업이익이 흑자입니다.");
         } else {
-            score -= 20;
             risks.add("영업이익이 적자입니다.");
         }
 
         if (isPositive(summary.getNetIncome())) {
-            score += 10;
             positives.add("당기순이익이 흑자입니다.");
         } else {
-            score -= 15;
             risks.add("당기순이익이 적자입니다.");
         }
 
         BigDecimal revenueGrowthRate = summary.getRevenueGrowthRate();
         if (revenueGrowthRate != null) {
             if (revenueGrowthRate.compareTo(BigDecimal.TEN) >= 0) {
-                score += 10;
                 positives.add("매출 성장률이 전년 대비 10% 이상입니다.");
             } else if (revenueGrowthRate.compareTo(BigDecimal.ZERO) >= 0) {
-                score += 5;
                 positives.add("매출이 전년 대비 성장했습니다.");
             } else {
-                score -= 10;
                 risks.add("매출이 전년 대비 감소했습니다.");
             }
         } else {
@@ -71,13 +64,10 @@ public class InvestOpinionEngine {
         BigDecimal debtRatio = summary.getDebtRatio();
         if (debtRatio != null) {
             if (debtRatio.compareTo(BigDecimal.valueOf(100)) <= 0) {
-                score += 10;
                 positives.add("부채비율이 100% 이하입니다.");
             } else if (debtRatio.compareTo(BigDecimal.valueOf(200)) <= 0) {
-                score += 5;
                 positives.add("부채비율이 관리 가능한 범위입니다.");
             } else if (debtRatio.compareTo(BigDecimal.valueOf(250)) > 0) {
-                score -= 10;
                 risks.add("부채비율이 250%를 초과합니다.");
             }
         }
@@ -85,26 +75,42 @@ public class InvestOpinionEngine {
         BigDecimal currentRatio = summary.getCurrentRatio();
         if (currentRatio != null) {
             if (currentRatio.compareTo(BigDecimal.valueOf(150)) >= 0) {
-                score += 10;
                 positives.add("유동비율이 높아 단기 유동성이 안정적입니다.");
             } else if (currentRatio.compareTo(BigDecimal.valueOf(100)) >= 0) {
-                score += 5;
                 positives.add("유동비율이 100% 이상입니다.");
             } else if (currentRatio.compareTo(BigDecimal.valueOf(70)) < 0) {
-                score -= 10;
                 risks.add("유동비율이 70% 미만이라 단기 자금 부담을 점검할 필요가 있습니다.");
             }
         }
 
         if (!isPositive(summary.getTotalEquity())) {
-            score -= 20;
             risks.add("자본총계가 약하거나 음수일 가능성이 있습니다.");
         }
 
         applyKrDividendSignals(summary, positives, risks);
-        score += resolveKrDividendScore(summary);
 
-        score = clampInt(0, score, 100);
+        int score = weightedAverageScore(
+                Arrays.asList(
+                        averageAvailableScores(
+                                scorePositiveMetric(summary.getOperatingIncome(), 82, 24),
+                                scorePositiveMetric(summary.getNetIncome(), 74, 22),
+                                scoreProfitMargin(summary.getProfitMargin())
+                        ),
+                        averageAvailableScores(
+                                scoreGrowth(summary.getRevenueGrowthRate()),
+                                scoreGrowth(summary.getOperatingIncomeGrowthRate()),
+                                scoreGrowth(summary.getNetIncomeGrowthRate())
+                        ),
+                        averageAvailableScores(
+                                scoreDebtRatio(summary.getDebtRatio()),
+                                scoreCurrentRatio(summary.getCurrentRatio()),
+                                scorePositiveMetric(summary.getTotalEquity(), 78, 18)
+                        ),
+                        scoreKrDividendProfile(summary)
+                ),
+                List.of(35, 20, 30, 15)
+        );
+
         String signal = score >= 70 ? "POSITIVE" : (score >= 45 ? "NEUTRAL" : "CAUTION");
 
         return InvestAssistantDto.Opinion.builder()
@@ -150,32 +156,12 @@ public class InvestOpinionEngine {
         }
     }
 
-    private int resolveKrDividendScore(InvestAssistantDto.FinancialSummary summary) {
-        int score = 0;
-        BigDecimal dividendYield = summary.getDividendYield();
-        BigDecimal dividendGrowthRate = summary.getDividendGrowthRate();
-        BigDecimal payoutRatio = summary.getDividendPayoutRatio();
-
-        if (dividendYield != null) {
-            if (dividendYield.compareTo(BigDecimal.valueOf(3)) >= 0) {
-                score += 8;
-            } else if (dividendYield.compareTo(BigDecimal.valueOf(1.5)) >= 0) {
-                score += 4;
-            }
-        }
-
-        if (dividendGrowthRate != null) {
-            if (dividendGrowthRate.compareTo(BigDecimal.ZERO) > 0) {
-                score += 5;
-            } else if (dividendGrowthRate.compareTo(BigDecimal.valueOf(-10)) < 0) {
-                score -= 6;
-            }
-        }
-
-        if (payoutRatio != null && payoutRatio.compareTo(BigDecimal.valueOf(80)) >= 0) {
-            score -= 5;
-        }
-        return score;
+    private Integer scoreKrDividendProfile(InvestAssistantDto.FinancialSummary summary) {
+        return averageAvailableScores(
+                scoreDividendYield(summary.getDividendYield()),
+                scoreDividendGrowth(summary.getDividendGrowthRate()),
+                scoreDividendPayout(summary.getDividendPayoutRatio())
+        );
     }
 
     private String buildKrSummary(String signal, InvestAssistantDto.FinancialSummary summary) {
@@ -201,13 +187,13 @@ public class InvestOpinionEngine {
             return "현재 주가 기준 배당수익률과 배당 성장 흐름이 모두 양호합니다.";
         }
         if (dividendYield != null && dividendYield.compareTo(BigDecimal.valueOf(1.5)) >= 0) {
-            return "배당수익률은 안정 구간으로 볼 수 있습니다.";
+            return "배당수익률은 안정 구간으로 보입니다.";
         }
         if (dividendGrowthRate != null && dividendGrowthRate.compareTo(BigDecimal.ZERO) > 0) {
-            return "배당 규모는 전년 대비 개선되었습니다.";
+            return "배당 규모가 전년 대비 개선되었습니다.";
         }
         if (dividendGrowthRate != null && dividendGrowthRate.compareTo(BigDecimal.ZERO) < 0) {
-            return "배당 규모가 전년보다 둔화되었는지 확인할 필요가 있습니다.";
+            return "배당 규모가 전년보다 둔화되었는지 확인이 필요합니다.";
         }
         return "배당은 유지 중이지만 추가 해석은 보수적으로 보는 편이 좋습니다.";
     }
@@ -223,46 +209,36 @@ public class InvestOpinionEngine {
                     .build();
         }
 
-        int score = 50;
         List<String> positives = new ArrayList<>();
         List<String> risks = new ArrayList<>();
 
         if (isPositive(summary.getProfitMargin())) {
             if (summary.getProfitMargin().compareTo(BigDecimal.valueOf(10)) >= 0) {
-                score += 15;
                 positives.add("이익률이 10% 이상입니다.");
             } else {
-                score += 8;
                 positives.add("이익률이 플러스입니다.");
             }
         } else {
-            score -= 15;
-            risks.add("이익률이 낮거나 적자 구간입니다.");
+            risks.add("이익률이 0 이하이거나 적자 구간입니다.");
         }
 
         if (isPositive(summary.getReturnOnEquity())) {
             if (summary.getReturnOnEquity().compareTo(BigDecimal.valueOf(12)) >= 0) {
-                score += 12;
                 positives.add("ROE가 12% 이상입니다.");
             } else {
-                score += 6;
                 positives.add("ROE가 플러스입니다.");
             }
         } else {
-            score -= 10;
-            risks.add("ROE가 낮거나 음수입니다.");
+            risks.add("ROE가 0 이하이거나 마이너스입니다.");
         }
 
         BigDecimal growth = summary.getRevenueGrowthRate();
         if (growth != null) {
             if (growth.compareTo(BigDecimal.valueOf(10)) >= 0) {
-                score += 10;
                 positives.add("매출 성장률이 10% 이상입니다.");
             } else if (growth.compareTo(BigDecimal.ZERO) >= 0) {
-                score += 5;
                 positives.add("매출이 성장 중입니다.");
             } else {
-                score -= 10;
                 risks.add("매출 성장률이 마이너스입니다.");
             }
         } else {
@@ -272,23 +248,40 @@ public class InvestOpinionEngine {
         BigDecimal per = summary.getPer();
         if (per != null) {
             if (per.compareTo(BigDecimal.valueOf(35)) > 0) {
-                score -= 5;
                 risks.add("PER이 35배를 초과합니다.");
             } else if (per.compareTo(BigDecimal.ZERO) > 0 && per.compareTo(BigDecimal.valueOf(25)) <= 0) {
-                score += 5;
                 positives.add("PER이 무난한 구간입니다.");
             }
         }
 
         if (isPositive(summary.getEbitda())) {
-            score += 8;
             positives.add("EBITDA가 플러스입니다.");
         } else {
-            score -= 8;
-            risks.add("EBITDA가 약합니다.");
+            risks.add("EBITDA가 취약합니다.");
         }
 
-        score = clampInt(0, score, 100);
+        int score = weightedAverageScore(
+                Arrays.asList(
+                        averageAvailableScores(
+                                scoreProfitMargin(summary.getProfitMargin()),
+                                scoreRoe(summary.getReturnOnEquity()),
+                                scorePositiveMetric(summary.getEbitda(), 72, 28)
+                        ),
+                        averageAvailableScores(
+                                scoreGrowth(summary.getRevenueGrowthRate()),
+                                scoreGrowth(summary.getOperatingIncomeGrowthRate()),
+                                scoreGrowth(summary.getNetIncomeGrowthRate())
+                        ),
+                        scorePer(summary.getPer(), InvestMarket.US),
+                        averageAvailableScores(
+                                scoreDebtRatio(summary.getDebtRatio()),
+                                scoreCurrentRatio(summary.getCurrentRatio()),
+                                scorePositiveMetric(summary.getTotalEquity(), 72, 25)
+                        )
+                ),
+                List.of(40, 25, 20, 15)
+        );
+
         String signal = score >= 70 ? "POSITIVE" : (score >= 45 ? "NEUTRAL" : "CAUTION");
 
         return InvestAssistantDto.Opinion.builder()
@@ -302,16 +295,158 @@ public class InvestOpinionEngine {
 
     private String buildUsSummary(String signal) {
         if ("POSITIVE".equals(signal)) {
-            return "미국 공급자 지표상 수익성과 성장성이 양호하지만 밸류에이션과 최신 뉴스는 함께 확인하는 편이 좋습니다.";
+            return "미국 종목의 재무 지표상 수익성과 성장성이 비교적 양호합니다. 밸류에이션과 최신 뉴스는 함께 확인하는 편이 좋습니다.";
         }
         if ("NEUTRAL".equals(signal)) {
-            return "미국 공급자 지표가 중립 구간이라 가격 흐름과 기술지표, 최신 이슈를 함께 보는 것이 좋습니다.";
+            return "미국 종목의 재무 지표는 중립 구간으로 보이며, 가격 흐름과 기술지표를 함께 볼 필요가 있습니다.";
         }
-        return "미국 공급자 지표에서 수익성 또는 성장성 주의 신호가 보여 밸류에이션과 추세를 더 보수적으로 볼 필요가 있습니다.";
+        return "미국 종목의 재무 지표에 주의 신호가 보여 밸류에이션과 추세를 보수적으로 볼 필요가 있습니다.";
     }
 
     private boolean isPositive(BigDecimal value) {
         return value != null && value.compareTo(BigDecimal.ZERO) > 0;
+    }
+
+    private Integer scorePositiveMetric(BigDecimal value, int positiveScore, int negativeScore) {
+        if (value == null) {
+            return null;
+        }
+        return value.compareTo(BigDecimal.ZERO) > 0 ? positiveScore : negativeScore;
+    }
+
+    private Integer scoreProfitMargin(BigDecimal profitMargin) {
+        if (profitMargin == null) {
+            return null;
+        }
+        if (profitMargin.compareTo(BigDecimal.valueOf(20)) >= 0) return 88;
+        if (profitMargin.compareTo(BigDecimal.valueOf(12)) >= 0) return 78;
+        if (profitMargin.compareTo(BigDecimal.valueOf(6)) >= 0) return 68;
+        if (profitMargin.compareTo(BigDecimal.ZERO) >= 0) return 54;
+        if (profitMargin.compareTo(BigDecimal.valueOf(-5)) >= 0) return 38;
+        return 22;
+    }
+
+    private Integer scoreRoe(BigDecimal roe) {
+        if (roe == null) {
+            return null;
+        }
+        if (roe.compareTo(BigDecimal.valueOf(20)) >= 0) return 88;
+        if (roe.compareTo(BigDecimal.valueOf(12)) >= 0) return 78;
+        if (roe.compareTo(BigDecimal.valueOf(6)) >= 0) return 66;
+        if (roe.compareTo(BigDecimal.ZERO) >= 0) return 52;
+        return 24;
+    }
+
+    private Integer scoreGrowth(BigDecimal growth) {
+        if (growth == null) {
+            return null;
+        }
+        if (growth.compareTo(BigDecimal.valueOf(20)) >= 0) return 86;
+        if (growth.compareTo(BigDecimal.TEN) >= 0) return 76;
+        if (growth.compareTo(BigDecimal.ZERO) >= 0) return 62;
+        if (growth.compareTo(BigDecimal.valueOf(-10)) > 0) return 42;
+        if (growth.compareTo(BigDecimal.valueOf(-20)) > 0) return 28;
+        return 18;
+    }
+
+    private Integer scoreDebtRatio(BigDecimal debtRatio) {
+        if (debtRatio == null) {
+            return null;
+        }
+        if (debtRatio.compareTo(BigDecimal.valueOf(50)) <= 0) return 86;
+        if (debtRatio.compareTo(BigDecimal.valueOf(100)) <= 0) return 78;
+        if (debtRatio.compareTo(BigDecimal.valueOf(150)) <= 0) return 68;
+        if (debtRatio.compareTo(BigDecimal.valueOf(200)) <= 0) return 56;
+        if (debtRatio.compareTo(BigDecimal.valueOf(250)) <= 0) return 42;
+        return 24;
+    }
+
+    private Integer scoreCurrentRatio(BigDecimal currentRatio) {
+        if (currentRatio == null) {
+            return null;
+        }
+        if (currentRatio.compareTo(BigDecimal.valueOf(200)) >= 0) return 84;
+        if (currentRatio.compareTo(BigDecimal.valueOf(150)) >= 0) return 76;
+        if (currentRatio.compareTo(BigDecimal.valueOf(100)) >= 0) return 66;
+        if (currentRatio.compareTo(BigDecimal.valueOf(70)) >= 0) return 48;
+        return 24;
+    }
+
+    private Integer scoreDividendYield(BigDecimal dividendYield) {
+        if (dividendYield == null) {
+            return null;
+        }
+        if (dividendYield.compareTo(BigDecimal.valueOf(4)) >= 0) return 84;
+        if (dividendYield.compareTo(BigDecimal.valueOf(3)) >= 0) return 76;
+        if (dividendYield.compareTo(BigDecimal.valueOf(1.5)) >= 0) return 62;
+        if (dividendYield.compareTo(BigDecimal.ZERO) > 0) return 48;
+        return 30;
+    }
+
+    private Integer scoreDividendGrowth(BigDecimal dividendGrowthRate) {
+        if (dividendGrowthRate == null) {
+            return null;
+        }
+        if (dividendGrowthRate.compareTo(BigDecimal.valueOf(10)) >= 0) return 82;
+        if (dividendGrowthRate.compareTo(BigDecimal.ZERO) > 0) return 70;
+        if (dividendGrowthRate.compareTo(BigDecimal.valueOf(-10)) >= 0) return 48;
+        return 28;
+    }
+
+    private Integer scoreDividendPayout(BigDecimal payoutRatio) {
+        if (payoutRatio == null) {
+            return null;
+        }
+        if (payoutRatio.compareTo(BigDecimal.valueOf(20)) < 0) return 60;
+        if (payoutRatio.compareTo(BigDecimal.valueOf(60)) <= 0) return 76;
+        if (payoutRatio.compareTo(BigDecimal.valueOf(80)) <= 0) return 58;
+        return 34;
+    }
+
+    private Integer scorePer(BigDecimal per, InvestMarket market) {
+        if (per == null) {
+            return null;
+        }
+        if (per.compareTo(BigDecimal.ZERO) <= 0) return 28;
+        if (per.compareTo(BigDecimal.valueOf(market == InvestMarket.US ? 15 : 10)) <= 0) return 84;
+        if (per.compareTo(BigDecimal.valueOf(market == InvestMarket.US ? 22 : 15)) <= 0) return 72;
+        if (per.compareTo(BigDecimal.valueOf(market == InvestMarket.US ? 30 : 20)) <= 0) return 58;
+        if (per.compareTo(BigDecimal.valueOf(market == InvestMarket.US ? 45 : 28)) <= 0) return 42;
+        return 26;
+    }
+
+    private Integer averageAvailableScores(Integer... scores) {
+        int total = 0;
+        int count = 0;
+        for (Integer score : scores) {
+            if (score == null) {
+                continue;
+            }
+            total += score;
+            count += 1;
+        }
+        if (count == 0) {
+            return null;
+        }
+        return Math.round((float) total / count);
+    }
+
+    private int weightedAverageScore(List<Integer> scores, List<Integer> weights) {
+        int weightedSum = 0;
+        int appliedWeight = 0;
+        for (int index = 0; index < Math.min(scores.size(), weights.size()); index += 1) {
+            Integer score = scores.get(index);
+            Integer weight = weights.get(index);
+            if (score == null || weight == null || weight <= 0) {
+                continue;
+            }
+            weightedSum += score * weight;
+            appliedWeight += weight;
+        }
+        if (appliedWeight == 0) {
+            return 50;
+        }
+        return clampInt(0, Math.round((float) weightedSum / appliedWeight), 100);
     }
 
     public InvestAssistantV3Dto.Recommendation buildRecommendation(

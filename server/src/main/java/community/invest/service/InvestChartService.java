@@ -26,12 +26,14 @@ import java.util.Locale;
 public class InvestChartService {
 
     private static final int DEFAULT_DAY_VISIBLE_POINTS = 60;
-    private static final int DEFAULT_AGGREGATED_VISIBLE_POINTS = 52;
+    private static final int DEFAULT_WEEK_VISIBLE_POINTS = 78;
+    private static final int DEFAULT_MONTH_VISIBLE_POINTS = 36;
     private static final int INDICATOR_LOOKBACK_POINTS = 35;
     private static final int DEFAULT_DAY_POINTS = DEFAULT_DAY_VISIBLE_POINTS + INDICATOR_LOOKBACK_POINTS;
-    private static final int DEFAULT_AGGREGATED_POINTS = DEFAULT_AGGREGATED_VISIBLE_POINTS + INDICATOR_LOOKBACK_POINTS;
-    private static final int WEEK_HISTORY_YEARS = 3;
-    private static final int MONTH_HISTORY_YEARS = 10;
+    private static final int DEFAULT_WEEK_POINTS = DEFAULT_WEEK_VISIBLE_POINTS + INDICATOR_LOOKBACK_POINTS;
+    private static final int DEFAULT_MONTH_POINTS = DEFAULT_MONTH_VISIBLE_POINTS + INDICATOR_LOOKBACK_POINTS;
+    private static final int WEEK_HISTORY_YEARS = 4;
+    private static final int MONTH_HISTORY_YEARS = 8;
 
     private final KisInvestPriceService kisInvestPriceService;
 
@@ -43,7 +45,9 @@ public class InvestChartService {
                 ? getUsDailyChartSeries(symbol, interval)
                 : getKrDailyChartSeries(symbol, interval);
 
-        List<InvestChartDto.CandlePoint> points = aggregate(series.getPoints(), interval);
+        List<InvestChartDto.CandlePoint> points = interval == ChartInterval.DAY
+                ? aggregate(series.getPoints(), interval)
+                : directOrAggregated(series.getPoints(), interval);
         if (points.isEmpty()) {
             throw new BusinessLogicException(ExceptionCode.INVEST_DATA_NOT_FOUND,
                     "Chart data is empty for symbol: " + symbol);
@@ -61,16 +65,17 @@ public class InvestChartService {
     }
 
     private ChartSeries getUsDailyChartSeries(String symbol, ChartInterval interval) {
-        List<InvestChartDto.CandlePoint> points = kisInvestPriceService.getOverseasDailyCandles(
-                symbol,
-                resolveHistoryStartDate(interval)
-        );
+        List<InvestChartDto.CandlePoint> points = interval == ChartInterval.DAY
+                ? kisInvestPriceService.getOverseasDailyCandles(symbol, resolveHistoryStartDate(interval))
+                : kisInvestPriceService.getOverseasCandles(symbol, interval.name(), resolveHistoryStartDate(interval));
         if (points != null && !points.isEmpty()) {
             return ChartSeries.builder()
                     .source("KIS")
                     .currency("USD")
                     .points(points)
-                    .limitations(List.of("US chart uses KIS daily history and server-side weekly/monthly aggregation."))
+                    .limitations(List.of(interval == ChartInterval.DAY
+                            ? "US chart uses KIS daily history."
+                            : "US chart prefers direct KIS weekly/monthly history and falls back to server aggregation when unavailable."))
                     .build();
         }
 
@@ -90,10 +95,9 @@ public class InvestChartService {
     }
 
     private ChartSeries getKrDailyChartSeries(String symbol, ChartInterval interval) {
-        List<InvestChartDto.CandlePoint> points = kisInvestPriceService.getDomesticDailyCandles(
-                symbol,
-                resolveHistoryStartDate(interval)
-        );
+        List<InvestChartDto.CandlePoint> points = interval == ChartInterval.DAY
+                ? kisInvestPriceService.getDomesticDailyCandles(symbol, resolveHistoryStartDate(interval))
+                : kisInvestPriceService.getDomesticCandles(symbol, interval.name(), resolveHistoryStartDate(interval));
         if (points == null || points.isEmpty()) {
             throw new BusinessLogicException(ExceptionCode.INVEST_DATA_NOT_FOUND,
                     "KR chart data is empty for symbol: " + symbol);
@@ -102,7 +106,9 @@ public class InvestChartService {
                 .source("KIS")
                 .currency("KRW")
                 .points(points)
-                .limitations(List.of("KR chart uses KIS daily history and server-side weekly/monthly aggregation."))
+                .limitations(List.of(interval == ChartInterval.DAY
+                        ? "KR chart uses KIS daily history."
+                        : "KR chart prefers direct KIS weekly/monthly history and falls back to shorter listing history when unavailable."))
                 .build();
     }
 
@@ -186,7 +192,44 @@ public class InvestChartService {
                     .volume(candle.volume)
                     .build());
         }
-        return tail(aggregated, DEFAULT_AGGREGATED_POINTS);
+        return tail(aggregated, resolveAggregatedPointLimit(interval));
+    }
+
+    private List<InvestChartDto.CandlePoint> directOrAggregated(List<InvestChartDto.CandlePoint> points, ChartInterval interval) {
+        if (points == null || points.isEmpty()) {
+            return List.of();
+        }
+
+        boolean looksAggregated = points.stream()
+                .filter(point -> point.getTradingDate() != null)
+                .allMatch(point -> interval == ChartInterval.WEEK
+                        ? isWeekBoundary(point.getTradingDate())
+                        : isMonthBoundary(point.getTradingDate()));
+
+        if (looksAggregated) {
+            List<InvestChartDto.CandlePoint> sorted = new ArrayList<>(points);
+            sorted.sort(Comparator.comparing(InvestChartDto.CandlePoint::getTradingDate));
+            return tail(sorted, resolveAggregatedPointLimit(interval));
+        }
+        return aggregate(points, interval);
+    }
+
+    private boolean isWeekBoundary(String tradingDate) {
+        return LocalDate.parse(tradingDate).getDayOfWeek() == DayOfWeek.MONDAY;
+    }
+
+    private boolean isMonthBoundary(String tradingDate) {
+        return LocalDate.parse(tradingDate).getDayOfMonth() == 1;
+    }
+
+    private int resolveAggregatedPointLimit(ChartInterval interval) {
+        if (interval == ChartInterval.MONTH) {
+            return DEFAULT_MONTH_POINTS;
+        }
+        if (interval == ChartInterval.WEEK) {
+            return DEFAULT_WEEK_POINTS;
+        }
+        return DEFAULT_DAY_POINTS;
     }
 
     private List<InvestChartDto.CandlePoint> tail(List<InvestChartDto.CandlePoint> points, int maxSize) {

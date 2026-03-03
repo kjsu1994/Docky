@@ -17,7 +17,7 @@ public class InvestSymbolSearchService {
     private static final int DEFAULT_LIMIT = 5;
     private static final int MAX_LIMIT = 10;
 
-    private final DartCompanyDirectoryService dartCompanyDirectoryService;
+    private final KisDomesticSymbolDirectoryService kisDomesticSymbolDirectoryService;
     private final KisOverseasSymbolDirectoryService kisOverseasSymbolDirectoryService;
 
     public InvestAssistantDto.SymbolSuggestResponse suggest(String marketValue, String query, Integer limitValue) {
@@ -49,35 +49,7 @@ public class InvestSymbolSearchService {
     }
 
     private List<InvestAssistantDto.SymbolCandidate> searchKr(String query, int limit) {
-        return dartCompanyDirectoryService.search(query, limit).stream()
-                .map(company -> InvestAssistantDto.SymbolCandidate.builder()
-                        .symbol(company.getStockCode())
-                        .companyName(company.getCorpName())
-                        .displayName(company.getCorpName() + "(" + company.getStockCode() + ")")
-                        .exchange("KRX")
-                        .assetType("EQUITY")
-                        .currency("KRW")
-                        .region("KOREA")
-                        .matchScore(resolveMatchScore(company, query))
-                        .build())
-                .toList();
-    }
-
-    private BigDecimal resolveMatchScore(DartCompanyDirectoryService.DartCompany company, String query) {
-        int priority = dartCompanyDirectoryService.resolveSearchPriority(company, query);
-        if (priority == 0) {
-            return BigDecimal.ONE;
-        }
-        if (priority == 1) {
-            return BigDecimal.valueOf(0.95);
-        }
-        if (priority == 2) {
-            return BigDecimal.valueOf(0.9);
-        }
-        if (priority == 3) {
-            return BigDecimal.valueOf(0.75);
-        }
-        return StringUtils.hasText(query) ? BigDecimal.valueOf(0.6) : BigDecimal.valueOf(0.5);
+        return kisDomesticSymbolDirectoryService.search(query, limit);
     }
 
     private List<InvestAssistantDto.SymbolCandidate> buildUsTickerFallback(String rawQuery, String searchKeyword) {

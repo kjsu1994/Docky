@@ -30,6 +30,8 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class DartFinancialStatementService {
 
+    private static final String FS_DIV_CONSOLIDATED = "CFS";
+    private static final String FS_DIV_SEPARATE = "OFS";
     private static final String REPORT_CODE_ANNUAL = "11011";
     private static final String REPORT_CODE_Q1 = "11013";
     private static final String REPORT_CODE_HALF = "11012";
@@ -99,12 +101,25 @@ public class DartFinancialStatementService {
             DartCompanyDirectoryService.DartCompany company,
             int businessYear,
             String reportCode) {
+        InvestAssistantDto.FinancialSummary consolidated =
+                fetchSummary(company, businessYear, reportCode, FS_DIV_CONSOLIDATED);
+        if (consolidated != null) {
+            return consolidated;
+        }
+        return fetchSummary(company, businessYear, reportCode, FS_DIV_SEPARATE);
+    }
+
+    private InvestAssistantDto.FinancialSummary fetchSummary(
+            DartCompanyDirectoryService.DartCompany company,
+            int businessYear,
+            String reportCode,
+            String fsDiv) {
         String uri = UriComponentsBuilder.fromHttpUrl(investProperties.getDart().getBaseUrl() + "/fnlttSinglAcntAll.json")
                 .queryParam("crtfc_key", investProperties.getDart().getApiKey())
                 .queryParam("corp_code", company.getCorpCode())
                 .queryParam("bsns_year", businessYear)
                 .queryParam("reprt_code", reportCode)
-                .queryParam("fs_div", "CFS")
+                .queryParam("fs_div", fsDiv)
                 .build()
                 .toUriString();
 
@@ -117,8 +132,8 @@ public class DartFinancialStatementService {
             if ("013".equals(response.getStatus()) || "014".equals(response.getStatus())) {
                 return null;
             }
-            log.warn("DART financial response error. year={}, corp={}, reportCode={}, status={}, message={}",
-                    businessYear, company.getCorpCode(), reportCode, response.getStatus(), response.getMessage());
+            log.warn("DART financial response error. year={}, corp={}, reportCode={}, fsDiv={}, status={}, message={}",
+                    businessYear, company.getCorpCode(), reportCode, fsDiv, response.getStatus(), response.getMessage());
             throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
                     "DART financial API error: " + response.getMessage());
         }
@@ -134,7 +149,7 @@ public class DartFinancialStatementService {
         BigDecimal currentLiabilities = statementIndex.findAmount("유동부채");
 
         return InvestAssistantDto.FinancialSummary.builder()
-                .source("DART")
+                .source("DART-" + fsDiv)
                 .businessYear(businessYear)
                 .reportCode(reportCode)
                 .revenue(statementIndex.findFirstAmount("매출액", "영업수익"))

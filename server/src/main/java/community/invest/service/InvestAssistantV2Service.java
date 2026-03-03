@@ -30,21 +30,32 @@ public class InvestAssistantV2Service {
         if (market == InvestMarket.KR) {
             DartFinancialStatementService.DartAnalysisResult result = dartFinancialStatementService.getLatestAnnualSummary(symbol);
             InvestAssistantDto.FinancialSummary summary = result.getSummary();
-            InvestAssistantDto.PriceSnapshot priceSnapshot = kisInvestPriceService.isConfigured()
-                    ? kisInvestPriceService.getPriceSnapshot(market, symbol)
-                    : null;
+            InvestAssistantDto.PriceSnapshot priceSnapshot = null;
+            if (kisInvestPriceService.isConfigured()) {
+                try {
+                    priceSnapshot = kisInvestPriceService.getPriceSnapshot(market, symbol);
+                } catch (BusinessLogicException ex) {
+                    limitations.add("KR KIS quote issue: " + ex.getMessage());
+                } catch (Exception ex) {
+                    limitations.add("KR KIS quote issue: unexpected provider error");
+                }
+            }
             List<InvestAssistantV2Dto.ComparisonItem> comparisons = new ArrayList<>();
             for (String compareSymbol : sanitizeCompareSymbols(symbol, compareSymbols)) {
                 try {
                     comparisons.add(buildKrComparison(compareSymbol));
                 } catch (BusinessLogicException ex) {
                     limitations.add("KR comparison skipped for " + compareSymbol + ": " + ex.getMessage());
+                } catch (Exception ex) {
+                    limitations.add("KR comparison skipped for " + compareSymbol + ": unexpected provider error");
                 }
             }
 
             limitations.add("KR v2 uses DART annual financial summary and Naver news search results.");
             limitations.add(kisInvestPriceService.isConfigured()
-                    ? "KR price snapshot uses Korea Investment Open API."
+                    ? (priceSnapshot != null
+                        ? "KR price snapshot uses Korea Investment Open API."
+                        : "KR price snapshot could not be resolved from Korea Investment Open API for this symbol.")
                     : "KR price snapshot is empty until KIS app key/app secret are configured.");
             limitations.add("KR technical indicators still need a historical market-data provider.");
 
@@ -164,9 +175,14 @@ public class InvestAssistantV2Service {
         DartFinancialStatementService.DartAnalysisResult result = dartFinancialStatementService.getLatestAnnualSummary(symbol);
         InvestAssistantDto.FinancialSummary summary = result.getSummary();
         InvestAssistantDto.Opinion opinion = investOpinionEngine.buildOpinion(InvestMarket.KR, summary);
-        InvestAssistantDto.PriceSnapshot priceSnapshot = kisInvestPriceService.isConfigured()
-                ? kisInvestPriceService.getPriceSnapshot(InvestMarket.KR, symbol)
-                : null;
+        InvestAssistantDto.PriceSnapshot priceSnapshot = null;
+        if (kisInvestPriceService.isConfigured()) {
+            try {
+                priceSnapshot = kisInvestPriceService.getPriceSnapshot(InvestMarket.KR, symbol);
+            } catch (BusinessLogicException ex) {
+                priceSnapshot = null;
+            }
+        }
 
         return InvestAssistantV2Dto.ComparisonItem.builder()
                 .symbol(symbol)

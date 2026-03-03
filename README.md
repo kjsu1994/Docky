@@ -47,6 +47,9 @@ Backend base URL: `http://localhost:8080`
 - Frontend technical-score badges now expose threshold-aware tooltip detail so users can see how RSI bands, MACD zero-line/signal logic, and Bollinger position contributed to the score.
 - Frontend invest chart now computes indicators from the full server-supplied candle series but renders only the latest visible window, so early visible candles no longer lose SMA/Bollinger/RSI/MACD overlays.
 - Invest chart backend now widens the raw KIS daily-history fetch window for weekly and monthly tabs before server aggregation, so week/month indicators are not starved by too-short source history.
+- Weekly charts now render the latest 1.5 years and monthly charts the latest 3 years, while the backend still fetches extra prior history for indicator warm-up and safely falls back to shorter histories when the listing age is limited.
+- Invest charts now prefer direct KIS weekly/monthly candles for KR and US, and only fall back to server-side daily aggregation when the upstream period response is unavailable or clearly not aggregated.
+- Basic opinion scoring now uses weighted sub-scores for profitability, growth, stability, and dividend/value factors instead of a saturating additive model, so healthy large caps are less likely to all clamp to 100.
 - Korea (`market=KR`) invest UI now separates 강점 / 주의 포인트 from the base opinion, shows ratio trends alongside the three-year financial history, and the KR/US candlestick hover panel now includes OHLC prices plus change rates versus the reference close like an HTS-style tooltip.
 - Invest opinion/recommendation summaries from `InvestOpinionEngine` are now localized to Korean for both KR and US stock analysis responses.
 - US symbol suggest now falls back to a direct ticker candidate for inputs like `AAPL` when the KIS overseas master directory does not have a better company-name match yet.
@@ -54,6 +57,10 @@ Backend base URL: `http://localhost:8080`
 - US suggest display labels now prefer the full asset name with ticker formatting like `NEOS NASDAQ-100(R)(QQQI)`, while the frontend still extracts the raw ticker for analysis/chart requests.
 - Invest symbol suggest labels are now normalized to the same `회사명(종목코드)` pattern across KR and US markets, and the frontend dropdown/input keeps that exact display form after selection.
 - US symbol suggest no longer calls Alpha Vantage `SYMBOL_SEARCH`; it now uses the official KIS overseas master files as the primary directory so ticker-only inputs like `HRZN` can still resolve to full company or ETF names.
+- KR symbol suggest now also uses the official KIS domestic master files (`kospi_code`, `kosdaq_code`, `konex_code`) as the primary directory instead of the DART corp directory, so listed company names resolve from the market symbol master.
+- KR annual and quarterly DART financial lookups now try consolidated statements (`CFS`) first and automatically fall back to separate statements (`OFS`) when a listed company does not publish consolidated reports.
+- KR `invest/analysis` and `invest/analysis/v2` now keep the DART-based analysis response alive even when the KIS quote lookup fails for a symbol, and surface the quote issue in `limitations` instead of turning the whole request into HTTP 500.
+- Invest opinion scoring now tolerates partially missing financial sub-scores by using null-safe weighted score buckets, so KR symbols with sparse DART fields no longer fail inside `buildOpinion`.
 - Korea (`market=KR`) can also use Korea Investment Open API price snapshots when `KIS_ENABLED=true` with `KIS_APP_KEY` / `KIS_APP_SECRET`.
 - US (`market=US`) now uses Alpha Vantage fundamentals/news and can override `price_snapshot` with Korea Investment Open API when KIS credentials are configured.
 - Invest assistant v2 contract is available at `GET /invest/analysis/v2?market=KR|US&symbol=...&compare_symbols=...`; design notes live in `docs/INVEST_ASSISTANT_V2.md`.

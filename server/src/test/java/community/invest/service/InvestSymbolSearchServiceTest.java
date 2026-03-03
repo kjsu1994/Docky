@@ -15,9 +15,9 @@ class InvestSymbolSearchServiceTest {
 
     @Test
     void prefersKisDirectoryForUsTickerSearch() {
-        DartCompanyDirectoryService dart = mock(DartCompanyDirectoryService.class);
+        KisDomesticSymbolDirectoryService krDirectory = mock(KisDomesticSymbolDirectoryService.class);
         KisOverseasSymbolDirectoryService kisDirectory = mock(KisOverseasSymbolDirectoryService.class);
-        InvestSymbolSearchService service = new InvestSymbolSearchService(dart, kisDirectory);
+        InvestSymbolSearchService service = new InvestSymbolSearchService(krDirectory, kisDirectory);
 
         when(kisDirectory.searchUs("HRZN", 5))
                 .thenReturn(List.of(InvestAssistantDto.SymbolCandidate.builder()
@@ -40,9 +40,9 @@ class InvestSymbolSearchServiceTest {
 
     @Test
     void usesKisDirectoryExactFallbackWhenDirectorySearchReturnsEmpty() {
-        DartCompanyDirectoryService dart = mock(DartCompanyDirectoryService.class);
+        KisDomesticSymbolDirectoryService krDirectory = mock(KisDomesticSymbolDirectoryService.class);
         KisOverseasSymbolDirectoryService kisDirectory = mock(KisOverseasSymbolDirectoryService.class);
-        InvestSymbolSearchService service = new InvestSymbolSearchService(dart, kisDirectory);
+        InvestSymbolSearchService service = new InvestSymbolSearchService(krDirectory, kisDirectory);
 
         when(kisDirectory.searchUs("HRZN(HRZN)", 5)).thenReturn(List.of());
         when(kisDirectory.searchUs("HRZN", 5)).thenReturn(List.of());
@@ -62,5 +62,30 @@ class InvestSymbolSearchServiceTest {
 
         assertEquals(1, response.getItems().size());
         assertEquals("HORIZON TECHNOLOGY FINANCE CORP(HRZN)", response.getItems().get(0).getDisplayName());
+    }
+
+    @Test
+    void prefersKisDirectoryForKrCompanySearch() {
+        KisDomesticSymbolDirectoryService krDirectory = mock(KisDomesticSymbolDirectoryService.class);
+        KisOverseasSymbolDirectoryService usDirectory = mock(KisOverseasSymbolDirectoryService.class);
+        InvestSymbolSearchService service = new InvestSymbolSearchService(krDirectory, usDirectory);
+
+        when(krDirectory.search("삼성바이오로직스", 5))
+                .thenReturn(List.of(InvestAssistantDto.SymbolCandidate.builder()
+                        .symbol("207940")
+                        .companyName("삼성바이오로직스")
+                        .displayName("삼성바이오로직스(207940)")
+                        .exchange("KOSPI")
+                        .assetType("EQUITY")
+                        .currency("KRW")
+                        .region("KOREA")
+                        .matchScore(BigDecimal.valueOf(0.95))
+                        .build()));
+
+        InvestAssistantDto.SymbolSuggestResponse response = service.suggest("KR", "삼성바이오로직스", 5);
+
+        assertEquals(1, response.getItems().size());
+        assertEquals("207940", response.getItems().get(0).getSymbol());
+        assertEquals("삼성바이오로직스(207940)", response.getItems().get(0).getDisplayName());
     }
 }
