@@ -179,13 +179,14 @@ invest:
     api-key: ${DART_API_KEY:}
     base-url: ${DART_BASE_URL:https://opendart.fss.or.kr/api}
   kis:
-    enabled: ${KIS_ENABLED:false}
-    mock: ${KIS_MOCK:false}
+    enabled: ${KIS_ENABLED:}
+    mock: ${KIS_MOCK:}
     app-key: ${KIS_APP_KEY:}
     app-secret: ${KIS_APP_SECRET:}
     base-url: ${KIS_BASE_URL:https://openapi.koreainvestment.com:9443}
     mock-base-url: ${KIS_MOCK_BASE_URL:https://openapivts.koreainvestment.com:29443}
   us:
-    alpha-vantage:
-      api-key: ${ALPHA_VANTAGE_API_KEY:}
-      base-url: ${ALPHA_VANTAGE_BASE_URL:https://www.alphavantage.co/query}
+    sec:
+      data-base-url: ${SEC_EDGAR_DATA_BASE_URL:https://data.sec.gov}
+      tickers-url: ${SEC_EDGAR_TICKERS_URL:https://www.sec.gov/files/company_tickers.json}
+      user-agent: ${SEC_EDGAR_USER_AGENT:CommunityServer contact@ctfmon.shop}

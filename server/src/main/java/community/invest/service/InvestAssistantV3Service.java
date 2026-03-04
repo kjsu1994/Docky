@@ -21,7 +21,7 @@ public class InvestAssistantV3Service {
     private static final int MAX_COMPARE_SYMBOLS = 3;
 
     private final DartFinancialStatementService dartFinancialStatementService;
-    private final AlphaVantageInvestService alphaVantageInvestService;
+    private final SecEdgarInvestService secEdgarInvestService;
     private final KisInvestPriceService kisInvestPriceService;
     private final KrInvestNewsService krInvestNewsService;
     private final InvestOpinionEngine investOpinionEngine;
@@ -126,53 +126,47 @@ public class InvestAssistantV3Service {
         List<String> limitations = new ArrayList<>();
         List<String> availableSections = new ArrayList<>();
 
-        AlphaVantageInvestService.UsProfilePayload profile = null;
-        InvestAssistantDto.PriceSnapshot alphaPriceSnapshot = null;
-        InvestAssistantDto.PriceSnapshot kisPriceSnapshot = null;
+        SecEdgarInvestService.UsProfilePayload profile = null;
+        InvestAssistantDto.PriceSnapshot priceSnapshot = null;
         InvestAssistantV2Dto.TechnicalIndicators technicalIndicators = null;
         List<InvestAssistantV2Dto.NewsIssue> newsIssues = List.of();
 
         try {
-            profile = alphaVantageInvestService.getCompanyProfile(symbol);
+            profile = secEdgarInvestService.getCompanyProfile(symbol);
             availableSections.add("overview");
             availableSections.add("financial_summary");
         } catch (BusinessLogicException ex) {
-            limitations.add("US overview/fundamentals provider issue: " + ex.getMessage());
+            limitations.add("US SEC fundamentals/overview provider issue: " + ex.getMessage());
         }
-        try {
-            alphaPriceSnapshot = alphaVantageInvestService.getPriceSnapshot(symbol);
-            availableSections.add("price_snapshot");
-        } catch (BusinessLogicException ex) {
-            limitations.add("US Alpha Vantage quote issue: " + ex.getMessage());
-        }
+
         if (kisInvestPriceService.isConfigured()) {
             try {
-                kisPriceSnapshot = kisInvestPriceService.getPriceSnapshot(InvestMarket.US, symbol);
+                priceSnapshot = kisInvestPriceService.getPriceSnapshot(InvestMarket.US, symbol);
+                if (priceSnapshot != null) {
+                    availableSections.add("price_snapshot");
+                }
             } catch (BusinessLogicException ex) {
                 limitations.add("US KIS quote issue: " + ex.getMessage());
             }
         } else {
-            limitations.add("US real-time quote is using fallback data until KIS credentials are configured.");
+            limitations.add("US real-time quote is empty until KIS app key/app secret are configured.");
         }
+
         try {
-            technicalIndicators = alphaVantageInvestService.getTechnicalIndicators(symbol);
-            if (technicalIndicators != null) {
+            technicalIndicators = secEdgarInvestService.getTechnicalIndicators(symbol);
+            if (technicalIndicators != null
+                    && (technicalIndicators.getSma20() != null
+                    || technicalIndicators.getSma50() != null
+                    || technicalIndicators.getSma200() != null
+                    || technicalIndicators.getRsi14() != null
+                    || technicalIndicators.getMacd() != null)) {
                 availableSections.add("technical_indicators");
             }
         } catch (BusinessLogicException ex) {
             limitations.add("US technical-indicator provider issue: " + ex.getMessage());
         }
-        try {
-            newsIssues = alphaVantageInvestService.getNewsIssues(symbol);
-            if (!newsIssues.isEmpty()) {
-                availableSections.add("news_issues");
-            }
-        } catch (BusinessLogicException ex) {
-            limitations.add("US news provider issue: " + ex.getMessage());
-        }
 
-        if (profile == null && alphaPriceSnapshot == null && kisPriceSnapshot == null
-                && technicalIndicators == null && newsIssues.isEmpty()) {
+        if (profile == null && priceSnapshot == null && technicalIndicators == null && newsIssues.isEmpty()) {
             throw new BusinessLogicException(ExceptionCode.INVEST_DATA_NOT_FOUND,
                     "No US invest data could be resolved for symbol: " + symbol);
         }
@@ -189,10 +183,16 @@ public class InvestAssistantV3Service {
             availableSections.add("comparisons");
         }
 
-        limitations.add("ETF holdings, fund flows, options activity, and analyst consensus are not integrated yet.");
+        InvestAssistantDto.FinancialSummary financialSummary = secEdgarInvestService.enrichFinancialSummary(profile, priceSnapshot);
+        InvestAssistantV3Dto.DividendSnapshot dividendSnapshot = secEdgarInvestService.enrichDividendSnapshot(profile, priceSnapshot);
+        if (dividendSnapshot != null) {
+            availableSections.add("dividend_snapshot");
+            financialSummary = mergeDividendYield(financialSummary, dividendSnapshot);
+        }
 
-        InvestAssistantDto.FinancialSummary financialSummary = profile == null ? null : profile.getFinancialSummary();
-        InvestAssistantDto.PriceSnapshot priceSnapshot = kisPriceSnapshot != null ? kisPriceSnapshot : alphaPriceSnapshot;
+        limitations.add("US v3 uses SEC EDGAR annual filing data and KIS market data.");
+        limitations.add("US news sentiment, fund flows, options activity, and analyst consensus are not integrated yet.");
+
         InvestAssistantV3Dto.EtfProfile etfProfile = buildEtfProfile(
                 InvestMarket.US,
                 profile == null ? symbol : profile.getCompanyName(),
@@ -213,6 +213,7 @@ public class InvestAssistantV3Service {
                 .technicalIndicators(technicalIndicators)
                 .sentimentSnapshot(buildSentimentSnapshot(newsIssues))
                 .newsIssues(newsIssues)
+                .dividendSnapshot(dividendSnapshot)
                 .etfProfile(etfProfile)
                 .comparisons(comparisons)
                 .recommendation(recommendation)
@@ -268,27 +269,15 @@ public class InvestAssistantV3Service {
     }
 
     private InvestAssistantV2Dto.ComparisonItem buildUsComparison(String symbol) {
-        InvestAssistantV2Dto.ComparisonItem alphaItem = alphaVantageInvestService.getComparisonItem(symbol);
-        if (!kisInvestPriceService.isConfigured()) {
-            return alphaItem;
+        InvestAssistantDto.PriceSnapshot priceSnapshot = null;
+        if (kisInvestPriceService.isConfigured()) {
+            try {
+                priceSnapshot = kisInvestPriceService.getPriceSnapshot(InvestMarket.US, symbol);
+            } catch (BusinessLogicException ex) {
+                priceSnapshot = null;
+            }
         }
-
-        try {
-            InvestAssistantDto.PriceSnapshot priceSnapshot = kisInvestPriceService.getPriceSnapshot(InvestMarket.US, symbol);
-            return InvestAssistantV2Dto.ComparisonItem.builder()
-                    .symbol(alphaItem.getSymbol())
-                    .companyName(alphaItem.getCompanyName())
-                    .sector(alphaItem.getSector())
-                    .price(priceSnapshot == null ? alphaItem.getPrice() : priceSnapshot.getPrice())
-                    .changePercent(priceSnapshot == null ? alphaItem.getChangePercent() : priceSnapshot.getChangePercent())
-                    .marketCap(alphaItem.getMarketCap())
-                    .per(alphaItem.getPer())
-                    .revenueGrowthRate(alphaItem.getRevenueGrowthRate())
-                    .opinionTag(alphaItem.getOpinionTag())
-                    .build();
-        } catch (BusinessLogicException ex) {
-            return alphaItem;
-        }
+        return secEdgarInvestService.getComparisonItem(symbol, priceSnapshot, investOpinionEngine);
     }
 
     private InvestAssistantV3Dto.ValuationSnapshot buildValuationSnapshot(InvestAssistantDto.FinancialSummary summary) {
@@ -341,10 +330,10 @@ public class InvestAssistantV3Service {
                 .ebitda(summary.getEbitda())
                 .profitMargin(summary.getProfitMargin())
                 .returnOnEquity(summary.getReturnOnEquity())
-                .dividendPerShare(summary.getDividendPerShare())
-                .dividendYield(dividendSnapshot.getDividendYield())
-                .dividendGrowthRate(summary.getDividendGrowthRate())
-                .dividendPayoutRatio(summary.getDividendPayoutRatio())
+                .dividendPerShare(dividendSnapshot.getDividendPerShare() == null ? summary.getDividendPerShare() : dividendSnapshot.getDividendPerShare())
+                .dividendYield(dividendSnapshot.getDividendYield() == null ? summary.getDividendYield() : dividendSnapshot.getDividendYield())
+                .dividendGrowthRate(dividendSnapshot.getDividendGrowthRate() == null ? summary.getDividendGrowthRate() : dividendSnapshot.getDividendGrowthRate())
+                .dividendPayoutRatio(dividendSnapshot.getDividendPayoutRatio() == null ? summary.getDividendPayoutRatio() : dividendSnapshot.getDividendPayoutRatio())
                 .build();
     }
 

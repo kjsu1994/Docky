@@ -25,14 +25,15 @@ public class InvestProperties {
     @Getter
     @Setter
     public static class Us {
-        private final AlphaVantage alphaVantage = new AlphaVantage();
+        private final Sec sec = new Sec();
     }
 
     @Getter
     @Setter
-    public static class AlphaVantage {
-        private String apiKey;
-        private String baseUrl = "https://www.alphavantage.co/query";
+    public static class Sec {
+        private String dataBaseUrl = "https://data.sec.gov";
+        private String tickersUrl = "https://www.sec.gov/files/company_tickers.json";
+        private String userAgent = "CommunityServer contact@ctfmon.shop";
     }
 
     @Getter

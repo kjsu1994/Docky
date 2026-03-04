@@ -13,7 +13,7 @@ import java.util.List;
 public class InvestAssistantService {
 
     private final DartFinancialStatementService dartFinancialStatementService;
-    private final AlphaVantageInvestService alphaVantageInvestService;
+    private final SecEdgarInvestService secEdgarInvestService;
     private final KisInvestPriceService kisInvestPriceService;
     private final InvestOpinionEngine investOpinionEngine;
 
@@ -53,19 +53,13 @@ public class InvestAssistantService {
                     .build();
         }
 
-        AlphaVantageInvestService.UsProfilePayload profile = null;
-        InvestAssistantDto.PriceSnapshot alphaPriceSnapshot = null;
+        SecEdgarInvestService.UsProfilePayload profile = null;
         InvestAssistantDto.PriceSnapshot kisPriceSnapshot = null;
 
         try {
-            profile = alphaVantageInvestService.getCompanyProfile(symbol);
+            profile = secEdgarInvestService.getCompanyProfile(symbol);
         } catch (BusinessLogicException ex) {
-            limitations.add("US fundamentals/overview provider issue: " + ex.getMessage());
-        }
-        try {
-            alphaPriceSnapshot = alphaVantageInvestService.getPriceSnapshot(symbol);
-        } catch (BusinessLogicException ex) {
-            limitations.add("US Alpha Vantage quote issue: " + ex.getMessage());
+            limitations.add("US SEC fundamentals/overview provider issue: " + ex.getMessage());
         }
         if (kisInvestPriceService.isConfigured()) {
             try {
@@ -75,25 +69,27 @@ public class InvestAssistantService {
             }
         }
 
-        if (profile == null && alphaPriceSnapshot == null && kisPriceSnapshot == null) {
+        if (profile == null && kisPriceSnapshot == null) {
             throw new BusinessLogicException(community.exception.ExceptionCode.INVEST_DATA_NOT_FOUND,
                     "No US invest data could be resolved for symbol: " + symbol);
         }
 
+        InvestAssistantDto.FinancialSummary financialSummary = secEdgarInvestService.enrichFinancialSummary(profile, kisPriceSnapshot);
         limitations.add(kisInvestPriceService.isConfigured()
                 ? (kisPriceSnapshot != null
                     ? "US price snapshot uses Korea Investment Open API."
-                    : "US price snapshot fell back because KIS overseas quote lookup did not resolve this symbol.")
-                : "US price snapshot falls back to Alpha Vantage until KIS app key/app secret are configured.");
-        limitations.add("Intraday depth, earnings calendar, analyst revisions, and ETF holdings are not integrated yet.");
+                    : "US price snapshot could not be resolved from Korea Investment Open API for this symbol.")
+                : "US price snapshot is empty until KIS app key/app secret are configured.");
+        limitations.add("US analysis uses SEC EDGAR annual filing data for fundamentals.");
+        limitations.add("US news sentiment, intraday depth, and analyst revisions are not integrated yet.");
 
         return InvestAssistantDto.AnalysisResponse.builder()
                 .market(market.name())
                 .symbol(symbol)
                 .companyName(profile != null ? profile.getCompanyName() : symbol)
-                .priceSnapshot(kisPriceSnapshot != null ? kisPriceSnapshot : alphaPriceSnapshot)
-                .financialSummary(profile == null ? null : profile.getFinancialSummary())
-                .opinion(investOpinionEngine.buildOpinion(market, profile == null ? null : profile.getFinancialSummary()))
+                .priceSnapshot(kisPriceSnapshot)
+                .financialSummary(financialSummary)
+                .opinion(investOpinionEngine.buildOpinion(market, financialSummary))
                 .limitations(limitations)
                 .build();
     }

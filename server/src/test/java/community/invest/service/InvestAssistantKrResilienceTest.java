@@ -24,10 +24,10 @@ class InvestAssistantKrResilienceTest {
     @Test
     void krV1KeepsAnalysisWhenKisQuoteFails() {
         DartFinancialStatementService dartService = mock(DartFinancialStatementService.class);
-        AlphaVantageInvestService alphaService = mock(AlphaVantageInvestService.class);
+        SecEdgarInvestService secService = mock(SecEdgarInvestService.class);
         KisInvestPriceService kisService = mock(KisInvestPriceService.class);
         InvestOpinionEngine opinionEngine = mock(InvestOpinionEngine.class);
-        InvestAssistantService service = new InvestAssistantService(dartService, alphaService, kisService, opinionEngine);
+        InvestAssistantService service = new InvestAssistantService(dartService, secService, kisService, opinionEngine);
 
         DartFinancialStatementService.DartAnalysisResult result = buildKrResult();
         when(dartService.getLatestAnnualSummary("006910")).thenReturn(result);
@@ -55,12 +55,12 @@ class InvestAssistantKrResilienceTest {
     @Test
     void krV2KeepsAnalysisWhenKisQuoteFails() {
         DartFinancialStatementService dartService = mock(DartFinancialStatementService.class);
-        AlphaVantageInvestService alphaService = mock(AlphaVantageInvestService.class);
+        SecEdgarInvestService secService = mock(SecEdgarInvestService.class);
         KisInvestPriceService kisService = mock(KisInvestPriceService.class);
         KrInvestNewsService newsService = mock(KrInvestNewsService.class);
         InvestOpinionEngine opinionEngine = mock(InvestOpinionEngine.class);
         InvestAssistantV2Service service = new InvestAssistantV2Service(
-                dartService, alphaService, kisService, newsService, opinionEngine);
+                dartService, secService, kisService, newsService, opinionEngine);
 
         DartFinancialStatementService.DartAnalysisResult result = buildKrResult();
         when(dartService.getLatestAnnualSummary("006910")).thenReturn(result);

@@ -56,18 +56,20 @@ Backend base URL: `http://localhost:8080`
 - US symbol suggest now normalizes formatted inputs such as `HRZN (HRZN)` back to the ticker for KIS-based fallback lookup, and the frontend suggest dropdown keeps showing full-name style labels.
 - US suggest display labels now prefer the full asset name with ticker formatting like `NEOS NASDAQ-100(R)(QQQI)`, while the frontend still extracts the raw ticker for analysis/chart requests.
 - Invest symbol suggest labels are now normalized to the same `회사명(종목코드)` pattern across KR and US markets, and the frontend dropdown/input keeps that exact display form after selection.
-- US symbol suggest no longer calls Alpha Vantage `SYMBOL_SEARCH`; it now uses the official KIS overseas master files as the primary directory so ticker-only inputs like `HRZN` can still resolve to full company or ETF names.
+- US symbol suggest now uses the official KIS overseas master files as the primary directory so ticker-only inputs like `HRZN` can still resolve to full company or ETF names.
 - KR symbol suggest now also uses the official KIS domestic master files (`kospi_code`, `kosdaq_code`, `konex_code`) as the primary directory instead of the DART corp directory, so listed company names resolve from the market symbol master.
 - KR annual and quarterly DART financial lookups now try consolidated statements (`CFS`) first and automatically fall back to separate statements (`OFS`) when a listed company does not publish consolidated reports.
 - KR `invest/analysis` and `invest/analysis/v2` now keep the DART-based analysis response alive even when the KIS quote lookup fails for a symbol, and surface the quote issue in `limitations` instead of turning the whole request into HTTP 500.
 - Invest opinion scoring now tolerates partially missing financial sub-scores by using null-safe weighted score buckets, so KR symbols with sparse DART fields no longer fail inside `buildOpinion`.
 - Korea (`market=KR`) can also use Korea Investment Open API price snapshots when `KIS_ENABLED=true` with `KIS_APP_KEY` / `KIS_APP_SECRET`.
-- US (`market=US`) now uses Alpha Vantage fundamentals/news and can override `price_snapshot` with Korea Investment Open API when KIS credentials are configured.
+- US (`market=US`) now uses SEC EDGAR annual filings for fundamentals/dividends and Korea Investment Open API for price snapshots when KIS credentials are configured.
 - Invest assistant v2 contract is available at `GET /invest/analysis/v2?market=KR|US&symbol=...&compare_symbols=...`; design notes live in `docs/INVEST_ASSISTANT_V2.md`.
 - Invest assistant v3 contract is available at `GET /invest/analysis/v3?market=KR|US&symbol=...&compare_symbols=...` and adds `available_sections`, `valuation`, `sentiment_snapshot`, `etf_profile`, and weighted `recommendation` fields.
 - Invest chart contract is available at `GET /invest/chart?market=KR|US&symbol=...&interval=DAY|WEEK|MONTH` and returns server-shaped candle points for the invest screen chart tabs.
 - US and KR charts now both use KIS daily history as the primary source and rely on the same server-side weekly/monthly aggregation path; US falls back to a single KIS snapshot candle when daily history is empty.
-- Invest assistant v3 keeps KR on DART + Naver + optional KIS, while US combines Alpha Vantage fundamentals/news/technicals with optional KIS quotes.
+- Invest assistant v3 keeps KR on DART + Naver + optional KIS, while US combines SEC EDGAR fundamentals/dividends with KIS quotes and KIS-based technical indicators.
+- US invest assistant v3 now derives annual revenue, operating income, net income, balance-sheet ratios, dividend snapshot, and recent annual DPS history from SEC EDGAR company facts so `/app/invest` can render US finance/dividend cards through the active free provider path.
+- US invest analysis no longer requires a separate premium fundamentals key; SEC EDGAR is the active US fundamentals provider and surfaces provider failures in `limitations` when upstream SEC data cannot be resolved.
 - US v2 currently includes news/issues, server-calculated technical indicators, and compare cards.
 - KR v2 now includes Naver-news issue cards plus DART-based comparison cards, while live KR price/technical data is still reported as a provider gap in `limitations`.
 - V3 recommendation percentages are server-side heuristic outputs, not broker advice, and confidence drops automatically when provider-backed sections are missing.
