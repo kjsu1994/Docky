@@ -24,9 +24,11 @@ class InvestAssistantUsSupplementalDataTest {
     void usV3KeepsQuoteAndSurfacesSecProviderIssue() {
         SecEdgarInvestService secService = mock(SecEdgarInvestService.class);
         KisInvestPriceService kisService = mock(KisInvestPriceService.class);
+        KisDomesticSymbolDirectoryService directoryService = mock(KisDomesticSymbolDirectoryService.class);
+        KrInvestNewsService newsService = mock(KrInvestNewsService.class);
         InvestOpinionEngine opinionEngine = mock(InvestOpinionEngine.class);
         InvestAssistantV3Service service = new InvestAssistantV3Service(
-                null, secService, kisService, null, opinionEngine);
+                null, secService, kisService, directoryService, newsService, opinionEngine);
 
         BusinessLogicException providerFailure = new BusinessLogicException(
                 ExceptionCode.UPSTREAM_API_ERROR,
@@ -56,7 +58,7 @@ class InvestAssistantUsSupplementalDataTest {
                         .factors(List.of())
                         .build());
 
-        InvestAssistantV3Dto.AnalysisResponse response = service.analyze("US", "AAPL", List.of());
+        InvestAssistantV3Dto.AnalysisResponse response = service.analyze("US", "AAPL");
 
         assertEquals(0, BigDecimal.valueOf(180).compareTo(response.getPriceSnapshot().getPrice()));
         assertEquals("AAPL", response.getCompanyName());
@@ -68,9 +70,11 @@ class InvestAssistantUsSupplementalDataTest {
     void usV3ExposesDividendSnapshotAndExpandedFinancialSummary() {
         SecEdgarInvestService secService = mock(SecEdgarInvestService.class);
         KisInvestPriceService kisService = mock(KisInvestPriceService.class);
+        KisDomesticSymbolDirectoryService directoryService = mock(KisDomesticSymbolDirectoryService.class);
+        KrInvestNewsService newsService = mock(KrInvestNewsService.class);
         InvestOpinionEngine opinionEngine = mock(InvestOpinionEngine.class);
         InvestAssistantV3Service service = new InvestAssistantV3Service(
-                null, secService, kisService, null, opinionEngine);
+                null, secService, kisService, directoryService, newsService, opinionEngine);
 
         SecEdgarInvestService.UsProfilePayload profile = SecEdgarInvestService.UsProfilePayload.builder()
                 .symbol("MSFT")
@@ -152,7 +156,7 @@ class InvestAssistantUsSupplementalDataTest {
                         .factors(List.of())
                         .build());
 
-        InvestAssistantV3Dto.AnalysisResponse response = service.analyze("US", "MSFT", List.of());
+        InvestAssistantV3Dto.AnalysisResponse response = service.analyze("US", "MSFT");
 
         assertNotNull(response.getDividendSnapshot());
         assertTrue(response.getAvailableSections().contains("dividend_snapshot"));

@@ -4,7 +4,7 @@ Last updated: 2026-03-03
 
 ## Goal
 - Extend `GET /invest/analysis` so `market=US` returns live quote and fundamentals.
-- Introduce `GET /invest/analysis/v2` for richer assistant payloads: news/issues, technical indicators, and watchlist comparison.
+- Introduce `GET /invest/analysis/v2` for richer assistant payloads: news/issues and technical indicators.
 - Introduce `GET /invest/analysis/v3` for section-aware cards, valuation/sentiment snapshots, ETF hints, and weighted recommendation percentages.
 
 ## Provider Decision
@@ -27,11 +27,10 @@ Last updated: 2026-03-03
   - source: KIS `price_snapshot` + Alpha Vantage `OVERVIEW`
 
 ## V2 Endpoint
-- `GET /invest/analysis/v2?market=KR|US&symbol=...&compare_symbols=MSFT&compare_symbols=NVDA`
+- `GET /invest/analysis/v2?market=KR|US&symbol=...`
 - Query rules:
   - `market`: `KR|US`
   - `symbol`: primary ticker/stock code
-  - `compare_symbols`: optional, up to 3 symbols
 
 ## Response Shape
 ```json
@@ -84,19 +83,6 @@ Last updated: 2026-03-03
         "related_symbols": ["AAPL", "MSFT"]
       }
     ],
-    "comparisons": [
-      {
-        "symbol": "MSFT",
-        "company_name": "Microsoft Corporation",
-        "sector": "Technology",
-        "price": 512.4100,
-        "change_percent": 0.8400,
-        "market_cap": 3800000000000.0000,
-        "per": 35.2200,
-        "revenue_growth_rate": 13.1000,
-        "opinion_tag": "POSITIVE"
-      }
-    ],
     "opinion": {
       "signal": "NEUTRAL",
       "score": 61,
@@ -110,7 +96,7 @@ Last updated: 2026-03-03
 ```
 
 ## V3 Endpoint
-- `GET /invest/analysis/v3?market=KR|US&symbol=...&compare_symbols=MSFT&compare_symbols=NVDA`
+- `GET /invest/analysis/v3?market=KR|US&symbol=...`
 - Additive goals over v2:
   - expose `available_sections` so the client can render only provider-backed cards
   - add a `valuation` snapshot derived from normalized financial metrics
@@ -183,9 +169,7 @@ Last updated: 2026-03-03
   - US v1 live quote/fundamentals
   - US v2 news/issues
   - US v2 technical indicators from daily adjusted closes
-  - US v2 comparison cards
   - KR v2 Naver-news issue cards
-  - KR v2 DART-based comparison cards
   - KR/US v3 valuation, sentiment rollup, ETF hint, and weighted recommendation payload
 - Deferred next:
   - provider caching

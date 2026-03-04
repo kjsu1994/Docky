@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -34,6 +35,10 @@ public class KisDomesticSymbolDirectoryService {
     private static final Charset KIS_MASTER_CHARSET = Charset.forName("MS949");
     private static final Duration CACHE_TTL = Duration.ofHours(12);
     private static final int FIXED_TAIL_LENGTH = 228;
+    private static final List<String> ETF_ETN_NAME_PREFIXES = Arrays.asList(
+            "ACE", "ARIRANG", "HANARO", "KBSTAR", "KODEX", "KOSEF", "PLUS",
+            "RISE", "SOL", "TIMEFOLIO", "TIGER", "TREX", "1Q",
+            "마이티", "TRUE", "QV");
     private static final List<KrMarketFile> KR_MARKET_FILES = List.of(
             new KrMarketFile("kospi_code", "KOSPI"),
             new KrMarketFile("kosdaq_code", "KOSDAQ"),
@@ -154,7 +159,7 @@ public class KisDomesticSymbolDirectoryService {
                 .standardCode(standardCode)
                 .companyName(companyName)
                 .exchange(marketFile.exchange)
-                .assetType(resolveAssetType(companyName))
+                .assetType(classifyAssetType(companyName))
                 .currency("KRW")
                 .build());
     }
@@ -194,10 +199,17 @@ public class KisDomesticSymbolDirectoryService {
                 .build();
     }
 
-    private String resolveAssetType(String companyName) {
+    String classifyAssetType(String companyName) {
         String normalized = normalize(companyName);
         if (normalized.contains("ETF") || normalized.contains("ETN")) {
             return "ETF";
+        }
+        // KR ETF/ETN names often omit literal ETF/ETN tokens and start with issuer brand labels.
+        // 국내 ETF/ETN 종목명은 ETF 문자열 없이 브랜드 접두어로 시작하는 경우가 많아 이를 함께 분류한다.
+        for (String prefix : ETF_ETN_NAME_PREFIXES) {
+            if (normalized.startsWith(normalize(prefix))) {
+                return "ETF";
+            }
         }
         if (normalized.contains("REIT")) {
             return "REIT";

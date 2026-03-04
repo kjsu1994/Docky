@@ -29,7 +29,6 @@ public class InvestAssistantV3Dto {
         private List<KrQuarterlyEarningsPoint> krQuarterlyEarnings;
         private DividendSnapshot dividendSnapshot;
         private EtfProfile etfProfile;
-        private List<InvestAssistantV2Dto.ComparisonItem> comparisons;
         private Recommendation recommendation;
         private List<String> limitations;
     }

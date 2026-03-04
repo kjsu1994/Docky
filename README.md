@@ -60,11 +60,13 @@ Backend base URL: `http://localhost:8080`
 - KR symbol suggest now also uses the official KIS domestic master files (`kospi_code`, `kosdaq_code`, `konex_code`) as the primary directory instead of the DART corp directory, so listed company names resolve from the market symbol master.
 - KR annual and quarterly DART financial lookups now try consolidated statements (`CFS`) first and automatically fall back to separate statements (`OFS`) when a listed company does not publish consolidated reports.
 - KR `invest/analysis` and `invest/analysis/v2` now keep the DART-based analysis response alive even when the KIS quote lookup fails for a symbol, and surface the quote issue in `limitations` instead of turning the whole request into HTTP 500.
+- KR listed ETFs/ETNs such as `480020` now fall back to KIS symbol-directory metadata plus KIS quote data when DART corporate fundamentals are unavailable, so `invest/analysis`, `v2`, and `v3` no longer return 404 for those symbols.
+- KR domestic symbol classification now treats common ETF/ETN brand prefixes such as `ACE`, `KODEX`, `TIGER`, `RISE`, `KBSTAR`, `HANARO`, `ARIRANG`, `PLUS`, and `SOL` as ETF assets even when the name does not literally contain `ETF`/`ETN`, so symbols like `480030` can enter the ETF fallback path.
 - Invest opinion scoring now tolerates partially missing financial sub-scores by using null-safe weighted score buckets, so KR symbols with sparse DART fields no longer fail inside `buildOpinion`.
 - Korea (`market=KR`) can also use Korea Investment Open API price snapshots when `KIS_ENABLED=true` with `KIS_APP_KEY` / `KIS_APP_SECRET`.
 - US (`market=US`) now uses SEC EDGAR annual filings for fundamentals/dividends and Korea Investment Open API for price snapshots when KIS credentials are configured.
-- Invest assistant v2 contract is available at `GET /invest/analysis/v2?market=KR|US&symbol=...&compare_symbols=...`; design notes live in `docs/INVEST_ASSISTANT_V2.md`.
-- Invest assistant v3 contract is available at `GET /invest/analysis/v3?market=KR|US&symbol=...&compare_symbols=...` and adds `available_sections`, `valuation`, `sentiment_snapshot`, `etf_profile`, and weighted `recommendation` fields.
+- Invest assistant v2 contract is available at `GET /invest/analysis/v2?market=KR|US&symbol=...`; design notes live in `docs/INVEST_ASSISTANT_V2.md`.
+- Invest assistant v3 contract is available at `GET /invest/analysis/v3?market=KR|US&symbol=...` and adds `available_sections`, `valuation`, `sentiment_snapshot`, `etf_profile`, and weighted `recommendation` fields.
 - Invest chart contract is available at `GET /invest/chart?market=KR|US&symbol=...&interval=DAY|WEEK|MONTH` and returns server-shaped candle points for the invest screen chart tabs.
 - US and KR charts now both use KIS daily history as the primary source and rely on the same server-side weekly/monthly aggregation path; US falls back to a single KIS snapshot candle when daily history is empty.
 - Invest assistant v3 keeps KR on DART + Naver + optional KIS, while US combines SEC EDGAR fundamentals/dividends with KIS quotes and KIS-based technical indicators.
@@ -80,6 +82,7 @@ Backend base URL: `http://localhost:8080`
 - Docker/runtime env for KIS should include `KIS_ENABLED`, `KIS_MOCK`, `KIS_APP_KEY`, and `KIS_APP_SECRET`.
 - Frontend invest workspace is available at `/app/invest`; the screen separates KR vs US analysis and leaves KR price/indicator slots visibly reserved for the upcoming Korea Investment API wiring.
 - Invest search input now supports `/invest/symbols/suggest` autocomplete so users can type company names or ETF names and select the matched symbol/code before running analysis.
+- Frontend invest screen no longer exposes the unfinished compare-symbol input; the current UI requests single-symbol analysis only.
 - KR autocomplete now also matches common Korean aliases for listed companies, so inputs like `네이버` can resolve to `NAVER (035420)`.
 - Docker runtime also needs `DART_API_KEY` in `C:/compose/.env`, and `C:/compose/docker-compose.yml` should forward it to both backend containers.
 - Facility CSV(`parking/restroom/library`) startup auto-import is disabled; use admin manual import endpoints.

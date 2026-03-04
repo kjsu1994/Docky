@@ -13,33 +13,36 @@ import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
 public class InvestAssistantV3Service {
 
-    private static final int MAX_COMPARE_SYMBOLS = 3;
-
     private final DartFinancialStatementService dartFinancialStatementService;
     private final SecEdgarInvestService secEdgarInvestService;
     private final KisInvestPriceService kisInvestPriceService;
+    private final KisDomesticSymbolDirectoryService kisDomesticSymbolDirectoryService;
     private final KrInvestNewsService krInvestNewsService;
     private final InvestOpinionEngine investOpinionEngine;
 
-    public InvestAssistantV3Dto.AnalysisResponse analyze(String marketValue, String symbol, List<String> compareSymbols) {
+    public InvestAssistantV3Dto.AnalysisResponse analyze(String marketValue, String symbol) {
         InvestMarket market = InvestMarket.from(marketValue);
         return market == InvestMarket.KR
-                ? analyzeKr(symbol, compareSymbols)
-                : analyzeUs(symbol, compareSymbols);
+                ? analyzeKr(symbol)
+                : analyzeUs(symbol);
     }
 
-    private InvestAssistantV3Dto.AnalysisResponse analyzeKr(String symbol, List<String> compareSymbols) {
+    private InvestAssistantV3Dto.AnalysisResponse analyzeKr(String symbol) {
         List<String> limitations = new ArrayList<>();
         List<String> availableSections = new ArrayList<>();
 
-        DartFinancialStatementService.DartAnalysisResult result = dartFinancialStatementService.getLatestAnnualSummary(symbol);
-        InvestAssistantDto.FinancialSummary financialSummary = result.getSummary();
-        availableSections.add("financial_summary");
+        Optional<InvestAssistantDto.SymbolCandidate> krEtfCandidate = findKrEtfCandidate(symbol);
+        DartFinancialStatementService.DartAnalysisResult result = resolveKrDartResult(symbol, krEtfCandidate, limitations);
+        InvestAssistantDto.FinancialSummary financialSummary = result == null ? null : result.getSummary();
+        if (financialSummary != null) {
+            availableSections.add("financial_summary");
+        }
 
         InvestAssistantDto.PriceSnapshot priceSnapshot = null;
         if (kisInvestPriceService.isConfigured()) {
@@ -55,15 +58,20 @@ public class InvestAssistantV3Service {
             limitations.add("KR real-time quote is empty until KIS app key/app secret are configured.");
         }
 
-        InvestAssistantV3Dto.DividendSnapshot dividendSnapshot = buildKrDividendSnapshot(result.getDividendData(), priceSnapshot);
+        InvestAssistantV3Dto.DividendSnapshot dividendSnapshot = buildKrDividendSnapshot(
+                result == null ? null : result.getDividendData(),
+                priceSnapshot);
         if (dividendSnapshot != null) {
             availableSections.add("dividend_snapshot");
             financialSummary = mergeDividendYield(financialSummary, dividendSnapshot);
         }
 
         InvestAssistantV3Dto.KrFinancialSnapshot krFinancialSnapshot = buildKrFinancialSnapshot(financialSummary);
-        List<InvestAssistantV3Dto.KrFinancialHistoryPoint> krFinancialHistory = buildKrFinancialHistory(result.getAnnualSummaries());
-        List<InvestAssistantV3Dto.KrQuarterlyEarningsPoint> krQuarterlyEarnings = result.getQuarterlyEarnings();
+        List<InvestAssistantV3Dto.KrFinancialHistoryPoint> krFinancialHistory = buildKrFinancialHistory(
+                result == null ? List.of() : result.getAnnualSummaries());
+        List<InvestAssistantV3Dto.KrQuarterlyEarningsPoint> krQuarterlyEarnings = result == null
+                ? List.of()
+                : result.getQuarterlyEarnings();
         if (!krFinancialHistory.isEmpty()) {
             availableSections.add("kr_financial_history");
         }
@@ -72,39 +80,36 @@ public class InvestAssistantV3Service {
         }
 
         List<InvestAssistantV2Dto.NewsIssue> newsIssues = List.of();
-        try {
-            newsIssues = krInvestNewsService.getNewsIssues(result.getCompanyName());
-            if (!newsIssues.isEmpty()) {
-                availableSections.add("news_issues");
-            }
-        } catch (BusinessLogicException ex) {
-            limitations.add("KR news provider issue: " + ex.getMessage());
-        }
-
-        List<InvestAssistantV2Dto.ComparisonItem> comparisons = new ArrayList<>();
-        for (String compareSymbol : sanitizeCompareSymbols(symbol, compareSymbols)) {
+        if (result != null) {
             try {
-                comparisons.add(buildKrComparison(compareSymbol));
+                newsIssues = krInvestNewsService.getNewsIssues(result.getCompanyName());
+                if (!newsIssues.isEmpty()) {
+                    availableSections.add("news_issues");
+                }
             } catch (BusinessLogicException ex) {
-                limitations.add("KR comparison skipped for " + compareSymbol + ": " + ex.getMessage());
+                limitations.add("KR news provider issue: " + ex.getMessage());
             }
-        }
-        if (!comparisons.isEmpty()) {
-            availableSections.add("comparisons");
         }
 
         limitations.add("KR technical indicators, ETF holdings, and analyst consensus are not integrated yet.");
+        if (krEtfCandidate.isPresent()) {
+            limitations.add("KR ETF profile is using KIS symbol directory and quote data; holdings, AUM, and fee data are not integrated yet.");
+        }
 
-        InvestAssistantV3Dto.EtfProfile etfProfile = buildEtfProfile(InvestMarket.KR, result.getCompanyName(), null);
+        String companyName = result != null
+                ? result.getCompanyName()
+                : krEtfCandidate.map(InvestAssistantDto.SymbolCandidate::getCompanyName).orElse(symbol);
+        InvestAssistantV2Dto.AssetOverview overview = krEtfCandidate.map(this::buildKrEtfOverview).orElse(null);
+        InvestAssistantV3Dto.EtfProfile etfProfile = buildEtfProfile(InvestMarket.KR, companyName, overview);
         InvestAssistantV3Dto.Recommendation recommendation = investOpinionEngine.buildRecommendation(
                 InvestMarket.KR, financialSummary, priceSnapshot, null, newsIssues, etfProfile);
 
         return InvestAssistantV3Dto.AnalysisResponse.builder()
                 .market("KR")
                 .symbol(symbol)
-                .companyName(result.getCompanyName())
+                .companyName(companyName)
                 .availableSections(availableSections)
-                .overview(null)
+                .overview(overview)
                 .priceSnapshot(priceSnapshot)
                 .financialSummary(financialSummary)
                 .valuation(buildValuationSnapshot(financialSummary))
@@ -116,13 +121,12 @@ public class InvestAssistantV3Service {
                 .krQuarterlyEarnings(krQuarterlyEarnings)
                 .dividendSnapshot(dividendSnapshot)
                 .etfProfile(etfProfile)
-                .comparisons(comparisons)
                 .recommendation(recommendation)
                 .limitations(limitations)
                 .build();
     }
 
-    private InvestAssistantV3Dto.AnalysisResponse analyzeUs(String symbol, List<String> compareSymbols) {
+    private InvestAssistantV3Dto.AnalysisResponse analyzeUs(String symbol) {
         List<String> limitations = new ArrayList<>();
         List<String> availableSections = new ArrayList<>();
 
@@ -171,18 +175,6 @@ public class InvestAssistantV3Service {
                     "No US invest data could be resolved for symbol: " + symbol);
         }
 
-        List<InvestAssistantV2Dto.ComparisonItem> comparisons = new ArrayList<>();
-        for (String compareSymbol : sanitizeCompareSymbols(symbol, compareSymbols)) {
-            try {
-                comparisons.add(buildUsComparison(compareSymbol));
-            } catch (BusinessLogicException ex) {
-                limitations.add("US comparison skipped for " + compareSymbol + ": " + ex.getMessage());
-            }
-        }
-        if (!comparisons.isEmpty()) {
-            availableSections.add("comparisons");
-        }
-
         InvestAssistantDto.FinancialSummary financialSummary = secEdgarInvestService.enrichFinancialSummary(profile, priceSnapshot);
         InvestAssistantV3Dto.DividendSnapshot dividendSnapshot = secEdgarInvestService.enrichDividendSnapshot(profile, priceSnapshot);
         if (dividendSnapshot != null) {
@@ -215,69 +207,49 @@ public class InvestAssistantV3Service {
                 .newsIssues(newsIssues)
                 .dividendSnapshot(dividendSnapshot)
                 .etfProfile(etfProfile)
-                .comparisons(comparisons)
                 .recommendation(recommendation)
                 .limitations(limitations)
                 .build();
     }
 
-    private List<String> sanitizeCompareSymbols(String symbol, List<String> compareSymbols) {
-        if (compareSymbols == null || compareSymbols.isEmpty()) {
-            return List.of();
-        }
-
-        List<String> sanitized = new ArrayList<>();
-        String primary = symbol.trim().toUpperCase(Locale.ROOT);
-        for (String compareSymbol : compareSymbols) {
-            if (compareSymbol == null) {
-                continue;
-            }
-
-            String normalized = compareSymbol.trim().toUpperCase(Locale.ROOT);
-            if (normalized.isEmpty() || normalized.equals(primary) || sanitized.contains(normalized)) {
-                continue;
-            }
-
-            sanitized.add(normalized);
-            if (sanitized.size() == MAX_COMPARE_SYMBOLS) {
-                break;
-            }
-        }
-        return sanitized;
+    private Optional<InvestAssistantDto.SymbolCandidate> findKrEtfCandidate(String symbol) {
+        return kisDomesticSymbolDirectoryService.findBySymbol(symbol)
+                .filter(item -> "ETF".equalsIgnoreCase(item.getAssetType()) || "ETN".equalsIgnoreCase(item.getAssetType()));
     }
 
-    private InvestAssistantV2Dto.ComparisonItem buildKrComparison(String symbol) {
-        DartFinancialStatementService.DartAnalysisResult result = dartFinancialStatementService.getLatestAnnualSummary(symbol);
-        InvestAssistantDto.FinancialSummary summary = result.getSummary();
-        InvestAssistantDto.Opinion opinion = investOpinionEngine.buildOpinion(InvestMarket.KR, summary);
-        InvestAssistantDto.PriceSnapshot priceSnapshot = null;
-        if (kisInvestPriceService.isConfigured()) {
-            priceSnapshot = kisInvestPriceService.getPriceSnapshot(InvestMarket.KR, symbol);
+    private DartFinancialStatementService.DartAnalysisResult resolveKrDartResult(
+            String symbol,
+            Optional<InvestAssistantDto.SymbolCandidate> krEtfCandidate,
+            List<String> limitations) {
+        if (krEtfCandidate.isEmpty()) {
+            return dartFinancialStatementService.getLatestAnnualSummary(symbol);
         }
 
-        return InvestAssistantV2Dto.ComparisonItem.builder()
-                .symbol(symbol)
-                .companyName(result.getCompanyName())
-                .sector(null)
-                .price(priceSnapshot == null ? null : priceSnapshot.getPrice())
-                .changePercent(priceSnapshot == null ? null : priceSnapshot.getChangePercent())
-                .marketCap(summary.getMarketCap())
-                .per(summary.getPer())
-                .revenueGrowthRate(summary.getRevenueGrowthRate())
-                .opinionTag(opinion.getSignal())
+        try {
+            return dartFinancialStatementService.getLatestAnnualSummary(symbol);
+        } catch (BusinessLogicException ex) {
+            if (!isKrEtfFallbackTarget(ex)) {
+                throw ex;
+            }
+            limitations.add("KR ETF fallback activated: DART fundamentals are unavailable for this ETF symbol.");
+            return null;
+        }
+    }
+
+    private boolean isKrEtfFallbackTarget(BusinessLogicException ex) {
+        return ex.getExceptionCode() == ExceptionCode.INVEST_SYMBOL_NOT_FOUND
+                || ex.getExceptionCode() == ExceptionCode.INVEST_DATA_NOT_FOUND;
+    }
+
+    private InvestAssistantV2Dto.AssetOverview buildKrEtfOverview(InvestAssistantDto.SymbolCandidate candidate) {
+        return InvestAssistantV2Dto.AssetOverview.builder()
+                .source("KIS_MASTER")
+                .exchange(candidate.getExchange())
+                .currency(candidate.getCurrency())
+                .sector("ETF")
+                .industry(candidate.getAssetType())
+                .description("KR ETF fallback profile based on KIS symbol directory metadata.")
                 .build();
-    }
-
-    private InvestAssistantV2Dto.ComparisonItem buildUsComparison(String symbol) {
-        InvestAssistantDto.PriceSnapshot priceSnapshot = null;
-        if (kisInvestPriceService.isConfigured()) {
-            try {
-                priceSnapshot = kisInvestPriceService.getPriceSnapshot(InvestMarket.US, symbol);
-            } catch (BusinessLogicException ex) {
-                priceSnapshot = null;
-            }
-        }
-        return secEdgarInvestService.getComparisonItem(symbol, priceSnapshot, investOpinionEngine);
     }
 
     private InvestAssistantV3Dto.ValuationSnapshot buildValuationSnapshot(InvestAssistantDto.FinancialSummary summary) {

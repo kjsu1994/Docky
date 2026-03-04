@@ -9,27 +9,28 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
 public class InvestAssistantV2Service {
 
-    private static final int MAX_COMPARE_SYMBOLS = 3;
-
     private final DartFinancialStatementService dartFinancialStatementService;
     private final SecEdgarInvestService secEdgarInvestService;
     private final KisInvestPriceService kisInvestPriceService;
+    private final KisDomesticSymbolDirectoryService kisDomesticSymbolDirectoryService;
     private final KrInvestNewsService krInvestNewsService;
     private final InvestOpinionEngine investOpinionEngine;
 
-    public InvestAssistantV2Dto.AnalysisResponse analyze(String marketValue, String symbol, List<String> compareSymbols) {
+    public InvestAssistantV2Dto.AnalysisResponse analyze(String marketValue, String symbol) {
         InvestMarket market = InvestMarket.from(marketValue);
         List<String> limitations = new ArrayList<>();
 
         if (market == InvestMarket.KR) {
-            DartFinancialStatementService.DartAnalysisResult result = dartFinancialStatementService.getLatestAnnualSummary(symbol);
-            InvestAssistantDto.FinancialSummary summary = result.getSummary();
+            Optional<InvestAssistantDto.SymbolCandidate> krEtfCandidate = findKrEtfCandidate(symbol);
+            DartFinancialStatementService.DartAnalysisResult result = resolveKrDartResult(symbol, krEtfCandidate, limitations);
+            InvestAssistantDto.FinancialSummary summary = result == null ? null : result.getSummary();
+
             InvestAssistantDto.PriceSnapshot priceSnapshot = null;
             if (kisInvestPriceService.isConfigured()) {
                 try {
@@ -40,35 +41,35 @@ public class InvestAssistantV2Service {
                     limitations.add("KR KIS quote issue: unexpected provider error");
                 }
             }
-            List<InvestAssistantV2Dto.ComparisonItem> comparisons = new ArrayList<>();
-            for (String compareSymbol : sanitizeCompareSymbols(symbol, compareSymbols)) {
-                try {
-                    comparisons.add(buildKrComparison(compareSymbol));
-                } catch (BusinessLogicException ex) {
-                    limitations.add("KR comparison skipped for " + compareSymbol + ": " + ex.getMessage());
-                } catch (Exception ex) {
-                    limitations.add("KR comparison skipped for " + compareSymbol + ": unexpected provider error");
-                }
-            }
 
             limitations.add("KR v2 uses DART annual financial summary and Naver news search results.");
             limitations.add(kisInvestPriceService.isConfigured()
                     ? (priceSnapshot != null
-                        ? "KR price snapshot uses Korea Investment Open API."
-                        : "KR price snapshot could not be resolved from Korea Investment Open API for this symbol.")
+                    ? "KR price snapshot uses Korea Investment Open API."
+                    : "KR price snapshot could not be resolved from Korea Investment Open API for this symbol.")
                     : "KR price snapshot is empty until KIS app key/app secret are configured.");
             limitations.add("KR technical indicators still need a historical market-data provider.");
+            if (krEtfCandidate.isPresent()) {
+                limitations.add("KR ETF overview/quote fallback is active; ETF holdings and DART-style fundamentals are not integrated yet.");
+            }
+
+            String companyName = result != null
+                    ? result.getCompanyName()
+                    : krEtfCandidate.map(InvestAssistantDto.SymbolCandidate::getCompanyName).orElse(symbol);
+            InvestAssistantV2Dto.AssetOverview overview = krEtfCandidate.map(this::buildKrEtfOverview).orElse(null);
+            List<InvestAssistantV2Dto.NewsIssue> newsIssues = result == null
+                    ? List.of()
+                    : krInvestNewsService.getNewsIssues(result.getCompanyName());
 
             return InvestAssistantV2Dto.AnalysisResponse.builder()
                     .market(market.name())
                     .symbol(symbol)
-                    .companyName(result.getCompanyName())
-                    .overview(null)
+                    .companyName(companyName)
+                    .overview(overview)
                     .priceSnapshot(priceSnapshot)
                     .financialSummary(summary)
                     .technicalIndicators(null)
-                    .newsIssues(krInvestNewsService.getNewsIssues(result.getCompanyName()))
-                    .comparisons(comparisons)
+                    .newsIssues(newsIssues)
                     .opinion(investOpinionEngine.buildOpinion(market, summary))
                     .limitations(limitations)
                     .build();
@@ -103,20 +104,11 @@ public class InvestAssistantV2Service {
                     "No US invest data could be resolved for symbol: " + symbol);
         }
 
-        List<InvestAssistantV2Dto.ComparisonItem> comparisons = new ArrayList<>();
-        for (String compareSymbol : sanitizeCompareSymbols(symbol, compareSymbols)) {
-            try {
-                comparisons.add(buildUsComparison(compareSymbol));
-            } catch (BusinessLogicException ex) {
-                limitations.add("US comparison skipped for " + compareSymbol + ": " + ex.getMessage());
-            }
-        }
-
         InvestAssistantDto.FinancialSummary financialSummary = secEdgarInvestService.enrichFinancialSummary(profile, kisPriceSnapshot);
         limitations.add(kisInvestPriceService.isConfigured()
                 ? (kisPriceSnapshot != null
-                    ? "US price snapshot uses Korea Investment Open API, while fundamentals use SEC EDGAR."
-                    : "US price snapshot could not be resolved from Korea Investment Open API for this symbol.")
+                ? "US price snapshot uses Korea Investment Open API, while fundamentals use SEC EDGAR."
+                : "US price snapshot could not be resolved from Korea Investment Open API for this symbol.")
                 : "US price snapshot is empty until KIS app key/app secret are configured.");
         limitations.add("US v2 uses SEC EDGAR annual filing data and KIS daily candles.");
         limitations.add("US news sentiment and analyst estimates are not integrated yet.");
@@ -130,68 +122,48 @@ public class InvestAssistantV2Service {
                 .financialSummary(financialSummary)
                 .technicalIndicators(technicalIndicators)
                 .newsIssues(newsIssues)
-                .comparisons(comparisons)
                 .opinion(investOpinionEngine.buildOpinion(market, financialSummary))
                 .limitations(limitations)
                 .build();
     }
 
-    private List<String> sanitizeCompareSymbols(String symbol, List<String> compareSymbols) {
-        if (compareSymbols == null || compareSymbols.isEmpty()) {
-            return List.of();
-        }
-
-        List<String> sanitized = new ArrayList<>();
-        String primary = symbol.trim().toUpperCase(Locale.ROOT);
-        for (String compareSymbol : compareSymbols) {
-            if (compareSymbol == null) {
-                continue;
-            }
-
-            String normalized = compareSymbol.trim().toUpperCase(Locale.ROOT);
-            if (normalized.isEmpty() || normalized.equals(primary) || sanitized.contains(normalized)) {
-                continue;
-            }
-
-            sanitized.add(normalized);
-            if (sanitized.size() == MAX_COMPARE_SYMBOLS) {
-                break;
-            }
-        }
-        return sanitized;
+    private Optional<InvestAssistantDto.SymbolCandidate> findKrEtfCandidate(String symbol) {
+        return kisDomesticSymbolDirectoryService.findBySymbol(symbol)
+                .filter(item -> "ETF".equalsIgnoreCase(item.getAssetType()) || "ETN".equalsIgnoreCase(item.getAssetType()));
     }
 
-    private InvestAssistantV2Dto.ComparisonItem buildKrComparison(String symbol) {
-        DartFinancialStatementService.DartAnalysisResult result = dartFinancialStatementService.getLatestAnnualSummary(symbol);
-        InvestAssistantDto.FinancialSummary summary = result.getSummary();
-        InvestAssistantDto.Opinion opinion = investOpinionEngine.buildOpinion(InvestMarket.KR, summary);
-        InvestAssistantDto.PriceSnapshot priceSnapshot = null;
-        if (kisInvestPriceService.isConfigured()) {
-            try {
-                priceSnapshot = kisInvestPriceService.getPriceSnapshot(InvestMarket.KR, symbol);
-            } catch (BusinessLogicException ex) {
-                priceSnapshot = null;
-            }
+    private DartFinancialStatementService.DartAnalysisResult resolveKrDartResult(
+            String symbol,
+            Optional<InvestAssistantDto.SymbolCandidate> krEtfCandidate,
+            List<String> limitations) {
+        if (krEtfCandidate.isEmpty()) {
+            return dartFinancialStatementService.getLatestAnnualSummary(symbol);
         }
 
-        return InvestAssistantV2Dto.ComparisonItem.builder()
-                .symbol(symbol)
-                .companyName(result.getCompanyName())
-                .sector(null)
-                .price(priceSnapshot == null ? null : priceSnapshot.getPrice())
-                .changePercent(priceSnapshot == null ? null : priceSnapshot.getChangePercent())
-                .marketCap(summary.getMarketCap())
-                .per(summary.getPer())
-                .revenueGrowthRate(summary.getRevenueGrowthRate())
-                .opinionTag(opinion.getSignal())
+        try {
+            return dartFinancialStatementService.getLatestAnnualSummary(symbol);
+        } catch (BusinessLogicException ex) {
+            if (!isKrEtfFallbackTarget(ex)) {
+                throw ex;
+            }
+            limitations.add("KR ETF fallback activated: DART fundamentals are unavailable for this ETF symbol.");
+            return null;
+        }
+    }
+
+    private boolean isKrEtfFallbackTarget(BusinessLogicException ex) {
+        return ex.getExceptionCode() == ExceptionCode.INVEST_SYMBOL_NOT_FOUND
+                || ex.getExceptionCode() == ExceptionCode.INVEST_DATA_NOT_FOUND;
+    }
+
+    private InvestAssistantV2Dto.AssetOverview buildKrEtfOverview(InvestAssistantDto.SymbolCandidate candidate) {
+        return InvestAssistantV2Dto.AssetOverview.builder()
+                .source("KIS_MASTER")
+                .exchange(candidate.getExchange())
+                .currency(candidate.getCurrency())
+                .sector("ETF")
+                .industry(candidate.getAssetType())
+                .description("KR ETF fallback profile based on KIS symbol directory metadata.")
                 .build();
-    }
-
-    private InvestAssistantV2Dto.ComparisonItem buildUsComparison(String symbol) {
-        InvestAssistantDto.PriceSnapshot priceSnapshot = null;
-        if (kisInvestPriceService.isConfigured()) {
-            priceSnapshot = kisInvestPriceService.getPriceSnapshot(InvestMarket.US, symbol);
-        }
-        return secEdgarInvestService.getComparisonItem(symbol, priceSnapshot, investOpinionEngine);
     }
 }

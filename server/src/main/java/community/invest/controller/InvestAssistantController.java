@@ -20,8 +20,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.Pattern;
-import java.util.List;
-
 @RestController
 @Validated
 @RequestMapping("/invest")
@@ -44,19 +42,17 @@ public class InvestAssistantController {
     @GetMapping("/analysis/v2")
     public ResponseEntity<SingleResponseDto<InvestAssistantV2Dto.AnalysisResponse>> getAnalysisV2(
             @RequestParam("market") @Pattern(regexp = "KR|US", message = "market must be KR or US") String market,
-            @RequestParam("symbol") @NotBlank String symbol,
-            @RequestParam(name = "compare_symbols", required = false) List<String> compareSymbols) {
+            @RequestParam("symbol") @NotBlank String symbol) {
         return ResponseEntity.ok(new SingleResponseDto<>(
-                investAssistantV2Service.analyze(market, symbol, compareSymbols)));
+                investAssistantV2Service.analyze(market, symbol)));
     }
 
     @GetMapping("/analysis/v3")
     public ResponseEntity<SingleResponseDto<InvestAssistantV3Dto.AnalysisResponse>> getAnalysisV3(
             @RequestParam("market") @Pattern(regexp = "KR|US", message = "market must be KR or US") String market,
-            @RequestParam("symbol") @NotBlank String symbol,
-            @RequestParam(name = "compare_symbols", required = false) List<String> compareSymbols) {
+            @RequestParam("symbol") @NotBlank String symbol) {
         return ResponseEntity.ok(new SingleResponseDto<>(
-                investAssistantV3Service.analyze(market, symbol, compareSymbols)));
+                investAssistantV3Service.analyze(market, symbol)));
     }
 
     @GetMapping("/chart")

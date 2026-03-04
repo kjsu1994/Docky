@@ -204,27 +204,6 @@ public class SecEdgarInvestService {
                 .build();
     }
 
-    public InvestAssistantV2Dto.ComparisonItem getComparisonItem(
-            String rawSymbol,
-            InvestAssistantDto.PriceSnapshot priceSnapshot,
-            InvestOpinionEngine opinionEngine) {
-        UsProfilePayload profile = getCompanyProfile(rawSymbol);
-        InvestAssistantDto.FinancialSummary summary = enrichFinancialSummary(profile, priceSnapshot);
-        InvestAssistantDto.Opinion opinion = opinionEngine.buildOpinion(InvestMarket.US, summary);
-
-        return InvestAssistantV2Dto.ComparisonItem.builder()
-                .symbol(profile.getSymbol())
-                .companyName(profile.getCompanyName())
-                .sector(profile.getOverview() == null ? null : profile.getOverview().getSector())
-                .price(priceSnapshot == null ? null : priceSnapshot.getPrice())
-                .changePercent(priceSnapshot == null ? null : priceSnapshot.getChangePercent())
-                .marketCap(summary == null ? null : summary.getMarketCap())
-                .per(summary == null ? null : summary.getPer())
-                .revenueGrowthRate(summary == null ? null : summary.getRevenueGrowthRate())
-                .opinionTag(opinion.getSignal())
-                .build();
-    }
-
     private InvestAssistantV2Dto.AssetOverview buildAssetOverview(JsonNode submissions, TickerRecord tickerRecord) {
         JsonNode exchanges = submissions.path("exchanges");
         String exchange = exchanges.isArray() && exchanges.size() > 0 ? exchanges.get(0).asText() : "US";

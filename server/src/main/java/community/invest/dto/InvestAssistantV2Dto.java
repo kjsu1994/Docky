@@ -21,7 +21,6 @@ public class InvestAssistantV2Dto {
         private InvestAssistantDto.FinancialSummary financialSummary;
         private TechnicalIndicators technicalIndicators;
         private List<NewsIssue> newsIssues;
-        private List<ComparisonItem> comparisons;
         private InvestAssistantDto.Opinion opinion;
         private List<String> limitations;
     }
@@ -63,20 +62,5 @@ public class InvestAssistantV2Dto {
         private BigDecimal sentimentScore;
         private String sentimentLabel;
         private List<String> relatedSymbols;
-    }
-
-    @Getter
-    @Builder
-    @AllArgsConstructor
-    public static class ComparisonItem {
-        private String symbol;
-        private String companyName;
-        private String sector;
-        private BigDecimal price;
-        private BigDecimal changePercent;
-        private BigDecimal marketCap;
-        private BigDecimal per;
-        private BigDecimal revenueGrowthRate;
-        private String opinionTag;
     }
 }
