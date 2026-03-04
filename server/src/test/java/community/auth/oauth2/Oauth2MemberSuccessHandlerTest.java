@@ -9,9 +9,10 @@ import community.member.entity.Member;
 import community.member.repository.MemberRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 
@@ -33,6 +34,7 @@ class Oauth2MemberSuccessHandlerTest {
 
     @Test
     @DisplayName("탈퇴 계정의 OAuth2 로그인은 ACCOUNT_DISABLED 대신 MEMBER_ACTIVE 복구 처리한다")
+    @SuppressWarnings("unchecked")
     void withdrawnOauthMemberShouldBeReactivatedOnSuccess() throws Exception {
         JwtTokenizer jwtTokenizer = mock(JwtTokenizer.class);
         CustomAuthorityUtils authorityUtils = mock(CustomAuthorityUtils.class);
@@ -40,7 +42,7 @@ class Oauth2MemberSuccessHandlerTest {
         RefreshTokenRepository refreshTokenRepository = mock(RefreshTokenRepository.class);
         AdminSanctionService sanctionService = mock(AdminSanctionService.class);
         RedisTemplate<String, String> redisTemplate = mock(RedisTemplate.class);
-        org.springframework.data.redis.core.ValueOperations<String, String> valueOperations = mock(org.springframework.data.redis.core.ValueOperations.class);
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
         Oauth2MemberSuccessHandler handler = new Oauth2MemberSuccessHandler(
@@ -64,7 +66,7 @@ class Oauth2MemberSuccessHandlerTest {
         when(jwtTokenizer.getTokenExpiration(any(Integer.class))).thenReturn(new Date(System.currentTimeMillis() + 60000));
         when(jwtTokenizer.encodeBase64SecretKey(anyString())).thenReturn("encoded-secret");
         when(jwtTokenizer.getSecretKey()).thenReturn("secret");
-        when(jwtTokenizer.generateAccessToken(any(Map.class), anyString(), any(Date.class), anyString())).thenReturn("access-token");
+        when(jwtTokenizer.generateAccessToken(org.mockito.ArgumentMatchers.<Map<String, Object>>any(), anyString(), any(Date.class), anyString())).thenReturn("access-token");
         when(jwtTokenizer.generateRefreshToken(anyString(), any(Date.class), anyString())).thenReturn("refresh-token");
         when(refreshTokenRepository.save(any(RefreshToken.class))).thenAnswer(invocation -> invocation.getArgument(0));
 

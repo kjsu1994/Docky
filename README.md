@@ -23,6 +23,8 @@ Backend base URL: `http://localhost:8080`
 - Backend bootJar:
   - `cd server`
   - `.\gradlew.bat bootJar`
+  - Comment MapStruct mappings were clarified so `bootJar` no longer emits the previous 5 unmapped-target warnings from `CommentMapper`.
+  - Unchecked-generic warnings were also removed by tightening type handling in member update, JWT request/claim parsing, and Dice/Plinko Redis state reads, without changing existing runtime behavior.
 - Frontend build:
   - `cd C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`
   - `npm run build`

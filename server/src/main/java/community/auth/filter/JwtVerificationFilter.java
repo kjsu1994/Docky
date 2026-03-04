@@ -83,12 +83,25 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
             String username = (String) claimsBody.get("username");
 
             List<GrantedAuthority> authorities =
-                    customAuthorityUtils.createAuthorities((List<String>)claimsBody.get("roles"));
+                    customAuthorityUtils.createAuthorities(extractRoleNames(claimsBody.get("roles")));
 
             Authentication authentication
                     = new UsernamePasswordAuthenticationToken(username, null, authorities);
             SecurityContextHolder.getContext().setAuthentication(authentication);
         }
+    }
+
+    // JWT claim roles can come back as a raw List<?> from the parser, so validate and normalize first.
+    // JWT roles claim 은 parser 이후 raw List<?> 형태일 수 있어 문자열 목록으로 안전하게 정규화한다.
+    private List<String> extractRoleNames(Object rolesClaim) {
+        if (!(rolesClaim instanceof List<?>)) {
+            return List.of();
+        }
+        List<?> rawRoles = (List<?>) rolesClaim;
+        return rawRoles.stream()
+                .filter(String.class::isInstance)
+                .map(String.class::cast)
+                .toList();
     }
 }
 

@@ -2,8 +2,6 @@ package community.comment.mapper;
 
 import community.comment.dto.CommentDto;
 import community.comment.entity.Comment;
-import community.member.dto.LevelDto;
-import community.member.dto.MemberDto;
 import community.member.entity.Member;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,7 +10,7 @@ import org.springframework.stereotype.Component;
 
 @Generated(
     value = "org.mapstruct.ap.MappingProcessor",
-    date = "2026-03-04T23:21:26+0900",
+    date = "2026-03-04T23:35:20+0900",
     comments = "version: 1.5.3.Final, compiler: IncrementalProcessingEnvironment from gradle-language-java-7.6.1.jar, environment: Java 19.0.2 (Amazon.com Inc.)"
 )
 @Component
@@ -54,12 +52,13 @@ public class CommentMapperImpl implements CommentMapper {
 
         CommentDto.Response response = new CommentDto.Response();
 
+        response.setMemberId( commentMemberMemberId( comment ) );
+        response.setMember( commentMemberResponse( comment.getMember() ) );
         response.setCommentId( comment.getCommentId() );
         response.setContents( comment.getContents() );
         response.setLikeCount( comment.getLikeCount() );
         response.setCreatedAt( comment.getCreatedAt() );
         response.setModifiedAt( comment.getModifiedAt() );
-        response.setMember( memberToResponse( comment.getMember() ) );
 
         return response;
     }
@@ -72,12 +71,12 @@ public class CommentMapperImpl implements CommentMapper {
 
         CommentDto.InfoResponse infoResponse = new CommentDto.InfoResponse();
 
+        infoResponse.setMember( commentMemberResponse( comment.getMember() ) );
         infoResponse.setCommentId( comment.getCommentId() );
         infoResponse.setContents( comment.getContents() );
         infoResponse.setLikeCount( comment.getLikeCount() );
         infoResponse.setCreatedAt( comment.getCreatedAt() );
         infoResponse.setModifiedAt( comment.getModifiedAt() );
-        infoResponse.setMember( memberToResponse( comment.getMember() ) );
         infoResponse.setCreatorLevel( comment.getCreatorLevel() );
 
         return infoResponse;
@@ -97,37 +96,15 @@ public class CommentMapperImpl implements CommentMapper {
         return list;
     }
 
-    protected MemberDto.Response memberToResponse(Member member) {
+    private Long commentMemberMemberId(Comment comment) {
+        if ( comment == null ) {
+            return null;
+        }
+        Member member = comment.getMember();
         if ( member == null ) {
             return null;
         }
-
-        long memberId = 0L;
-        String email = null;
-        String name = null;
-        String phone = null;
-        String address = null;
-        String point = null;
-        String treeCount = null;
-        String profileUrl = null;
-        Member.MemberStatus memberStatus = null;
-        Member.AuthProvider authProvider = null;
-
-        memberId = member.getMemberId();
-        email = member.getEmail();
-        name = member.getName();
-        phone = member.getPhone();
-        address = member.getAddress();
-        point = String.valueOf( member.getPoint() );
-        treeCount = String.valueOf( member.getTreeCount() );
-        profileUrl = member.getProfileUrl();
-        memberStatus = member.getMemberStatus();
-        authProvider = member.getAuthProvider();
-
-        LevelDto levelDto = null;
-
-        MemberDto.Response response = new MemberDto.Response( memberId, email, name, phone, address, point, treeCount, profileUrl, memberStatus, authProvider, levelDto );
-
-        return response;
+        long memberId = member.getMemberId();
+        return memberId;
     }
 }

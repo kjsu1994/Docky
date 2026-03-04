@@ -106,7 +106,7 @@ public class MemberService {
         Optional.of(findMember.getPoint()).ifPresent(member::setPoint);
         Optional.of(findMember.getCommentCount()).ifPresent(member::setCommentCount);
 
-        Member updatedMember = (Member) customBeanUtils.copyNonNullProperties(member, findMember); //dto -> member
+        Member updatedMember = customBeanUtils.copyNonNullProperties(member, findMember); //dto -> member
 
 
         return findMember;

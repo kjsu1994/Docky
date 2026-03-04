@@ -8,9 +8,9 @@ import java.lang.reflect.Field;
 import java.util.Collection;
 
 @Component
-public class CustomBeanUtils<T> {
+public class CustomBeanUtils {
 
-    public T copyNonNullProperties(T source, T destination) {
+    public <T> T copyNonNullProperties(T source, T destination) {
         if (source == null || destination == null || source.getClass() != destination.getClass()) {
             return null;
         }

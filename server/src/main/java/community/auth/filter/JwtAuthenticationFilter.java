@@ -1,6 +1,7 @@
 package community.auth.filter;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.type.TypeReference;
 import community.auth.jwt.JwtTokenizer;
 import community.auth.refreshtoken.RefreshToken;
 import community.auth.refreshtoken.RefreshTokenRepository;
@@ -44,7 +45,10 @@ public class JwtAuthenticationFilter extends UsernamePasswordAuthenticationFilte
     @Override
     public Authentication attemptAuthentication(HttpServletRequest request, HttpServletResponse response) throws AuthenticationException {
         ObjectMapper objectMapper = new ObjectMapper();
-        Map<String, String> loginBody = objectMapper.readValue(request.getInputStream(), Map.class);
+        Map<String, String> loginBody = objectMapper.readValue(
+                request.getInputStream(),
+                new TypeReference<Map<String, String>>() {}
+        );
         String email = loginBody.getOrDefault("email", "");
         String password = loginBody.getOrDefault("password", "");
 

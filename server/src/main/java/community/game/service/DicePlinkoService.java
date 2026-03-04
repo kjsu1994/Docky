@@ -62,7 +62,7 @@ public class DicePlinkoService {
         }
 
         // 기존 주사위 정보 가져오기
-        List<Integer> currentDice = (List<Integer>) redisTemplate.opsForValue().get(REDIS_DICE_KEY + memberId);
+        List<Integer> currentDice = readDiceValues(REDIS_DICE_KEY + memberId);
         if (currentDice == null) throw new RuntimeException("진행 중인 게임이 없습니다.");
 
         List<Integer> newDice = new ArrayList<>(Collections.nCopies(5, 0));
@@ -104,9 +104,8 @@ public class DicePlinkoService {
             marbles = Integer.parseInt(marbleObj.toString());
         } else {
             // 재굴림을 안 하고 바로 플링코를 하려는 경우, 초기 롤 주사위 정보 확인
-            Object diceObj = redisTemplate.opsForValue().get(REDIS_DICE_KEY + memberId);
-            if (diceObj != null) {
-                List<Integer> dice = (List<Integer>) diceObj;
+            List<Integer> dice = readDiceValues(REDIS_DICE_KEY + memberId);
+            if (dice != null) {
                 marbles = calculateBaseMarbles(dice);
             }
         }
@@ -178,6 +177,24 @@ public class DicePlinkoService {
             if (random.nextBoolean()) position++;
         }
         return position;
+    }
+
+    // Redis game state is stored as Object, so validate before converting to dice values.
+    // Redis 게임 상태는 Object 로 읽히므로 주사위 목록 사용 전에 타입을 검증한다.
+    private List<Integer> readDiceValues(String redisKey) {
+        Object stored = redisTemplate.opsForValue().get(redisKey);
+        if (!(stored instanceof List<?>)) {
+            return null;
+        }
+
+        List<?> rawList = (List<?>) stored;
+        if (rawList.stream().anyMatch(item -> !(item instanceof Integer))) {
+            return null;
+        }
+
+        return rawList.stream()
+                .map(Integer.class::cast)
+                .collect(Collectors.toList());
     }
 
     private String getRankName(int score) {
