@@ -11,6 +11,8 @@ import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
@@ -73,6 +75,20 @@ public class RestroomService {
 
         restroomLotRepository.deleteAllInBatch();
         restroomLotRepository.saveAll(buffer);
+        long estimatedTargetCount = restroomLotRepository.countMissingCoordinateRows();
+
+        // Commit 이후에 backfill을 시작해, import 트랜잭션 미커밋 상태와 경합하지 않도록 보장한다.
+        // Trigger backfill strictly after commit to avoid race with uncommitted import rows.
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    restroomCoordinateBackfillService.triggerAfterImport(csvPath);
+                }
+            });
+            return new ImportResult(buffer.size(), estimatedTargetCount > 0, estimatedTargetCount);
+        }
+
         RestroomCoordinateBackfillService.TriggerResult triggerResult = restroomCoordinateBackfillService.triggerAfterImport(csvPath);
         return new ImportResult(buffer.size(), triggerResult.isGeocodeJobStarted(), triggerResult.getEstimatedTargetCount());
     }

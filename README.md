@@ -103,6 +103,7 @@ Backend base URL: `http://localhost:8080`
 - Medical address geocode cache is persisted in `MEDICAL_GEOCODE_CACHE_TB` (migration `V17`): normalized-address hash hits reuse stored coordinates across imports and failed hashes skip repeated API calls until source address/logic changes.
 - Medical admin card in `MedicalFinder` now restores import status on page load and disables the CSV reload button while status is `RUNNING`, so duplicate clicks are prevented during long imports.
 - Medical import-status polling interval in `MedicalFinder.jsx` is now 10 seconds (from 5 seconds) to reduce repeated status API traffic during long-running jobs.
+- Restroom CSV import now triggers coordinate backfill after transaction commit (after-commit hook), preventing cases where backfill started before imported rows became visible and finished with `apiCalls=0`.
 - Medical detail contract is available at `GET /medical/lots/{medical_lot_id}` and returns the selected hospital info plus full owned-equipment rows.
 - Medical finder detail UI now removes the `명` unit from total equipment count and shows per-category equipment fields (`장비대분류코드`, `장비세분류명`, `장비세분류코드`, `모델명`, `장비허가번호`) so hospital-owned model inventory is visible on both desktop and mobile popups.
 - Facility finder now includes a medical tab in `client/api-client-ui/src/pages/FacilityFinder.jsx`, and `MedicalFinder.jsx` follows the same map marker/info-window/mobile detail interaction pattern used by parking finder.
