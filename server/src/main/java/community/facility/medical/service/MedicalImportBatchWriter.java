@@ -43,6 +43,11 @@ public class MedicalImportBatchWriter {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void saveEquipmentSingle(MedicalEquipment row) {
+        medicalEquipmentRepository.save(row);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public List<MedicalGeocodeQueue> saveGeocodeQueueChunk(List<MedicalGeocodeQueue> chunk) {
         return medicalGeocodeQueueRepository.saveAll(chunk);
     }

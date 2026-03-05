@@ -44,6 +44,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -58,6 +59,7 @@ public class MedicalService {
     private static final String QUEUE_STATUS_SKIPPED = "SKIPPED";
     private static final String CACHE_STATUS_SUCCESS = "SUCCESS";
     private static final String CACHE_STATUS_FAILED = "FAILED";
+    private static final int ORACLE_SAFE_IN_CLAUSE_CHUNK_SIZE = 900;
     private static final String[] COL_INSTITUTION_CODE = {"암호화된 요양기호", "암호화된요양기호"};
     private static final String[] COL_INSTITUTION_NAME = {"요양기관명"};
     private static final String[] COL_INSTITUTION_TYPE = {"요양종별"};
@@ -198,15 +200,43 @@ public class MedicalService {
 
         List<MedicalEquipment> equipments = buildEquipmentRows(bundle, lotByInstitutionCode);
         int savedEquipmentRowCount = 0;
+        int skippedEquipmentRowCount = 0;
         int normalizedEquipmentChunkSize = Math.max(1, equipmentCommitBatchSize);
         for (int start = 0; start < equipments.size(); start += normalizedEquipmentChunkSize) {
             int end = Math.min(start + normalizedEquipmentChunkSize, equipments.size());
             List<MedicalEquipment> chunk = equipments.subList(start, end);
-            medicalImportBatchWriter.saveEquipmentChunk(chunk);
-            savedEquipmentRowCount += chunk.size();
+            String progressMessage = "Saving medical equipment rows.";
+            try {
+                medicalImportBatchWriter.saveEquipmentChunk(chunk);
+                savedEquipmentRowCount += chunk.size();
+            } catch (RuntimeException batchEx) {
+                // KR/EN: 배치 저장 실패 시 row 단위로 재시도해 단일 불량 데이터로 전체 import 중단을 방지한다.
+                // KR/EN: When batch write fails, retry row-by-row so one bad row does not fail the whole import.
+                int rowSavedInFallback = 0;
+                int rowSkippedInFallback = 0;
+                for (int i = 0; i < chunk.size(); i++) {
+                    MedicalEquipment row = chunk.get(i);
+                    try {
+                        medicalImportBatchWriter.saveEquipmentSingle(row);
+                        rowSavedInFallback++;
+                    } catch (RuntimeException rowEx) {
+                        rowSkippedInFallback++;
+                        log.error("Medical equipment row skipped after batch failure. chunkStart={}, offset={}, institutionCode={}, lotId={}",
+                                start, i, row.getInstitutionCode(), row.getMedicalLot() == null ? null : row.getMedicalLot().getMedicalLotId(), rowEx);
+                    }
+                }
+                if (rowSavedInFallback == 0) {
+                    throw batchEx;
+                }
+                savedEquipmentRowCount += rowSavedInFallback;
+                skippedEquipmentRowCount += rowSkippedInFallback;
+                progressMessage = "Saving medical equipment rows with fallback. skipped_rows=" + skippedEquipmentRowCount;
+                log.warn("Medical equipment batch fallback applied. chunkStart={}, chunkSize={}, fallbackSaved={}, fallbackSkipped={}",
+                        start, chunk.size(), rowSavedInFallback, rowSkippedInFallback, batchEx);
+            }
             publishProgress(progressListener, ImportProgressSnapshot.builder()
                     .phase("SAVING_EQUIPMENTS")
-                    .message("Saving medical equipment rows.")
+                    .message(progressMessage)
                     .totalLots(lots.size())
                     .savedLots(savedLotCount)
                     .totalEquipmentRows(equipments.size())
@@ -214,6 +244,10 @@ public class MedicalService {
                     .geocodeApiCallCount(geocodeCounter.apiCallCount)
                     .geocodedAddressCount(geocodeCounter.successCount)
                     .build());
+        }
+
+        if (skippedEquipmentRowCount > 0) {
+            log.warn("Medical equipment import completed with skipped rows. skipped={}, saved={}", skippedEquipmentRowCount, savedEquipmentRowCount);
         }
 
         return new ImportResult(
@@ -329,9 +363,7 @@ public class MedicalService {
     private QueueBatchResult processQueueChunk(List<MedicalGeocodeQueue> queueChunk,
                                                Map<String, AddressCoordinateService.Coordinate> coordinateCache,
                                                GeocodeCounter geocodeCounter) {
-        Map<Long, MedicalLot> lotById = medicalLotRepository.findAllById(
-                queueChunk.stream().map(q -> q.getMedicalLot().getMedicalLotId()).collect(Collectors.toList())
-        ).stream().collect(Collectors.toMap(MedicalLot::getMedicalLotId, lot -> lot));
+        Map<Long, MedicalLot> lotById = findLotsByIdOracleSafe(queueChunk);
 
         List<MedicalLot> lotsToUpdate = new ArrayList<>();
         LocalDateTime now = LocalDateTime.now();
@@ -378,6 +410,27 @@ public class MedicalService {
         }
         medicalImportBatchWriter.saveGeocodeQueueChunk(queueChunk);
         return new QueueBatchResult(processed, lotsToUpdate.size());
+    }
+
+    private Map<Long, MedicalLot> findLotsByIdOracleSafe(List<MedicalGeocodeQueue> queueChunk) {
+        List<Long> lotIds = queueChunk.stream()
+                .map(MedicalGeocodeQueue::getMedicalLot)
+                .filter(Objects::nonNull)
+                .map(MedicalLot::getMedicalLotId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toList());
+
+        Map<Long, MedicalLot> lotById = new HashMap<>();
+        // KR/EN: Oracle IN( ... )는 1000 제한이 있어 900 단위로 분할 조회한다.
+        // KR/EN: Oracle limits IN-list size to 1000, so fetch lots in <=900-sized chunks.
+        for (int start = 0; start < lotIds.size(); start += ORACLE_SAFE_IN_CLAUSE_CHUNK_SIZE) {
+            int end = Math.min(start + ORACLE_SAFE_IN_CLAUSE_CHUNK_SIZE, lotIds.size());
+            List<Long> idChunk = lotIds.subList(start, end);
+            medicalLotRepository.findAllById(idChunk)
+                    .forEach(lot -> lotById.put(lot.getMedicalLotId(), lot));
+        }
+        return lotById;
     }
 
     @Transactional(readOnly = true)

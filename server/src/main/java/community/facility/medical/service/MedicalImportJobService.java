@@ -184,17 +184,49 @@ public class MedicalImportJobService {
                     lastCoverage == null ? null : lastCoverage.getJoinableMissingCoordinate());
         } catch (Exception e) {
             log.error("Medical async import failed. csvPath={}, locationCsvPath={}", csvPath, locationCsvPath, e);
+            MedicalDto.ImportJobResponse prev = current.get();
+            String rootCause = buildRootCauseMessage(e);
             MedicalDto.ImportJobResponse failed = MedicalDto.ImportJobResponse.builder()
                     .status("FAILED")
                     .phase("FAILED")
                     .csvPath(csvPath)
                     .locationCsvPath(locationCsvPath)
-                    .round(0)
-                    .message(e.getMessage())
-                    .startedAt(startedAt)
+                    .round(prev == null ? 0 : prev.getRound())
+                    .importedCount(prev == null ? null : prev.getImportedCount())
+                    .geocodedAddressCount(prev == null ? null : prev.getGeocodedAddressCount())
+                    .geocodeApiCallCount(prev == null ? null : prev.getGeocodeApiCallCount())
+                    .importedEquipmentRowCount(prev == null ? null : prev.getImportedEquipmentRowCount())
+                    .progressTotalLots(prev == null ? null : prev.getProgressTotalLots())
+                    .progressProcessedLots(prev == null ? null : prev.getProgressProcessedLots())
+                    .progressSavedLots(prev == null ? null : prev.getProgressSavedLots())
+                    .progressTotalEquipmentRows(prev == null ? null : prev.getProgressTotalEquipmentRows())
+                    .progressSavedEquipmentRows(prev == null ? null : prev.getProgressSavedEquipmentRows())
+                    .totalLots(prev == null ? null : prev.getTotalLots())
+                    .joinableLots(prev == null ? null : prev.getJoinableLots())
+                    .joinableLotsWithCoordinate(prev == null ? null : prev.getJoinableLotsWithCoordinate())
+                    .unresolvedByLocationCsv(prev == null ? null : prev.getUnresolvedByLocationCsv())
+                    .joinableMissingCoordinate(prev == null ? null : prev.getJoinableMissingCoordinate())
+                    .message(rootCause)
+                    .startedAt(prev == null ? startedAt : prev.getStartedAt())
                     .finishedAt(LocalDateTime.now())
                     .build();
             current.set(failed);
         }
+    }
+
+    private String buildRootCauseMessage(Throwable throwable) {
+        Throwable cursor = throwable;
+        while (cursor.getCause() != null && cursor.getCause() != cursor) {
+            cursor = cursor.getCause();
+        }
+        String base = throwable.getMessage();
+        String root = cursor.getMessage();
+        if (root == null || root.isBlank()) {
+            return base == null ? "Medical import failed." : base;
+        }
+        if (base == null || base.isBlank() || root.equals(base)) {
+            return root;
+        }
+        return base + " | root_cause: " + root;
     }
 }
