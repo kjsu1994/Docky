@@ -6,8 +6,10 @@ import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.facility.medical.dto.MedicalDto;
 import community.facility.medical.entity.MedicalEquipment;
+import community.facility.medical.entity.MedicalGeocodeCache;
 import community.facility.medical.entity.MedicalGeocodeQueue;
 import community.facility.medical.entity.MedicalLot;
+import community.facility.medical.repository.MedicalGeocodeCacheRepository;
 import community.facility.medical.repository.MedicalGeocodeQueueRepository;
 import community.facility.medical.repository.MedicalEquipmentRepository;
 import community.facility.medical.repository.MedicalLotRepository;
@@ -54,6 +56,8 @@ public class MedicalService {
     private static final String QUEUE_STATUS_DONE = "DONE";
     private static final String QUEUE_STATUS_FAILED = "FAILED";
     private static final String QUEUE_STATUS_SKIPPED = "SKIPPED";
+    private static final String CACHE_STATUS_SUCCESS = "SUCCESS";
+    private static final String CACHE_STATUS_FAILED = "FAILED";
     private static final String[] COL_INSTITUTION_CODE = {"암호화된 요양기호", "암호화된요양기호"};
     private static final String[] COL_INSTITUTION_NAME = {"요양기관명"};
     private static final String[] COL_INSTITUTION_TYPE = {"요양종별"};
@@ -72,6 +76,7 @@ public class MedicalService {
 
     private final MedicalLotRepository medicalLotRepository;
     private final MedicalEquipmentRepository medicalEquipmentRepository;
+    private final MedicalGeocodeCacheRepository medicalGeocodeCacheRepository;
     private final MedicalGeocodeQueueRepository medicalGeocodeQueueRepository;
     private final AddressCoordinateService addressCoordinateService;
     private final MedicalImportBatchWriter medicalImportBatchWriter;
@@ -639,6 +644,14 @@ public class MedicalService {
         if (coordinateCache.containsKey(normalizedAddress)) {
             return coordinateCache.get(normalizedAddress);
         }
+
+        String addressHash = sha256Hex(normalizedAddress.toLowerCase(Locale.ROOT));
+        AddressCoordinateService.Coordinate persistentCached = loadFromPersistentGeocodeCache(addressHash);
+        if (persistentCached != null || hasPersistentFailedCache(addressHash)) {
+            coordinateCache.put(normalizedAddress, persistentCached);
+            return persistentCached;
+        }
+
         if (counter.apiCallCount >= counter.maxApiCalls) {
             coordinateCache.put(normalizedAddress, null);
             return null;
@@ -652,6 +665,7 @@ public class MedicalService {
             counter.successCount++;
         }
         coordinateCache.put(normalizedAddress, resolved);
+        savePersistentGeocodeCache(addressHash, normalizedAddress, resolved);
         return resolved;
     }
 
@@ -850,6 +864,41 @@ public class MedicalService {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 algorithm unavailable", e);
         }
+    }
+
+    private AddressCoordinateService.Coordinate loadFromPersistentGeocodeCache(String addressHash) {
+        return medicalGeocodeCacheRepository.findByAddressHash(addressHash)
+                .filter(cache -> CACHE_STATUS_SUCCESS.equals(cache.getStatus()))
+                .filter(cache -> cache.getLatitude() != null && cache.getLongitude() != null)
+                .map(cache -> new AddressCoordinateService.Coordinate(cache.getLatitude(), cache.getLongitude()))
+                .orElse(null);
+    }
+
+    private boolean hasPersistentFailedCache(String addressHash) {
+        return medicalGeocodeCacheRepository.findByAddressHash(addressHash)
+                .map(cache -> CACHE_STATUS_FAILED.equals(cache.getStatus()))
+                .orElse(false);
+    }
+
+    private void savePersistentGeocodeCache(String addressHash,
+                                            String normalizedAddress,
+                                            AddressCoordinateService.Coordinate resolved) {
+        MedicalGeocodeCache cache = medicalGeocodeCacheRepository.findByAddressHash(addressHash)
+                .orElseGet(MedicalGeocodeCache::new);
+        cache.setAddressHash(addressHash);
+        cache.setNormalizedAddress(normalizedAddress);
+        cache.setAttemptCount((cache.getAttemptCount() == null ? 0 : cache.getAttemptCount()) + 1);
+        cache.setLastTriedAt(LocalDateTime.now());
+        if (resolved != null) {
+            cache.setStatus(CACHE_STATUS_SUCCESS);
+            cache.setLatitude(resolved.getLatitude());
+            cache.setLongitude(resolved.getLongitude());
+            cache.setLastError(null);
+        } else {
+            cache.setStatus(CACHE_STATUS_FAILED);
+            cache.setLastError("Coordinate not resolved");
+        }
+        medicalGeocodeCacheRepository.save(cache);
     }
 
     private void publishProgress(ImportProgressListener listener, ImportProgressSnapshot snapshot) {

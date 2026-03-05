@@ -100,7 +100,9 @@ Backend base URL: `http://localhost:8080`
 - Medical geocoding now retries with floor/unit-stripped road-address normalization (e.g., `n층`, `Bn층`, `n호` removed) before region fallback to improve coordinate hit rate for detailed address strings.
 - Medical async import now performs full CSV reload only on round 1; round 2+ runs coordinate-only backfill on `LATITUDE/LONGITUDE`-missing lots to avoid repeated full-table clear/reinsert.
 - Medical geocode queue is persisted in `MEDICAL_GEOCODE_QUEUE_TB` (migration `V16`): each full CSV reload resets queue rows and reseeds missing-coordinate lots, then round 2+ processes only `PENDING` queue rows (table is retained, rows are refreshed).
+- Medical address geocode cache is persisted in `MEDICAL_GEOCODE_CACHE_TB` (migration `V17`): normalized-address hash hits reuse stored coordinates across imports and failed hashes skip repeated API calls until source address/logic changes.
 - Medical admin card in `MedicalFinder` now restores import status on page load and disables the CSV reload button while status is `RUNNING`, so duplicate clicks are prevented during long imports.
+- Medical import-status polling interval in `MedicalFinder.jsx` is now 10 seconds (from 5 seconds) to reduce repeated status API traffic during long-running jobs.
 - Medical detail contract is available at `GET /medical/lots/{medical_lot_id}` and returns the selected hospital info plus full owned-equipment rows.
 - Medical finder detail UI now removes the `명` unit from total equipment count and shows per-category equipment fields (`장비대분류코드`, `장비세분류명`, `장비세분류코드`, `모델명`, `장비허가번호`) so hospital-owned model inventory is visible on both desktop and mobile popups.
 - Facility finder now includes a medical tab in `client/api-client-ui/src/pages/FacilityFinder.jsx`, and `MedicalFinder.jsx` follows the same map marker/info-window/mobile detail interaction pattern used by parking finder.
