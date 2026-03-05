@@ -24,6 +24,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -49,6 +50,7 @@ public class LocationSearchService {
 
     private final ObjectMapper objectMapper;
     private final RestTemplate restTemplate = new RestTemplate();
+    private final AtomicBoolean placeSearchUnauthorized = new AtomicBoolean(false);
 
     public LocationSearchDto.SuggestResponse suggest(String query, int limit) {
         if (!StringUtils.hasText(query)) {
@@ -132,7 +134,7 @@ public class LocationSearchService {
     }
 
     public LocationSearchDto.NearbyResponse nearby(double latitude, double longitude, double radiusKm, String keyword, int limit) {
-        String query = StringUtils.hasText(keyword) ? keyword.trim() : "??㉱??⑹탳?";
+        String query = StringUtils.hasText(keyword) ? keyword.trim() : "편의점";
         int fetchSize = Math.max(limit * 3, limit);
         List<LocationSearchDto.NearbyItem> candidates = searchNearbyFromNaver(latitude, longitude, query, radiusKm, fetchSize);
 
@@ -197,7 +199,6 @@ public class LocationSearchService {
             return direct.get(0);
         }
 
-        // ???嶺???곗뒧???類ㅺ뎄????濡?데 ???깅쐳??fallback (?? ??븐슙????逾?-> ??븐슙??
         // Normalize apartment/brand suffixes before external place fallback.
         for (String candidate : buildGeocodeCandidates(query)) {
             List<AddressNode> relaxedRows = geocodeQueryStrict(candidate, 1);
@@ -244,7 +245,6 @@ public class LocationSearchService {
                 String category = item.path("category").asText("");
 
                 // Place search may return non-WGS84 coords; geocode by address for stable lat/lng in map rendering.
-                // Local search API ??レ뒭筌뤿떥??嶺뚢뼰維?醫귣ご????몃┃???熬곥굥??address ?リ옇????怨쀬Ŧ ??????노쭨??
                 LocationSearchDto.GeocodeResponse geocoded = geocodeSafe(StringUtils.hasText(roadAddress) ? roadAddress : address);
                 if (geocoded == null || geocoded.getLatitude() == null || geocoded.getLongitude() == null) continue;
 
@@ -267,6 +267,12 @@ public class LocationSearchService {
     }
 
     private String searchTopAddressByPlaceKeyword(String query) {
+        // place-search 401 이후 반복 호출을 중단해서 대량 import 지연을 줄인다.
+        // Stop repeated place-search calls after first 401 to reduce batch import delay.
+        if (placeSearchUnauthorized.get()) {
+            return null;
+        }
+
         URI uri = UriComponentsBuilder.fromHttpUrl(NAVER_LOCAL_SEARCH_URL)
                 .queryParam("query", query)
                 .queryParam("display", 5)
@@ -290,8 +296,8 @@ public class LocationSearchService {
             String address = first.path("address").asText("");
             return StringUtils.hasText(address) ? address : null;
         } catch (HttpClientErrorException.Unauthorized e) {
-            // map-place API 亦껋꼶???????삵렱?? 401 ?꾩룇裕뉑틦? ???롪퍔???place fallback?? skip.
             // Skip place fallback when API subscription is unavailable.
+            placeSearchUnauthorized.set(true);
             log.warn("Place-search API unauthorized. fallback skipped. query={}", query);
             return null;
         } catch (Exception e) {
@@ -300,6 +306,10 @@ public class LocationSearchService {
     }
 
     private List<PlaceCandidate> searchPlaceCandidates(String query, int display) {
+        if (placeSearchUnauthorized.get()) {
+            return List.of();
+        }
+
         URI uri = UriComponentsBuilder.fromHttpUrl(NAVER_LOCAL_SEARCH_URL)
                 .queryParam("query", query)
                 .queryParam("display", Math.max(1, Math.min(display, 50)))
@@ -325,6 +335,7 @@ public class LocationSearchService {
             }
             return rows;
         } catch (HttpClientErrorException.Unauthorized e) {
+            placeSearchUnauthorized.set(true);
             log.warn("Place-search API unauthorized. suggest fallback skipped. query={}", query);
             return List.of();
         } catch (Exception e) {
@@ -556,3 +567,5 @@ public class LocationSearchService {
         }
     }
 }
+
+

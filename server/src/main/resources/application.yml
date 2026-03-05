@@ -27,15 +27,17 @@
     database-platform: org.hibernate.dialect.Oracle12cDialect # docker Oracle 사용
     hibernate:
       ddl-auto: update
-    show-sql: true
+    show-sql: false
     open-in-view: true
     properties:
       hibernate:
         format_sql: true
         jdbc:
+          batch_size: 1000
           time_zone: Asia/Seoul
           lob:
             non_contextual_creation: true
+        order_inserts: true
         # [추가] CLOB 처리 안정화를 위한 Hibernate 타입 설정
         type:
           descriptor:
@@ -162,6 +164,20 @@ bunker:
     batch-size: 500
     throttle-ms: 120
     max-api-calls-per-run: 25000
+
+medical:
+  csv:
+    path: ${MEDICAL_CSV_PATH:}
+    auto-import-on-startup: false  # startup 중복 import 방지 / prevent duplicate startup imports across instances
+    auto-repeat:
+      max-rounds: ${MEDICAL_AUTO_REPEAT_MAX_ROUNDS:30}
+    batch:
+      lot-commit-size: ${MEDICAL_LOT_COMMIT_BATCH_SIZE:2000}
+      equipment-commit-size: ${MEDICAL_EQUIPMENT_COMMIT_BATCH_SIZE:5000}
+  location-csv:
+    path: ${MEDICAL_LOCATION_CSV_PATH:}
+  geocode:
+    max-api-calls-per-import: ${MEDICAL_GEOCODE_MAX_API_CALLS_PER_IMPORT:5000}
 
 streaming:
   storage:

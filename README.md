@@ -1,6 +1,6 @@
 # CommunityServer
 
-Last updated: 2026-03-04
+Last updated: 2026-03-05
 Backend base URL: `http://localhost:8080`
 
 ## Docs
@@ -87,7 +87,25 @@ Backend base URL: `http://localhost:8080`
 - Frontend invest screen no longer exposes the unfinished compare-symbol input; the current UI requests single-symbol analysis only.
 - KR autocomplete now also matches common Korean aliases for listed companies, so inputs like `네이버` can resolve to `NAVER (035420)`.
 - Docker runtime also needs `DART_API_KEY` in `C:/compose/.env`, and `C:/compose/docker-compose.yml` should forward it to both backend containers.
-- Facility CSV(`parking/restroom/library`) startup auto-import is disabled; use admin manual import endpoints.
+- Facility CSV(`parking/restroom/library/bunker/medical`) startup auto-import is disabled; use admin manual import endpoints.
+- Medical facility dataset support now uses `C:/compose/minio-data/csv_data/Medical_Dataset.csv` with `GET /medical/lots` and `POST /admin/medical/import`.
+- Medical import now also joins `Medical_Location_Dataset.csv` by encrypted institution code and prioritizes road-address geocoding for hospital-level map coordinates.
+- Medical import now short-circuits repeated Naver place-search fallback calls after the first `401 unauthorized`, and `MEDICAL_GEOCODE_MAX_API_CALLS_PER_IMPORT` is tuned to `1000` in `C:/compose/.env` to avoid long-running import stalls before equipment-row commit.
+- Medical CSV re-import failures observed from UI were traced to long-running requests ending as nginx `499` (client disconnected before response); import now reuses existing hospital coordinates by `institution_code`, disables SQL statement logging, and enables Hibernate batch insert (`batch_size=1000`) to reduce import duration.
+- Medical admin import is now asynchronous: `POST /admin/medical/import` starts the job immediately and `GET /admin/medical/import/status` reports `RUNNING/SUCCEEDED/FAILED`, preventing Cloudflare/browser timeout failures on long CSV loads.
+- Medical async import now auto-repeats in one job run until no further joinable-coordinate gain is detected or all `Medical_Location_Dataset.csv`-joinable hospitals have coordinates (`medical.csv.auto-repeat.max-rounds`, default `30`, safety cap).
+- Medical import now commits in chunks (`medical.csv.batch.lot-commit-size`, `medical.csv.batch.equipment-commit-size`) so lot/equipment rows become visible during long runs instead of only at final commit.
+- `GET /admin/medical/import/status` now includes live phase/progress fields (`phase`, `progress_total_lots`, `progress_processed_lots`, `progress_saved_lots`, `progress_total_equipment_rows`, `progress_saved_equipment_rows`, `geocode_api_call_count`) while `RUNNING`.
+- Medical import keying now normalizes institution code (whitespace/Unicode normalization) and falls back to a deterministic name-hash key when code is missing, reducing duplicate hospital rows and unnecessary geocode retries across CSV variants.
+- Medical geocoding now retries with floor/unit-stripped road-address normalization (e.g., `n층`, `Bn층`, `n호` removed) before region fallback to improve coordinate hit rate for detailed address strings.
+- Medical async import now performs full CSV reload only on round 1; round 2+ runs coordinate-only backfill on `LATITUDE/LONGITUDE`-missing lots to avoid repeated full-table clear/reinsert.
+- Medical geocode queue is persisted in `MEDICAL_GEOCODE_QUEUE_TB` (migration `V16`): each full CSV reload resets queue rows and reseeds missing-coordinate lots, then round 2+ processes only `PENDING` queue rows (table is retained, rows are refreshed).
+- Medical admin card in `MedicalFinder` now restores import status on page load and disables the CSV reload button while status is `RUNNING`, so duplicate clicks are prevented during long imports.
+- Medical detail contract is available at `GET /medical/lots/{medical_lot_id}` and returns the selected hospital info plus full owned-equipment rows.
+- Medical finder detail UI now removes the `명` unit from total equipment count and shows per-category equipment fields (`장비대분류코드`, `장비세분류명`, `장비세분류코드`, `모델명`, `장비허가번호`) so hospital-owned model inventory is visible on both desktop and mobile popups.
+- Facility finder now includes a medical tab in `client/api-client-ui/src/pages/FacilityFinder.jsx`, and `MedicalFinder.jsx` follows the same map marker/info-window/mobile detail interaction pattern used by parking finder.
+- Facility CSV host path is managed in `C:/compose/.env` via `CSV_DATA_HOST_PATH`, and docker compose mounts it to `/data/csv_data` for both blue/green backends.
+- `application.yml` now uses no CSV fallback defaults, so docker compose must inject `PARKING_CSV_PATH`, `RESTROOM_CSV_PATH`, `LIBRARY_CSV_PATH`, `BUNKER_CSV_PATH`, and `MEDICAL_CSV_PATH` from `C:/compose/.env`.
 - Address suggest now skips IME composition-state requests and same-keyword duplicate requests.
 - Address suggest now returns up to 5 relevance-ranked candidates with place-search fallback.
 - Address suggest fallback chain includes OpenAPI local search when NCP place-search is unauthorized.
