@@ -21,8 +21,9 @@
     driver-class-name: oracle.jdbc.OracleDriver
 
   redis:
-    host: redis
-    port: 6379
+    # Compose env 우선 / fallback keeps local defaults
+    host: ${SPRING_DATA_REDIS_HOST:redis}
+    port: ${SPRING_DATA_REDIS_PORT:6379}
 
   jpa:
     database-platform: org.hibernate.dialect.Oracle12cDialect # docker Oracle 사용
