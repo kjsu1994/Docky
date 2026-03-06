@@ -1,20 +1,35 @@
 package community.facility.medical.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import community.facility.medical.dto.MedicalDto;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 @Slf4j
 @Service
 public class MedicalImportJobService {
+    private static final String REDIS_STATUS_KEY = "medical:import:job:status";
+    private static final String REDIS_START_LOCK_KEY = "medical:import:job:start-lock";
+    private static final long START_LOCK_TTL_MINUTES = 120L;
+    private static final String PHASE_DISTRIBUTED_BACKFILL = "BACKFILL_DISTRIBUTED";
+
     private final MedicalService medicalService;
-    private final int maxAutoRounds;
+    private final RedisTemplate<String, String> redisTemplate;
+    private final ObjectMapper objectMapper;
+    private final int distributedChunkSize;
+    private final int distributedLeaseSeconds;
+    private final String workerId = "node-" + UUID.randomUUID();
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "medical-import-worker");
         t.setDaemon(true);
@@ -28,18 +43,46 @@ public class MedicalImportJobService {
     );
 
     public MedicalImportJobService(MedicalService medicalService,
-                                   @Value("${medical.csv.auto-repeat.max-rounds:30}") int maxAutoRounds) {
+                                   RedisTemplate<String, String> redisTemplate,
+                                   ObjectMapper objectMapper,
+                                   @Value("${medical.csv.distributed.chunk-size:200}") int distributedChunkSize,
+                                   @Value("${medical.csv.distributed.lease-seconds:120}") int distributedLeaseSeconds) {
         this.medicalService = medicalService;
-        this.maxAutoRounds = Math.max(1, maxAutoRounds);
+        this.redisTemplate = redisTemplate;
+        this.objectMapper = objectMapper;
+        this.distributedChunkSize = Math.max(1, distributedChunkSize);
+        this.distributedLeaseSeconds = Math.max(30, distributedLeaseSeconds);
     }
 
     public synchronized MedicalDto.ImportJobResponse start(String csvPath, String locationCsvPath) {
-        MedicalDto.ImportJobResponse snapshot = current.get();
+        MedicalDto.ImportJobResponse snapshot = loadStatus();
         if ("RUNNING".equals(snapshot.getStatus())) {
-            return snapshot;
+            return saveStatus(snapshot);
         }
 
         LocalDateTime startedAt = LocalDateTime.now();
+        String lockToken = UUID.randomUUID().toString();
+        Boolean acquired = redisTemplate.opsForValue().setIfAbsent(
+                REDIS_START_LOCK_KEY,
+                lockToken,
+                START_LOCK_TTL_MINUTES,
+                TimeUnit.MINUTES
+        );
+        if (!Boolean.TRUE.equals(acquired)) {
+            MedicalDto.ImportJobResponse busySnapshot = loadStatus();
+            if ("RUNNING".equals(busySnapshot.getStatus())) {
+                return saveStatus(busySnapshot);
+            }
+            return saveStatus(MedicalDto.ImportJobResponse.builder()
+                    .status("RUNNING")
+                    .phase("WAITING_LOCK")
+                    .csvPath(csvPath)
+                    .locationCsvPath(locationCsvPath)
+                    .message("Medical CSV import start-lock is held by another node.")
+                    .startedAt(startedAt)
+                    .build());
+        }
+
         MedicalDto.ImportJobResponse started = MedicalDto.ImportJobResponse.builder()
                 .status("RUNNING")
                 .phase("STARTING")
@@ -48,145 +91,184 @@ public class MedicalImportJobService {
                 .message("Medical CSV import started.")
                 .startedAt(startedAt)
                 .build();
-        current.set(started);
-
-        executor.submit(() -> runImportLoop(csvPath, locationCsvPath, startedAt));
+        saveStatus(started);
+        executor.submit(() -> runFullImport(csvPath, locationCsvPath, startedAt, lockToken));
         return started;
     }
 
     public MedicalDto.ImportJobResponse getStatus() {
-        return current.get();
+        return loadStatus();
     }
 
-    private void runImportLoop(String csvPath, String locationCsvPath, LocalDateTime startedAt) {
+    @Scheduled(fixedDelayString = "${medical.csv.distributed.worker-delay-ms:1500}")
+    public void runDistributedBackfillTick() {
+        MedicalDto.ImportJobResponse status = loadStatus();
+        if (!"RUNNING".equals(status.getStatus())) {
+            return;
+        }
+        if (!PHASE_DISTRIBUTED_BACKFILL.equals(status.getPhase())) {
+            return;
+        }
+
         try {
-            int round = 0;
-            long previousJoinableWithCoordinate = -1L;
-            MedicalService.ImportResult lastResult = null;
-            MedicalService.ImportResult firstRoundImportResult = null;
-            MedicalService.CoordinateCoverage lastCoverage = null;
-            int cumulativeGeocodedAddressCount = 0;
-            int cumulativeGeocodeApiCallCount = 0;
+            MedicalService.DistributedBackfillChunkResult chunk = medicalService.processDistributedBackfillChunk(
+                    distributedChunkSize,
+                    workerId,
+                    distributedLeaseSeconds
+            );
 
-            while (round < maxAutoRounds) {
-                round++;
-                final int currentRound = round;
-                final boolean fullImportRound = currentRound == 1;
-                MedicalService.ImportResult roundResult = fullImportRound
-                        ? medicalService.importFromCsv(csvPath, locationCsvPath, snapshot -> {
-                    MedicalDto.ImportJobResponse prev = current.get();
-                    Integer importedCount = fullImportRound
-                            ? snapshot.getSavedLots()
-                            : (prev == null ? null : prev.getImportedCount());
-                    Integer importedEquipmentRowCount = fullImportRound
-                            ? snapshot.getSavedEquipmentRows()
-                            : (prev == null ? null : prev.getImportedEquipmentRowCount());
-                    current.set(MedicalDto.ImportJobResponse.builder()
-                            .status("RUNNING")
-                            .phase(snapshot.getPhase())
-                            .csvPath(csvPath)
-                            .locationCsvPath(locationCsvPath)
-                            .round(currentRound)
-                            .importedCount(importedCount)
-                            .geocodedAddressCount(snapshot.getGeocodedAddressCount())
-                            .geocodeApiCallCount(snapshot.getGeocodeApiCallCount())
-                            .importedEquipmentRowCount(importedEquipmentRowCount)
-                            .progressTotalLots(snapshot.getTotalLots())
-                            .progressProcessedLots(snapshot.getProcessedLots())
-                            .progressSavedLots(snapshot.getSavedLots())
-                            .progressTotalEquipmentRows(snapshot.getTotalEquipmentRows())
-                            .progressSavedEquipmentRows(snapshot.getSavedEquipmentRows())
-                            .message(snapshot.getMessage())
-                            .startedAt(prev != null ? prev.getStartedAt() : startedAt)
-                            .build());
-                })
-                        : medicalService.backfillMissingCoordinates(snapshot -> {
-                    MedicalDto.ImportJobResponse prev = current.get();
-                    current.set(MedicalDto.ImportJobResponse.builder()
-                            .status("RUNNING")
-                            .phase(snapshot.getPhase())
-                            .csvPath(csvPath)
-                            .locationCsvPath(locationCsvPath)
-                            .round(currentRound)
-                            .importedCount(prev == null ? null : prev.getImportedCount())
-                            .geocodedAddressCount(snapshot.getGeocodedAddressCount())
-                            .geocodeApiCallCount(snapshot.getGeocodeApiCallCount())
-                            .importedEquipmentRowCount(prev == null ? null : prev.getImportedEquipmentRowCount())
-                            .progressTotalLots(snapshot.getTotalLots())
-                            .progressProcessedLots(snapshot.getProcessedLots())
-                            .progressSavedLots(snapshot.getSavedLots())
-                            .progressTotalEquipmentRows(snapshot.getTotalEquipmentRows())
-                            .progressSavedEquipmentRows(snapshot.getSavedEquipmentRows())
-                            .message(snapshot.getMessage())
-                            .startedAt(prev != null ? prev.getStartedAt() : startedAt)
-                            .build());
-                });
-                lastResult = roundResult;
-                if (fullImportRound) {
-                    firstRoundImportResult = roundResult;
+            if (chunk.getClaimedCount() == 0) {
+                if (chunk.getClaimableRemaining() == 0 && chunk.getActiveLeaseCount() == 0) {
+                    finalizeAsSucceeded(status, "Medical CSV distributed backfill completed.");
                 }
-                cumulativeGeocodedAddressCount += (roundResult == null ? 0 : roundResult.getGeocodedAddressCount());
-                cumulativeGeocodeApiCallCount += (roundResult == null ? 0 : roundResult.getGeocodeApiCallCount());
-                lastCoverage = medicalService.getCoordinateCoverage();
-
-                boolean allJoinableResolved = lastCoverage.getJoinableMissingCoordinate() == 0L;
-                boolean noProgress = previousJoinableWithCoordinate >= 0L
-                        && lastCoverage.getJoinableLotsWithCoordinate() <= previousJoinableWithCoordinate;
-
-                if (allJoinableResolved || noProgress) {
-                    break;
-                }
-                previousJoinableWithCoordinate = lastCoverage.getJoinableLotsWithCoordinate();
+                return;
             }
 
-            String message;
-            if (lastCoverage == null) {
-                message = "Medical CSV import completed.";
-            } else if (lastCoverage.getJoinableMissingCoordinate() == 0L) {
-                message = "Medical CSV auto-repeat stopped: all joinable hospitals are coordinate-resolved.";
-            } else if (round >= maxAutoRounds) {
-                message = "Medical CSV auto-repeat stopped: reached max rounds.";
-            } else {
-                message = "Medical CSV auto-repeat stopped: no further coordinate gain detected.";
+            MedicalService.CoordinateCoverage coverage = medicalService.getCoordinateCoverage();
+            int previousGeocoded = status.getGeocodedAddressCount() == null ? 0 : status.getGeocodedAddressCount();
+            int previousApiCalls = status.getGeocodeApiCallCount() == null ? 0 : status.getGeocodeApiCallCount();
+            int previousProcessed = status.getProgressProcessedLots() == null ? 0 : status.getProgressProcessedLots();
+
+            saveStatus(MedicalDto.ImportJobResponse.builder()
+                    .status("RUNNING")
+                    .phase(PHASE_DISTRIBUTED_BACKFILL)
+                    .csvPath(status.getCsvPath())
+                    .locationCsvPath(status.getLocationCsvPath())
+                    .round(status.getRound())
+                    .importedCount(status.getImportedCount())
+                    .importedEquipmentRowCount(status.getImportedEquipmentRowCount())
+                    .geocodedAddressCount(previousGeocoded + chunk.getSavedLotCount())
+                    .geocodeApiCallCount(previousApiCalls + chunk.getGeocodeApiCallCount())
+                    .progressTotalLots(safeInt(coverage.getJoinableLots()))
+                    .progressProcessedLots(previousProcessed + chunk.getProcessedCount())
+                    .progressSavedLots(safeInt(coverage.getJoinableLotsWithCoordinate()))
+                    .progressTotalEquipmentRows(status.getProgressTotalEquipmentRows())
+                    .progressSavedEquipmentRows(status.getProgressSavedEquipmentRows())
+                    .totalLots(coverage.getTotalLots())
+                    .joinableLots(coverage.getJoinableLots())
+                    .joinableLotsWithCoordinate(coverage.getJoinableLotsWithCoordinate())
+                    .unresolvedByLocationCsv(coverage.getUnresolvedByLocationCsv())
+                    .joinableMissingCoordinate(coverage.getJoinableMissingCoordinate())
+                    .message("Distributed backfill in progress.")
+                    .startedAt(status.getStartedAt())
+                    .build());
+
+            if (coverage.getJoinableMissingCoordinate() == 0L
+                    && chunk.getClaimableRemaining() == 0L
+                    && chunk.getActiveLeaseCount() == 0L) {
+                finalizeAsSucceeded(loadStatus(), "Medical CSV distributed backfill completed.");
             }
-
-            MedicalDto.ImportJobResponse done = MedicalDto.ImportJobResponse.builder()
-                    .status("SUCCEEDED")
-                    .phase("COMPLETED")
-                    .csvPath(lastResult == null ? csvPath : lastResult.getCsvPath())
-                    .locationCsvPath(lastResult == null ? locationCsvPath : lastResult.getLocationCsvPath())
-                    .round(round)
-                    .importedCount(firstRoundImportResult == null ? (lastResult == null ? null : lastResult.getImportedCount()) : firstRoundImportResult.getImportedCount())
-                    .geocodedAddressCount(cumulativeGeocodedAddressCount)
-                    .geocodeApiCallCount(cumulativeGeocodeApiCallCount)
-                    .importedEquipmentRowCount(firstRoundImportResult == null ? (lastResult == null ? null : lastResult.getImportedEquipmentRowCount()) : firstRoundImportResult.getImportedEquipmentRowCount())
-                    .progressTotalLots(lastCoverage == null ? null : Math.toIntExact(Math.min(Integer.MAX_VALUE, lastCoverage.getJoinableLots())))
-                    .progressProcessedLots(lastCoverage == null ? null : Math.toIntExact(Math.min(Integer.MAX_VALUE, lastCoverage.getJoinableLots())))
-                    .progressSavedLots(lastCoverage == null ? null : Math.toIntExact(Math.min(Integer.MAX_VALUE, lastCoverage.getJoinableLotsWithCoordinate())))
-                    .progressTotalEquipmentRows(firstRoundImportResult == null ? (lastResult == null ? null : lastResult.getImportedEquipmentRowCount()) : firstRoundImportResult.getImportedEquipmentRowCount())
-                    .progressSavedEquipmentRows(firstRoundImportResult == null ? (lastResult == null ? null : lastResult.getImportedEquipmentRowCount()) : firstRoundImportResult.getImportedEquipmentRowCount())
-                    .totalLots(lastCoverage == null ? null : lastCoverage.getTotalLots())
-                    .joinableLots(lastCoverage == null ? null : lastCoverage.getJoinableLots())
-                    .joinableLotsWithCoordinate(lastCoverage == null ? null : lastCoverage.getJoinableLotsWithCoordinate())
-                    .unresolvedByLocationCsv(lastCoverage == null ? null : lastCoverage.getUnresolvedByLocationCsv())
-                    .joinableMissingCoordinate(lastCoverage == null ? null : lastCoverage.getJoinableMissingCoordinate())
-                    .message(message)
-                    .startedAt(startedAt)
-                    .finishedAt(LocalDateTime.now())
-                    .build();
-            current.set(done);
-
-            log.info("Medical async import completed. round={}, importedCount={}, geocodedAddressCount={}, equipmentRows={}, joinableMissingCoordinate={}",
-                    round,
-                    lastResult == null ? null : lastResult.getImportedCount(),
-                    lastResult == null ? null : lastResult.getGeocodedAddressCount(),
-                    lastResult == null ? null : lastResult.getImportedEquipmentRowCount(),
-                    lastCoverage == null ? null : lastCoverage.getJoinableMissingCoordinate());
         } catch (Exception e) {
-            log.error("Medical async import failed. csvPath={}, locationCsvPath={}", csvPath, locationCsvPath, e);
-            MedicalDto.ImportJobResponse prev = current.get();
-            String rootCause = buildRootCauseMessage(e);
-            MedicalDto.ImportJobResponse failed = MedicalDto.ImportJobResponse.builder()
+            log.error("Distributed medical backfill tick failed. workerId={}", workerId, e);
+            MedicalDto.ImportJobResponse prev = loadStatus();
+            saveStatus(MedicalDto.ImportJobResponse.builder()
+                    .status("FAILED")
+                    .phase("FAILED")
+                    .csvPath(prev.getCsvPath())
+                    .locationCsvPath(prev.getLocationCsvPath())
+                    .round(prev.getRound())
+                    .importedCount(prev.getImportedCount())
+                    .geocodedAddressCount(prev.getGeocodedAddressCount())
+                    .geocodeApiCallCount(prev.getGeocodeApiCallCount())
+                    .importedEquipmentRowCount(prev.getImportedEquipmentRowCount())
+                    .progressTotalLots(prev.getProgressTotalLots())
+                    .progressProcessedLots(prev.getProgressProcessedLots())
+                    .progressSavedLots(prev.getProgressSavedLots())
+                    .progressTotalEquipmentRows(prev.getProgressTotalEquipmentRows())
+                    .progressSavedEquipmentRows(prev.getProgressSavedEquipmentRows())
+                    .totalLots(prev.getTotalLots())
+                    .joinableLots(prev.getJoinableLots())
+                    .joinableLotsWithCoordinate(prev.getJoinableLotsWithCoordinate())
+                    .unresolvedByLocationCsv(prev.getUnresolvedByLocationCsv())
+                    .joinableMissingCoordinate(prev.getJoinableMissingCoordinate())
+                    .message(buildRootCauseMessage(e))
+                    .startedAt(prev.getStartedAt())
+                    .finishedAt(LocalDateTime.now())
+                    .build());
+        }
+    }
+
+    private void runFullImport(String csvPath, String locationCsvPath, LocalDateTime startedAt, String lockToken) {
+        try {
+            MedicalService.ImportResult firstRoundResult = medicalService.importFromCsv(csvPath, locationCsvPath, snapshot -> {
+                refreshStartLock(lockToken);
+                MedicalDto.ImportJobResponse prev = loadStatus();
+                saveStatus(MedicalDto.ImportJobResponse.builder()
+                        .status("RUNNING")
+                        .phase(snapshot.getPhase())
+                        .csvPath(csvPath)
+                        .locationCsvPath(locationCsvPath)
+                        .round(1)
+                        .importedCount(snapshot.getSavedLots())
+                        .geocodedAddressCount(snapshot.getGeocodedAddressCount())
+                        .geocodeApiCallCount(snapshot.getGeocodeApiCallCount())
+                        .importedEquipmentRowCount(snapshot.getSavedEquipmentRows())
+                        .progressTotalLots(snapshot.getTotalLots())
+                        .progressProcessedLots(snapshot.getProcessedLots())
+                        .progressSavedLots(snapshot.getSavedLots())
+                        .progressTotalEquipmentRows(snapshot.getTotalEquipmentRows())
+                        .progressSavedEquipmentRows(snapshot.getSavedEquipmentRows())
+                        .message(snapshot.getMessage())
+                        .startedAt(prev != null ? prev.getStartedAt() : startedAt)
+                        .build());
+            });
+
+            MedicalService.CoordinateCoverage coverage = medicalService.getCoordinateCoverage();
+            if (coverage.getJoinableMissingCoordinate() == 0L) {
+                saveStatus(MedicalDto.ImportJobResponse.builder()
+                        .status("SUCCEEDED")
+                        .phase("COMPLETED")
+                        .csvPath(firstRoundResult.getCsvPath())
+                        .locationCsvPath(firstRoundResult.getLocationCsvPath())
+                        .round(1)
+                        .importedCount(firstRoundResult.getImportedCount())
+                        .geocodedAddressCount(firstRoundResult.getGeocodedAddressCount())
+                        .geocodeApiCallCount(firstRoundResult.getGeocodeApiCallCount())
+                        .importedEquipmentRowCount(firstRoundResult.getImportedEquipmentRowCount())
+                        .progressTotalLots(safeInt(coverage.getJoinableLots()))
+                        .progressProcessedLots(safeInt(coverage.getJoinableLots()))
+                        .progressSavedLots(safeInt(coverage.getJoinableLotsWithCoordinate()))
+                        .progressTotalEquipmentRows(firstRoundResult.getImportedEquipmentRowCount())
+                        .progressSavedEquipmentRows(firstRoundResult.getImportedEquipmentRowCount())
+                        .totalLots(coverage.getTotalLots())
+                        .joinableLots(coverage.getJoinableLots())
+                        .joinableLotsWithCoordinate(coverage.getJoinableLotsWithCoordinate())
+                        .unresolvedByLocationCsv(coverage.getUnresolvedByLocationCsv())
+                        .joinableMissingCoordinate(coverage.getJoinableMissingCoordinate())
+                        .message("Medical CSV import completed in full-import phase.")
+                        .startedAt(startedAt)
+                        .finishedAt(LocalDateTime.now())
+                        .build());
+                return;
+            }
+
+            saveStatus(MedicalDto.ImportJobResponse.builder()
+                    .status("RUNNING")
+                    .phase(PHASE_DISTRIBUTED_BACKFILL)
+                    .csvPath(firstRoundResult.getCsvPath())
+                    .locationCsvPath(firstRoundResult.getLocationCsvPath())
+                    .round(2)
+                    .importedCount(firstRoundResult.getImportedCount())
+                    .geocodedAddressCount(firstRoundResult.getGeocodedAddressCount())
+                    .geocodeApiCallCount(firstRoundResult.getGeocodeApiCallCount())
+                    .importedEquipmentRowCount(firstRoundResult.getImportedEquipmentRowCount())
+                    .progressTotalLots(safeInt(coverage.getJoinableLots()))
+                    .progressProcessedLots(0)
+                    .progressSavedLots(safeInt(coverage.getJoinableLotsWithCoordinate()))
+                    .progressTotalEquipmentRows(firstRoundResult.getImportedEquipmentRowCount())
+                    .progressSavedEquipmentRows(firstRoundResult.getImportedEquipmentRowCount())
+                    .totalLots(coverage.getTotalLots())
+                    .joinableLots(coverage.getJoinableLots())
+                    .joinableLotsWithCoordinate(coverage.getJoinableLotsWithCoordinate())
+                    .unresolvedByLocationCsv(coverage.getUnresolvedByLocationCsv())
+                    .joinableMissingCoordinate(coverage.getJoinableMissingCoordinate())
+                    .message("Full import completed. Switching to distributed backfill.")
+                    .startedAt(startedAt)
+                    .build());
+        } catch (Exception e) {
+            log.error("Medical full import failed. csvPath={}, locationCsvPath={}", csvPath, locationCsvPath, e);
+            MedicalDto.ImportJobResponse prev = loadStatus();
+            saveStatus(MedicalDto.ImportJobResponse.builder()
                     .status("FAILED")
                     .phase("FAILED")
                     .csvPath(csvPath)
@@ -206,12 +288,86 @@ public class MedicalImportJobService {
                     .joinableLotsWithCoordinate(prev == null ? null : prev.getJoinableLotsWithCoordinate())
                     .unresolvedByLocationCsv(prev == null ? null : prev.getUnresolvedByLocationCsv())
                     .joinableMissingCoordinate(prev == null ? null : prev.getJoinableMissingCoordinate())
-                    .message(rootCause)
+                    .message(buildRootCauseMessage(e))
                     .startedAt(prev == null ? startedAt : prev.getStartedAt())
                     .finishedAt(LocalDateTime.now())
-                    .build();
-            current.set(failed);
+                    .build());
+        } finally {
+            releaseStartLock(lockToken);
         }
+    }
+
+    private void finalizeAsSucceeded(MedicalDto.ImportJobResponse currentStatus, String message) {
+        MedicalService.CoordinateCoverage coverage = medicalService.getCoordinateCoverage();
+        saveStatus(MedicalDto.ImportJobResponse.builder()
+                .status("SUCCEEDED")
+                .phase("COMPLETED")
+                .csvPath(currentStatus.getCsvPath())
+                .locationCsvPath(currentStatus.getLocationCsvPath())
+                .round(currentStatus.getRound())
+                .importedCount(currentStatus.getImportedCount())
+                .geocodedAddressCount(currentStatus.getGeocodedAddressCount())
+                .geocodeApiCallCount(currentStatus.getGeocodeApiCallCount())
+                .importedEquipmentRowCount(currentStatus.getImportedEquipmentRowCount())
+                .progressTotalLots(safeInt(coverage.getJoinableLots()))
+                .progressProcessedLots(safeInt(coverage.getJoinableLots()))
+                .progressSavedLots(safeInt(coverage.getJoinableLotsWithCoordinate()))
+                .progressTotalEquipmentRows(currentStatus.getProgressTotalEquipmentRows())
+                .progressSavedEquipmentRows(currentStatus.getProgressSavedEquipmentRows())
+                .totalLots(coverage.getTotalLots())
+                .joinableLots(coverage.getJoinableLots())
+                .joinableLotsWithCoordinate(coverage.getJoinableLotsWithCoordinate())
+                .unresolvedByLocationCsv(coverage.getUnresolvedByLocationCsv())
+                .joinableMissingCoordinate(coverage.getJoinableMissingCoordinate())
+                .message(message)
+                .startedAt(currentStatus.getStartedAt())
+                .finishedAt(LocalDateTime.now())
+                .build());
+    }
+
+    private int safeInt(long value) {
+        return (int) Math.min(Integer.MAX_VALUE, Math.max(0L, value));
+    }
+
+    private MedicalDto.ImportJobResponse loadStatus() {
+        String raw = redisTemplate.opsForValue().get(REDIS_STATUS_KEY);
+        if (raw == null || raw.isBlank()) {
+            return current.get();
+        }
+        try {
+            MedicalDto.ImportJobResponse parsed = objectMapper.readValue(raw, MedicalDto.ImportJobResponse.class);
+            current.set(parsed);
+            return parsed;
+        } catch (JsonProcessingException e) {
+            log.warn("Failed to deserialize medical import status from redis. fallback to local snapshot.", e);
+            return current.get();
+        }
+    }
+
+    private MedicalDto.ImportJobResponse saveStatus(MedicalDto.ImportJobResponse status) {
+        current.set(status);
+        try {
+            redisTemplate.opsForValue().set(REDIS_STATUS_KEY, objectMapper.writeValueAsString(status));
+        } catch (JsonProcessingException e) {
+            log.warn("Failed to serialize medical import status to redis. local snapshot only.", e);
+        }
+        return status;
+    }
+
+    private void refreshStartLock(String lockToken) {
+        String currentToken = redisTemplate.opsForValue().get(REDIS_START_LOCK_KEY);
+        if (!lockToken.equals(currentToken)) {
+            return;
+        }
+        redisTemplate.expire(REDIS_START_LOCK_KEY, START_LOCK_TTL_MINUTES, TimeUnit.MINUTES);
+    }
+
+    private void releaseStartLock(String lockToken) {
+        String currentToken = redisTemplate.opsForValue().get(REDIS_START_LOCK_KEY);
+        if (!lockToken.equals(currentToken)) {
+            return;
+        }
+        redisTemplate.delete(REDIS_START_LOCK_KEY);
     }
 
     private String buildRootCauseMessage(Throwable throwable) {

@@ -33,6 +33,10 @@ public class QMedicalGeocodeQueue extends EntityPathBase<MedicalGeocodeQueue> {
 
     public final DateTimePath<java.time.LocalDateTime> lastTriedAt = createDateTime("lastTriedAt", java.time.LocalDateTime.class);
 
+    public final StringPath leasedBy = createString("leasedBy");
+
+    public final DateTimePath<java.time.LocalDateTime> leasedUntil = createDateTime("leasedUntil", java.time.LocalDateTime.class);
+
     public final NumberPath<Long> medicalGeocodeQueueId = createNumber("medicalGeocodeQueueId", Long.class);
 
     public final QMedicalLot medicalLot;

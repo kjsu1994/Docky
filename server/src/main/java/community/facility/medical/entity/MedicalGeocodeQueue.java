@@ -42,4 +42,10 @@ public class MedicalGeocodeQueue extends AuditingFields {
 
     @Column(name = "LAST_TRIED_AT")
     private LocalDateTime lastTriedAt;
+
+    @Column(name = "LEASED_BY", length = 120)
+    private String leasedBy;
+
+    @Column(name = "LEASED_UNTIL")
+    private LocalDateTime leasedUntil;
 }

@@ -57,6 +57,7 @@ public class MedicalService {
     private static final String QUEUE_STATUS_DONE = "DONE";
     private static final String QUEUE_STATUS_FAILED = "FAILED";
     private static final String QUEUE_STATUS_SKIPPED = "SKIPPED";
+    private static final String QUEUE_STATUS_PROCESSING = "PROCESSING";
     private static final String CACHE_STATUS_SUCCESS = "SUCCESS";
     private static final String CACHE_STATUS_FAILED = "FAILED";
     private static final int ORACLE_SAFE_IN_CLAUSE_CHUNK_SIZE = 900;
@@ -329,6 +330,38 @@ public class MedicalService {
         );
     }
 
+    @Transactional
+    public DistributedBackfillChunkResult processDistributedBackfillChunk(int batchSize,
+                                                                          String workerId,
+                                                                          int leaseSeconds) {
+        int safeBatchSize = Math.max(1, batchSize);
+        int safeLeaseSeconds = Math.max(15, leaseSeconds);
+        List<MedicalGeocodeQueue> claimedChunk = medicalGeocodeQueueRepository.claimForDistributedProcessing(
+                safeBatchSize,
+                Math.max(1, maxGeocodeAttemptsPerLot),
+                workerId,
+                LocalDateTime.now().plusSeconds(safeLeaseSeconds)
+        );
+        if (claimedChunk.isEmpty()) {
+            long claimableRemaining = medicalGeocodeQueueRepository.countClaimableForDistributed(Math.max(1, maxGeocodeAttemptsPerLot));
+            long activeLeaseCount = medicalGeocodeQueueRepository.countActiveProcessingLease();
+            return new DistributedBackfillChunkResult(0, 0, 0, 0, claimableRemaining, activeLeaseCount);
+        }
+
+        GeocodeCounter geocodeCounter = new GeocodeCounter(maxGeocodeCallsPerImport);
+        QueueBatchResult batchResult = processQueueChunk(claimedChunk, new HashMap<>(), geocodeCounter);
+        long claimableRemaining = medicalGeocodeQueueRepository.countClaimableForDistributed(Math.max(1, maxGeocodeAttemptsPerLot));
+        long activeLeaseCount = medicalGeocodeQueueRepository.countActiveProcessingLease();
+        return new DistributedBackfillChunkResult(
+                claimedChunk.size(),
+                batchResult.processedCount,
+                batchResult.savedLotCount,
+                geocodeCounter.apiCallCount,
+                claimableRemaining,
+                activeLeaseCount
+        );
+    }
+
     private void rebuildGeocodeQueue(ImportProgressListener progressListener) {
         publishProgress(progressListener, ImportProgressSnapshot.builder()
                 .phase("QUEUE_RESET")
@@ -433,6 +466,17 @@ public class MedicalService {
                     queue.setLastError("Coordinate not resolved (will retry)");
                 }
             }
+            queue.setLeasedBy(null);
+            queue.setLeasedUntil(null);
+        }
+
+        for (MedicalGeocodeQueue queue : queueChunk) {
+            if (QUEUE_STATUS_PROCESSING.equals(queue.getStatus())) {
+                queue.setStatus(QUEUE_STATUS_PENDING);
+                queue.setLastError("Processing lease expired before completion");
+            }
+            queue.setLeasedBy(null);
+            queue.setLeasedUntil(null);
         }
 
         if (!lotsToUpdate.isEmpty()) {
@@ -1172,6 +1216,53 @@ public class MedicalService {
         private QueueBatchResult(int processedCount, int savedLotCount) {
             this.processedCount = processedCount;
             this.savedLotCount = savedLotCount;
+        }
+    }
+
+    public static class DistributedBackfillChunkResult {
+        private final int claimedCount;
+        private final int processedCount;
+        private final int savedLotCount;
+        private final int geocodeApiCallCount;
+        private final long claimableRemaining;
+        private final long activeLeaseCount;
+
+        public DistributedBackfillChunkResult(int claimedCount,
+                                              int processedCount,
+                                              int savedLotCount,
+                                              int geocodeApiCallCount,
+                                              long claimableRemaining,
+                                              long activeLeaseCount) {
+            this.claimedCount = claimedCount;
+            this.processedCount = processedCount;
+            this.savedLotCount = savedLotCount;
+            this.geocodeApiCallCount = geocodeApiCallCount;
+            this.claimableRemaining = claimableRemaining;
+            this.activeLeaseCount = activeLeaseCount;
+        }
+
+        public int getClaimedCount() {
+            return claimedCount;
+        }
+
+        public int getProcessedCount() {
+            return processedCount;
+        }
+
+        public int getSavedLotCount() {
+            return savedLotCount;
+        }
+
+        public int getGeocodeApiCallCount() {
+            return geocodeApiCallCount;
+        }
+
+        public long getClaimableRemaining() {
+            return claimableRemaining;
+        }
+
+        public long getActiveLeaseCount() {
+            return activeLeaseCount;
         }
     }
 
