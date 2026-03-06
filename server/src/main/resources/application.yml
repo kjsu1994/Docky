@@ -14,9 +14,10 @@
     property-naming-strategy: SNAKE_CASE
     time-zone: Asia/Seoul
   datasource:
-    url: jdbc:oracle:thin:@//oracle:1521/XEPDB1
-    username: SCOTT
-    password: tiger
+    # Compose env 우선 / fallback keeps local defaults
+    url: ${SPRING_DATASOURCE_URL:jdbc:oracle:thin:@//oracle:1521/XEPDB1}
+    username: ${SPRING_DATASOURCE_USERNAME:SCOTT}
+    password: ${SPRING_DATASOURCE_PASSWORD:tiger}
     driver-class-name: oracle.jdbc.OracleDriver
 
   redis:
