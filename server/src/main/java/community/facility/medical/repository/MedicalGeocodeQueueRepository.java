@@ -11,6 +11,17 @@ import java.util.List;
 public interface MedicalGeocodeQueueRepository extends JpaRepository<MedicalGeocodeQueue, Long> {
     long countByStatus(String status);
 
+    @Query("select count(q) from MedicalGeocodeQueue q " +
+            "where q.status = :status and coalesce(q.attemptCount, 0) < :maxAttempts")
+    long countRetryableByStatus(@Param("status") String status, @Param("maxAttempts") int maxAttempts);
+
     @Query("select q from MedicalGeocodeQueue q where q.status = :status order by q.medicalGeocodeQueueId asc")
     List<MedicalGeocodeQueue> findByStatus(@Param("status") String status, Pageable pageable);
+
+    @Query("select q from MedicalGeocodeQueue q " +
+            "where q.status = :status and coalesce(q.attemptCount, 0) < :maxAttempts " +
+            "order by q.medicalGeocodeQueueId asc")
+    List<MedicalGeocodeQueue> findRetryableByStatus(@Param("status") String status,
+                                                    @Param("maxAttempts") int maxAttempts,
+                                                    Pageable pageable);
 }

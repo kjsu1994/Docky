@@ -1,6 +1,6 @@
 # CommunityServer
 
-Last updated: 2026-03-05
+Last updated: 2026-03-06
 Backend base URL: `http://localhost:8080`
 
 ## Docs
@@ -101,6 +101,7 @@ Backend base URL: `http://localhost:8080`
 - Medical async import now performs full CSV reload only on round 1; round 2+ runs coordinate-only backfill on `LATITUDE/LONGITUDE`-missing lots to avoid repeated full-table clear/reinsert.
 - Medical geocode queue is persisted in `MEDICAL_GEOCODE_QUEUE_TB` (migration `V16`): each full CSV reload resets queue rows and reseeds missing-coordinate lots, then round 2+ processes only `PENDING` queue rows (table is retained, rows are refreshed).
 - Medical address geocode cache is persisted in `MEDICAL_GEOCODE_CACHE_TB` (migration `V17`): normalized-address hash hits reuse stored coordinates across imports and failed hashes skip repeated API calls until source address/logic changes.
+- Medical queue backfill now defers rows as `PENDING` (not `FAILED`) when round API cap is reached, and supports bounded retry (`medical.geocode.max-attempts-per-lot`, default `3`) for previously failed queue rows.
 - Medical admin card in `MedicalFinder` now restores import status on page load and disables the CSV reload button while status is `RUNNING`, so duplicate clicks are prevented during long imports.
 - Medical import-status polling interval in `MedicalFinder.jsx` is now 10 seconds (from 5 seconds) to reduce repeated status API traffic during long-running jobs.
 - Restroom CSV import now triggers coordinate backfill after transaction commit (after-commit hook), preventing cases where backfill started before imported rows became visible and finished with `apiCalls=0`.

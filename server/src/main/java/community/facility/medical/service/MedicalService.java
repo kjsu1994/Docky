@@ -95,6 +95,9 @@ public class MedicalService {
     @Value("${medical.geocode.max-api-calls-per-import:20000}")
     private int maxGeocodeCallsPerImport;
 
+    @Value("${medical.geocode.max-attempts-per-lot:3}")
+    private int maxGeocodeAttemptsPerLot;
+
     @Value("${medical.csv.batch.lot-commit-size:2000}")
     private int lotCommitBatchSize;
 
@@ -261,7 +264,12 @@ public class MedicalService {
     }
 
     public ImportResult backfillMissingCoordinates(ImportProgressListener progressListener) {
-        int totalCandidates = (int) Math.min(Integer.MAX_VALUE, medicalGeocodeQueueRepository.countByStatus(QUEUE_STATUS_PENDING));
+        long pendingCandidates = medicalGeocodeQueueRepository.countByStatus(QUEUE_STATUS_PENDING);
+        long retryableFailedCandidates = medicalGeocodeQueueRepository.countRetryableByStatus(
+                QUEUE_STATUS_FAILED,
+                Math.max(1, maxGeocodeAttemptsPerLot)
+        );
+        int totalCandidates = (int) Math.min(Integer.MAX_VALUE, pendingCandidates + retryableFailedCandidates);
         GeocodeCounter geocodeCounter = new GeocodeCounter(maxGeocodeCallsPerImport);
         Map<String, AddressCoordinateService.Coordinate> coordinateCache = new HashMap<>();
         int savedUpdatedCount = 0;
@@ -279,6 +287,13 @@ public class MedicalService {
                     QUEUE_STATUS_PENDING,
                     PageRequest.of(0, Math.max(1, lotCommitBatchSize))
             );
+            if (pendingChunk.isEmpty()) {
+                pendingChunk = medicalGeocodeQueueRepository.findRetryableByStatus(
+                        QUEUE_STATUS_FAILED,
+                        Math.max(1, maxGeocodeAttemptsPerLot),
+                        PageRequest.of(0, Math.max(1, lotCommitBatchSize))
+                );
+            }
             if (pendingChunk.isEmpty()) {
                 break;
             }
@@ -385,6 +400,15 @@ public class MedicalService {
                 continue;
             }
 
+            // KR/EN: API cap 소진 시 이번 라운드에서는 FAILED로 확정하지 않고 PENDING으로 유예한다.
+            // KR/EN: When API cap is exhausted, defer remaining rows as PENDING instead of hard-failing.
+            if (geocodeCounter.apiCallCount >= geocodeCounter.maxApiCalls) {
+                queue.setStatus(QUEUE_STATUS_PENDING);
+                queue.setLastError("Deferred: geocode API cap reached for this round");
+                queue.setLastTriedAt(now);
+                continue;
+            }
+
             AddressCoordinateService.Coordinate coordinate = resolveCoordinate(
                     lot.getRoadAddress(),
                     lot.getRegionAddress(),
@@ -400,8 +424,14 @@ public class MedicalService {
                 queue.setStatus(QUEUE_STATUS_DONE);
                 queue.setLastError(null);
             } else {
-                queue.setStatus(QUEUE_STATUS_FAILED);
-                queue.setLastError("Coordinate not resolved");
+                int attempts = queue.getAttemptCount() == null ? 0 : queue.getAttemptCount();
+                if (attempts >= Math.max(1, maxGeocodeAttemptsPerLot)) {
+                    queue.setStatus(QUEUE_STATUS_FAILED);
+                    queue.setLastError("Coordinate not resolved");
+                } else {
+                    queue.setStatus(QUEUE_STATUS_PENDING);
+                    queue.setLastError("Coordinate not resolved (will retry)");
+                }
             }
         }
 

@@ -178,6 +178,7 @@ medical:
     path: ${MEDICAL_LOCATION_CSV_PATH:}
   geocode:
     max-api-calls-per-import: ${MEDICAL_GEOCODE_MAX_API_CALLS_PER_IMPORT:5000}
+    max-attempts-per-lot: ${MEDICAL_GEOCODE_MAX_ATTEMPTS_PER_LOT:3}
 
 streaming:
   storage:
