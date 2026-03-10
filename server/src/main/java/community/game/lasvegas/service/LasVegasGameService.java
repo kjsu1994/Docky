@@ -177,9 +177,9 @@ public class LasVegasGameService {
         List<LasVegasRoomMember> remains = roomMemberRepository.findByRoomLasVegasRoomIdOrderBySeatNoAsc(roomId);
         if (remains.isEmpty()) {
             room.markCancelled();
-            roomRepository.save(room);
             cancelTimeout(roomId);
             runtimeByRoom.remove(roomId);
+            roomRepository.delete(room);
             return summary(room);
         }
         if (Objects.equals(room.getHostMemberId(), me.getMemberId())) {

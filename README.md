@@ -44,6 +44,8 @@ Last updated: 2026-03-10
   - Money card distribution was updated to the official base-game profile (`10~50 x6, 60 x4, 70 x3, 80 x2, 90 x1` in 10k units).
   - 2026-03-10 rule update: each Las Vegas casino now draws cards until its total reaches at least `70,000`, and leftover money cards stay unused for that round to prevent front-number bias.
   - 2026-03-10 message fix: auto-roll / auto-bet timeout toasts are now sent only on the actual timeout-triggered events, not on later manual actions.
+  - 2026-03-10 UX update: Las Vegas roll and bet buttons now play short action sound effects on the client.
+  - 2026-03-10 lifecycle fix: when the last member leaves a Las Vegas room, the room record is deleted so refresh restore cannot resurrect an empty room.
   - In-game room chat panel now reuses the existing chat channel, and page refresh auto-recovers the last joined room.
   - Board screen UI was redesigned to a table-style layout with visual casino panels, image-style dice faces, and gradient money cards (`client/api-client-ui/src/common/LasVegasVisuals.jsx`).
   - Added gameplay feedback motions: changed-casino highlight pulse, <=5s turn-time warning pulse, and winner chip-burst celebration effect.
