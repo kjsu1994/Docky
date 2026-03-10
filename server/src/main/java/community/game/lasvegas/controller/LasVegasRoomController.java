@@ -1,0 +1,72 @@
+package community.game.lasvegas.controller;
+
+import community.game.lasvegas.dto.LasVegasGameWsDto;
+import community.game.lasvegas.dto.LasVegasRoomDto;
+import community.game.lasvegas.service.LasVegasGameService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/game/las-vegas")
+public class LasVegasRoomController {
+    private final LasVegasGameService lasVegasGameService;
+
+    @PostMapping("/rooms")
+    public ResponseEntity<LasVegasRoomDto.RoomSummary> createRoom(@RequestBody LasVegasRoomDto.CreateRequest request) {
+        return new ResponseEntity<>(lasVegasGameService.createRoom(request), HttpStatus.CREATED);
+    }
+
+    @GetMapping("/rooms")
+    public ResponseEntity<List<LasVegasRoomDto.RoomSummary>> listRooms() {
+        return ResponseEntity.ok(lasVegasGameService.listWaitingRooms());
+    }
+
+    @GetMapping("/rooms/me")
+    public ResponseEntity<List<LasVegasRoomDto.RoomSummary>> listMyActiveRooms() {
+        return ResponseEntity.ok(lasVegasGameService.listMyActiveRooms());
+    }
+
+    @PostMapping("/rooms/{roomId}/join")
+    public ResponseEntity<LasVegasRoomDto.RoomSummary> joinRoom(@PathVariable Long roomId) {
+        return ResponseEntity.ok(lasVegasGameService.joinRoom(roomId));
+    }
+
+    @PostMapping("/rooms/{roomId}/leave")
+    public ResponseEntity<LasVegasRoomDto.RoomSummary> leaveRoom(@PathVariable Long roomId) {
+        return ResponseEntity.ok(lasVegasGameService.leaveRoom(roomId));
+    }
+
+    @PatchMapping("/rooms/{roomId}/settings")
+    public ResponseEntity<LasVegasRoomDto.RoomSummary> updateSettings(@PathVariable Long roomId,
+                                                                      @RequestBody LasVegasRoomDto.UpdateSettingsRequest request) {
+        return ResponseEntity.ok(lasVegasGameService.updateSettings(roomId, request));
+    }
+
+    @PostMapping("/rooms/{roomId}/ready")
+    public ResponseEntity<Void> toggleReady(@PathVariable Long roomId) {
+        lasVegasGameService.toggleReady(roomId);
+        return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/rooms/{roomId}/start")
+    public ResponseEntity<Void> startGame(@PathVariable Long roomId) {
+        lasVegasGameService.startGame(roomId);
+        return ResponseEntity.ok().build();
+    }
+
+    @GetMapping("/rooms/{roomId}/state")
+    public ResponseEntity<LasVegasGameWsDto.StatePayload> getState(@PathVariable Long roomId) {
+        return ResponseEntity.ok(lasVegasGameService.getSnapshot(roomId));
+    }
+}

@@ -1,5 +1,11 @@
 ﻿# CommunityServer 에이전트 플레이북
 
+## 0) 작업경로
+- 서버는 현재경로 : C:\Users\honeybadger\Desktop\ctfmon_project\CommunityServer
+- 프론트엔드 경로 : C:\Users\honeybadger\Desktop\ctfmon_project\client\api-client-ui
+- docker-compose 경로 : C:\compose
+- 배포 도메인 : https://ctfmon.shop
+
 ## 1) 작업 범위
 - 기본 코드베이스는 `server` (Spring Boot 백엔드)다.
 - 기본 목표는 요청 기능을 안전하게 반영하고, 기존 동작 안정성을 유지하며, 검증 가능한 결과를 보고하는 것이다.

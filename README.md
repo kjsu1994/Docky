@@ -1,8 +1,6 @@
 # CommunityServer
 
-Last updated: 2026-03-06
-Backend base URL: `http://localhost:8080`
-
+Last updated: 2026-03-10
 ## Docs
 - Change history: `docs/CHANGELOG.md`
 - Project rules: `AGENTS.md`
@@ -20,6 +18,7 @@ Backend base URL: `http://localhost:8080`
 - Backend test:
   - `cd server`
   - `.\gradlew.bat test`
+  - 2026-03-10 verify: full test suite passed (`BUILD SUCCESSFUL`).
 - Backend bootJar:
   - `cd server`
   - `.\gradlew.bat bootJar`
@@ -28,10 +27,24 @@ Backend base URL: `http://localhost:8080`
 - Frontend build:
   - `cd C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`
   - `npm run build`
+  - 2026-03-10 verify: build succeeded after adding Las Vegas realtime game page and route.
 
 ## Notes
 - Keep detailed operation/change records in `docs/CHANGELOG.md`.
 - Keep `README.md` as a short entry guide.
+- Las Vegas realtime board game MVP is now available:
+  - REST room APIs under `POST/GET /game/las-vegas/rooms`, room controls (`join/leave/ready/start/settings`), and state snapshot `GET /game/las-vegas/rooms/{roomId}/state`.
+  - Active-participant room restore API: `GET /game/las-vegas/rooms/me`.
+  - STOMP action channel: `/pub/game/las-vegas/{roomId}/action`
+  - STOMP broadcast channel: `/sub/game/las-vegas/room/{roomId}`
+  - New frontend route: `/app/games/las-vegas`
+  - Room host can set `round_count` and `turn_time_seconds` before start, and timeout auto-actions now handle auto-roll / auto-bet.
+  - Money card distribution was updated to the official base-game profile (`10~50 x6, 60 x4, 70 x3, 80 x2, 90 x1` in 10k units).
+  - In-game room chat panel now reuses the existing chat channel, and page refresh auto-recovers the last joined room.
+  - Board screen UI was redesigned to a table-style layout with visual casino panels, image-style dice faces, and gradient money cards (`client/api-client-ui/src/common/LasVegasVisuals.jsx`).
+  - Added gameplay feedback motions: changed-casino highlight pulse, <=5s turn-time warning pulse, and winner chip-burst celebration effect.
+- Test-stability note:
+  - `application.yml` now sets `invest.kis.enabled` and `invest.kis.mock` default to `false` to prevent Spring test-context bind failures when env vars are unset.
 - Invest assistant backend MVP is available at `GET /invest/analysis?market=KR|US&symbol=...`.
 - Korea (`market=KR`) now uses DART annual financial statements via `DART_API_KEY` to build a finance-based opinion summary.
 - Korea (`market=KR`) now also enriches the invest response with DART-based 핵심 재무 지표(매출/영업이익/순이익/수익성/안정성) and dividend data such as DPS, payout ratio, three-year dividend history, and a KIS-current-price dividend yield.

@@ -1,6 +1,6 @@
-package community.game.controller;
+package community.game.luckyPlinko.controller;
 
-import community.game.service.DicePlinkoService;
+import community.game.luckyPlinko.service.DicePlinkoService;
 import community.member.entity.Member;
 import community.member.service.MemberService;
 import lombok.RequiredArgsConstructor;

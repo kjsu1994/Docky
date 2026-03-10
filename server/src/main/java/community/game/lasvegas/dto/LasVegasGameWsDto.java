@@ -1,0 +1,68 @@
+package community.game.lasvegas.dto;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import java.util.List;
+import java.util.Map;
+
+public class LasVegasGameWsDto {
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class ActionRequest {
+        private String actionType;
+        private Long memberId;
+        private Integer casinoNo;
+    }
+
+    @Getter
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class PlayerState {
+        private Long memberId;
+        private String nickname;
+        private Integer seatNo;
+        private Integer totalMoney;
+        private Integer remainingDice;
+    }
+
+    @Getter
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class CasinoState {
+        private Integer casinoNo;
+        private List<Integer> moneyCards;
+        private Integer totalMoney;
+        private Map<Long, Integer> diceByPlayer;
+    }
+
+    @Getter
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class StatePayload {
+        private String eventType;
+        private Long roomId;
+        private String roomCode;
+        private String roomStatus;
+        private String phase;
+        private Integer roundNo;
+        private Integer roundCount;
+        private Long turnMemberId;
+        private String turnDeadlineAt;
+        private Long chatRoomId;
+        private Long winnerMemberId;
+        private String message;
+        private List<Integer> currentRoll;
+        private List<PlayerState> players;
+        private List<CasinoState> casinos;
+    }
+}

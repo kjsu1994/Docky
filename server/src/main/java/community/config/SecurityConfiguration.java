@@ -79,6 +79,7 @@ public class SecurityConfiguration {
                         .antMatchers(HttpMethod.GET, "/reports/my").hasRole("USER")
                         .antMatchers("/members/level/**").hasRole("USER")
                         .antMatchers("/todos/**").hasRole("USER")
+                        .antMatchers("/game/las-vegas/**").hasRole("USER")
                         .antMatchers(HttpMethod.GET, "/streaming/videos/*/thumbnail").permitAll()
                         .antMatchers(HttpMethod.GET, "/streaming/videos/*/playlist.m3u8").permitAll()
                         .antMatchers(HttpMethod.GET, "/streaming/videos/*/hls/**").permitAll()

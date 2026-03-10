@@ -198,8 +198,8 @@ invest:
     api-key: ${DART_API_KEY:}
     base-url: ${DART_BASE_URL:https://opendart.fss.or.kr/api}
   kis:
-    enabled: ${KIS_ENABLED:}
-    mock: ${KIS_MOCK:}
+    enabled: ${KIS_ENABLED:false}
+    mock: ${KIS_MOCK:false}
     app-key: ${KIS_APP_KEY:}
     app-secret: ${KIS_APP_SECRET:}
     base-url: ${KIS_BASE_URL:https://openapi.koreainvestment.com:9443}

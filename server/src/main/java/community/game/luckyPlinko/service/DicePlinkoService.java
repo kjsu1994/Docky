@@ -1,4 +1,4 @@
-package community.game.service;
+package community.game.luckyPlinko.service;
 
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
