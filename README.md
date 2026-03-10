@@ -43,6 +43,7 @@ Last updated: 2026-03-10
   - Finished rooms stay open for their current members, and the host can reopen the same room with `POST /game/las-vegas/rooms/{roomId}/rematch`.
   - Money card distribution was updated to the official base-game profile (`10~50 x6, 60 x4, 70 x3, 80 x2, 90 x1` in 10k units).
   - 2026-03-10 rule update: each Las Vegas casino now draws cards until its total reaches at least `70,000`, and leftover money cards stay unused for that round to prevent front-number bias.
+  - 2026-03-10 payout rule update: if exactly one player bet on a casino, that solo bettor collects all money cards there; otherwise payout keeps the original rank-based distribution.
   - 2026-03-10 message fix: auto-roll / auto-bet timeout toasts are now sent only on the actual timeout-triggered events, not on later manual actions.
   - 2026-03-10 UX update: Las Vegas roll and bet buttons now play short action sound effects on the client.
   - 2026-03-10 lifecycle fix: when the last member leaves a Las Vegas room, the room record is deleted so refresh restore cannot resurrect an empty room.

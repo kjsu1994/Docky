@@ -349,6 +349,15 @@ public class LasVegasGameService {
                     .collect(Collectors.toList());
             List<Integer> money = new ArrayList<>(rt.casinoMoney.getOrDefault(casinoNo, List.of()));
             money.sort(Comparator.reverseOrder());
+            if (dice.size() == 1 && !ranking.isEmpty()) {
+                RuntimePlayer soloBettor = rt.players.get(ranking.get(0).getKey());
+                if (soloBettor != null) {
+                    for (Integer amount : money) {
+                        soloBettor.totalMoney += amount;
+                    }
+                }
+                continue;
+            }
             for (int i = 0; i < ranking.size() && i < money.size(); i++) {
                 RuntimePlayer winner = rt.players.get(ranking.get(i).getKey());
                 if (winner != null) winner.totalMoney += money.get(i);
