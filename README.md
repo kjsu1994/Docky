@@ -54,6 +54,15 @@ Last updated: 2026-03-10
   - In-game room chat panel now reuses the existing chat channel, and page refresh auto-recovers the last joined room.
   - Board screen UI was redesigned to a table-style layout with visual casino panels, image-style dice faces, and gradient money cards (`client/api-client-ui/src/common/LasVegasVisuals.jsx`).
   - Added gameplay feedback motions: changed-casino highlight pulse, <=5s turn-time warning pulse, and winner chip-burst celebration effect.
+  - 2026-03-11 UI update: the Las Vegas footer help block was replaced with a Korean rule-summary section that explains card placement, dice placement, tie elimination, solo-bettor full collection, and final total-money win conditions.
+- No Thanks realtime board game MVP is now available:
+  - REST room APIs under `POST/GET /game/no-thanks/rooms`, room controls (`join/leave/ready/start/settings`), room-code join, force-finish, rematch, and state snapshot `GET /game/no-thanks/rooms/{roomId}/state`.
+  - STOMP action channel: `/pub/game/no-thanks/{roomId}/action`
+  - STOMP broadcast channel: `/sub/game/no-thanks/room/{roomId}`
+  - New frontend route: `/app/games/no-thanks`
+  - Host options are `start_chip_count` and `turn_time_seconds`, while waiting-room, room-code restore, rematch, ready reset, and host force-finish follow the Las Vegas lifecycle.
+  - No Thanks timeout auto-progress uses server rules: if the active player still has chips, timeout auto-runs `PASS`; otherwise timeout auto-runs `TAKE`.
+  - 2026-03-11 UI update: the No Thanks page copy, buttons, lobby labels, and rule summary are localized to Korean to match the Las Vegas game screen style.
 - Test-stability note:
   - `application.yml` now sets `invest.kis.enabled` and `invest.kis.mock` default to `false` to prevent Spring test-context bind failures when env vars are unset.
 - Invest assistant backend MVP is available at `GET /invest/analysis?market=KR|US&symbol=...`.
@@ -102,8 +111,12 @@ Last updated: 2026-03-10
 - Frontend invest screen at `client/api-client-ui/src/pages/InvestAssistant.jsx` now uses `/invest/analysis/v3` together with v1/v2 and its Korean UI copy was restored from broken mojibake.
 - Frontend invest screen now also renders current-price charts with `일봉 / 주봉 / 월봉` tabs after symbol search.
 - Frontend invest chart now renders candlesticks and exposes `시가 / 고가 / 저가 / 종가` on candle hover.
+- Frontend invest chart now also shows plain-language RSI, MACD, and Bollinger interpretation text for KR chart summary cards instead of only raw numbers.
+- Frontend invest chart MACD fallback text now prefers state-oriented wording such as rebound attempt / pullback / direction search instead of exposing only histogram magnitude.
 - Frontend invest chart now keeps US chart cards visible with a snapshot-based fallback candle when upstream history is temporarily unavailable.
+- Frontend `src/pages` is now grouped by domain folders such as `auth`, `boards`, `games`, `facilities`, `home`, and `productivity`, and the related route imports were updated accordingly.
 - Docker/runtime env for KIS should include `KIS_ENABLED`, `KIS_MOCK`, `KIS_APP_KEY`, and `KIS_APP_SECRET`.
+- `C:/compose/docker-compose.yml` now keeps a top-level `x-timezone-env` anchor so both blue/green backend containers share `TZ=Asia/Seoul` and `JAVA_TOOL_OPTIONS=-Duser.timezone=Asia/Seoul`.
 - Frontend invest workspace is available at `/app/invest`; the screen separates KR vs US analysis and leaves KR price/indicator slots visibly reserved for the upcoming Korea Investment API wiring.
 - Invest search input now supports `/invest/symbols/suggest` autocomplete so users can type company names or ETF names and select the matched symbol/code before running analysis.
 - Frontend invest screen no longer exposes the unfinished compare-symbol input; the current UI requests single-symbol analysis only.

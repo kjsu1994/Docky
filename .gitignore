@@ -3,6 +3,10 @@
 /server/.gradle-test-home/
 /server/build/
 /server/build/classes/java/main/
+/server/src/main/generated/
+/.gradle/
+/.gradle-home/
+/.gradle-user-home/
 .env
 .env.*
 !.env.example

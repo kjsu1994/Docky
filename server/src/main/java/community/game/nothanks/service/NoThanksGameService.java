@@ -1,0 +1,684 @@
+package community.game.nothanks.service;
+
+import community.chat.entity.ChatRoom;
+import community.chat.entity.ChatRoomMember;
+import community.chat.repository.ChatRoomMemberRepository;
+import community.chat.repository.ChatRoomRepository;
+import community.chat.service.ChatService;
+import community.exception.BusinessLogicException;
+import community.exception.ExceptionCode;
+import community.game.nothanks.dto.NoThanksGameWsDto;
+import community.game.nothanks.dto.NoThanksRoomDto;
+import community.game.nothanks.entity.NoThanksRoom;
+import community.game.nothanks.entity.NoThanksRoomMember;
+import community.game.nothanks.repository.NoThanksRoomMemberRepository;
+import community.game.nothanks.repository.NoThanksRoomRepository;
+import community.member.entity.Member;
+import community.member.service.MemberService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import javax.annotation.PreDestroy;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+public class NoThanksGameService {
+    private static final int MIN_PLAYERS = 3;
+    private static final int MAX_PLAYERS = 6;
+    private static final int CARD_MIN = 3;
+    private static final int CARD_MAX = 35;
+    private static final int REMOVE_CARD_COUNT = 9;
+    private static final int DEFAULT_START_CHIPS = 11;
+    private static final int DEFAULT_TURN_SECONDS = 15;
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
+
+    private final NoThanksRoomRepository roomRepository;
+    private final NoThanksRoomMemberRepository roomMemberRepository;
+    private final MemberService memberService;
+    private final ChatRoomRepository chatRoomRepository;
+    private final ChatRoomMemberRepository chatRoomMemberRepository;
+    private final ChatService chatService;
+    private final SimpMessagingTemplate messagingTemplate;
+
+    private final Map<Long, RuntimeState> runtimeByRoom = new ConcurrentHashMap<>();
+    private final Map<Long, ScheduledFuture<?>> timeoutByRoom = new ConcurrentHashMap<>();
+    private final Map<Long, Object> lockByRoom = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2);
+
+    @PreDestroy
+    public void shutdownScheduler() {
+        scheduler.shutdownNow();
+    }
+
+    @Transactional
+    public NoThanksRoomDto.RoomSummary createRoom(NoThanksRoomDto.CreateRequest request) {
+        Member me = memberService.loginMemberFindByToken();
+        String title = (request.getTitle() == null || request.getTitle().isBlank())
+                ? me.getName() + " No Thanks Room"
+                : request.getTitle().trim();
+        int startChipCount = sanitizeStartChipCount(request.getStartChipCount());
+        int turnSeconds = sanitizeTurnSeconds(request.getTurnTimeSeconds());
+
+        ChatRoom chatRoom = chatRoomRepository.save(ChatRoom.builder()
+                .title(title + " Chat")
+                .type(ChatRoom.ChatRoomType.GROUP)
+                .build());
+        chatRoomMemberRepository.save(ChatRoomMember.builder().chatRoom(chatRoom).member(me).build());
+        chatService.enterChatRoom(chatRoom.getChatRoomId());
+
+        NoThanksRoom room = roomRepository.save(NoThanksRoom.builder()
+                .roomCode(UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .title(title)
+                .hostMemberId(me.getMemberId())
+                .chatRoomId(chatRoom.getChatRoomId())
+                .minPlayers(MIN_PLAYERS)
+                .maxPlayers(MAX_PLAYERS)
+                .startChipCount(startChipCount)
+                .turnTimeSeconds(turnSeconds)
+                .roomStatus(NoThanksRoom.RoomStatus.WAITING)
+                .build());
+
+        roomMemberRepository.save(NoThanksRoomMember.builder()
+                .room(room)
+                .member(me)
+                .seatNo(1)
+                .ready(false)
+                .build());
+        return summary(room);
+    }
+
+    @Transactional(readOnly = true)
+    public List<NoThanksRoomDto.RoomSummary> listWaitingRooms() {
+        return roomRepository.findByRoomStatusOrderByCreatedAtDesc(NoThanksRoom.RoomStatus.WAITING)
+                .stream()
+                .map(this::summary)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public List<NoThanksRoomDto.RoomSummary> listMyActiveRooms() {
+        Member me = memberService.loginMemberFindByToken();
+        List<NoThanksRoom.RoomStatus> statuses = List.of(
+                NoThanksRoom.RoomStatus.WAITING,
+                NoThanksRoom.RoomStatus.PLAYING,
+                NoThanksRoom.RoomStatus.FINISHED
+        );
+        return roomMemberRepository.findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDesc(me.getMemberId(), statuses)
+                .stream()
+                .map(NoThanksRoomMember::getRoom)
+                .distinct()
+                .map(this::summary)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public NoThanksRoomDto.RoomSummary joinRoom(Long roomId) {
+        Member me = memberService.loginMemberFindByToken();
+        NoThanksRoom room = findRoom(roomId);
+        verifyWaiting(room);
+        List<NoThanksRoomMember> members = roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(roomId);
+        if (members.size() >= room.getMaxPlayers() && !roomMemberRepository.existsByRoomNoThanksRoomIdAndMemberMemberId(roomId, me.getMemberId())) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        if (!roomMemberRepository.existsByRoomNoThanksRoomIdAndMemberMemberId(roomId, me.getMemberId())) {
+            int nextSeat = members.stream().map(NoThanksRoomMember::getSeatNo).max(Integer::compareTo).orElse(0) + 1;
+            roomMemberRepository.save(NoThanksRoomMember.builder()
+                    .room(room)
+                    .member(me)
+                    .seatNo(nextSeat)
+                    .ready(false)
+                    .build());
+            ensureChatMember(room.getChatRoomId(), me);
+        }
+        broadcast(roomId, "room_updated", "Player joined the room.");
+        return summary(room);
+    }
+
+    @Transactional
+    public NoThanksRoomDto.RoomSummary joinRoomByCode(NoThanksRoomDto.JoinByCodeRequest request) {
+        String roomCode = Optional.ofNullable(request)
+                .map(NoThanksRoomDto.JoinByCodeRequest::getRoomCode)
+                .map(String::trim)
+                .map(String::toUpperCase)
+                .filter(code -> !code.isBlank())
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE));
+
+        NoThanksRoom room = roomRepository.findByRoomCode(roomCode)
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
+        return joinRoom(room.getNoThanksRoomId());
+    }
+
+    @Transactional
+    public NoThanksRoomDto.RoomSummary leaveRoom(Long roomId) {
+        Member me = memberService.loginMemberFindByToken();
+        NoThanksRoom room = findRoom(roomId);
+        verifyWaitingOrFinished(room);
+        NoThanksRoomMember target = roomMemberRepository.findByRoomNoThanksRoomIdAndMemberMemberId(roomId, me.getMemberId())
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.ACCESS_DENIED));
+        roomMemberRepository.delete(target);
+        chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(room.getChatRoomId(), me.getMemberId())
+                .ifPresent(chatRoomMemberRepository::delete);
+        List<NoThanksRoomMember> remains = roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(roomId);
+        if (remains.isEmpty()) {
+            room.markCancelled();
+            cancelTimeout(roomId);
+            runtimeByRoom.remove(roomId);
+            roomRepository.delete(room);
+            return summary(room);
+        }
+        if (Objects.equals(room.getHostMemberId(), me.getMemberId())) {
+            room.changeHost(remains.get(0).getMember().getMemberId());
+            roomRepository.save(room);
+        }
+        broadcast(roomId, "room_updated", "Player left the room.");
+        return summary(room);
+    }
+
+    @Transactional
+    public NoThanksRoomDto.RoomSummary updateSettings(Long roomId, NoThanksRoomDto.UpdateSettingsRequest request) {
+        Member me = memberService.loginMemberFindByToken();
+        NoThanksRoom room = findRoom(roomId);
+        verifyWaiting(room);
+        verifyHost(room, me.getMemberId());
+        room.updateSettings(sanitizeStartChipCount(request.getStartChipCount()), sanitizeTurnSeconds(request.getTurnTimeSeconds()));
+        roomRepository.save(room);
+        broadcast(roomId, "room_updated", "Room settings saved.");
+        return summary(room);
+    }
+
+    @Transactional
+    public void toggleReady(Long roomId) {
+        Member me = memberService.loginMemberFindByToken();
+        NoThanksRoom room = findRoom(roomId);
+        verifyWaiting(room);
+        NoThanksRoomMember roomMember = roomMemberRepository.findByRoomNoThanksRoomIdAndMemberMemberId(roomId, me.getMemberId())
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.ACCESS_DENIED));
+        roomMember.setReady(!roomMember.isReady());
+        roomMemberRepository.save(roomMember);
+        broadcast(roomId, "room_updated", "Ready state updated.");
+    }
+
+    @Transactional
+    public void startGame(Long roomId) {
+        Member me = memberService.loginMemberFindByToken();
+        NoThanksRoom room = findRoom(roomId);
+        verifyWaiting(room);
+        verifyHost(room, me.getMemberId());
+        List<NoThanksRoomMember> members = roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(roomId);
+        if (members.size() < room.getMinPlayers() || members.size() > room.getMaxPlayers()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+
+        room.markStarted();
+        roomRepository.save(room);
+        synchronized (roomLock(roomId)) {
+            RuntimeState rt = RuntimeState.of(room.getStartChipCount(), room.getTurnTimeSeconds(), members);
+            runtimeByRoom.put(roomId, rt);
+            startFreshGame(rt);
+            scheduleTimeout(roomId, rt);
+        }
+        broadcast(roomId, "game_started", "No Thanks game started.");
+    }
+
+    @Transactional(readOnly = true)
+    public NoThanksGameWsDto.StatePayload getSnapshot(Long roomId) {
+        NoThanksRoom room = findRoom(roomId);
+        return payload(room, runtimeByRoom.get(roomId), "snapshot", null);
+    }
+
+    @Transactional
+    public NoThanksRoomDto.RoomSummary forceFinish(Long roomId) {
+        Member me = memberService.loginMemberFindByToken();
+        NoThanksRoom room = findRoom(roomId);
+        if (room.getRoomStatus() != NoThanksRoom.RoomStatus.PLAYING) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        verifyHost(room, me.getMemberId());
+
+        cancelTimeout(roomId);
+        runtimeByRoom.remove(roomId);
+        resetReadyStates(roomId);
+        room.reopenWaiting();
+        roomRepository.save(room);
+        broadcast(roomId, "game_forced_finished", "The current game was force-finished and the room returned to waiting.");
+        return summary(room);
+    }
+
+    @Transactional
+    public NoThanksRoomDto.RoomSummary rematch(Long roomId) {
+        Member me = memberService.loginMemberFindByToken();
+        NoThanksRoom room = findRoom(roomId);
+        if (room.getRoomStatus() != NoThanksRoom.RoomStatus.FINISHED) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        verifyHost(room, me.getMemberId());
+        List<NoThanksRoomMember> members = roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(roomId);
+        if (members.size() < room.getMinPlayers()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+
+        members.forEach(member -> member.setReady(false));
+        roomMemberRepository.saveAll(members);
+        room.reopenWaiting();
+        roomRepository.save(room);
+
+        cancelTimeout(roomId);
+        runtimeByRoom.remove(roomId);
+        broadcast(roomId, "room_updated", "Room reopened for another game.");
+        return summary(room);
+    }
+
+    public void handleAction(Long roomId, NoThanksGameWsDto.ActionRequest action) {
+        if (action.getMemberId() == null) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        synchronized (roomLock(roomId)) {
+            NoThanksRoom room = findRoom(roomId);
+            RuntimeState rt = runtimeByRoom.get(roomId);
+            if (room.getRoomStatus() != NoThanksRoom.RoomStatus.PLAYING || rt == null) {
+                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+            }
+            if (!Objects.equals(rt.turnMemberId, action.getMemberId())) {
+                throw new BusinessLogicException(ExceptionCode.ACCESS_DENIED);
+            }
+            String type = Optional.ofNullable(action.getActionType()).orElse("").trim().toUpperCase();
+            if ("PASS".equals(type)) {
+                doPass(rt, action.getMemberId(), false);
+                scheduleTimeout(roomId, rt);
+                broadcast(roomId, "player_passed", "A chip was placed on the current card.");
+                return;
+            }
+            if ("TAKE".equals(type)) {
+                doTake(room, rt, action.getMemberId(), false);
+                return;
+            }
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private void doPass(RuntimeState rt, Long memberId, boolean auto) {
+        RuntimePlayer player = requireRuntimePlayer(rt, memberId);
+        if (player.chips <= 0) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        player.chips -= 1;
+        rt.potChips += 1;
+        moveNextTurn(rt);
+        if (auto) {
+            rt.lastMessage = "Turn timed out, so one chip was paid automatically.";
+        }
+    }
+
+    private void doTake(NoThanksRoom room, RuntimeState rt, Long memberId, boolean auto) {
+        RuntimePlayer player = requireRuntimePlayer(rt, memberId);
+        if (rt.currentCard == null) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        player.cards.add(rt.currentCard);
+        player.chips += rt.potChips;
+        rt.currentCard = drawNextCard(rt);
+        rt.potChips = 0;
+        rt.turnMemberId = memberId;
+        rt.turnCursor = rt.turnOrder.indexOf(memberId);
+        if (auto) {
+            rt.lastMessage = "Turn timed out, so the card was taken automatically.";
+        }
+        if (rt.currentCard == null) {
+            finishGame(room, rt, room.getNoThanksRoomId());
+            return;
+        }
+        scheduleTimeout(room.getNoThanksRoomId(), rt);
+        broadcast(room.getNoThanksRoomId(), auto ? "turn_timeout_auto_take" : "player_took_card", auto ? rt.lastMessage : "The current card was taken.");
+    }
+
+    private void finishGame(NoThanksRoom room, RuntimeState rt, Long roomId) {
+        calculateScores(rt);
+        resetReadyStates(roomId);
+        room.markFinished();
+        roomRepository.save(room);
+        cancelTimeout(roomId);
+        broadcast(roomId, "game_finished", "No Thanks game finished.");
+    }
+
+    private void startFreshGame(RuntimeState rt) {
+        List<Integer> cards = new ArrayList<>();
+        for (int value = CARD_MIN; value <= CARD_MAX; value++) {
+            cards.add(value);
+        }
+        Collections.shuffle(cards);
+        rt.removedCards = new ArrayList<>(cards.subList(0, REMOVE_CARD_COUNT));
+        rt.deck = new ArrayList<>(cards.subList(REMOVE_CARD_COUNT, cards.size()));
+        Collections.shuffle(rt.deck);
+        rt.currentCard = drawNextCard(rt);
+        rt.potChips = 0;
+        rt.turnCursor = 0;
+        rt.turnMemberId = rt.turnOrder.get(0);
+        rt.turnDeadlineAt = null;
+        rt.lastMessage = null;
+    }
+
+    private Integer drawNextCard(RuntimeState rt) {
+        if (rt.deck.isEmpty()) {
+            return null;
+        }
+        return rt.deck.remove(0);
+    }
+
+    private void calculateScores(RuntimeState rt) {
+        for (RuntimePlayer player : rt.players.values()) {
+            List<Integer> cards = new ArrayList<>(player.cards);
+            Collections.sort(cards);
+            int score = 0;
+            Integer previous = null;
+            for (Integer card : cards) {
+                if (previous == null || card != previous + 1) {
+                    score += card;
+                }
+                previous = card;
+            }
+            player.score = score - player.chips;
+        }
+    }
+
+    private void moveNextTurn(RuntimeState rt) {
+        int currentIndex = rt.turnOrder.indexOf(rt.turnMemberId);
+        int nextIndex = (currentIndex + 1) % rt.turnOrder.size();
+        rt.turnMemberId = rt.turnOrder.get(nextIndex);
+        rt.turnCursor = nextIndex;
+    }
+
+    private void scheduleTimeout(Long roomId, RuntimeState rt) {
+        cancelTimeout(roomId);
+        if (rt.turnMemberId == null || rt.currentCard == null) {
+            return;
+        }
+        rt.turnDeadlineAt = OffsetDateTime.now(KST).plusSeconds(rt.turnTimeSeconds);
+        timeoutByRoom.put(roomId, scheduler.schedule(() -> onTimeout(roomId), rt.turnTimeSeconds, TimeUnit.SECONDS));
+    }
+
+    private void onTimeout(Long roomId) {
+        synchronized (roomLock(roomId)) {
+            NoThanksRoom room = findRoom(roomId);
+            RuntimeState rt = runtimeByRoom.get(roomId);
+            if (room.getRoomStatus() != NoThanksRoom.RoomStatus.PLAYING || rt == null || rt.turnMemberId == null) {
+                return;
+            }
+            RuntimePlayer player = rt.players.get(rt.turnMemberId);
+            if (player == null) {
+                return;
+            }
+            if (player.chips > 0) {
+                doPass(rt, rt.turnMemberId, true);
+                scheduleTimeout(roomId, rt);
+                broadcast(roomId, "turn_timeout_auto_pass", rt.lastMessage);
+                return;
+            }
+            doTake(room, rt, rt.turnMemberId, true);
+        }
+    }
+
+    private void ensureChatMember(Long chatRoomId, Member member) {
+        if (chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(chatRoomId, member.getMemberId()).isPresent()) {
+            return;
+        }
+        ChatRoom chatRoom = chatRoomRepository.findById(chatRoomId)
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
+        chatRoomMemberRepository.save(ChatRoomMember.builder().chatRoom(chatRoom).member(member).build());
+        chatService.enterChatRoom(chatRoomId);
+    }
+
+    private NoThanksRoom findRoom(Long roomId) {
+        return roomRepository.findById(roomId)
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
+    }
+
+    private RuntimePlayer requireRuntimePlayer(RuntimeState rt, Long memberId) {
+        RuntimePlayer player = rt.players.get(memberId);
+        if (player == null) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        return player;
+    }
+
+    private void verifyHost(NoThanksRoom room, Long memberId) {
+        if (!Objects.equals(room.getHostMemberId(), memberId)) {
+            throw new BusinessLogicException(ExceptionCode.ACCESS_DENIED);
+        }
+    }
+
+    private void verifyWaiting(NoThanksRoom room) {
+        if (room.getRoomStatus() != NoThanksRoom.RoomStatus.WAITING) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private void verifyWaitingOrFinished(NoThanksRoom room) {
+        if (room.getRoomStatus() != NoThanksRoom.RoomStatus.WAITING
+                && room.getRoomStatus() != NoThanksRoom.RoomStatus.FINISHED) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private int sanitizeStartChipCount(Integer startChipCount) {
+        int safe = startChipCount == null ? DEFAULT_START_CHIPS : startChipCount;
+        if (safe < 5 || safe > 20) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        return safe;
+    }
+
+    private int sanitizeTurnSeconds(Integer turnTimeSeconds) {
+        int safe = turnTimeSeconds == null ? DEFAULT_TURN_SECONDS : turnTimeSeconds;
+        if (safe < 5 || safe > 60) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        return safe;
+    }
+
+    private void cancelTimeout(Long roomId) {
+        ScheduledFuture<?> future = timeoutByRoom.remove(roomId);
+        if (future != null) {
+            future.cancel(false);
+        }
+    }
+
+    private void resetReadyStates(Long roomId) {
+        List<NoThanksRoomMember> members = roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(roomId);
+        if (members.isEmpty()) {
+            return;
+        }
+        members.forEach(member -> member.setReady(false));
+        roomMemberRepository.saveAll(members);
+    }
+
+    private Object roomLock(Long roomId) {
+        return lockByRoom.computeIfAbsent(roomId, key -> new Object());
+    }
+
+    private void broadcast(Long roomId, String eventType, String message) {
+        NoThanksRoom room = findRoom(roomId);
+        messagingTemplate.convertAndSend("/sub/game/no-thanks/room/" + roomId, payload(room, runtimeByRoom.get(roomId), eventType, message));
+    }
+
+    private NoThanksRoomDto.RoomSummary summary(NoThanksRoom room) {
+        List<NoThanksRoomMember> members = roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(room.getNoThanksRoomId());
+        List<NoThanksRoomDto.PlayerSummary> players = members.stream()
+                .map(member -> NoThanksRoomDto.PlayerSummary.builder()
+                        .memberId(member.getMember().getMemberId())
+                        .nickname(member.getMember().getName())
+                        .seatNo(member.getSeatNo())
+                        .ready(member.isReady())
+                        .build())
+                .collect(Collectors.toList());
+        return NoThanksRoomDto.RoomSummary.builder()
+                .roomId(room.getNoThanksRoomId())
+                .roomCode(room.getRoomCode())
+                .title(room.getTitle())
+                .roomStatus(room.getRoomStatus().name())
+                .hostMemberId(room.getHostMemberId())
+                .chatRoomId(room.getChatRoomId())
+                .minPlayers(room.getMinPlayers())
+                .maxPlayers(room.getMaxPlayers())
+                .startChipCount(room.getStartChipCount())
+                .turnTimeSeconds(room.getTurnTimeSeconds())
+                .players(players)
+                .build();
+    }
+
+    private NoThanksGameWsDto.StatePayload payload(NoThanksRoom room, RuntimeState rt, String eventType, String message) {
+        if (rt == null) {
+            List<NoThanksGameWsDto.PlayerState> waitingPlayers = roomMemberRepository
+                    .findByRoomNoThanksRoomIdOrderBySeatNoAsc(room.getNoThanksRoomId())
+                    .stream()
+                    .map(member -> NoThanksGameWsDto.PlayerState.builder()
+                            .memberId(member.getMember().getMemberId())
+                            .nickname(member.getMember().getName())
+                            .seatNo(member.getSeatNo())
+                            .ready(member.isReady())
+                            .chips(room.getStartChipCount())
+                            .cards(List.of())
+                            .score(null)
+                            .build())
+                    .collect(Collectors.toList());
+            return NoThanksGameWsDto.StatePayload.builder()
+                    .eventType(eventType)
+                    .roomId(room.getNoThanksRoomId())
+                    .roomCode(room.getRoomCode())
+                    .roomStatus(room.getRoomStatus().name())
+                    .phase(room.getRoomStatus().name())
+                    .turnMemberId(null)
+                    .turnDeadlineAt(null)
+                    .chatRoomId(room.getChatRoomId())
+                    .currentCard(null)
+                    .potChips(0)
+                    .deckRemainingCount(0)
+                    .removedCards(List.of())
+                    .winnerMemberId(null)
+                    .message(message)
+                    .players(waitingPlayers)
+                    .build();
+        }
+
+        List<NoThanksGameWsDto.PlayerState> players = rt.turnOrder.stream()
+                .map(rt.players::get)
+                .filter(Objects::nonNull)
+                .map(player -> NoThanksGameWsDto.PlayerState.builder()
+                        .memberId(player.memberId)
+                        .nickname(player.nickname)
+                        .seatNo(player.seatNo)
+                        .ready(false)
+                        .chips(player.chips)
+                        .cards(new ArrayList<>(player.cards))
+                        .score(player.score)
+                        .build())
+                .collect(Collectors.toList());
+
+        RuntimePlayer winner = null;
+        if (room.getRoomStatus() == NoThanksRoom.RoomStatus.FINISHED) {
+            winner = rt.players.values().stream()
+                    .min(Comparator
+                            .comparingInt((RuntimePlayer player) -> player.score)
+                            .thenComparing(Comparator.comparingInt((RuntimePlayer player) -> player.chips).reversed())
+                            .thenComparingInt(player -> player.seatNo))
+                    .orElse(null);
+        }
+
+        return NoThanksGameWsDto.StatePayload.builder()
+                .eventType(eventType)
+                .roomId(room.getNoThanksRoomId())
+                .roomCode(room.getRoomCode())
+                .roomStatus(room.getRoomStatus().name())
+                .phase(room.getRoomStatus().name())
+                .turnMemberId(rt.turnMemberId)
+                .turnDeadlineAt(rt.turnDeadlineAt == null ? null : rt.turnDeadlineAt.format(TIME_FORMATTER))
+                .chatRoomId(room.getChatRoomId())
+                .currentCard(rt.currentCard)
+                .potChips(rt.potChips)
+                .deckRemainingCount(rt.deck.size())
+                .removedCards(new ArrayList<>(rt.removedCards))
+                .winnerMemberId(winner == null ? null : winner.memberId)
+                .message(message)
+                .players(players)
+                .build();
+    }
+
+    private static final class RuntimeState {
+        private final int turnTimeSeconds;
+        private final List<Long> turnOrder;
+        private final Map<Long, RuntimePlayer> players;
+        private List<Integer> deck;
+        private List<Integer> removedCards;
+        private int turnCursor;
+        private Long turnMemberId;
+        private OffsetDateTime turnDeadlineAt;
+        private Integer currentCard;
+        private int potChips;
+        private String lastMessage;
+
+        private RuntimeState(int turnTimeSeconds, List<Long> turnOrder, Map<Long, RuntimePlayer> players) {
+            this.turnTimeSeconds = turnTimeSeconds;
+            this.turnOrder = turnOrder;
+            this.players = players;
+            this.deck = new ArrayList<>();
+            this.removedCards = new ArrayList<>();
+            this.turnCursor = 0;
+        }
+
+        static RuntimeState of(int startChipCount, int turnTimeSeconds, List<NoThanksRoomMember> members) {
+            List<Long> order = new ArrayList<>();
+            Map<Long, RuntimePlayer> players = new LinkedHashMap<>();
+            for (NoThanksRoomMember member : members) {
+                Member loginMember = member.getMember();
+                RuntimePlayer player = new RuntimePlayer(
+                        loginMember.getMemberId(),
+                        loginMember.getName(),
+                        member.getSeatNo(),
+                        startChipCount
+                );
+                order.add(loginMember.getMemberId());
+                players.put(loginMember.getMemberId(), player);
+            }
+            return new RuntimeState(turnTimeSeconds, order, players);
+        }
+    }
+
+    private static final class RuntimePlayer {
+        private final Long memberId;
+        private final String nickname;
+        private final int seatNo;
+        private int chips;
+        private final List<Integer> cards;
+        private Integer score;
+
+        private RuntimePlayer(Long memberId, String nickname, int seatNo, int chips) {
+            this.memberId = memberId;
+            this.nickname = nickname;
+            this.seatNo = seatNo;
+            this.chips = chips;
+            this.cards = new ArrayList<>();
+            this.score = null;
+        }
+    }
+}
