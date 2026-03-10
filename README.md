@@ -5,6 +5,7 @@ Last updated: 2026-03-10
 - Change history: `docs/CHANGELOG.md`
 - Project rules: `AGENTS.md`
 - Security review: `docs/SECURITY_REVIEW_2026-02-28.md`
+- Board game planning memo: `보드게임.md`
 
 ## Paths
 - Backend root: `server`
@@ -40,6 +41,7 @@ Last updated: 2026-03-10
   - STOMP broadcast channel: `/sub/game/las-vegas/room/{roomId}`
   - New frontend route: `/app/games/las-vegas`
   - Room host can set `round_count` and `turn_time_seconds` before start, and timeout auto-actions now handle auto-roll / auto-bet.
+  - Room host can also force-finish an in-progress game with `POST /game/las-vegas/rooms/{roomId}/force-finish`, which discards the current run and returns the same room to `WAITING`.
   - Finished rooms stay open for their current members, and the host can reopen the same room with `POST /game/las-vegas/rooms/{roomId}/rematch`.
   - Money card distribution was updated to the official base-game profile (`10~50 x6, 60 x4, 70 x3, 80 x2, 90 x1` in 10k units).
   - 2026-03-10 rule update: each Las Vegas casino now draws cards until its total reaches at least `70,000`, and leftover money cards stay unused for that round to prevent front-number bias.
@@ -47,6 +49,8 @@ Last updated: 2026-03-10
   - 2026-03-10 message fix: auto-roll / auto-bet timeout toasts are now sent only on the actual timeout-triggered events, not on later manual actions.
   - 2026-03-10 UX update: Las Vegas roll and bet buttons now play short action sound effects on the client.
   - 2026-03-10 lifecycle fix: when the last member leaves a Las Vegas room, the room record is deleted so refresh restore cannot resurrect an empty room.
+  - 2026-03-10 realtime fix: waiting-room websocket payloads now include each player's `ready` flag so prepare-state badges update immediately for other members.
+  - 2026-03-10 ready reset fix: when a game ends normally or is force-finished, all members' ready flags are cleared before the room returns to post-game state.
   - In-game room chat panel now reuses the existing chat channel, and page refresh auto-recovers the last joined room.
   - Board screen UI was redesigned to a table-style layout with visual casino panels, image-style dice faces, and gradient money cards (`client/api-client-ui/src/common/LasVegasVisuals.jsx`).
   - Added gameplay feedback motions: changed-casino highlight pulse, <=5s turn-time warning pulse, and winner chip-burst celebration effect.

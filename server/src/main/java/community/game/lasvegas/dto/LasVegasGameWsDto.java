@@ -29,6 +29,7 @@ public class LasVegasGameWsDto {
         private Long memberId;
         private String nickname;
         private Integer seatNo;
+        private Boolean ready;
         private Integer totalMoney;
         private Integer remainingDice;
     }

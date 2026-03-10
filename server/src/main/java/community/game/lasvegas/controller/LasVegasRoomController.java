@@ -70,6 +70,11 @@ public class LasVegasRoomController {
         return ResponseEntity.ok().build();
     }
 
+    @PostMapping("/rooms/{roomId}/force-finish")
+    public ResponseEntity<LasVegasRoomDto.RoomSummary> forceFinish(@PathVariable Long roomId) {
+        return ResponseEntity.ok(lasVegasGameService.forceFinish(roomId));
+    }
+
     @PostMapping("/rooms/{roomId}/rematch")
     public ResponseEntity<LasVegasRoomDto.RoomSummary> rematch(@PathVariable Long roomId) {
         return ResponseEntity.ok(lasVegasGameService.rematch(roomId));

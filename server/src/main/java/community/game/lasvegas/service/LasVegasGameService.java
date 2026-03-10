@@ -243,6 +243,24 @@ public class LasVegasGameService {
     }
 
     @Transactional
+    public LasVegasRoomDto.RoomSummary forceFinish(Long roomId) {
+        Member me = memberService.loginMemberFindByToken();
+        LasVegasRoom room = findRoom(roomId);
+        if (room.getRoomStatus() != LasVegasRoom.RoomStatus.PLAYING) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        verifyHost(room, me.getMemberId());
+
+        cancelTimeout(roomId);
+        runtimeByRoom.remove(roomId);
+        resetReadyStates(roomId);
+        room.reopenWaiting();
+        roomRepository.save(room);
+        broadcast(roomId, "game_forced_finished", "게임이 강제 종료되어 같은 방의 대기 상태로 돌아갔습니다.");
+        return summary(room);
+    }
+
+    @Transactional
     public LasVegasRoomDto.RoomSummary rematch(Long roomId) {
         Member me = memberService.loginMemberFindByToken();
         LasVegasRoom room = findRoom(roomId);
@@ -298,6 +316,7 @@ public class LasVegasGameService {
             settleRound(rt);
             broadcast(roomId, "round_settled", "라운드 정산이 완료되었습니다.");
             if (rt.roundNo >= rt.roundCount) {
+                resetReadyStates(roomId);
                 room.markFinished();
                 roomRepository.save(room);
                 cancelTimeout(roomId);
@@ -489,6 +508,13 @@ public class LasVegasGameService {
         if (future != null) future.cancel(false);
     }
 
+    private void resetReadyStates(Long roomId) {
+        List<LasVegasRoomMember> members = roomMemberRepository.findByRoomLasVegasRoomIdOrderBySeatNoAsc(roomId);
+        if (members.isEmpty()) return;
+        members.forEach(member -> member.setReady(false));
+        roomMemberRepository.saveAll(members);
+    }
+
     private Object roomLock(Long roomId) {
         return lockByRoom.computeIfAbsent(roomId, key -> new Object());
     }
@@ -532,6 +558,7 @@ public class LasVegasGameService {
                             .memberId(member.getMember().getMemberId())
                             .nickname(member.getMember().getName())
                             .seatNo(member.getSeatNo())
+                            .ready(member.isReady())
                             .totalMoney(0)
                             .remainingDice(DICE_PER_PLAYER)
                             .build())
@@ -561,6 +588,7 @@ public class LasVegasGameService {
                         .memberId(p.memberId)
                         .nickname(p.nickname)
                         .seatNo(p.seatNo)
+                        .ready(false)
                         .totalMoney(p.totalMoney)
                         .remainingDice(p.remainingDice)
                         .build())
