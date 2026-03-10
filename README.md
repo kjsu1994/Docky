@@ -34,12 +34,16 @@ Last updated: 2026-03-10
 - Keep `README.md` as a short entry guide.
 - Las Vegas realtime board game MVP is now available:
   - REST room APIs under `POST/GET /game/las-vegas/rooms`, room controls (`join/leave/ready/start/settings`), and state snapshot `GET /game/las-vegas/rooms/{roomId}/state`.
+  - Room-code join API is available at `POST /game/las-vegas/rooms/join-by-code`.
   - Active-participant room restore API: `GET /game/las-vegas/rooms/me`.
   - STOMP action channel: `/pub/game/las-vegas/{roomId}/action`
   - STOMP broadcast channel: `/sub/game/las-vegas/room/{roomId}`
   - New frontend route: `/app/games/las-vegas`
   - Room host can set `round_count` and `turn_time_seconds` before start, and timeout auto-actions now handle auto-roll / auto-bet.
+  - Finished rooms stay open for their current members, and the host can reopen the same room with `POST /game/las-vegas/rooms/{roomId}/rematch`.
   - Money card distribution was updated to the official base-game profile (`10~50 x6, 60 x4, 70 x3, 80 x2, 90 x1` in 10k units).
+  - 2026-03-10 rule update: each Las Vegas casino now draws cards until its total reaches at least `70,000`, and leftover money cards stay unused for that round to prevent front-number bias.
+  - 2026-03-10 message fix: auto-roll / auto-bet timeout toasts are now sent only on the actual timeout-triggered events, not on later manual actions.
   - In-game room chat panel now reuses the existing chat channel, and page refresh auto-recovers the last joined room.
   - Board screen UI was redesigned to a table-style layout with visual casino panels, image-style dice faces, and gradient money cards (`client/api-client-ui/src/common/LasVegasVisuals.jsx`).
   - Added gameplay feedback motions: changed-casino highlight pulse, <=5s turn-time warning pulse, and winner chip-burst celebration effect.

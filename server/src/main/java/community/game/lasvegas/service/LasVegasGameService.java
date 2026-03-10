@@ -47,7 +47,7 @@ import java.util.stream.Collectors;
 public class LasVegasGameService {
     private static final int DICE_PER_PLAYER = 8;
     private static final int CASINO_COUNT = 6;
-    private static final int CASINO_MIN_TOTAL = 50;
+    private static final int CASINO_MIN_TOTAL = 7;
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
     // Las Vegas(기본판) money card distribution in 10k units.
@@ -120,7 +120,8 @@ public class LasVegasGameService {
         Member me = memberService.loginMemberFindByToken();
         List<LasVegasRoom.RoomStatus> statuses = List.of(
                 LasVegasRoom.RoomStatus.WAITING,
-                LasVegasRoom.RoomStatus.PLAYING
+                LasVegasRoom.RoomStatus.PLAYING,
+                LasVegasRoom.RoomStatus.FINISHED
         );
         return roomMemberRepository
                 .findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDesc(me.getMemberId(), statuses)
@@ -150,10 +151,24 @@ public class LasVegasGameService {
     }
 
     @Transactional
+    public LasVegasRoomDto.RoomSummary joinRoomByCode(LasVegasRoomDto.JoinByCodeRequest request) {
+        String roomCode = Optional.ofNullable(request)
+                .map(LasVegasRoomDto.JoinByCodeRequest::getRoomCode)
+                .map(String::trim)
+                .map(String::toUpperCase)
+                .filter(code -> !code.isBlank())
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE));
+
+        LasVegasRoom room = roomRepository.findByRoomCode(roomCode)
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
+        return joinRoom(room.getLasVegasRoomId());
+    }
+
+    @Transactional
     public LasVegasRoomDto.RoomSummary leaveRoom(Long roomId) {
         Member me = memberService.loginMemberFindByToken();
         LasVegasRoom room = findRoom(roomId);
-        verifyWaiting(room);
+        verifyWaitingOrFinished(room);
         LasVegasRoomMember target = roomMemberRepository.findByRoomLasVegasRoomIdAndMemberMemberId(roomId, me.getMemberId())
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.ACCESS_DENIED));
         roomMemberRepository.delete(target);
@@ -225,6 +240,31 @@ public class LasVegasGameService {
     public LasVegasGameWsDto.StatePayload getSnapshot(Long roomId) {
         LasVegasRoom room = findRoom(roomId);
         return payload(room, runtimeByRoom.get(roomId), "snapshot", null);
+    }
+
+    @Transactional
+    public LasVegasRoomDto.RoomSummary rematch(Long roomId) {
+        Member me = memberService.loginMemberFindByToken();
+        LasVegasRoom room = findRoom(roomId);
+        if (room.getRoomStatus() != LasVegasRoom.RoomStatus.FINISHED) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        verifyHost(room, me.getMemberId());
+
+        List<LasVegasRoomMember> members = roomMemberRepository.findByRoomLasVegasRoomIdOrderBySeatNoAsc(roomId);
+        if (members.size() < room.getMinPlayers()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+
+        members.forEach(member -> member.setReady(false));
+        roomMemberRepository.saveAll(members);
+        room.reopenWaiting();
+        roomRepository.save(room);
+
+        cancelTimeout(roomId);
+        runtimeByRoom.remove(roomId);
+        broadcast(roomId, "room_updated", "한 판 더 하기를 위해 방이 다시 대기 상태가 되었습니다.");
+        return summary(room);
     }
 
     public void handleAction(Long roomId, LasVegasGameWsDto.ActionRequest action) {
@@ -333,6 +373,8 @@ public class LasVegasGameService {
         for (int casinoNo = 1; casinoNo <= CASINO_COUNT; casinoNo++) {
             List<Integer> cards = new ArrayList<>();
             int total = 0;
+            // Guarantee each casino reaches at least 70k total, then leave leftover cards unused.
+            // 각 카지노 총합이 최소 7만원이 될 때까지 한 장씩 추가하고, 남는 카드는 이번 라운드에 사용하지 않는다.
             while (total < CASINO_MIN_TOTAL && !deck.isEmpty()) {
                 int unit = deck.remove(deck.size() - 1);
                 cards.add(unit * 10_000);
@@ -412,6 +454,13 @@ public class LasVegasGameService {
 
     private void verifyWaiting(LasVegasRoom room) {
         if (room.getRoomStatus() != LasVegasRoom.RoomStatus.WAITING) throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+    }
+
+    private void verifyWaitingOrFinished(LasVegasRoom room) {
+        if (room.getRoomStatus() != LasVegasRoom.RoomStatus.WAITING
+                && room.getRoomStatus() != LasVegasRoom.RoomStatus.FINISHED) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
     }
 
     private int sanitizeRoundCount(Integer roundCount) {
@@ -533,7 +582,7 @@ public class LasVegasGameService {
                 .turnDeadlineAt(rt.turnDeadlineAt == null ? null : rt.turnDeadlineAt.format(TIME_FORMATTER))
                 .chatRoomId(room.getChatRoomId())
                 .winnerMemberId(winner)
-                .message(message == null ? rt.lastMessage : message)
+                .message(message)
                 .currentRoll(rt.currentRoll == null ? List.of() : rt.currentRoll)
                 .players(players)
                 .casinos(casinos)

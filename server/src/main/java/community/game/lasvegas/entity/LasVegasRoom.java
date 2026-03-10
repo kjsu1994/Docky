@@ -117,6 +117,13 @@ public class LasVegasRoom extends AuditingFields {
         this.endedAt = LocalDateTime.now();
     }
 
+    public void reopenWaiting() {
+        this.roomStatus = RoomStatus.WAITING;
+        this.currentRoundNo = 0;
+        this.startedAt = null;
+        this.endedAt = null;
+    }
+
     public void markCancelled() {
         this.roomStatus = RoomStatus.CANCELLED;
         this.endedAt = LocalDateTime.now();

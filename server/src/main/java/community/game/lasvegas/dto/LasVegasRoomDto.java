@@ -27,6 +27,13 @@ public class LasVegasRoomDto {
     }
 
     @Getter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class JoinByCodeRequest {
+        private String roomCode;
+    }
+
+    @Getter
     @Builder
     @NoArgsConstructor
     @AllArgsConstructor

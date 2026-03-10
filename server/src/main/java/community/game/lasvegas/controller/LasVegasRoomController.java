@@ -42,6 +42,11 @@ public class LasVegasRoomController {
         return ResponseEntity.ok(lasVegasGameService.joinRoom(roomId));
     }
 
+    @PostMapping("/rooms/join-by-code")
+    public ResponseEntity<LasVegasRoomDto.RoomSummary> joinRoomByCode(@RequestBody LasVegasRoomDto.JoinByCodeRequest request) {
+        return ResponseEntity.ok(lasVegasGameService.joinRoomByCode(request));
+    }
+
     @PostMapping("/rooms/{roomId}/leave")
     public ResponseEntity<LasVegasRoomDto.RoomSummary> leaveRoom(@PathVariable Long roomId) {
         return ResponseEntity.ok(lasVegasGameService.leaveRoom(roomId));
@@ -63,6 +68,11 @@ public class LasVegasRoomController {
     public ResponseEntity<Void> startGame(@PathVariable Long roomId) {
         lasVegasGameService.startGame(roomId);
         return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/rooms/{roomId}/rematch")
+    public ResponseEntity<LasVegasRoomDto.RoomSummary> rematch(@PathVariable Long roomId) {
+        return ResponseEntity.ok(lasVegasGameService.rematch(roomId));
     }
 
     @GetMapping("/rooms/{roomId}/state")
