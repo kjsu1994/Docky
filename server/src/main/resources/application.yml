@@ -95,7 +95,10 @@ jwt:
 
 cloud: # MinIO/S3 연동 계정 설정
   aws:
+    credentials:
+      instance-profile: false
     region:
+      auto: false
       static: us-east-1
     s3:
       endpoint: ${S3_ENDPOINT:http://${MINIO_HOST:minio}:9000}

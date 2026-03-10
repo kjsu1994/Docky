@@ -1,6 +1,6 @@
 # CommunityServer
 
-Last updated: 2026-03-10
+Last updated: 2026-03-11
 ## Docs
 - Change history: `docs/CHANGELOG.md`
 - Project rules: `AGENTS.md`
@@ -63,6 +63,10 @@ Last updated: 2026-03-10
   - Host options are `start_chip_count` and `turn_time_seconds`, while waiting-room, room-code restore, rematch, ready reset, and host force-finish follow the Las Vegas lifecycle.
   - No Thanks timeout auto-progress uses server rules: if the active player still has chips, timeout auto-runs `PASS`; otherwise timeout auto-runs `TAKE`.
   - 2026-03-11 UI update: the No Thanks page copy, buttons, lobby labels, and rule summary are localized to Korean to match the Las Vegas game screen style.
+  - 2026-03-11 chat sync fix: No Thanks room chat now uses the same websocket payload shape as Las Vegas and marks the game-room chat as read automatically while the waiting room/game screen is open.
+  - 2026-03-11 turn UX update: No Thanks now shows the current player's nickname, highlights the active player and the local player's turn in blue, and renders the pot chips as stacked chip tokens on the current card panel.
+- Deploy/startup note:
+  - 2026-03-11 AWS startup optimization: disabled Spring Cloud AWS instance-profile and region auto-detection in `application.yml` because this compose environment uses explicit MinIO/S3 credentials and endpoint, not EC2 metadata.
 - Test-stability note:
   - `application.yml` now sets `invest.kis.enabled` and `invest.kis.mock` default to `false` to prevent Spring test-context bind failures when env vars are unset.
 - Invest assistant backend MVP is available at `GET /invest/analysis?market=KR|US&symbol=...`.
@@ -197,3 +201,5 @@ Last updated: 2026-03-10
 - `C:/compose/docker-compose.yml` backend env now includes Redis switch lines (`# remote SPRING_DATA_REDIS_HOST` + active local `SPRING_DATA_REDIS_HOST/PORT`), and `application.yml` redis is env-first with local defaults.
 - Medical CSV async import job state/lock is now Redis-backed (`medical:import:job:status`, `medical:import:job:lock`) so multi-node deployments share one running status and prevent duplicate concurrent imports across instances.
 - Medical CSV import now runs as `full import (single start-lock)` then `distributed backfill` across nodes: workers claim queue chunks with Oracle `FOR UPDATE SKIP LOCKED`, lease metadata (`LEASED_BY`, `LEASED_UNTIL`, migration `V18`) prevents duplicate chunk processing in multi-instance deployments.
+
+- 2026-03-11 deploy fix: backend-blue/backend-green now publish host ports 18081/18082 again so deploy.ps1 readiness checks can reach swagger on localhost.
