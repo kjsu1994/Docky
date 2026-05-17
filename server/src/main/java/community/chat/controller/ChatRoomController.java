@@ -10,6 +10,7 @@ import community.chat.entity.ChatRoom;
 import community.chat.entity.ChatRoomMember;
 import community.chat.repository.ChatRoomMemberRepository;
 import community.chat.repository.ChatRoomRepository;
+import community.chat.service.AiChatRoomService;
 import community.chat.service.ChatService;
 import community.common.dto.MultiResponseDto;
 import community.member.dto.MemberDto;
@@ -56,6 +57,7 @@ public class ChatRoomController {
     private final ChatRoomMemberRepository chatRoomMemberRepository;
     private final MemberService memberService;
     private final ChatService chatService;
+    private final AiChatRoomService aiChatRoomService;
     private final S3Service s3Service;
     private final MemberMapper memberMapper;
     private final AmazonS3Client amazonS3Client;
@@ -158,6 +160,18 @@ public class ChatRoomController {
         chatRoomMemberRepository.save(roomMember);
 
         return new ResponseEntity<>(HttpStatus.OK);
+    }
+
+    /**
+     * Get or create the current member's AI assistant room.
+     */
+    @Transactional
+    @PostMapping("/ai/room")
+    public ResponseEntity<?> getOrCreateAiRoom() {
+        Member loginMember = memberService.loginMemberFindByToken();
+        ChatRoom room = aiChatRoomService.getOrCreateAiRoom(loginMember);
+        chatService.enterChatRoom(room.getChatRoomId());
+        return new ResponseEntity<>(room.getChatRoomId(), HttpStatus.OK);
     }
 
     /**

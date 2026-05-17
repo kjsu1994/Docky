@@ -1,0 +1,230 @@
+package community.chat.service;
+
+import com.amazonaws.services.s3.AmazonS3Client;
+import com.amazonaws.services.s3.model.S3Object;
+import community.ai.dto.AiChatDto;
+import community.ai.service.OllamaChatService;
+import community.chat.entity.ChatMessage;
+import community.chat.entity.ChatRoom;
+import community.chat.entity.ChatRoomMember;
+import community.chat.repository.ChatMessageRepository;
+import community.chat.repository.ChatRoomMemberRepository;
+import community.chat.repository.ChatRoomRepository;
+import community.member.entity.Member;
+import community.member.repository.MemberRepository;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+
+@Service
+@RequiredArgsConstructor
+public class AiChatRoomService {
+
+    private static final String AI_MEMBER_EMAIL = "ai-assistant@system.local";
+    private static final String AI_MEMBER_NAME = "AI Assistant";
+    private static final String AI_ROOM_TITLE = "AI Assistant";
+    private static final String AI_SYSTEM_PROMPT =
+            "너는 CommunityServer 안에서 동작하는 유능한 AI 도우미야. " +
+            "답변은 간결하고 정확하게 하고, 한국어로 자연스럽게 답변해줘.";
+
+    private final ChatRoomRepository chatRoomRepository;
+    private final ChatRoomMemberRepository chatRoomMemberRepository;
+    private final ChatMessageRepository chatMessageRepository;
+    private final MemberRepository memberRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final OllamaChatService ollamaChatService;
+    private final AmazonS3Client amazonS3Client;
+
+    @Value("${cloud.aws.s3.bucket}")
+    private String s3Bucket;
+
+    @Transactional
+    public ChatRoom getOrCreateAiRoom(Member loginMember) {
+        return chatRoomRepository.findRoomByMemberIdAndType(loginMember.getMemberId(), ChatRoom.ChatRoomType.AI)
+                .orElseGet(() -> createAiRoom(loginMember));
+    }
+
+    public boolean isAiRoom(ChatRoom room) {
+        return room != null && room.getType() == ChatRoom.ChatRoomType.AI;
+    }
+
+    @Transactional
+    public AiReply generateReply(ChatRoom room) {
+        Member aiMember = ensureAiMember();
+        List<ChatMessage> recentMessages = chatMessageRepository.findTop20ByChatRoomChatRoomIdOrderByCreatedAtDesc(room.getChatRoomId());
+        List<ChatMessage> orderedMessages = new ArrayList<>(recentMessages);
+        Collections.reverse(orderedMessages);
+
+        List<AiChatDto.Message> aiMessages = new ArrayList<>();
+        aiMessages.add(new AiChatDto.Message("system", AI_SYSTEM_PROMPT, null));
+
+        for (ChatMessage chatMessage : orderedMessages) {
+            if (chatMessage.getType() == ChatMessage.MessageType.ENTER || chatMessage.getType() == ChatMessage.MessageType.LEAVE) {
+                continue;
+            }
+
+            String role = isAiSender(chatMessage, aiMember) ? "assistant" : "user";
+            List<String> images = resolveImages(chatMessage);
+            String content = resolveContent(chatMessage);
+            aiMessages.add(new AiChatDto.Message(role, content, images.isEmpty() ? null : images));
+        }
+
+        AiChatDto.ChatResponse response = ollamaChatService.chat(new AiChatDto.ChatRequest(
+                null,
+                aiMessages,
+                "",
+                false,
+                0.7
+        ));
+
+        return new AiReply(aiMember, response.getReply());
+    }
+
+    @Transactional
+    public AiReply createFailureReply(String message) {
+        return new AiReply(ensureAiMember(), message);
+    }
+
+    private ChatRoom createAiRoom(Member loginMember) {
+        Member aiMember = ensureAiMember();
+
+        ChatRoom room = chatRoomRepository.save(ChatRoom.builder()
+                .title(AI_ROOM_TITLE)
+                .type(ChatRoom.ChatRoomType.AI)
+                .build());
+
+        chatRoomMemberRepository.save(ChatRoomMember.builder()
+                .chatRoom(room)
+                .member(loginMember)
+                .build());
+        chatRoomMemberRepository.save(ChatRoomMember.builder()
+                .chatRoom(room)
+                .member(aiMember)
+                .build());
+
+        return room;
+    }
+
+    private Member ensureAiMember() {
+        Optional<Member> found = memberRepository.findByEmail(AI_MEMBER_EMAIL);
+        if (found.isPresent()) {
+            return found.get();
+        }
+
+        Member member = new Member();
+        member.setEmail(AI_MEMBER_EMAIL);
+        member.setName(AI_MEMBER_NAME);
+        member.setPassword(passwordEncoder.encode("ai-assistant-system-password"));
+        member.setAuthProvider(Member.AuthProvider.LOCAL);
+        member.setRoles(new ArrayList<>(List.of("ROLE_USER")));
+        member.setMemberStatus(Member.MemberStatus.MEMBER_ACTIVE);
+        return memberRepository.save(member);
+    }
+
+    private boolean isAiSender(ChatMessage chatMessage, Member aiMember) {
+        return chatMessage.getSender() != null &&
+                chatMessage.getSender().getMemberId() == aiMember.getMemberId();
+    }
+
+    private String resolveContent(ChatMessage chatMessage) {
+        if (chatMessage.getType() == ChatMessage.MessageType.FILE) {
+            if (isImageAttachment(chatMessage)) {
+                return chatMessage.getAttachmentName() != null && !chatMessage.getAttachmentName().isBlank()
+                        ? "첨부 이미지: " + chatMessage.getAttachmentName()
+                        : "첨부 이미지";
+            }
+            return chatMessage.getAttachmentName() != null && !chatMessage.getAttachmentName().isBlank()
+                    ? "첨부 파일: " + chatMessage.getAttachmentName()
+                    : (chatMessage.getMessage() == null ? "" : chatMessage.getMessage());
+        }
+        return chatMessage.getMessage() == null ? "" : chatMessage.getMessage();
+    }
+
+    private List<String> resolveImages(ChatMessage chatMessage) {
+        if (chatMessage.getType() != ChatMessage.MessageType.FILE || !isImageAttachment(chatMessage)) {
+            return List.of();
+        }
+
+        String objectKey = extractObjectKey(chatMessage.getAttachmentUrl());
+        if (objectKey == null || objectKey.isBlank()) {
+            return List.of();
+        }
+
+        try (S3Object s3Object = amazonS3Client.getObject(s3Bucket, objectKey)) {
+            InputStream inputStream = s3Object.getObjectContent();
+            try (inputStream;
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = inputStream.read(buffer)) >= 0) {
+                    outputStream.write(buffer, 0, read);
+                }
+                return List.of(Base64.getEncoder().encodeToString(outputStream.toByteArray()));
+            }
+        } catch (Exception ignored) {
+            return List.of();
+        }
+    }
+
+    private boolean isImageAttachment(ChatMessage chatMessage) {
+        String contentType = chatMessage.getAttachmentContentType();
+        if (contentType != null && contentType.startsWith("image/")) {
+            return true;
+        }
+
+        String fileName = chatMessage.getAttachmentName();
+        if (fileName == null) {
+            return false;
+        }
+        String lower = fileName.toLowerCase();
+        return lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
+                lower.endsWith(".png") || lower.endsWith(".gif") ||
+                lower.endsWith(".webp") || lower.endsWith(".bmp") ||
+                lower.endsWith(".svg");
+    }
+
+    private String extractObjectKey(String attachmentUrl) {
+        if (attachmentUrl == null || attachmentUrl.isBlank()) {
+            return null;
+        }
+
+        try {
+            URI uri = URI.create(attachmentUrl);
+            String query = uri.getRawQuery();
+            if (query == null || query.isBlank()) {
+                return null;
+            }
+            for (String part : query.split("&")) {
+                String[] pair = part.split("=", 2);
+                if (pair.length == 2 && "path".equals(pair[0])) {
+                    return URLDecoder.decode(pair[1], StandardCharsets.UTF_8);
+                }
+            }
+            return null;
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    @Getter
+    @AllArgsConstructor
+    public static class AiReply {
+        private Member aiMember;
+        private String message;
+    }
+}

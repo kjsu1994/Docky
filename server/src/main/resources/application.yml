@@ -212,3 +212,13 @@ invest:
       data-base-url: ${SEC_EDGAR_DATA_BASE_URL:https://data.sec.gov}
       tickers-url: ${SEC_EDGAR_TICKERS_URL:https://www.sec.gov/files/company_tickers.json}
       user-agent: ${SEC_EDGAR_USER_AGENT:CommunityServer contact@ctfmon.shop}
+
+ollama:
+  enabled: ${OLLAMA_ENABLED:false}
+  base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+  chat-model: ${OLLAMA_CHAT_MODEL:gemma4:e2b-it-q4_K_M}
+  vision-model: ${OLLAMA_VISION_MODEL:gemma4:e2b-it-q4_K_M}
+  connect-timeout-ms: ${OLLAMA_CONNECT_TIMEOUT_MS:3000}
+  read-timeout-ms: ${OLLAMA_READ_TIMEOUT_MS:120000}
+  max-image-bytes: ${OLLAMA_MAX_IMAGE_BYTES:5242880}
+  max-images-per-request: ${OLLAMA_MAX_IMAGES_PER_REQUEST:4}

@@ -75,6 +75,7 @@ public class SecurityConfiguration {
                         .antMatchers(HttpMethod.POST, "/sanctions/release-request").permitAll()
                         .antMatchers("/api/optimizer/**").permitAll()
                         .antMatchers("/api/queue/**").permitAll()
+                        .antMatchers("/ai/**").hasAnyRole("USER", "ADMIN", "MASTER")
                         .antMatchers(HttpMethod.POST, "/reports").hasRole("USER")
                         .antMatchers(HttpMethod.GET, "/reports/my").hasRole("USER")
                         .antMatchers("/members/level/**").hasRole("USER")

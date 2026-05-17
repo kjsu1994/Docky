@@ -37,7 +37,7 @@ public class ChatRoom extends AuditingFields {
     }
 
     public enum ChatRoomType {
-        PERSONAL, GROUP
+        PERSONAL, GROUP, AI
     }
 
     public void setTitle(String title) {

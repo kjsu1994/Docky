@@ -65,11 +65,28 @@ Last updated: 2026-03-11
   - 2026-03-11 UI update: the No Thanks page copy, buttons, lobby labels, and rule summary are localized to Korean to match the Las Vegas game screen style.
   - 2026-03-11 chat sync fix: No Thanks room chat now uses the same websocket payload shape as Las Vegas and marks the game-room chat as read automatically while the waiting room/game screen is open.
   - 2026-03-11 turn UX update: No Thanks now shows the current player's nickname, highlights the active player and the local player's turn in blue, and renders the pot chips as stacked chip tokens on the current card panel.
+  - 2026-03-11 motion update: when a chip is added to the No Thanks pot, the newest chip token now plays a short bounce-in animation on the current card panel.
+  - 2026-03-11 audio update: No Thanks action buttons now use browser-generated feedback sounds with no external assets; `TAKE` reuses the Las Vegas bet-style tone and `PASS` uses a shorter chip-click style tone.
+  - 2026-03-11 status-panel fix: restored the No Thanks player list/status panel so waiting-room ready badges and in-game chip/card/score summaries are visible again.
+  - 2026-03-11 layout update: in No Thanks fullscreen play, the room chat now sits under the main game panel and the player-status panel is shown in the right column, matching the Las Vegas screen layout.
+  - 2026-03-11 recovery note: after a broken frontend working-copy edit corrupted No Thanks Korean strings and UI handlers, `NoThanksGame.jsx` was restored to the last committed stable version so text and interaction wiring returned to a known-good state.
 - Deploy/startup note:
   - 2026-03-11 AWS startup optimization: disabled Spring Cloud AWS instance-profile and region auto-detection in `application.yml` because this compose environment uses explicit MinIO/S3 credentials and endpoint, not EC2 metadata.
 - Test-stability note:
   - `application.yml` now sets `invest.kis.enabled` and `invest.kis.mock` default to `false` to prevent Spring test-context bind failures when env vars are unset.
 - Invest assistant backend MVP is available at `GET /invest/analysis?market=KR|US&symbol=...`.
+- Local Ollama-backed AI assistant is now integrated into chat.
+  - Chat route: `/app/chat`
+  - AI room bootstrap API: `POST /chat/ai/room`
+  - Backend still proxies Ollama `POST {OLLAMA_BASE_URL}/v1/chat/completions` with `stream=false` only.
+  - The server ignores client-requested `model` values and always chooses the configured default chat/vision model.
+  - AI conversation history is persisted in the existing chat tables (`chat_rooms`, `chat_messages`) through a dedicated `AI` room type and assistant sender account.
+  - Runtime env:
+    - `OLLAMA_ENABLED=true`
+    - `OLLAMA_BASE_URL=http://localhost:11434`
+    - `OLLAMA_CHAT_MODEL=gemma4:e2b-it-q4_K_M`
+    - `OLLAMA_VISION_MODEL=gemma4:e2b-it-q4_K_M`
+  - If the backend runs inside docker compose and Ollama runs on the Windows host, use `OLLAMA_BASE_URL=http://host.docker.internal:11434`.
 - Korea (`market=KR`) now uses DART annual financial statements via `DART_API_KEY` to build a finance-based opinion summary.
 - Korea (`market=KR`) now also enriches the invest response with DART-based 핵심 재무 지표(매출/영업이익/순이익/수익성/안정성) and dividend data such as DPS, payout ratio, three-year dividend history, and a KIS-current-price dividend yield.
 - Korea (`market=KR`) basic opinion now also reflects dividend interpretation in Korean, and the invest screen renders a three-year DART financial trend card for revenue, operating income, and net income.
@@ -203,3 +220,5 @@ Last updated: 2026-03-11
 - Medical CSV import now runs as `full import (single start-lock)` then `distributed backfill` across nodes: workers claim queue chunks with Oracle `FOR UPDATE SKIP LOCKED`, lease metadata (`LEASED_BY`, `LEASED_UNTIL`, migration `V18`) prevents duplicate chunk processing in multi-instance deployments.
 
 - 2026-03-11 deploy fix: backend-blue/backend-green now publish host ports 18081/18082 again so deploy.ps1 readiness checks can reach swagger on localhost.
+
+- 2026-03-11 UX tweak: No Thanks no longer shows websocket payload toasts for in-game action updates, so TAKE/PASS clicks do not block the board view.

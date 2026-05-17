@@ -60,6 +60,10 @@ public enum ExceptionCode {
     INVEST_SYMBOL_NOT_FOUND(404, "Invest symbol not found"),
     INVEST_DATA_NOT_FOUND(404, "Invest data not found"),
     INVEST_PROVIDER_NOT_CONFIGURED(500, "Invest provider is not configured"),
+    AI_PROVIDER_NOT_CONFIGURED(500, "AI provider is not configured"),
+    AI_INVALID_MESSAGE(400, "AI request message is invalid"),
+    AI_STREAM_NOT_SUPPORTED(400, "Streaming is not supported"),
+    AI_IMAGE_TOO_LARGE(400, "AI image exceeds the allowed size"),
     UPSTREAM_API_ERROR(502, "Upstream API error"),
     INTERNAL_SERVER_ERROR(500, "Internal server error");
 

@@ -42,6 +42,7 @@ public class ChatService {
     private final RedisSubscriber redisSubscriber;
     private final RedisMessageListenerContainer redisMessageListener;
     private final ChatRoomMemberRepository chatRoomMemberRepository;
+    private final AiChatRoomService aiChatRoomService;
 
     private final Map<Long, ChannelTopic> topics = new HashMap<>();
 
@@ -62,25 +63,18 @@ public class ChatService {
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.ACCESS_DENIED));
 
         chatRoomMemberRepository.delete(roomMember);
-        log.info("채팅방 참여 정보 삭제 완료: member={}", member.getMemberId());
 
         ChatMessageDto leaveMessage = ChatMessageDto.builder()
                 .roomId(room.getChatRoomId())
                 .senderId(member.getMemberId())
                 .senderName(member.getName())
-                .message(member.getName() + "님이 퇴장했습니다.")
+                .message(member.getName() + "님이 나갔습니다.")
                 .type(ChatMessage.MessageType.LEAVE)
                 .createdAt(OffsetDateTime.now(CHAT_ZONE_ID).format(CHAT_TIME_FORMATTER))
                 .build();
 
-        ChannelTopic topic = topics.get(roomId);
-        if (topic == null) {
-            topic = new ChannelTopic("room_" + roomId);
-            redisMessageListener.addMessageListener(redisSubscriber, topic);
-            topics.put(roomId, topic);
-        }
+        ChannelTopic topic = ensureTopic(roomId);
         redisPublisher.publish(topic, leaveMessage);
-        log.info("퇴장 알림 발행 완료: room={}", roomId);
     }
 
     @Transactional(readOnly = true)
@@ -109,6 +103,44 @@ public class ChatService {
                 .orElseThrow(() -> new RuntimeException("채팅방을 찾을 수 없습니다."));
         Member sender = memberService.findVerifiedMember(messageDto.getSenderId());
 
+        ChatMessage savedMessage = saveMessageEntity(room, sender, messageDto);
+        publishSavedMessage(room, sender, savedMessage, messageDto);
+
+        if (shouldGenerateAiReply(room, sender, savedMessage)) {
+            AiChatRoomService.AiReply aiReply;
+            try {
+                aiReply = aiChatRoomService.generateReply(room);
+            } catch (BusinessLogicException ex) {
+                log.error("AI reply generation failed. roomId={}, senderId={}", room.getChatRoomId(), sender.getMemberId(), ex);
+                aiReply = aiChatRoomService.createFailureReply(
+                        "AI 응답 생성에 실패했습니다. 현재 로컬 Ollama 모델 메모리가 부족하거나 설정에 문제가 있습니다."
+                );
+            } catch (Exception ex) {
+                log.error("Unexpected AI reply generation failure. roomId={}, senderId={}", room.getChatRoomId(), sender.getMemberId(), ex);
+                aiReply = aiChatRoomService.createFailureReply(
+                        "AI 응답 생성 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요."
+                );
+            }
+
+            ChatMessageDto assistantDto = ChatMessageDto.builder()
+                    .roomId(room.getChatRoomId())
+                    .senderId(aiReply.getAiMember().getMemberId())
+                    .message(aiReply.getMessage())
+                    .type(ChatMessage.MessageType.TALK)
+                    .build();
+            ChatMessage assistantMessage = saveMessageEntity(room, aiReply.getAiMember(), assistantDto);
+            publishSavedMessage(room, aiReply.getAiMember(), assistantMessage, assistantDto);
+        }
+    }
+
+    private boolean shouldGenerateAiReply(ChatRoom room, Member sender, ChatMessage chatMessage) {
+        return aiChatRoomService.isAiRoom(room)
+                && chatMessage.getType() == ChatMessage.MessageType.TALK
+                && sender.getEmail() != null
+                && !sender.getEmail().equalsIgnoreCase("ai-assistant@system.local");
+    }
+
+    private ChatMessage saveMessageEntity(ChatRoom room, Member sender, ChatMessageDto messageDto) {
         ChatMessage chatMessage = ChatMessage.builder()
                 .type(messageDto.getType())
                 .chatRoom(room)
@@ -121,15 +153,17 @@ public class ChatService {
                 .build();
         chatMessage = chatMessageRepository.saveAndFlush(chatMessage);
 
-        List<ChatRoomMember> members = chatRoomMemberRepository
-                .findByChatRoomChatRoomId(room.getChatRoomId());
+        List<ChatRoomMember> members = chatRoomMemberRepository.findByChatRoomChatRoomId(room.getChatRoomId());
         for (ChatRoomMember roomMember : members) {
             if (roomMember.getMember().getMemberId() != sender.getMemberId()) {
                 roomMember.incrementUnreadCount();
                 chatRoomMemberRepository.save(roomMember);
             }
         }
+        return chatMessage;
+    }
 
+    private void publishSavedMessage(ChatRoom room, Member sender, ChatMessage chatMessage, ChatMessageDto messageDto) {
         messageDto.setCreatedAt(formatChatCreatedAt(chatMessage.getCreatedAt()));
         messageDto.setSenderName(sender.getName());
         messageDto.setMessage(chatMessage.getMessage());
@@ -139,12 +173,7 @@ public class ChatService {
         messageDto.setFileSize(chatMessage.getAttachmentSize());
         messageDto.setFileImage(isImageAttachment(chatMessage.getAttachmentContentType(), chatMessage.getAttachmentName()));
 
-        ChannelTopic topic = topics.get(room.getChatRoomId());
-        if (topic == null) {
-            topic = new ChannelTopic("room_" + room.getChatRoomId());
-            redisMessageListener.addMessageListener(redisSubscriber, topic);
-            topics.put(room.getChatRoomId(), topic);
-        }
+        ChannelTopic topic = ensureTopic(room.getChatRoomId());
         redisPublisher.publish(topic, messageDto);
     }
 
@@ -172,11 +201,16 @@ public class ChatService {
     }
 
     public void enterChatRoom(Long roomId) {
+        ensureTopic(roomId);
+    }
+
+    private ChannelTopic ensureTopic(Long roomId) {
         ChannelTopic topic = topics.get(roomId);
         if (topic == null) {
             topic = new ChannelTopic("room_" + roomId);
             redisMessageListener.addMessageListener(redisSubscriber, topic);
             topics.put(roomId, topic);
         }
+        return topic;
     }
 }

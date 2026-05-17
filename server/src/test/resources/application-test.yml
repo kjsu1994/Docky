@@ -49,6 +49,12 @@ cloud:
 chat-gpt:
   secret-key: dummy
 
+ollama:
+  enabled: false
+  base-url: http://localhost:11434
+  chat-model: gemma4:e2b-it-q4_K_M
+  vision-model: gemma4:e2b-it-q4_K_M
+
 jasypt:
   encryptor:
     password: dummy
