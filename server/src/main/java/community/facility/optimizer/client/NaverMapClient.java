@@ -200,7 +200,7 @@ public class NaverMapClient {
             JsonNode results = root.path("results");
 
             if (results.isMissingNode() || results.isEmpty()) {
-                return "二쇱냼 ?뺣낫 ?놁쓬";
+                return "주소를 찾지 못했습니다.";
             }
 
             // KR+EN: prefer roadaddr so UI shows detailed road + building number.
@@ -212,7 +212,7 @@ public class NaverMapClient {
             return buildDetailedAddress(results.get(0));
         } catch (Exception e) {
             log.error("Reverse geocoding API error: {}", e.getMessage());
-            return "二쇱냼 蹂???ㅽ뙣";
+            return "주소 변환에 실패했습니다.";
         }
     }
 

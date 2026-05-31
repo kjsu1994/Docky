@@ -14,7 +14,15 @@ import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
 import javax.validation.Valid;
 import javax.validation.constraints.Positive;
@@ -31,23 +39,19 @@ public class CommentController {
     private final MemberService memberService;
     private final BoardService boardService;
 
-
-    @PostMapping //post
+    @PostMapping
     public ResponseEntity<?> postComment(@Valid @RequestBody CommentDto.Post commentPostDto) {
-
         Comment postComment = mapper.commentPostDtoToComment(commentPostDto);
-
         postComment.setMember(memberService.loginMemberFindByToken());
         postComment.setBoard(boardService.findBoard(commentPostDto.getBoardId()));
 
         Comment comment = commentService.createComment(postComment);
         Comment comment1 = commentService.findComment(comment.getCommentId());
-
         CommentDto.InfoResponse response = mapper.commentToCommentInfoResponse(comment1);
 
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.CREATED);
     }
-    //patch
+
     @PatchMapping("/{comment-id}")
     public ResponseEntity<?> patchComment(@Valid @RequestBody CommentDto.Patch commentPatchDto,
                                           @Positive @PathVariable("comment-id") long commentId) {
@@ -59,38 +63,34 @@ public class CommentController {
 
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
-    //get
+
     @GetMapping("/{comment-id}")
     public ResponseEntity<?> getComment(@PathVariable("comment-id") long commentId) {
         Comment comment = commentService.findComment(commentId);
-
         CommentDto.InfoResponse response = mapper.commentToCommentInfoResponse(comment);
 
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
 
-    //gets 26.02.12 寃뚯떆湲??????볤?紐⑸줉 議고쉶?섎룄濡?媛쒖꽑
     @GetMapping
-    public ResponseEntity getComments(  @RequestParam @Positive long boardId,
-                                        @RequestParam int page, int size) {
-        Page<Comment> pageComments = commentService.findCommentsByBoard(boardId,page - 1, size);
-
+    public ResponseEntity<?> getComments(@RequestParam @Positive long boardId,
+                                         @RequestParam int page,
+                                         @RequestParam int size) {
+        Page<Comment> pageComments = commentService.findCommentsByBoard(boardId, page - 1, size);
         List<Comment> comments = pageComments.getContent();
         List<CommentDto.InfoResponse> response = mapper.commentToCommentResponses(comments);
 
         return new ResponseEntity<>(new MultiResponseDto<>(response, pageComments), HttpStatus.OK);
     }
-    //delete
+
     @DeleteMapping("/{comment-id}")
     public ResponseEntity<?> deleteComment(@PathVariable("comment-id") long commentId) {
         commentService.deleteComment(commentId);
-
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/{comment-id}/Like")  // 醫뗭븘??
+    @PostMapping("/{comment-id}/Like")
     public ResponseEntity<?> upLikeComment(@PathVariable("comment-id") long commentId) {
-
         Comment likeComment = commentLikeService.commentLikeUp(commentId);
         CommentDto.Response response = mapper.commentToCommentResponse(likeComment);
 

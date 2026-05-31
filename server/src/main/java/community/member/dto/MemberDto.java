@@ -24,16 +24,16 @@ public class MemberDto {
         @Email
         private String email;
 
-        @NotBlank(message = "Name is required")
+        @NotBlank(message = "이름을 입력해 주세요.")
         private String name;
 
-        @Pattern(regexp = "^010-\\d{3,4}-\\d{4}$", message = "Phone must follow 010-0000-0000 format")
+        @Pattern(regexp = "^010-\\d{3,4}-\\d{4}$", message = "휴대폰 번호는 010-0000-0000 형식으로 입력해 주세요.")
         private String phone;
 
         private String address;
 
-        @NotBlank(message = "Password is required")
-        @Pattern(regexp = "^[a-zA-Z0-9!@#\\$%\\^&*()_+\\-=]{8,30}$", message = "Password allows 8-30 chars: letters, numbers, and !@#$%^&*()_+-=")
+        @NotBlank(message = "비밀번호를 입력해 주세요.")
+        @Pattern(regexp = "^[a-zA-Z0-9!@#\\$%\\^&*()_+\\-=]{8,30}$", message = "비밀번호는 영문, 숫자, !@#$%^&*()_+- 조합으로 8~30자만 사용할 수 있습니다.")
         private String password;
     }
 
@@ -44,7 +44,7 @@ public class MemberDto {
 
         private String name;
 
-        @Pattern(regexp = "^010-\\d{3,4}-\\d{4}$", message = "Phone must start with 010 and follow 010-0000-0000 format")
+        @Pattern(regexp = "^010-\\d{3,4}-\\d{4}$", message = "휴대폰 번호는 010으로 시작하고 010-0000-0000 형식이어야 합니다.")
         private String phone;
 
         private String address;
@@ -118,7 +118,7 @@ public class MemberDto {
         private String email;
 
         @NotBlank
-        @Pattern(regexp = "^\\d{6}$", message = "Verification code must be 6 digits")
+        @Pattern(regexp = "^\\d{6}$", message = "인증 코드는 숫자 6자리여야 합니다.")
         private String code;
     }
 

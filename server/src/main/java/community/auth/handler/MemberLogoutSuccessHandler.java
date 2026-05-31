@@ -17,7 +17,6 @@ public class MemberLogoutSuccessHandler implements LogoutSuccessHandler {
 
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("utf-8");
-        System.out.println("로그아웃 성공");
         response.getWriter().write("로그아웃 성공");
     }
 }

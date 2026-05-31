@@ -39,7 +39,8 @@ public class AdminNotificationService {
 
     @Transactional(readOnly = true)
     public AdminNotificationDto.PageResponse getNotifications(Boolean readYn, int page, int size) {
-        Pageable pageable = PageRequest.of(Math.max(0, page - 1), size);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        Pageable pageable = PageRequest.of(Math.max(0, page - 1), safeSize);
         Page<AdminNotification> result;
 
         if (readYn == null) {
@@ -55,7 +56,7 @@ public class AdminNotificationService {
         return new AdminNotificationDto.PageResponse(
                 items,
                 page,
-                size,
+                safeSize,
                 result.getTotalElements(),
                 result.getTotalPages(),
                 adminNotificationRepository.countByReadYn(false)
@@ -64,18 +65,13 @@ public class AdminNotificationService {
 
     public AdminNotificationDto.Response markRead(long notificationId, boolean readYn) {
         AdminNotification notification = adminNotificationRepository.findById(notificationId)
-                .orElseThrow(() -> new IllegalArgumentException("Notification not found: " + notificationId));
+                .orElseThrow(() -> new IllegalArgumentException("알림을 찾을 수 없습니다: " + notificationId));
         notification.setReadYn(readYn);
         return toResponse(adminNotificationRepository.save(notification));
     }
 
     public void markAllRead() {
-        List<AdminNotification> notifications = adminNotificationRepository.findAll();
-        for (AdminNotification notification : notifications) {
-            if (!notification.isReadYn()) {
-                notification.setReadYn(true);
-            }
-        }
+        adminNotificationRepository.markUnreadAsRead();
     }
 
     @Transactional(readOnly = true)

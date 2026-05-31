@@ -1,7 +1,7 @@
 package community.auth.filter;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import community.auth.jwt.JwtTokenizer;
 import community.auth.refreshtoken.RefreshToken;
 import community.auth.refreshtoken.RefreshTokenRepository;
@@ -27,7 +27,6 @@ import java.util.concurrent.TimeUnit;
 public class JwtAuthenticationFilter extends UsernamePasswordAuthenticationFilter {
     private final AuthenticationManager authenticationManager;
     private final JwtTokenizer jwtTokenizer;
-
     private final RedisTemplate<String, String> redisTemplate;
     private final RefreshTokenRepository refreshTokenRepository;
 
@@ -52,7 +51,6 @@ public class JwtAuthenticationFilter extends UsernamePasswordAuthenticationFilte
         String email = loginBody.getOrDefault("email", "");
         String password = loginBody.getOrDefault("password", "");
 
-        // 로그인 본문(email/password) 파싱 후 인증 토큰 생성
         UsernamePasswordAuthenticationToken authenticationToken =
                 new UsernamePasswordAuthenticationToken(email, password);
 
@@ -69,7 +67,6 @@ public class JwtAuthenticationFilter extends UsernamePasswordAuthenticationFilte
         String accessToken = delegateAccessToken(member);
         String refreshToken = delegateRefreshToken(member);
 
-        /* refresh token save */
         RefreshToken savedRefreshToken = new RefreshToken();
         savedRefreshToken.setRefreshToken(refreshToken);
         refreshTokenRepository.save(savedRefreshToken);
@@ -93,27 +90,18 @@ public class JwtAuthenticationFilter extends UsernamePasswordAuthenticationFilte
         claims.put("roles", member.getRoles());
 
         String subject = member.getEmail();
-        Date tokenExpiration =
-                jwtTokenizer.getTokenExpiration(jwtTokenizer.getAccessTokenExpirationMinutes());
-
+        Date tokenExpiration = jwtTokenizer.getTokenExpiration(jwtTokenizer.getAccessTokenExpirationMinutes());
         String base64EncodedSecretKey = jwtTokenizer.encodeBase64SecretKey(jwtTokenizer.getSecretKey());
 
-        String accessToken
-                = jwtTokenizer.generateAccessToken(claims, subject, tokenExpiration, base64EncodedSecretKey);
-
-        return accessToken;
+        return jwtTokenizer.generateAccessToken(claims, subject, tokenExpiration, base64EncodedSecretKey);
     }
 
     private String delegateRefreshToken(Member member) {
-        String subject = member.getEmail(); // ?좏겙 ?앸퀎???ㅼ젙
+        String subject = member.getEmail();
         Date tokenExpiration = jwtTokenizer.getTokenExpiration(jwtTokenizer.getRefreshTokenExpirationMinutes());
-        String base64EncodedSecretKey =
-                jwtTokenizer.encodeBase64SecretKey(jwtTokenizer.getSecretKey());
+        String base64EncodedSecretKey = jwtTokenizer.encodeBase64SecretKey(jwtTokenizer.getSecretKey());
 
-        String refreshToken =
-                jwtTokenizer.generateRefreshToken(subject, tokenExpiration, base64EncodedSecretKey);
-
-        System.out.println("tokenExpiration.getTime() = " + tokenExpiration.getTime());
+        String refreshToken = jwtTokenizer.generateRefreshToken(subject, tokenExpiration, base64EncodedSecretKey);
 
         redisTemplate.opsForValue().set(
                 member.getEmail(),

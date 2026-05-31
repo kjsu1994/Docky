@@ -8,16 +8,14 @@ import community.member.repository.LevelExperienceLedgerRepository;
 import community.member.repository.LevelRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
 import javax.transaction.Transactional;
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.List;
 import java.util.Optional;
 
 @RequiredArgsConstructor
@@ -56,7 +54,7 @@ public class LevelService {
     }
 
     public Level grantCommentCreationExp(Member member, long commentId, boolean selfBoardComment) {
-        // 자기 글에 단시간 반복 댓글은 보상 하향 처리/self-board spam comment is down-weighted.
+        // 자기 글 반복 댓글은 보상을 낮춰 경험치 악용을 줄인다.
         int extraPenalty = selfBoardComment ? 1 : 0;
         return grantExperience(
                 member,
@@ -123,19 +121,16 @@ public class LevelService {
     }
 
     public Page<Level> levelRanks(Pageable pageable) {
-        List<Level> levels = levelRepository.findAll();
-        levels.sort(
-                Comparator.comparingInt(Level::getTotalExp).reversed()
-                        .thenComparing(Comparator.comparingInt(Level::getLevel).reversed())
-                        .thenComparing(Comparator.comparing(Level::getLevelId, Comparator.nullsLast(Comparator.reverseOrder())))
+        Pageable rankPageable = PageRequest.of(
+                pageable.getPageNumber(),
+                pageable.getPageSize(),
+                Sort.by(
+                        Sort.Order.desc("totalExp"),
+                        Sort.Order.desc("level"),
+                        Sort.Order.desc("levelId")
+                )
         );
-
-        int start = (int) pageable.getOffset();
-        int end = Math.min(start + pageable.getPageSize(), levels.size());
-        if (start >= levels.size()) {
-            return new PageImpl<>(Collections.emptyList(), pageable, levels.size());
-        }
-        return new PageImpl<>(levels.subList(start, end), pageable, levels.size());
+        return levelRepository.findAll(rankPageable);
     }
 
     private Level grantExperience(
@@ -152,7 +147,7 @@ public class LevelService {
         Level level = ensureLevel(member);
         if (eventKey != null && !eventKey.isBlank()
                 && levelExperienceLedgerRepository.existsByMemberMemberIdAndEventKey(member.getMemberId(), eventKey)) {
-            // 중복 이벤트 재처리 방지/idempotent write guard.
+            // 중복 이벤트 재처리를 막아 경험치가 두 번 지급되지 않게 한다.
             refreshLevelFromLedger(member, level);
             return level;
         }
@@ -199,8 +194,7 @@ public class LevelService {
         int legacyFallbackExp = (member.getBoardCount() * BOARD_CREATE_EXP) + (member.getCommentCount() * COMMENT_CREATE_EXP);
         int ledgerExp = levelExperienceLedgerRepository.sumGrantedExpByMemberId(member.getMemberId());
 
-        // 레거시 집계 기반으로만 XP가 오르던 사용자를 원장 기반으로 자동 동기화한다.
-        // Keep ledger in sync for legacy users who still have count-based XP only.
+        // 기존 카운트 기반 XP만 가진 사용자는 원장 기반 점수로 한 번 동기화한다.
         if (legacyFallbackExp > ledgerExp) {
             int delta = legacyFallbackExp - ledgerExp;
             String syncEventKey = "LEGACY_SYNC:" + member.getMemberId() + ":" + legacyFallbackExp;
@@ -214,7 +208,7 @@ public class LevelService {
                 syncLedger.setGrantedExp(delta);
                 syncLedger.setReferenceType("LEGACY_SYNC");
                 syncLedger.setReferenceId(String.valueOf(member.getMemberId()));
-                syncLedger.setReason("레거시 XP 동기화 / legacy xp sync");
+                syncLedger.setReason("기존 XP 동기화 / legacy xp sync");
                 levelExperienceLedgerRepository.save(syncLedger);
                 ledgerExp += delta;
             }
@@ -226,7 +220,7 @@ public class LevelService {
         int prevThreshold = 0;
         int nextThreshold = LEVEL_ONE_REQUIRED_EXP;
 
-        // 누적 XP 기반 재계산/recompute from cumulative XP to keep deterministic progression.
+        // 누적 XP 기준으로 레벨을 재계산해 진행률을 항상 결정적으로 유지한다.
         while (currentLevel < LEVEL_CAP && totalExp >= nextThreshold) {
             prevThreshold = nextThreshold;
             currentLevel++;

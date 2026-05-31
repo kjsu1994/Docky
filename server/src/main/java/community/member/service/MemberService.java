@@ -38,7 +38,7 @@ public class MemberService {
     private final RedisTemplate<String, String> redisTemplate;
     private final SignupVerificationService signupVerificationService;
 
-    public Member createMember(Member member){
+    public Member createMember(Member member) {
         Optional<Member> existingMember = memberRepository.findByEmail(member.getEmail());
         if (existingMember.isPresent()) {
             Member foundMember = existingMember.get();
@@ -57,25 +57,22 @@ public class MemberService {
     }
 
     private Member registerNewMember(Member member) {
-        String password=member.getPassword();
-        String encryptedPassword=passwordEncoder.encode(password);
-        member.setPassword(encryptedPassword);
+        member.setPassword(passwordEncoder.encode(member.getPassword()));
         member.setAuthProvider(Member.AuthProvider.LOCAL);
-        List<String> roles=authorityUtils.createRoles(member.getEmail());
+        List<String> roles = authorityUtils.createRoles(member.getEmail());
         member.setRoles(new ArrayList<>(roles));
         Member savedMember = memberRepository.save(member);
 
-        // ???뉖낵??㉱???β돦裕뉐퐲?
-        Level level = new Level(); // ????????諛댁뎽??濡?듆 ???뉖낵???逾??곕뾼??嶺뚮씭??キ??
-        level.setMember(savedMember); // ???뉖낵 - ??諛댁뎽???щ뤂?????逾????⑤슡??
-        level.setUserName(savedMember.getName()); // ???????藥???⑤슡??
-        member.setLevel(level); // ???뉖낵 - ????????逾????⑤슡??
+        Level level = new Level();
+        level.setMember(savedMember);
+        level.setUserName(savedMember.getName());
+        savedMember.setLevel(level);
 
         return savedMember;
     }
 
     private Member reactivateQuitMember(Member quitMember, Member requestMember) {
-        // ??딅닚 ?④쑴???????? row ??源???????怨밴묶 癰귣벀?꾣에?筌ｌ꼶??/ Reactivate existing row to preserve history and avoid FK issues.
+        // 기존 row를 재활성화해 이력과 FK 정합성을 보존한다.
         quitMember.setMemberStatus(Member.MemberStatus.MEMBER_ACTIVE);
         quitMember.setName(requestMember.getName());
         quitMember.setPhone(requestMember.getPhone());
@@ -92,28 +89,29 @@ public class MemberService {
         return memberRepository.save(quitMember);
     }
 
-    public Member updateMember(Member member){
+    public Member updateMember(Member member) {
         Member findMember = findVerifiedMember(member.getMemberId());
-    
-        /*?????뺢퀡????곌떠???/
-        String password=member.getPassword();
-        String encryptedPassword=passwordEncoder.encode(password);
-        member.setPassword(encryptedPassword);
 
-        /*??怨쀫틮???????*/
+        if (member.getPassword() != null) {
+            if (member.getPassword().isBlank()) {
+                member.setPassword(null);
+            } else {
+                member.setPassword(passwordEncoder.encode(member.getPassword()));
+            }
+        }
+
+        // 활동 카운트와 포인트는 프로필 수정 요청으로 덮어쓰지 않는다.
         Optional.of(findMember.getBoardCount()).ifPresent(member::setBoardCount);
         Optional.of(findMember.getTreeCount()).ifPresent(member::setTreeCount);
         Optional.of(findMember.getPoint()).ifPresent(member::setPoint);
         Optional.of(findMember.getCommentCount()).ifPresent(member::setCommentCount);
 
-        Member updatedMember = customBeanUtils.copyNonNullProperties(member, findMember); //dto -> member
-
-
+        customBeanUtils.copyNonNullProperties(member, findMember);
         return findMember;
     }
 
-    public void deleteMember(){
-        Member findMember=loginMemberFindByToken();
+    public void deleteMember() {
+        Member findMember = loginMemberFindByToken();
         if (findMember.getMemberStatus() == Member.MemberStatus.MEMBER_QUIT) {
             return;
         }
@@ -141,17 +139,13 @@ public class MemberService {
     }
 
     public Member findVerifiedMember(long memberId) {
-        Optional<Member> optionalMember=
-                memberRepository.findById(memberId);
-        Member findMember=
-                optionalMember.orElseThrow(()->
-                        new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));
-        return findMember;
+        Optional<Member> optionalMember = memberRepository.findById(memberId);
+        return optionalMember.orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));
     }
-    //260110 ??瑜곸젧 public -> private
+
     private Member findVerifiedEmail(String email) {
         Optional<Member> findMember = memberRepository.findByEmail(email);
-        return findMember.orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND)); //?띠룆?????깅さ嶺?Member?洹먮뿪????怨몃さ嶺????깅뇶?洹먮뿪??
+        return findMember.orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));
     }
 
     public Page<Member> findMembers(String keyword, Pageable pageable) {
@@ -161,10 +155,11 @@ public class MemberService {
         return memberRepository.findAll(pageable);
     }
 
-    private void verifyExistsEmail(String email){
-        Optional<Member> member= memberRepository.findByEmail(email);
-        if(member.isPresent())
+    private void verifyExistsEmail(String email) {
+        Optional<Member> member = memberRepository.findByEmail(email);
+        if (member.isPresent()) {
             throw new BusinessLogicException(ExceptionCode.MEMBER_EXISTS);
+        }
     }
 
     public boolean isEmailAvailable(String email) {
@@ -175,17 +170,14 @@ public class MemberService {
         return member.get().getMemberStatus() == Member.MemberStatus.MEMBER_QUIT;
     }
 
-    /*?????熬곣뫕???筌먲퐢沅???瑜곷턄嶺뚯솘?*/
-    public Page<Member> memberPage(Pageable pageable){
-      return memberRepository.findAll(pageable);
+    public Page<Member> memberPage(Pageable pageable) {
+        return memberRepository.findAll(pageable);
     }
 
-    /* ??濡듼궗臾얏?
-     1???熬????異??300????筌뤾쑬??嶺뚢뼰紐욤?*/
-    public Member donateTree(){
+    public Member donateTree() {
         Member member = loginMemberFindByToken();
 
-        if(member.getPoint() >= 300) { // 300???????怨대쭜???롪퍔???彛????덈뺄
+        if (member.getPoint() >= 300) {
             member.setPoint(member.getPoint() - 300);
             member.setTreeCount(member.getTreeCount() + 1);
             memberRepository.save(member);
@@ -193,8 +185,7 @@ public class MemberService {
         return member;
     }
 
-    // 토큰값으로 로그인 회원 조회 / Resolve logged-in member from SecurityContext token principal.
-    public Member loginMemberFindByToken(){
+    public Member loginMemberFindByToken() {
         String loginEmail = SecurityContextHolder.getContext().getAuthentication().getName();
         Member member = findVerifiedEmail(loginEmail);
         verifyActiveMember(member);
@@ -207,4 +198,3 @@ public class MemberService {
         }
     }
 }
-

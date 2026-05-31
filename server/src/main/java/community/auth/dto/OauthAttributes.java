@@ -7,6 +7,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.Map;
+import java.util.UUID;
 
 @Getter
 public class OauthAttributes {
@@ -14,7 +15,6 @@ public class OauthAttributes {
     private String nameAttributeKey;
     private String name;
     private String email;
-
 
     public PasswordEncoder getPasswordEncoder() {
         return new BCryptPasswordEncoder();
@@ -27,11 +27,11 @@ public class OauthAttributes {
         this.name = name;
         this.email = email;
     }
-    //registrationID를 통해 OAuth2 써드파티 구분
+
     public static OauthAttributes of(String registrationId, String userNameAttributeName, Map<String, Object> attributes) {
         return ofGoogle(userNameAttributeName, attributes);
     }
-    //google 사용자 정보
+
     private static OauthAttributes ofGoogle(String userNameAttributeName, Map<String, Object> attributes) {
         return OauthAttributes.builder()
                 .name((String) attributes.get("name"))
@@ -40,20 +40,12 @@ public class OauthAttributes {
                 .nameAttributeKey(userNameAttributeName)
                 .build();
     }
-    //Member 엔티티 생성
+
     public Member toEntity() {
         Member member = new Member();
         member.setEmail(email);
         member.setName(name);
-        member.setPassword(getPasswordEncoder().encode("ctfmon12!"));
+        member.setPassword(getPasswordEncoder().encode(UUID.randomUUID().toString()));
         return member;
-        /*
-        return Member.builder()
-                .email(email)
-                .nickName(name)
-                .pw(getPasswordEncoder().encode("oauth2Member!"))
-                .build();
-
-         */
     }
 }

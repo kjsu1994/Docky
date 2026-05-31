@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @RequiredArgsConstructor
@@ -74,7 +75,7 @@ public class CustomOauth2UserService implements OAuth2UserService<OAuth2UserRequ
         member.setEmail(attributes.getEmail());
         member.setAuthProvider(Member.AuthProvider.GOOGLE);
         member.setName(attributes.getName());
-        member.setPassword(getPasswordEncoder().encode("ctfmon12!"));
+        member.setPassword(getPasswordEncoder().encode(UUID.randomUUID().toString()));
         member.setRoles(new ArrayList<>(authorityUtils.createRoles(attributes.getEmail())));
         member.setPoint(10000);
 
@@ -84,19 +85,19 @@ public class CustomOauth2UserService implements OAuth2UserService<OAuth2UserRequ
         Level level = new Level();
         level.setMember(savedMember);
         level.setUserName(savedMember.getName());
-        member.setLevel(level);
+        savedMember.setLevel(level);
 
         return savedMember;
     }
 
     private void syncRoles(Member member) {
-        if (member.getRoles().contains("BAN")) {
+        List<String> currentRoles = member.getRoles();
+        if (currentRoles != null && currentRoles.contains("BAN")) {
             return;
         }
-        List<String> currentRoles = member.getRoles();
         boolean changed = false;
 
-        // 운영 중 부여된 ADMIN 권한을 덮어쓰지 않기 위해 기본 USER 권한만 보정한다.
+        // 운영 중 부여된 관리자 권한은 유지하고 기본 사용자 권한만 보정한다.
         if (currentRoles == null || currentRoles.isEmpty()) {
             currentRoles = authorityUtils.createRoles(member.getEmail());
             changed = true;
@@ -105,7 +106,7 @@ public class CustomOauth2UserService implements OAuth2UserService<OAuth2UserRequ
             changed = true;
         }
 
-        // master 메일은 로그인 시 ROLE_MASTER를 항상 보장한다.
+        // master 메일은 로그인 때 ROLE_MASTER를 보장한다.
         if (authorityUtils.isMasterEmail(member.getEmail()) && !currentRoles.contains("ROLE_MASTER")) {
             currentRoles.add("ROLE_MASTER");
             changed = true;
@@ -118,7 +119,7 @@ public class CustomOauth2UserService implements OAuth2UserService<OAuth2UserRequ
     }
 
     private void ensureGoogleLinked(Member member) {
-        // OAuth 로그인 계정 연동 보정 / Link existing member with Google on first OAuth login.
+        // 기존 계정의 최초 OAuth 로그인 시 Google 연동 상태를 보정한다.
         if (member.getAuthProvider() != Member.AuthProvider.GOOGLE) {
             member.setAuthProvider(Member.AuthProvider.GOOGLE);
             memberRepository.save(member);

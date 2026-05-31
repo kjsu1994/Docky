@@ -7,7 +7,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 
 /**
- * 시간 감쇠 기반 랭킹 점수 계산기
+ * 시간 감쇠 기반 게시글 점수 계산기.
  */
 @Component
 public class RankingScoreService {
@@ -20,7 +20,7 @@ public class RankingScoreService {
         long ageHours = Math.max(0L, Duration.between(board.getCreatedAt(), now).toHours());
         double base = (board.getLikeCount() * LIKE_WEIGHT) + (board.getViewCount() * VIEW_WEIGHT);
 
-        // 오래된 데이터가 영구 고정 상단이 되지 않도록 시간 감쇠를 적용한다.
+        // 오래된 게시글이 영구 상단에 고정되지 않도록 시간 감쇠를 적용한다.
         double decay = Math.pow(0.5, ageHours / HALF_LIFE_HOURS);
         return base * decay;
     }

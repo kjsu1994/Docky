@@ -152,7 +152,7 @@ public class MemberController {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
         memberService.grantWithdrawReauth(member.getMemberId());
-        return new ResponseEntity<>(new SingleResponseDto<>("OAuth re-authentication granted."), HttpStatus.OK);
+        return new ResponseEntity<>(new SingleResponseDto<>("OAuth 재인증이 확인되었습니다."), HttpStatus.OK);
 
     }
 
