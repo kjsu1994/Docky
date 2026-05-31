@@ -23,6 +23,7 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -133,6 +134,8 @@ public class TabletopGameRoomService {
             roomMemberRepository.save(TabletopGameRoomMember.builder().room(room).member(me).seatNo(nextSeat).ready(false).build());
             ensureChatMember(room.getChatRoomId(), me);
         }
+        room.touchActivity();
+        roomRepository.save(room);
         broadcast(room, "room_updated", "플레이어가 입장했습니다.");
         return summary(room);
     }
@@ -172,9 +175,10 @@ public class TabletopGameRoomService {
         }
         if (Objects.equals(room.getHostMemberId(), me.getMemberId())) {
             room.changeHost(remains.get(0).getMember().getMemberId());
-            roomRepository.save(room);
         }
         normalizeSeatNos(remains);
+        room.touchActivity();
+        roomRepository.save(room);
         broadcast(room, "room_updated", "플레이어가 퇴장했습니다.");
         return summary(room);
     }
@@ -207,6 +211,8 @@ public class TabletopGameRoomService {
         TabletopGameRoomMember roomMember = requireRoomMember(roomId, me.getMemberId());
         roomMember.setReady(!roomMember.isReady());
         roomMemberRepository.save(roomMember);
+        room.touchActivity();
+        roomRepository.save(room);
         broadcast(room, "room_updated", "준비 상태가 변경되었습니다.");
     }
 
@@ -345,6 +351,26 @@ public class TabletopGameRoomService {
         TabletopGameRoom room = findRoom(gameCode, roomId);
         requireRoomMember(roomId, me.getMemberId());
         return state(room, "snapshot", null, me.getMemberId());
+    }
+
+    @Transactional
+    public int cleanupInactiveRooms() {
+        return cleanupInactiveRooms(LocalDateTime.now().minusDays(1));
+    }
+
+    @Transactional
+    int cleanupInactiveRooms(LocalDateTime cutoff) {
+        List<TabletopGameRoom> rooms = roomRepository.findInactiveRooms(
+                cutoff,
+                List.of(
+                        TabletopGameRoom.RoomStatus.WAITING,
+                        TabletopGameRoom.RoomStatus.PLAYING,
+                        TabletopGameRoom.RoomStatus.FINISHED
+                )
+        );
+        rooms.forEach(room -> roomMemberRepository.deleteByRoomTabletopGameRoomId(room.getTabletopGameRoomId()));
+        roomRepository.deleteAll(rooms);
+        return rooms.size();
     }
 
     private String sanitizeTitle(String requestedTitle, Member member, TabletopGameCode gameCode) {

@@ -70,6 +70,9 @@ public class LasVegasRoom extends AuditingFields {
     @Column(name = "ENDED_AT")
     private LocalDateTime endedAt;
 
+    @Column(name = "LAST_ACTIVITY_AT", nullable = false)
+    private LocalDateTime lastActivityAt;
+
     @Builder
     public LasVegasRoom(String roomCode,
                         String title,
@@ -90,15 +93,18 @@ public class LasVegasRoom extends AuditingFields {
         this.turnTimeSeconds = turnTimeSeconds;
         this.roomStatus = roomStatus;
         this.currentRoundNo = 0;
+        this.lastActivityAt = LocalDateTime.now();
     }
 
     public void updateSettings(int roundCount, int turnTimeSeconds) {
         this.roundCount = roundCount;
         this.turnTimeSeconds = turnTimeSeconds;
+        touchActivity();
     }
 
     public void changeHost(Long nextHostMemberId) {
         this.hostMemberId = nextHostMemberId;
+        touchActivity();
     }
 
     public void markStarted() {
@@ -106,15 +112,18 @@ public class LasVegasRoom extends AuditingFields {
         this.currentRoundNo = 1;
         this.startedAt = LocalDateTime.now();
         this.endedAt = null;
+        touchActivity();
     }
 
     public void setCurrentRoundNo(int roundNo) {
         this.currentRoundNo = roundNo;
+        touchActivity();
     }
 
     public void markFinished() {
         this.roomStatus = RoomStatus.FINISHED;
         this.endedAt = LocalDateTime.now();
+        touchActivity();
     }
 
     public void reopenWaiting() {
@@ -122,11 +131,17 @@ public class LasVegasRoom extends AuditingFields {
         this.currentRoundNo = 0;
         this.startedAt = null;
         this.endedAt = null;
+        touchActivity();
     }
 
     public void markCancelled() {
         this.roomStatus = RoomStatus.CANCELLED;
         this.endedAt = LocalDateTime.now();
+        touchActivity();
+    }
+
+    public void touchActivity() {
+        this.lastActivityAt = LocalDateTime.now();
     }
 
     public enum RoomStatus {

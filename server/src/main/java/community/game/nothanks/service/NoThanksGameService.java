@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import javax.annotation.PreDestroy;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -152,6 +153,8 @@ public class NoThanksGameService {
                     .build());
             ensureChatMember(room.getChatRoomId(), me);
         }
+        room.touchActivity();
+        roomRepository.save(room);
         broadcast(roomId, "room_updated", "Player joined the room.");
         return summary(room);
     }
@@ -190,8 +193,9 @@ public class NoThanksGameService {
         }
         if (Objects.equals(room.getHostMemberId(), me.getMemberId())) {
             room.changeHost(remains.get(0).getMember().getMemberId());
-            roomRepository.save(room);
         }
+        room.touchActivity();
+        roomRepository.save(room);
         broadcast(roomId, "room_updated", "Player left the room.");
         return summary(room);
     }
@@ -217,6 +221,8 @@ public class NoThanksGameService {
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.ACCESS_DENIED));
         roomMember.setReady(!roomMember.isReady());
         roomMemberRepository.save(roomMember);
+        room.touchActivity();
+        roomRepository.save(room);
         broadcast(roomId, "room_updated", "Ready state updated.");
     }
 
@@ -307,6 +313,8 @@ public class NoThanksGameService {
             if ("PASS".equals(type)) {
                 doPass(rt, action.getMemberId(), false);
                 scheduleTimeout(roomId, rt);
+                room.touchActivity();
+                roomRepository.save(room);
                 broadcast(roomId, "player_passed", "A chip was placed on the current card.");
                 return;
             }
@@ -349,6 +357,8 @@ public class NoThanksGameService {
             finishGame(room, rt, room.getNoThanksRoomId());
             return;
         }
+        room.touchActivity();
+        roomRepository.save(room);
         scheduleTimeout(room.getNoThanksRoomId(), rt);
         broadcast(room.getNoThanksRoomId(), auto ? "turn_timeout_auto_take" : "player_took_card", auto ? rt.lastMessage : "The current card was taken.");
     }
@@ -432,6 +442,8 @@ public class NoThanksGameService {
             if (player.chips > 0) {
                 doPass(rt, rt.turnMemberId, true);
                 scheduleTimeout(roomId, rt);
+                room.touchActivity();
+                roomRepository.save(room);
                 broadcast(roomId, "turn_timeout_auto_pass", rt.lastMessage);
                 return;
             }
@@ -502,6 +514,32 @@ public class NoThanksGameService {
         if (future != null) {
             future.cancel(false);
         }
+    }
+
+    @Transactional
+    public int cleanupInactiveRooms() {
+        return cleanupInactiveRooms(LocalDateTime.now().minusDays(1));
+    }
+
+    @Transactional
+    int cleanupInactiveRooms(LocalDateTime cutoff) {
+        List<NoThanksRoom> rooms = roomRepository.findInactiveRooms(
+                cutoff,
+                List.of(
+                        NoThanksRoom.RoomStatus.WAITING,
+                        NoThanksRoom.RoomStatus.PLAYING,
+                        NoThanksRoom.RoomStatus.FINISHED
+                )
+        );
+        rooms.forEach(room -> {
+            Long roomId = room.getNoThanksRoomId();
+            cancelTimeout(roomId);
+            runtimeByRoom.remove(roomId);
+            lockByRoom.remove(roomId);
+            roomMemberRepository.deleteByRoomNoThanksRoomId(roomId);
+        });
+        roomRepository.deleteAll(rooms);
+        return rooms.size();
     }
 
     private void resetReadyStates(Long roomId) {

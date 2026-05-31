@@ -73,6 +73,9 @@ public class TabletopGameRoom extends AuditingFields {
     @Column(name = "ENDED_AT")
     private LocalDateTime endedAt;
 
+    @Column(name = "LAST_ACTIVITY_AT", nullable = false)
+    private LocalDateTime lastActivityAt;
+
     @Lob
     @Column(name = "GAME_STATE_JSON", columnDefinition = "CLOB")
     private String gameStateJson;
@@ -98,6 +101,7 @@ public class TabletopGameRoom extends AuditingFields {
         this.maxPlayers = maxPlayers;
         this.turnTimeSeconds = turnTimeSeconds;
         this.roomStatus = roomStatus;
+        this.lastActivityAt = LocalDateTime.now();
     }
 
     public void updateSettings(TabletopGameVariant variant, int turnTimeSeconds) {
@@ -106,21 +110,25 @@ public class TabletopGameRoom extends AuditingFields {
         this.maxPlayers = variant.getMaxPlayers();
         this.turnTimeSeconds = turnTimeSeconds;
         this.gameStateJson = null;
+        touchActivity();
     }
 
     public void changeHost(Long nextHostMemberId) {
         this.hostMemberId = nextHostMemberId;
+        touchActivity();
     }
 
     public void markStarted() {
         this.roomStatus = RoomStatus.PLAYING;
         this.startedAt = LocalDateTime.now();
         this.endedAt = null;
+        touchActivity();
     }
 
     public void markFinished() {
         this.roomStatus = RoomStatus.FINISHED;
         this.endedAt = LocalDateTime.now();
+        touchActivity();
     }
 
     public void reopenWaiting() {
@@ -128,15 +136,22 @@ public class TabletopGameRoom extends AuditingFields {
         this.startedAt = null;
         this.endedAt = null;
         this.gameStateJson = null;
+        touchActivity();
     }
 
     public void markCancelled() {
         this.roomStatus = RoomStatus.CANCELLED;
         this.endedAt = LocalDateTime.now();
+        touchActivity();
     }
 
     public void updateGameStateJson(String gameStateJson) {
         this.gameStateJson = gameStateJson;
+        touchActivity();
+    }
+
+    public void touchActivity() {
+        this.lastActivityAt = LocalDateTime.now();
     }
 
     public enum RoomStatus {

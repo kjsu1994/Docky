@@ -10,6 +10,8 @@ import java.util.Optional;
 public interface TabletopGameRoomMemberRepository extends JpaRepository<TabletopGameRoomMember, Long> {
     List<TabletopGameRoomMember> findByRoomTabletopGameRoomIdOrderBySeatNoAsc(Long roomId);
 
+    void deleteByRoomTabletopGameRoomId(Long roomId);
+
     Optional<TabletopGameRoomMember> findByRoomTabletopGameRoomIdAndMemberMemberId(Long roomId, Long memberId);
 
     boolean existsByRoomTabletopGameRoomIdAndMemberMemberId(Long roomId, Long memberId);

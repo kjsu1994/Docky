@@ -67,6 +67,9 @@ public class NoThanksRoom extends AuditingFields {
     @Column(name = "ENDED_AT")
     private LocalDateTime endedAt;
 
+    @Column(name = "LAST_ACTIVITY_AT", nullable = false)
+    private LocalDateTime lastActivityAt;
+
     @Builder
     public NoThanksRoom(String roomCode,
                         String title,
@@ -86,37 +89,48 @@ public class NoThanksRoom extends AuditingFields {
         this.startChipCount = startChipCount;
         this.turnTimeSeconds = turnTimeSeconds;
         this.roomStatus = roomStatus;
+        this.lastActivityAt = LocalDateTime.now();
     }
 
     public void updateSettings(int startChipCount, int turnTimeSeconds) {
         this.startChipCount = startChipCount;
         this.turnTimeSeconds = turnTimeSeconds;
+        touchActivity();
     }
 
     public void changeHost(Long nextHostMemberId) {
         this.hostMemberId = nextHostMemberId;
+        touchActivity();
     }
 
     public void markStarted() {
         this.roomStatus = RoomStatus.PLAYING;
         this.startedAt = LocalDateTime.now();
         this.endedAt = null;
+        touchActivity();
     }
 
     public void markFinished() {
         this.roomStatus = RoomStatus.FINISHED;
         this.endedAt = LocalDateTime.now();
+        touchActivity();
     }
 
     public void reopenWaiting() {
         this.roomStatus = RoomStatus.WAITING;
         this.startedAt = null;
         this.endedAt = null;
+        touchActivity();
     }
 
     public void markCancelled() {
         this.roomStatus = RoomStatus.CANCELLED;
         this.endedAt = LocalDateTime.now();
+        touchActivity();
+    }
+
+    public void touchActivity() {
+        this.lastActivityAt = LocalDateTime.now();
     }
 
     public enum RoomStatus {

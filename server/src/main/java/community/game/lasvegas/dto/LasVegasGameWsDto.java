@@ -63,6 +63,10 @@ public class LasVegasGameWsDto {
         private Long winnerMemberId;
         private String message;
         private List<Integer> currentRoll;
+        private Long lastPlacedMemberId;
+        private Integer lastPlacedCasinoNo;
+        private Integer lastPlacedDiceCount;
+        private String lastPlacedAt;
         private List<PlayerState> players;
         private List<CasinoState> casinos;
     }

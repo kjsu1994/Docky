@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import javax.annotation.PreDestroy;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -146,6 +147,8 @@ public class LasVegasGameService {
             roomMemberRepository.save(LasVegasRoomMember.builder().room(room).member(me).seatNo(nextSeat).ready(false).build());
             ensureChatMember(room.getChatRoomId(), me);
         }
+        room.touchActivity();
+        roomRepository.save(room);
         broadcast(roomId, "room_updated", "플레이어가 입장했습니다.");
         return summary(room);
     }
@@ -184,8 +187,9 @@ public class LasVegasGameService {
         }
         if (Objects.equals(room.getHostMemberId(), me.getMemberId())) {
             room.changeHost(remains.get(0).getMember().getMemberId());
-            roomRepository.save(room);
         }
+        room.touchActivity();
+        roomRepository.save(room);
         broadcast(roomId, "room_updated", "플레이어가 퇴장했습니다.");
         return summary(room);
     }
@@ -211,6 +215,8 @@ public class LasVegasGameService {
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.ACCESS_DENIED));
         roomMember.setReady(!roomMember.isReady());
         roomMemberRepository.save(roomMember);
+        room.touchActivity();
+        roomRepository.save(room);
         broadcast(roomId, "room_updated", "준비 상태가 변경되었습니다.");
     }
 
@@ -298,12 +304,16 @@ public class LasVegasGameService {
             if ("ROLL_DICE".equals(type)) {
                 doRoll(rt, action.getMemberId(), false);
                 scheduleTimeout(roomId, rt);
+                room.touchActivity();
+                roomRepository.save(room);
                 broadcast(roomId, "dice_rolled", null);
                 return;
             }
             if ("PLACE_DICE".equals(type)) {
                 if (action.getCasinoNo() == null) throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
                 doPlace(rt, action.getMemberId(), action.getCasinoNo(), false);
+                room.touchActivity();
+                roomRepository.save(room);
                 afterPlace(room, rt, roomId);
                 return;
             }
@@ -352,6 +362,10 @@ public class LasVegasGameService {
         rt.casinoDice.computeIfAbsent(casinoNo, k -> new HashMap<>()).merge(memberId, count, Integer::sum);
         RuntimePlayer p = rt.players.get(memberId);
         p.remainingDice -= count;
+        rt.lastPlacedMemberId = memberId;
+        rt.lastPlacedCasinoNo = casinoNo;
+        rt.lastPlacedDiceCount = count;
+        rt.lastPlacedAt = OffsetDateTime.now(KST);
         rt.currentRoll = null;
         if (auto) rt.lastMessage = "시간 초과로 자동 배팅이 실행되었습니다.";
     }
@@ -390,6 +404,10 @@ public class LasVegasGameService {
         rt.turnCursor = 0;
         rt.casinoDice.clear();
         rt.casinoMoney = casinoMoneyCards();
+        rt.lastPlacedMemberId = null;
+        rt.lastPlacedCasinoNo = null;
+        rt.lastPlacedDiceCount = null;
+        rt.lastPlacedAt = null;
         rt.players.values().forEach(p -> p.remainingDice = DICE_PER_PLAYER);
         moveNextTurn(rt);
     }
@@ -444,11 +462,15 @@ public class LasVegasGameService {
             if (rt.currentRoll == null || rt.currentRoll.isEmpty()) {
                 doRoll(rt, rt.turnMemberId, true);
                 scheduleTimeout(roomId, rt);
+                room.touchActivity();
+                roomRepository.save(room);
                 broadcast(roomId, "auto_roll", rt.lastMessage);
                 return;
             }
             int autoCasino = chooseAutoCasino(rt.currentRoll, rt.casinoMoney);
             doPlace(rt, rt.turnMemberId, autoCasino, true);
+            room.touchActivity();
+            roomRepository.save(room);
             afterPlace(room, rt, roomId);
         }
     }
@@ -506,6 +528,32 @@ public class LasVegasGameService {
     private void cancelTimeout(Long roomId) {
         ScheduledFuture<?> future = timeoutByRoom.remove(roomId);
         if (future != null) future.cancel(false);
+    }
+
+    @Transactional
+    public int cleanupInactiveRooms() {
+        return cleanupInactiveRooms(LocalDateTime.now().minusDays(1));
+    }
+
+    @Transactional
+    int cleanupInactiveRooms(LocalDateTime cutoff) {
+        List<LasVegasRoom> rooms = roomRepository.findInactiveRooms(
+                cutoff,
+                List.of(
+                        LasVegasRoom.RoomStatus.WAITING,
+                        LasVegasRoom.RoomStatus.PLAYING,
+                        LasVegasRoom.RoomStatus.FINISHED
+                )
+        );
+        rooms.forEach(room -> {
+            Long roomId = room.getLasVegasRoomId();
+            cancelTimeout(roomId);
+            runtimeByRoom.remove(roomId);
+            lockByRoom.remove(roomId);
+            roomMemberRepository.deleteByRoomLasVegasRoomId(roomId);
+        });
+        roomRepository.deleteAll(rooms);
+        return rooms.size();
     }
 
     private void resetReadyStates(Long roomId) {
@@ -577,6 +625,10 @@ public class LasVegasGameService {
                     .winnerMemberId(null)
                     .message(message)
                     .currentRoll(List.of())
+                    .lastPlacedMemberId(null)
+                    .lastPlacedCasinoNo(null)
+                    .lastPlacedDiceCount(null)
+                    .lastPlacedAt(null)
                     .players(waitingPlayers)
                     .casinos(List.of())
                     .build();
@@ -621,6 +673,10 @@ public class LasVegasGameService {
                 .winnerMemberId(winner)
                 .message(message)
                 .currentRoll(rt.currentRoll == null ? List.of() : rt.currentRoll)
+                .lastPlacedMemberId(rt.lastPlacedMemberId)
+                .lastPlacedCasinoNo(rt.lastPlacedCasinoNo)
+                .lastPlacedDiceCount(rt.lastPlacedDiceCount)
+                .lastPlacedAt(rt.lastPlacedAt == null ? null : rt.lastPlacedAt.format(TIME_FORMATTER))
                 .players(players)
                 .casinos(casinos)
                 .build();
@@ -639,6 +695,10 @@ public class LasVegasGameService {
         private List<Integer> currentRoll;
         private Map<Integer, List<Integer>> casinoMoney;
         private String lastMessage;
+        private Long lastPlacedMemberId;
+        private Integer lastPlacedCasinoNo;
+        private Integer lastPlacedDiceCount;
+        private OffsetDateTime lastPlacedAt;
 
         private RuntimeState(int roundCount, int turnTimeSeconds, List<Long> turnOrder, Map<Long, RuntimePlayer> players) {
             this.roundCount = roundCount;

@@ -44,6 +44,7 @@ Last updated: 2026-05-31
 - Shared start-flow coverage now also pins selected Blokus and Dalmuti variants: Blokus Duo creates the 14x14 two-color central-start state, Dalmuti First Deal Revolution creates a first-hand no-tax revolution state, and Dalmuti Stripped Deck creates the expected removed-rank state.
 - Room state snapshots now require room membership, the same participant boundary used for game actions.
 - Shared room-flow coverage now also pins room creation with chat/host seat setup, normalized room-code entry that fills the lowest open seat, guest ready toggling, and non-participant state-access rejection.
+- Shared game-room cleanup now records `LAST_ACTIVITY_AT` and removes inactive tabletop rooms after 1 day without treating read-only state polling as activity.
 - MockMvc integration coverage now exercises the authenticated controller/JSON/DB path for all four new games: create a room, join by lowercased room code, ready all guests, start as host, and fetch the playing state; unauthenticated game API access is also pinned as rejected.
 - A finished game action marks the shared room `FINISHED` and resets ready flags, preserving the existing rematch/leave flow after the final move.
 - Added frontend game hub cards and Korean-first shared room lobby pages.
@@ -210,4 +211,5 @@ Last updated: 2026-05-31
 - 2026-05-31: `.\gradlew.bat test --tests "community.game.tabletop.service.TabletopGameRoomServiceTest"` passed after adding Blokus Duo and Dalmuti optional-rule room-start coverage.
 - 2026-05-31: `.\gradlew.bat test --tests "community.game.tabletop.service.TabletopGameRoomServiceTest"` passed after adding shared create/code-join/ready/state-access room-flow coverage.
 - 2026-05-31: `.\gradlew.bat test --tests "community.game.tabletop.TabletopGameRoomControllerIntegrationTest"` passed after adding authenticated controller integration coverage for all four shared room flows.
+- 2026-05-31: `.\gradlew.bat test --tests "community.game.tabletop.service.TabletopGameRoomServiceTest"` passed after adding inactive-room cleanup coverage.
 - 2026-05-31: `npm run build` passed from `client/api-client-ui`.

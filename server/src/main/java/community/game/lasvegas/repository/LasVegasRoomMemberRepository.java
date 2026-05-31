@@ -10,6 +10,8 @@ import java.util.Optional;
 public interface LasVegasRoomMemberRepository extends JpaRepository<LasVegasRoomMember, Long> {
     List<LasVegasRoomMember> findByRoomLasVegasRoomIdOrderBySeatNoAsc(Long roomId);
 
+    void deleteByRoomLasVegasRoomId(Long roomId);
+
     Optional<LasVegasRoomMember> findByRoomLasVegasRoomIdAndMemberMemberId(Long roomId, Long memberId);
 
     boolean existsByRoomLasVegasRoomIdAndMemberMemberId(Long roomId, Long memberId);

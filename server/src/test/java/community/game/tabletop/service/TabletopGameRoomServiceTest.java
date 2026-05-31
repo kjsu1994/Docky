@@ -22,6 +22,7 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +31,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -223,6 +225,25 @@ class TabletopGameRoomServiceTest {
                 .isInstanceOf(BusinessLogicException.class)
                 .extracting("exceptionCode")
                 .isEqualTo(ExceptionCode.ACCESS_DENIED);
+    }
+
+    @Test
+    void cleanupInactiveRoomsDeletesRoomMembersBeforeRooms() {
+        TabletopGameRoom room = waitingTabletopRoom(TabletopGameCode.BLOKUS, TabletopGameVariant.BLOKUS_DUO);
+        setRoomIdUnchecked(room, 10L);
+        LocalDateTime cutoff = LocalDateTime.of(2026, 5, 31, 0, 0);
+        List<TabletopGameRoom.RoomStatus> cleanupStatuses = List.of(
+                TabletopGameRoom.RoomStatus.WAITING,
+                TabletopGameRoom.RoomStatus.PLAYING,
+                TabletopGameRoom.RoomStatus.FINISHED
+        );
+        when(roomRepository.findInactiveRooms(eq(cutoff), eq(cleanupStatuses))).thenReturn(List.of(room));
+
+        int deletedCount = service.cleanupInactiveRooms(cutoff);
+
+        assertThat(deletedCount).isEqualTo(1);
+        verify(roomMemberRepository).deleteByRoomTabletopGameRoomId(10L);
+        verify(roomRepository).deleteAll(List.of(room));
     }
 
     @Test

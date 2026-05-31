@@ -32,6 +32,7 @@ Last updated: 2026-05-31
   - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.service.TabletopGameRoomServiceTest"` passed after adding Blokus Duo and Dalmuti optional-rule room-start coverage.
   - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.service.TabletopGameRoomServiceTest"` passed after adding shared room creation, room-code join, ready-toggle, and non-participant state-access coverage.
   - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.TabletopGameRoomControllerIntegrationTest"` passed after adding authenticated MockMvc coverage for Catan, Blokus, Mahe, and Dalmuti create/code-join/ready/start/state flows plus unauthenticated access rejection.
+  - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.service.TabletopGameRoomServiceTest" --tests "community.game.lasvegas.service.LasVegasGameServiceTest" --tests "community.game.nothanks.service.NoThanksGameServiceTest"` passed after adding 1-day inactive room cleanup coverage.
 - Backend bootJar:
   - `cd server`
   - `.\gradlew.bat bootJar`
@@ -54,6 +55,7 @@ Last updated: 2026-05-31
   - Room APIs: `POST/GET /rooms`, `GET /rooms/me`, `POST /rooms/join-by-code`, `POST /rooms/{roomId}/ready`, `POST /rooms/{roomId}/start`, `PATCH /rooms/{roomId}/settings`, `POST /rooms/{roomId}/leave`, `GET /rooms/{roomId}/state`.
   - Shared tables are managed by Flyway migration `V21__tabletop_game_room_tables.sql`.
   - Per-game action state is persisted in `GAME_STATE_JSON` via Flyway migration `V22__tabletop_game_state_json.sql`.
+  - Room lifecycle cleanup is managed by Flyway migration `V23__game_room_last_activity.sql`: tabletop rooms, Las Vegas rooms, and No Thanks rooms store `LAST_ACTIVITY_AT`, and a scheduled cleanup removes `WAITING`/`PLAYING`/`FINISHED` rooms whose last real activity is older than 1 day.
   - Waiting-room seats are normalized after a player leaves, and new joins fill the lowest open seat so game-engine seats stay contiguous from 1 to the current player count.
   - Waiting-room variant changes are guarded by service tests: the host can switch to a higher-minimum expansion while waiting for more players, but cannot switch to a variant whose maximum is below the current joined player count.
   - Catan room start is covered by service tests: ready guests create a server-authoritative `SETUP` state, any unready guest blocks start, and the 5-6 player extension rejects 4-player starts while creating paired Catanian turn markers for both 5-player and 6-player rooms.
@@ -103,6 +105,7 @@ Last updated: 2026-05-31
   - 2026-03-10 message fix: auto-roll / auto-bet timeout toasts are now sent only on the actual timeout-triggered events, not on later manual actions.
   - 2026-03-10 UX update: Las Vegas roll and bet buttons now play short action sound effects on the client.
   - 2026-03-10 lifecycle fix: when the last member leaves a Las Vegas room, the room record is deleted so refresh restore cannot resurrect an empty room.
+  - 2026-05-31 realtime UX update: Las Vegas broadcasts `lastPlacedMemberId`, `lastPlacedCasinoNo`, `lastPlacedDiceCount`, and `lastPlacedAt` so clients can keep the previous betting location visible after the short animation ends.
   - 2026-03-10 realtime fix: waiting-room websocket payloads now include each player's `ready` flag so prepare-state badges update immediately for other members.
   - 2026-03-10 ready reset fix: when a game ends normally or is force-finished, all members' ready flags are cleared before the room returns to post-game state.
   - In-game room chat panel now reuses the existing chat channel, and page refresh auto-recovers the last joined room.
