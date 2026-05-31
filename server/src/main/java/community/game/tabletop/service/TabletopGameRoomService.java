@@ -1,0 +1,959 @@
+package community.game.tabletop.service;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import community.chat.entity.ChatRoom;
+import community.chat.entity.ChatRoomMember;
+import community.chat.repository.ChatRoomMemberRepository;
+import community.chat.repository.ChatRoomRepository;
+import community.chat.service.ChatService;
+import community.exception.BusinessLogicException;
+import community.exception.ExceptionCode;
+import community.game.tabletop.dto.TabletopGameRoomDto;
+import community.game.tabletop.entity.TabletopGameCode;
+import community.game.tabletop.entity.TabletopGameRoom;
+import community.game.tabletop.entity.TabletopGameRoomMember;
+import community.game.tabletop.entity.TabletopGameVariant;
+import community.game.tabletop.repository.TabletopGameRoomMemberRepository;
+import community.game.tabletop.repository.TabletopGameRoomRepository;
+import community.member.entity.Member;
+import community.member.service.MemberService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+public class TabletopGameRoomService {
+    private static final int DEFAULT_TURN_SECONDS = 30;
+
+    private final TabletopGameRoomRepository roomRepository;
+    private final TabletopGameRoomMemberRepository roomMemberRepository;
+    private final MemberService memberService;
+    private final ChatRoomRepository chatRoomRepository;
+    private final ChatRoomMemberRepository chatRoomMemberRepository;
+    private final ChatService chatService;
+    private final SimpMessagingTemplate messagingTemplate;
+    private final ObjectMapper objectMapper;
+    private final BlokusRules blokusRules;
+    private final MaheRules maheRules;
+    private final DalmutiRules dalmutiRules;
+    private final CatanRules catanRules;
+
+    @Transactional(readOnly = true)
+    public List<TabletopGameRoomDto.VariantSummary> listVariants(String gamePath) {
+        TabletopGameCode gameCode = TabletopGameCode.fromPath(gamePath);
+        return TabletopGameVariant.findAllByGame(gameCode).stream()
+                .map(this::variantSummary)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public TabletopGameRoomDto.RoomSummary createRoom(String gamePath, TabletopGameRoomDto.CreateRequest request) {
+        TabletopGameCode gameCode = TabletopGameCode.fromPath(gamePath);
+        TabletopGameVariant variant = TabletopGameVariant.from(gameCode, request == null ? null : request.getVariantCode());
+        Member me = memberService.loginMemberFindByToken();
+        String title = sanitizeTitle(request == null ? null : request.getTitle(), me, gameCode);
+        int turnSeconds = sanitizeTurnSeconds(request == null ? null : request.getTurnTimeSeconds());
+
+        ChatRoom chatRoom = chatRoomRepository.save(ChatRoom.builder()
+                .title(title + " 채팅")
+                .type(ChatRoom.ChatRoomType.GROUP)
+                .build());
+        chatRoomMemberRepository.save(ChatRoomMember.builder().chatRoom(chatRoom).member(me).build());
+        chatService.enterChatRoom(chatRoom.getChatRoomId());
+
+        TabletopGameRoom room = roomRepository.save(TabletopGameRoom.builder()
+                .gameCode(gameCode)
+                .variantCode(variant)
+                .roomCode(newRoomCode())
+                .title(title)
+                .hostMemberId(me.getMemberId())
+                .chatRoomId(chatRoom.getChatRoomId())
+                .minPlayers(variant.getMinPlayers())
+                .maxPlayers(variant.getMaxPlayers())
+                .turnTimeSeconds(turnSeconds)
+                .roomStatus(TabletopGameRoom.RoomStatus.WAITING)
+                .build());
+        roomMemberRepository.save(TabletopGameRoomMember.builder().room(room).member(me).seatNo(1).ready(false).build());
+        return summary(room);
+    }
+
+    @Transactional(readOnly = true)
+    public List<TabletopGameRoomDto.RoomSummary> listWaitingRooms(String gamePath) {
+        TabletopGameCode gameCode = TabletopGameCode.fromPath(gamePath);
+        return roomRepository
+                .findByGameCodeAndRoomStatusOrderByCreatedAtDesc(gameCode, TabletopGameRoom.RoomStatus.WAITING)
+                .stream()
+                .map(this::summary)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public List<TabletopGameRoomDto.RoomSummary> listMyActiveRooms(String gamePath) {
+        TabletopGameCode gameCode = TabletopGameCode.fromPath(gamePath);
+        Member me = memberService.loginMemberFindByToken();
+        List<TabletopGameRoom.RoomStatus> statuses = List.of(
+                TabletopGameRoom.RoomStatus.WAITING,
+                TabletopGameRoom.RoomStatus.PLAYING,
+                TabletopGameRoom.RoomStatus.FINISHED
+        );
+        return roomMemberRepository
+                .findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDesc(me.getMemberId(), statuses)
+                .stream()
+                .map(TabletopGameRoomMember::getRoom)
+                .filter(room -> room.getGameCode() == gameCode)
+                .distinct()
+                .map(this::summary)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public TabletopGameRoomDto.RoomSummary joinRoom(String gamePath, Long roomId) {
+        TabletopGameCode gameCode = TabletopGameCode.fromPath(gamePath);
+        Member me = memberService.loginMemberFindByToken();
+        TabletopGameRoom room = findRoom(gameCode, roomId);
+        verifyWaiting(room);
+        List<TabletopGameRoomMember> members = roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(roomId);
+        if (members.size() >= room.getMaxPlayers()
+                && !roomMemberRepository.existsByRoomTabletopGameRoomIdAndMemberMemberId(roomId, me.getMemberId())) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        if (!roomMemberRepository.existsByRoomTabletopGameRoomIdAndMemberMemberId(roomId, me.getMemberId())) {
+            int nextSeat = nextAvailableSeatNo(members, room.getMaxPlayers());
+            roomMemberRepository.save(TabletopGameRoomMember.builder().room(room).member(me).seatNo(nextSeat).ready(false).build());
+            ensureChatMember(room.getChatRoomId(), me);
+        }
+        broadcast(room, "room_updated", "플레이어가 입장했습니다.");
+        return summary(room);
+    }
+
+    @Transactional
+    public TabletopGameRoomDto.RoomSummary joinRoomByCode(String gamePath, TabletopGameRoomDto.JoinByCodeRequest request) {
+        TabletopGameCode gameCode = TabletopGameCode.fromPath(gamePath);
+        String roomCode = Optional.ofNullable(request)
+                .map(TabletopGameRoomDto.JoinByCodeRequest::getRoomCode)
+                .map(String::trim)
+                .map(String::toUpperCase)
+                .filter(code -> !code.isBlank())
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE));
+        TabletopGameRoom room = roomRepository.findByGameCodeAndRoomCode(gameCode, roomCode)
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
+        return joinRoom(gamePath, room.getTabletopGameRoomId());
+    }
+
+    @Transactional
+    public TabletopGameRoomDto.RoomSummary leaveRoom(String gamePath, Long roomId) {
+        TabletopGameCode gameCode = TabletopGameCode.fromPath(gamePath);
+        Member me = memberService.loginMemberFindByToken();
+        TabletopGameRoom room = findRoom(gameCode, roomId);
+        verifyWaitingOrFinished(room);
+        TabletopGameRoomMember target = roomMemberRepository
+                .findByRoomTabletopGameRoomIdAndMemberMemberId(roomId, me.getMemberId())
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.ACCESS_DENIED));
+        roomMemberRepository.delete(target);
+        chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(room.getChatRoomId(), me.getMemberId())
+                .ifPresent(chatRoomMemberRepository::delete);
+
+        List<TabletopGameRoomMember> remains = roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(roomId);
+        if (remains.isEmpty()) {
+            room.markCancelled();
+            roomRepository.delete(room);
+            return summary(room);
+        }
+        if (Objects.equals(room.getHostMemberId(), me.getMemberId())) {
+            room.changeHost(remains.get(0).getMember().getMemberId());
+            roomRepository.save(room);
+        }
+        normalizeSeatNos(remains);
+        broadcast(room, "room_updated", "플레이어가 퇴장했습니다.");
+        return summary(room);
+    }
+
+    @Transactional
+    public TabletopGameRoomDto.RoomSummary updateSettings(String gamePath, Long roomId, TabletopGameRoomDto.UpdateSettingsRequest request) {
+        TabletopGameCode gameCode = TabletopGameCode.fromPath(gamePath);
+        Member me = memberService.loginMemberFindByToken();
+        TabletopGameRoom room = findRoom(gameCode, roomId);
+        verifyWaiting(room);
+        verifyHost(room, me.getMemberId());
+        TabletopGameVariant variant = TabletopGameVariant.from(gameCode, request == null ? null : request.getVariantCode());
+        int turnSeconds = sanitizeTurnSeconds(request == null ? null : request.getTurnTimeSeconds());
+        int currentPlayers = roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(roomId).size();
+        if (currentPlayers > variant.getMaxPlayers()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        room.updateSettings(variant, turnSeconds);
+        roomRepository.save(room);
+        broadcast(room, "room_updated", "방 설정이 저장되었습니다.");
+        return summary(room);
+    }
+
+    @Transactional
+    public void toggleReady(String gamePath, Long roomId) {
+        TabletopGameCode gameCode = TabletopGameCode.fromPath(gamePath);
+        Member me = memberService.loginMemberFindByToken();
+        TabletopGameRoom room = findRoom(gameCode, roomId);
+        verifyWaiting(room);
+        TabletopGameRoomMember roomMember = requireRoomMember(roomId, me.getMemberId());
+        roomMember.setReady(!roomMember.isReady());
+        roomMemberRepository.save(roomMember);
+        broadcast(room, "room_updated", "준비 상태가 변경되었습니다.");
+    }
+
+    @Transactional
+    public void startGame(String gamePath, Long roomId) {
+        TabletopGameCode gameCode = TabletopGameCode.fromPath(gamePath);
+        Member me = memberService.loginMemberFindByToken();
+        TabletopGameRoom room = findRoom(gameCode, roomId);
+        verifyWaiting(room);
+        verifyHost(room, me.getMemberId());
+        List<TabletopGameRoomMember> members = roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(roomId);
+        if (members.size() < room.getMinPlayers() || members.size() > room.getMaxPlayers()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        boolean everyGuestReady = members.stream()
+                .filter(member -> !Objects.equals(member.getMember().getMemberId(), room.getHostMemberId()))
+                .allMatch(TabletopGameRoomMember::isReady);
+        if (!everyGuestReady) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        if (gameCode == TabletopGameCode.CATAN) {
+            room.updateGameStateJson(writeCatanState(catanRules.newGame(room.getVariantCode(), members.size())));
+        } else if (gameCode == TabletopGameCode.BLOKUS) {
+            room.updateGameStateJson(writeBlokusState(blokusRules.newGame(room.getVariantCode(), members.size())));
+        } else if (gameCode == TabletopGameCode.MAHE) {
+            room.updateGameStateJson(writeMaheState(maheRules.newGame(room.getVariantCode(), members.size())));
+        } else if (gameCode == TabletopGameCode.DALMUTI) {
+            room.updateGameStateJson(writeDalmutiState(dalmutiRules.nextRound(readDalmutiStateOrNull(room), members.size(), room.getVariantCode())));
+        } else {
+            room.updateGameStateJson(null);
+        }
+        room.markStarted();
+        roomRepository.save(room);
+        broadcast(room, "game_started", "게임이 시작되었습니다.");
+    }
+
+    @Transactional
+    public TabletopGameRoomDto.RoomSummary forceFinish(String gamePath, Long roomId) {
+        TabletopGameCode gameCode = TabletopGameCode.fromPath(gamePath);
+        Member me = memberService.loginMemberFindByToken();
+        TabletopGameRoom room = findRoom(gameCode, roomId);
+        verifyHost(room, me.getMemberId());
+        if (room.getRoomStatus() != TabletopGameRoom.RoomStatus.PLAYING) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        resetReadyStates(roomId);
+        room.reopenWaiting();
+        roomRepository.save(room);
+        broadcast(room, "game_forced_finished", "게임을 종료하고 대기방으로 돌아왔습니다.");
+        return summary(room);
+    }
+
+    @Transactional
+    public TabletopGameRoomDto.RoomSummary rematch(String gamePath, Long roomId) {
+        TabletopGameCode gameCode = TabletopGameCode.fromPath(gamePath);
+        Member me = memberService.loginMemberFindByToken();
+        TabletopGameRoom room = findRoom(gameCode, roomId);
+        verifyHost(room, me.getMemberId());
+        if (room.getRoomStatus() != TabletopGameRoom.RoomStatus.FINISHED) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        resetReadyStates(roomId);
+        room.reopenWaiting();
+        roomRepository.save(room);
+        broadcast(room, "room_updated", "같은 방에서 다시 준비합니다.");
+        return summary(room);
+    }
+
+    @Transactional
+    public TabletopGameRoomDto.StatePayload handleAction(String gamePath, Long roomId, TabletopGameRoomDto.ActionRequest request) {
+        TabletopGameCode gameCode = TabletopGameCode.fromPath(gamePath);
+        if (gameCode != TabletopGameCode.CATAN
+                && gameCode != TabletopGameCode.BLOKUS
+                && gameCode != TabletopGameCode.MAHE
+                && gameCode != TabletopGameCode.DALMUTI) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        Member me = memberService.loginMemberFindByToken();
+        TabletopGameRoom room = findRoom(gameCode, roomId);
+        if (room.getRoomStatus() != TabletopGameRoom.RoomStatus.PLAYING) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        TabletopGameRoomMember roomMember = roomMemberRepository
+                .findByRoomTabletopGameRoomIdAndMemberMemberId(roomId, me.getMemberId())
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.ACCESS_DENIED));
+
+        String message;
+        if (gameCode == TabletopGameCode.CATAN) {
+            CatanRules.State catanState = readCatanState(room);
+            catanRules.applyAction(catanState, roomMember.getSeatNo(), request);
+            room.updateGameStateJson(writeCatanState(catanState));
+            message = "FINISHED".equals(catanState.phase) ? "카탄 게임이 종료되었습니다." : "카탄 액션이 적용되었습니다.";
+            if ("FINISHED".equals(catanState.phase)) {
+                room.markFinished();
+                resetReadyStates(roomId);
+            }
+        } else if (gameCode == TabletopGameCode.BLOKUS) {
+            BlokusRules.State blokusState = readBlokusState(room);
+            blokusRules.applyAction(blokusState, roomMember.getSeatNo(), request);
+            room.updateGameStateJson(writeBlokusState(blokusState));
+            message = "FINISHED".equals(blokusState.phase) ? "블로커스 게임이 종료되었습니다." : "블로커스 수가 적용되었습니다.";
+            if ("FINISHED".equals(blokusState.phase)) {
+                room.markFinished();
+                resetReadyStates(roomId);
+            }
+        } else {
+            if (gameCode == TabletopGameCode.MAHE) {
+                MaheRules.State maheState = readMaheState(room);
+                maheRules.applyAction(maheState, roomMember.getSeatNo(), request);
+                room.updateGameStateJson(writeMaheState(maheState));
+                message = "FINISHED".equals(maheState.phase) ? "마헤 게임이 종료되었습니다." : "마헤 액션이 적용되었습니다.";
+                if ("FINISHED".equals(maheState.phase)) {
+                    room.markFinished();
+                    resetReadyStates(roomId);
+                }
+            } else {
+                DalmutiRules.State dalmutiState = readDalmutiState(room);
+                dalmutiRules.applyAction(dalmutiState, roomMember.getSeatNo(), request);
+                room.updateGameStateJson(writeDalmutiState(dalmutiState));
+                message = "FINISHED".equals(dalmutiState.phase) ? "달무티 한 판이 종료되었습니다." : "달무티 액션이 적용되었습니다.";
+                if ("FINISHED".equals(dalmutiState.phase)) {
+                    room.markFinished();
+                    resetReadyStates(roomId);
+                }
+            }
+        }
+        roomRepository.save(room);
+        broadcast(room, "game_action", message);
+        return state(room, "game_action", message, me.getMemberId());
+    }
+
+    @Transactional(readOnly = true)
+    public TabletopGameRoomDto.StatePayload getState(String gamePath, Long roomId) {
+        TabletopGameCode gameCode = TabletopGameCode.fromPath(gamePath);
+        Member me = memberService.loginMemberFindByToken();
+        TabletopGameRoom room = findRoom(gameCode, roomId);
+        requireRoomMember(roomId, me.getMemberId());
+        return state(room, "snapshot", null, me.getMemberId());
+    }
+
+    private String sanitizeTitle(String requestedTitle, Member member, TabletopGameCode gameCode) {
+        if (requestedTitle == null || requestedTitle.isBlank()) {
+            return member.getName() + "님의 " + gameCode.getDisplayName() + " 방";
+        }
+        String trimmed = requestedTitle.trim();
+        if (trimmed.length() > 120) {
+            return trimmed.substring(0, 120);
+        }
+        return trimmed;
+    }
+
+    private int sanitizeTurnSeconds(Integer turnTimeSeconds) {
+        int safe = turnTimeSeconds == null ? DEFAULT_TURN_SECONDS : turnTimeSeconds;
+        if (safe < 5 || safe > 180) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        return safe;
+    }
+
+    private String newRoomCode() {
+        return UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+    }
+
+    private TabletopGameRoom findRoom(TabletopGameCode gameCode, Long roomId) {
+        TabletopGameRoom room = roomRepository.findById(roomId)
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
+        if (room.getGameCode() != gameCode) {
+            throw new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND);
+        }
+        return room;
+    }
+
+    private void verifyHost(TabletopGameRoom room, Long memberId) {
+        if (!Objects.equals(room.getHostMemberId(), memberId)) {
+            throw new BusinessLogicException(ExceptionCode.ACCESS_DENIED);
+        }
+    }
+
+    private void verifyWaiting(TabletopGameRoom room) {
+        if (room.getRoomStatus() != TabletopGameRoom.RoomStatus.WAITING) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private void verifyWaitingOrFinished(TabletopGameRoom room) {
+        if (room.getRoomStatus() != TabletopGameRoom.RoomStatus.WAITING
+                && room.getRoomStatus() != TabletopGameRoom.RoomStatus.FINISHED) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private void ensureChatMember(Long chatRoomId, Member member) {
+        if (chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(chatRoomId, member.getMemberId()).isPresent()) {
+            return;
+        }
+        ChatRoom chatRoom = chatRoomRepository.findById(chatRoomId)
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
+        chatRoomMemberRepository.save(ChatRoomMember.builder().chatRoom(chatRoom).member(member).build());
+        chatService.enterChatRoom(chatRoomId);
+    }
+
+    TabletopGameRoomMember requireRoomMember(Long roomId, Long memberId) {
+        return roomMemberRepository
+                .findByRoomTabletopGameRoomIdAndMemberMemberId(roomId, memberId)
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.ACCESS_DENIED));
+    }
+
+    private void resetReadyStates(Long roomId) {
+        List<TabletopGameRoomMember> members = roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(roomId);
+        members.forEach(member -> member.setReady(false));
+        roomMemberRepository.saveAll(members);
+    }
+
+    int nextAvailableSeatNo(List<TabletopGameRoomMember> members, int maxPlayers) {
+        for (int seatNo = 1; seatNo <= maxPlayers; seatNo++) {
+            int candidate = seatNo;
+            boolean occupied = members.stream().anyMatch(member -> member.getSeatNo() == candidate);
+            if (!occupied) {
+                return seatNo;
+            }
+        }
+        throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+    }
+
+    void normalizeSeatNos(List<TabletopGameRoomMember> members) {
+        for (int index = 0; index < members.size(); index++) {
+            int expectedSeatNo = index + 1;
+            TabletopGameRoomMember member = members.get(index);
+            if (member.getSeatNo() != expectedSeatNo) {
+                member.changeSeatNo(expectedSeatNo);
+            }
+        }
+        roomMemberRepository.saveAll(members);
+    }
+
+    private void broadcast(TabletopGameRoom room, String eventType, String message) {
+        messagingTemplate.convertAndSend(
+                "/sub/game/" + room.getGameCode().getPath() + "/room/" + room.getTabletopGameRoomId(),
+                state(room, eventType, message)
+        );
+    }
+
+    private TabletopGameRoomDto.StatePayload state(TabletopGameRoom room, String eventType, String message) {
+        return state(room, eventType, message, null);
+    }
+
+    private TabletopGameRoomDto.StatePayload state(TabletopGameRoom room, String eventType, String message, Long viewerMemberId) {
+        return TabletopGameRoomDto.StatePayload.builder()
+                .eventType(eventType)
+                .message(message)
+                .room(summary(room))
+                .variants(TabletopGameVariant.findAllByGame(room.getGameCode()).stream()
+                        .map(this::variantSummary)
+                        .collect(Collectors.toList()))
+                .gameState(gameState(room, viewerMemberId))
+                .build();
+    }
+
+    private Object gameState(TabletopGameRoom room, Long viewerMemberId) {
+        if (room.getGameCode() == TabletopGameCode.BLOKUS && room.getGameStateJson() != null && !room.getGameStateJson().isBlank()) {
+            return readBlokusState(room);
+        }
+        if (room.getGameCode() == TabletopGameCode.CATAN && room.getGameStateJson() != null && !room.getGameStateJson().isBlank()) {
+            return sanitizeCatanState(room, readCatanState(room), viewerMemberId);
+        }
+        if (room.getGameCode() == TabletopGameCode.MAHE && room.getGameStateJson() != null && !room.getGameStateJson().isBlank()) {
+            return readMaheState(room);
+        }
+        if (room.getGameCode() == TabletopGameCode.DALMUTI && room.getGameStateJson() != null && !room.getGameStateJson().isBlank()) {
+            return sanitizeDalmutiState(room, readDalmutiState(room), viewerMemberId);
+        }
+        return null;
+    }
+
+    private CatanRules.State sanitizeCatanState(TabletopGameRoom room,
+                                               CatanRules.State source,
+                                               Long viewerMemberId) {
+        Integer viewerSeatNo = viewerMemberId == null
+                ? null
+                : roomMemberRepository
+                .findByRoomTabletopGameRoomIdAndMemberMemberId(room.getTabletopGameRoomId(), viewerMemberId)
+                .map(TabletopGameRoomMember::getSeatNo)
+                .orElse(null);
+        CatanRules.State target = new CatanRules.State();
+        target.game = source.game;
+        target.variantCode = source.variantCode;
+        target.variantName = source.variantName;
+        target.playerCount = source.playerCount;
+        target.phase = source.phase;
+        target.activeSeatNo = source.activeSeatNo;
+        target.turnNo = source.turnNo;
+        target.pairedTurnRule = source.pairedTurnRule;
+        target.seafarersRule = source.seafarersRule;
+        target.citiesKnightsRule = source.citiesKnightsRule;
+        target.tradersBarbariansRule = source.tradersBarbariansRule;
+        target.fishermenRule = source.fishermenRule;
+        target.riversRule = source.riversRule;
+        target.caravansRule = source.caravansRule;
+        target.barbarianAttackRule = source.barbarianAttackRule;
+        target.explorersPiratesRule = source.explorersPiratesRule;
+        target.friendlyRobberRule = source.friendlyRobberRule;
+        target.seafarersScenarioCode = source.seafarersScenarioCode;
+        target.postGoldChoicePhase = source.postGoldChoicePhase;
+        target.postDiscardPhase = source.postDiscardPhase;
+        target.postProgressDiscardPhase = source.postProgressDiscardPhase;
+        target.pendingProgressDiscardOriginSeatNo = source.pendingProgressDiscardOriginSeatNo;
+        target.catanianOneSeatNo = source.catanianOneSeatNo;
+        target.catanianTwoSeatNo = source.catanianTwoSeatNo;
+        target.winningPoints = source.winningPoints;
+        target.winnerSeatNo = source.winnerSeatNo;
+        target.robberHexId = source.robberHexId;
+        target.pirateHexId = source.pirateHexId;
+        target.pirateOwnerSeatNo = source.pirateOwnerSeatNo;
+        target.mainIslandId = source.mainIslandId;
+        target.foreignIslandCount = source.foreignIslandCount;
+        target.fishHaulRolledTurnNo = source.fishHaulRolledTurnNo;
+        target.fishHaulDie = source.fishHaulDie;
+        target.fishHaulsInSupply = source.fishHaulsInSupply;
+        target.clothVillageGeneralSupply = source.clothVillageGeneralSupply;
+        target.barbarianPosition = source.barbarianPosition;
+        target.barbarianTrackLength = source.barbarianTrackLength;
+        target.barbarianAttacks = source.barbarianAttacks;
+        target.merchantSeatNo = source.merchantSeatNo;
+        target.merchantHexId = source.merchantHexId;
+        target.merchantResourceType = source.merchantResourceType;
+        target.merchantFleetSeatNo = source.merchantFleetSeatNo;
+        target.merchantFleetCardType = source.merchantFleetCardType;
+        target.merchantFleetTurnNo = source.merchantFleetTurnNo;
+        target.pendingDeserterAttackerSeatNo = source.pendingDeserterAttackerSeatNo;
+        target.pendingDeserterTargetSeatNo = source.pendingDeserterTargetSeatNo;
+        target.pendingDeserterKnightLevel = source.pendingDeserterKnightLevel;
+        target.pendingDeserterKnightActive = source.pendingDeserterKnightActive;
+        target.pendingIntrigueAttackerSeatNo = source.pendingIntrigueAttackerSeatNo;
+        target.pendingIntrigueTargetSeatNo = source.pendingIntrigueTargetSeatNo;
+        target.pendingIntrigueSourceVertexId = source.pendingIntrigueSourceVertexId;
+        target.pendingIntrigueKnightLevel = source.pendingIntrigueKnightLevel;
+        target.pendingIntrigueKnightActive = source.pendingIntrigueKnightActive;
+        target.pendingCommercialHarborSeatNo = source.pendingCommercialHarborSeatNo;
+        target.pendingCommercialHarborResourceType = source.pendingCommercialHarborResourceType;
+        target.pendingMasterMerchantAttackerSeatNo = source.pendingMasterMerchantAttackerSeatNo;
+        target.pendingMasterMerchantTargetSeatNo = source.pendingMasterMerchantTargetSeatNo;
+        target.pendingMasterMerchantCount = source.pendingMasterMerchantCount;
+        target.pendingSpyAttackerSeatNo = source.pendingSpyAttackerSeatNo;
+        target.pendingSpyTargetSeatNo = source.pendingSpyTargetSeatNo;
+        target.pendingWeddingAttackerSeatNo = source.pendingWeddingAttackerSeatNo;
+        target.pendingCommercialHarborSeatNos = source.pendingCommercialHarborSeatNos;
+        target.pendingWeddingSeatNos = source.pendingWeddingSeatNos;
+        target.pendingDomesticTrade = source.pendingDomesticTrade;
+        target.lastRoll = source.lastRoll;
+        target.redDie = source.redDie;
+        target.eventDie = source.eventDie;
+        target.setupStepIndex = source.setupStepIndex;
+        target.currentLongestRoadSeatNo = source.currentLongestRoadSeatNo;
+        target.currentLargestArmySeatNo = source.currentLargestArmySeatNo;
+        target.currentStrongestPortsSeatNo = source.currentStrongestPortsSeatNo;
+        target.currentRichestSettlerSeatNo = source.currentRichestSettlerSeatNo;
+        target.oasisHexId = source.oasisHexId;
+        target.camelSupply = source.camelSupply;
+        target.pendingCamelPlacements = source.pendingCamelPlacements;
+        target.camelPlacementTurnSeatNo = source.camelPlacementTurnSeatNo;
+        target.camelBidStarterSeatNo = source.camelBidStarterSeatNo;
+        target.camelBidCurrentSeatNo = source.camelBidCurrentSeatNo;
+        target.camelPlacerSeatNo = source.camelPlacerSeatNo;
+        target.barbarianAttackSupply = source.barbarianAttackSupply;
+        target.setupOrder = source.setupOrder;
+        target.pendingDiscardSeatNos = source.pendingDiscardSeatNos;
+        target.pendingProgressDiscardSeatNos = source.pendingProgressDiscardSeatNos;
+        target.pendingGoldChoices = source.pendingGoldChoices;
+        target.pendingAqueductChoices = source.pendingAqueductChoices;
+        target.councilDockEdgeIds = source.councilDockEdgeIds;
+        target.camelStartEdgeIds = source.camelStartEdgeIds;
+        target.dice = source.dice;
+        target.fishermenTokenSupply = List.of();
+        target.fishermenTokenDiscard = List.of();
+        target.resourceLabels = source.resourceLabels;
+        target.commodityLabels = source.commodityLabels;
+        target.cityImprovementLabels = source.cityImprovementLabels;
+        target.developmentCardLabels = source.developmentCardLabels;
+        target.progressCardLabels = source.progressCardLabels;
+        target.resourceBank = catanResourceBank(source);
+        target.metropolisSeatNosByType = source.metropolisSeatNosByType;
+        target.hexes = sanitizeCatanHexes(source);
+        target.vertices = source.vertices;
+        target.edges = source.edges;
+        target.ports = source.ports;
+        target.fishingGrounds = source.fishingGrounds;
+        target.clothVillages = source.clothVillages;
+        target.camelBids = source.camelBids;
+        target.events = source.events;
+        for (CatanRules.PlayerState player : source.players) {
+            CatanRules.PlayerState nextPlayer = new CatanRules.PlayerState();
+            nextPlayer.seatNo = player.seatNo;
+            nextPlayer.color = player.color;
+            nextPlayer.publicVictoryPoints = player.publicVictoryPoints;
+            nextPlayer.developmentVictoryPoints = viewerSeatNo != null && viewerSeatNo == player.seatNo ? player.developmentVictoryPoints : 0;
+            nextPlayer.victoryPoints = viewerSeatNo != null && viewerSeatNo == player.seatNo ? player.victoryPoints : player.publicVictoryPoints;
+            nextPlayer.resourceCount = player.resources.values().stream().mapToInt(Integer::intValue).sum();
+            nextPlayer.commodityCount = player.commodities.values().stream().mapToInt(Integer::intValue).sum();
+            nextPlayer.developmentCardCount = player.developmentCards.size();
+            nextPlayer.progressCardCount = player.progressCards.size();
+            nextPlayer.setupSettlements = player.setupSettlements;
+            nextPlayer.remainingRoads = player.remainingRoads;
+            nextPlayer.remainingSettlements = player.remainingSettlements;
+            nextPlayer.remainingCities = player.remainingCities;
+            nextPlayer.remainingShips = player.remainingShips;
+            nextPlayer.remainingHarborSettlements = player.remainingHarborSettlements;
+            nextPlayer.remainingKnights = player.remainingKnights;
+            nextPlayer.remainingBridges = player.remainingBridges;
+            nextPlayer.remainingBarbarianKnights = player.remainingBarbarianKnights;
+            nextPlayer.remainingSettlers = player.remainingSettlers;
+            nextPlayer.remainingCrews = player.remainingCrews;
+            nextPlayer.gold = player.gold;
+            nextPlayer.missionVictoryPoints = player.missionVictoryPoints;
+            nextPlayer.fishDelivered = player.fishDelivered;
+            nextPlayer.spiceDelivered = player.spiceDelivered;
+            nextPlayer.pirateLairsCaptured = player.pirateLairsCaptured;
+            nextPlayer.fishMissionVictoryPoints = player.fishMissionVictoryPoints;
+            nextPlayer.spiceMissionVictoryPoints = player.spiceMissionVictoryPoints;
+            nextPlayer.pirateMissionVictoryPoints = player.pirateMissionVictoryPoints;
+            nextPlayer.specialVictoryPoints = player.specialVictoryPoints;
+            nextPlayer.forgottenTribeVictoryPoints = player.forgottenTribeVictoryPoints;
+            nextPlayer.forgottenTribeGiftsClaimed = player.forgottenTribeGiftsClaimed;
+            nextPlayer.clothBolts = player.clothBolts;
+            nextPlayer.clothVictoryPoints = player.clothVictoryPoints;
+            nextPlayer.clothVillagesConnected = player.clothVillagesConnected;
+            nextPlayer.playedKnightCount = player.playedKnightCount;
+            nextPlayer.longestRoadLength = player.longestRoadLength;
+            nextPlayer.devCardPlayedTurnNo = player.devCardPlayedTurnNo;
+            nextPlayer.shipMovedTurnNo = player.shipMovedTurnNo;
+            nextPlayer.knightPromotedTurnNo = player.knightPromotedTurnNo;
+            nextPlayer.fastGoldSalesTurnNo = player.fastGoldSalesTurnNo;
+            nextPlayer.fastGoldSalesThisTurn = player.fastGoldSalesThisTurn;
+            nextPlayer.riverGoldTradeTurnNo = player.riverGoldTradeTurnNo;
+            nextPlayer.riverGoldTradesThisTurn = player.riverGoldTradesThisTurn;
+            nextPlayer.cityWallCount = player.cityWallCount;
+            nextPlayer.defenderPoints = player.defenderPoints;
+            nextPlayer.harborPoints = player.harborPoints;
+            nextPlayer.caravanVictoryPoints = player.caravanVictoryPoints;
+            nextPlayer.capturedBarbarians = player.capturedBarbarians;
+            nextPlayer.barbarianAttackVictoryPoints = player.barbarianAttackVictoryPoints;
+            nextPlayer.fishermenFishTokenCount = player.fishermenTokens.size();
+            nextPlayer.fishermenFishTotal = player.fishermenTokens.stream().mapToInt(Integer::intValue).sum();
+            nextPlayer.hasLargestArmy = player.hasLargestArmy;
+            nextPlayer.hasLongestRoad = player.hasLongestRoad;
+            nextPlayer.hasStrongestPorts = player.hasStrongestPorts;
+            nextPlayer.richestSettler = player.richestSettler;
+            nextPlayer.poorSettler = player.poorSettler;
+            nextPlayer.hasOldBoot = player.hasOldBoot;
+            nextPlayer.bestFisher = player.bestFisher;
+            nextPlayer.greatestSpiceMerchant = player.greatestSpiceMerchant;
+            nextPlayer.greatestPirateScourge = player.greatestPirateScourge;
+            nextPlayer.cityImprovements = player.cityImprovements;
+            nextPlayer.metropolisTypes = player.metropolisTypes;
+            nextPlayer.homeIslandIds = player.homeIslandIds;
+            nextPlayer.settledForeignIslandIds = player.settledForeignIslandIds;
+            nextPlayer.pendingForgottenTribePortTypes = player.pendingForgottenTribePortTypes;
+            nextPlayer.connectedClothVillageIds = player.connectedClothVillageIds;
+            if (viewerSeatNo != null && viewerSeatNo == player.seatNo) {
+                nextPlayer.resources = player.resources;
+                nextPlayer.commodities = player.commodities;
+                nextPlayer.fishermenTokens = player.fishermenTokens;
+                nextPlayer.developmentCards = player.developmentCards;
+                nextPlayer.progressCards = player.progressCards;
+            } else if (viewerSeatNo != null
+                    && viewerSeatNo == source.pendingMasterMerchantAttackerSeatNo
+                    && player.seatNo == source.pendingMasterMerchantTargetSeatNo
+                    && "MASTER_MERCHANT_CHOOSE".equals(source.phase)) {
+                nextPlayer.resources = player.resources;
+                nextPlayer.commodities = player.commodities;
+            } else if (viewerSeatNo != null
+                    && viewerSeatNo == source.pendingSpyAttackerSeatNo
+                    && player.seatNo == source.pendingSpyTargetSeatNo
+                    && "SPY_CHOOSE".equals(source.phase)) {
+                nextPlayer.progressCards = player.progressCards.stream()
+                        .filter(card -> !isCatanProgressVictoryPoint(card))
+                        .collect(Collectors.toList());
+            }
+            target.players.add(nextPlayer);
+        }
+        return target;
+    }
+
+    private Map<String, Integer> catanResourceBank(CatanRules.State source) {
+        Map<String, Integer> bank = new LinkedHashMap<>();
+        List<String> resources = List.of("BRICK", "LUMBER", "WOOL", "GRAIN", "ORE");
+        for (String resource : resources) {
+            int inHands = source.players.stream()
+                    .mapToInt(player -> player.resources.getOrDefault(resource, 0))
+                    .sum();
+            bank.put(resource, Math.max(0, CatanRules.RESOURCE_CARD_SUPPLY - inHands));
+        }
+        return bank;
+    }
+
+    private List<CatanRules.Hex> sanitizeCatanHexes(CatanRules.State source) {
+        return source.hexes.stream()
+                .map(hex -> sanitizeCatanHex(source, hex))
+                .collect(Collectors.toList());
+    }
+
+    private CatanRules.Hex sanitizeCatanHex(CatanRules.State source, CatanRules.Hex hex) {
+        CatanRules.Hex nextHex = new CatanRules.Hex();
+        nextHex.id = hex.id;
+        nextHex.q = hex.q;
+        nextHex.r = hex.r;
+        nextHex.x = hex.x;
+        nextHex.y = hex.y;
+        nextHex.vertexIds = hex.vertexIds;
+        nextHex.edgeIds = hex.edgeIds;
+        nextHex.discovered = hex.discovered;
+        if ((source.explorersPiratesRule || "FOG_ISLANDS".equals(source.seafarersScenarioCode)) && !hex.discovered) {
+            nextHex.terrain = "UNEXPLORED";
+            nextHex.islandId = 0;
+            nextHex.foreignIsland = false;
+            nextHex.forgottenTribeIsland = false;
+            nextHex.riverTile = false;
+            nextHex.oasis = false;
+            nextHex.barbarianCoastal = false;
+            nextHex.barbarianCount = 0;
+            nextHex.barbarianConquered = false;
+            return nextHex;
+        }
+        nextHex.terrain = hex.terrain;
+        nextHex.numberToken = hex.numberToken;
+        nextHex.islandId = hex.islandId;
+        nextHex.foreignIsland = hex.foreignIsland;
+        nextHex.forgottenTribeIsland = hex.forgottenTribeIsland;
+        nextHex.riverTile = hex.riverTile;
+        nextHex.oasis = hex.oasis;
+        nextHex.barbarianCoastal = hex.barbarianCoastal;
+        nextHex.barbarianCount = hex.barbarianCount;
+        nextHex.barbarianConquered = hex.barbarianConquered;
+        nextHex.missionType = hex.missionType;
+        nextHex.cargoType = hex.cargoType;
+        nextHex.spiceAdvantageType = hex.spiceAdvantageType;
+        nextHex.pirateLairCaptured = hex.pirateLairCaptured;
+        nextHex.crewSeatNos = hex.crewSeatNos;
+        return nextHex;
+    }
+
+    private boolean isCatanProgressVictoryPoint(CatanRules.ProgressCard card) {
+        return card != null && ("PRINTER".equals(card.type) || "CONSTITUTION".equals(card.type));
+    }
+
+    private DalmutiRules.State sanitizeDalmutiState(TabletopGameRoom room,
+                                                   DalmutiRules.State source,
+                                                   Long viewerMemberId) {
+        Integer viewerSeatNo = viewerMemberId == null
+                ? null
+                : roomMemberRepository
+                .findByRoomTabletopGameRoomIdAndMemberMemberId(room.getTabletopGameRoomId(), viewerMemberId)
+                .map(TabletopGameRoomMember::getSeatNo)
+                .orElse(null);
+        DalmutiRules.State target = new DalmutiRules.State();
+        target.game = source.game;
+        target.variantCode = source.variantCode;
+        target.variantName = source.variantName;
+        target.strippedDeckRule = source.strippedDeckRule;
+        target.firstDealRevolutionRule = source.firstDealRevolutionRule;
+        target.removedRanks = source.removedRanks;
+        target.playerCount = source.playerCount;
+        target.roundNo = source.roundNo;
+        target.phase = source.phase;
+        target.activeSeatNo = source.activeSeatNo;
+        target.leadSeatNo = source.leadSeatNo;
+        target.currentTrick = source.currentTrick;
+        target.revolutionDeclared = source.revolutionDeclared;
+        target.greaterRevolution = source.greaterRevolution;
+        target.revolutionSeatNo = source.revolutionSeatNo;
+        target.revolutionEligibleSeatNos = source.revolutionEligibleSeatNos;
+        target.revolutionDeclinedSeatNos = source.revolutionDeclinedSeatNos;
+        target.consecutivePassSeatNos = source.consecutivePassSeatNos;
+        target.outSeatNos = source.outSeatNos;
+        target.turnOrderSeatNos = source.turnOrderSeatNos;
+        target.nextTurnOrderSeatNos = source.nextTurnOrderSeatNos;
+        target.playPile = source.playPile;
+        target.events = source.events.stream()
+                .map(event -> sanitizeDalmutiEvent(event, viewerSeatNo))
+                .collect(Collectors.toList());
+        for (DalmutiRules.PlayerState player : source.players) {
+            DalmutiRules.PlayerState nextPlayer = new DalmutiRules.PlayerState();
+            nextPlayer.seatNo = player.seatNo;
+            nextPlayer.role = player.role;
+            nextPlayer.nextRole = player.nextRole;
+            nextPlayer.outOrder = player.outOrder;
+            nextPlayer.score = player.score;
+            nextPlayer.roundScore = player.roundScore;
+            nextPlayer.handCount = player.hand.size();
+            if (viewerSeatNo != null && viewerSeatNo == player.seatNo) {
+                nextPlayer.hand = player.hand;
+            }
+            target.players.add(nextPlayer);
+        }
+        for (DalmutiRules.TaxExchange exchange : source.taxExchanges) {
+            DalmutiRules.TaxExchange nextExchange = new DalmutiRules.TaxExchange();
+            nextExchange.dalmutiSeatNo = exchange.dalmutiSeatNo;
+            nextExchange.peonSeatNo = exchange.peonSeatNo;
+            nextExchange.count = exchange.count;
+            nextExchange.completed = exchange.completed;
+            if (viewerSeatNo != null && viewerSeatNo == exchange.dalmutiSeatNo) {
+                nextExchange.dalmutiReturnCardIds = exchange.dalmutiReturnCardIds;
+            }
+            target.taxExchanges.add(nextExchange);
+        }
+        return target;
+    }
+
+    private DalmutiRules.Event sanitizeDalmutiEvent(DalmutiRules.Event source, Integer viewerSeatNo) {
+        DalmutiRules.Event target = new DalmutiRules.Event();
+        target.eventNo = source.eventNo;
+        target.eventType = source.eventType;
+        target.seatNo = source.seatNo;
+        target.count = source.count;
+        target.rank = source.rank;
+        if (!"RETURN_TAX".equals(source.eventType) || (viewerSeatNo != null && viewerSeatNo == source.seatNo)) {
+            target.cardIds = source.cardIds;
+        }
+        return target;
+    }
+
+    private BlokusRules.State readBlokusState(TabletopGameRoom room) {
+        if (room.getGameStateJson() == null || room.getGameStateJson().isBlank()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        try {
+            return objectMapper.readValue(room.getGameStateJson(), BlokusRules.State.class);
+        } catch (JsonProcessingException ex) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private CatanRules.State readCatanState(TabletopGameRoom room) {
+        if (room.getGameStateJson() == null || room.getGameStateJson().isBlank()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        try {
+            return objectMapper.readValue(room.getGameStateJson(), CatanRules.State.class);
+        } catch (JsonProcessingException ex) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private String writeCatanState(CatanRules.State catanState) {
+        try {
+            return objectMapper.writeValueAsString(catanState);
+        } catch (JsonProcessingException ex) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private String writeBlokusState(BlokusRules.State blokusState) {
+        try {
+            return objectMapper.writeValueAsString(blokusState);
+        } catch (JsonProcessingException ex) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private MaheRules.State readMaheState(TabletopGameRoom room) {
+        if (room.getGameStateJson() == null || room.getGameStateJson().isBlank()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        try {
+            return objectMapper.readValue(room.getGameStateJson(), MaheRules.State.class);
+        } catch (JsonProcessingException ex) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private String writeMaheState(MaheRules.State maheState) {
+        try {
+            return objectMapper.writeValueAsString(maheState);
+        } catch (JsonProcessingException ex) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private DalmutiRules.State readDalmutiState(TabletopGameRoom room) {
+        if (room.getGameStateJson() == null || room.getGameStateJson().isBlank()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        try {
+            return objectMapper.readValue(room.getGameStateJson(), DalmutiRules.State.class);
+        } catch (JsonProcessingException ex) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private DalmutiRules.State readDalmutiStateOrNull(TabletopGameRoom room) {
+        if (room.getGameStateJson() == null || room.getGameStateJson().isBlank()) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(room.getGameStateJson(), DalmutiRules.State.class);
+        } catch (JsonProcessingException ex) {
+            return null;
+        }
+    }
+
+    private String writeDalmutiState(DalmutiRules.State dalmutiState) {
+        try {
+            return objectMapper.writeValueAsString(dalmutiState);
+        } catch (JsonProcessingException ex) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private TabletopGameRoomDto.RoomSummary summary(TabletopGameRoom room) {
+        List<TabletopGameRoomDto.PlayerSummary> players = roomMemberRepository
+                .findByRoomTabletopGameRoomIdOrderBySeatNoAsc(room.getTabletopGameRoomId())
+                .stream()
+                .map(member -> TabletopGameRoomDto.PlayerSummary.builder()
+                        .memberId(member.getMember().getMemberId())
+                        .nickname(member.getMember().getName())
+                        .seatNo(member.getSeatNo())
+                        .ready(member.isReady())
+                        .build())
+                .collect(Collectors.toList());
+        return TabletopGameRoomDto.RoomSummary.builder()
+                .roomId(room.getTabletopGameRoomId())
+                .gameCode(room.getGameCode().getPath())
+                .gameName(room.getGameCode().getDisplayName())
+                .variantCode(room.getVariantCode().getCode())
+                .variantName(room.getVariantCode().getDisplayName())
+                .variantSummary(room.getVariantCode().getSummary())
+                .variantFeatureTags(room.getVariantCode().getFeatureTags())
+                .roomCode(room.getRoomCode())
+                .title(room.getTitle())
+                .roomStatus(room.getRoomStatus().name())
+                .hostMemberId(room.getHostMemberId())
+                .chatRoomId(room.getChatRoomId())
+                .minPlayers(room.getMinPlayers())
+                .maxPlayers(room.getMaxPlayers())
+                .turnTimeSeconds(room.getTurnTimeSeconds())
+                .players(players)
+                .build();
+    }
+
+    private TabletopGameRoomDto.VariantSummary variantSummary(TabletopGameVariant variant) {
+        return TabletopGameRoomDto.VariantSummary.builder()
+                .code(variant.getCode())
+                .displayName(variant.getDisplayName())
+                .expansion(variant.isExpansion())
+                .minPlayers(variant.getMinPlayers())
+                .maxPlayers(variant.getMaxPlayers())
+                .summary(variant.getSummary())
+                .featureTags(variant.getFeatureTags())
+                .build();
+    }
+}

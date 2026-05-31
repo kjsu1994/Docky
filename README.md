@@ -1,10 +1,11 @@
 # CommunityServer
 
-Last updated: 2026-03-11
+Last updated: 2026-05-31
 ## Docs
 - Change history: `docs/CHANGELOG.md`
 - Project rules: `AGENTS.md`
 - Security review: `docs/SECURITY_REVIEW_2026-02-28.md`
+- Tabletop game implementation notes: `docs/TABLETOP_GAMES_IMPLEMENTATION.md`
 - Board game planning memo: `보드게임.md`
 
 ## Paths
@@ -16,10 +17,21 @@ Last updated: 2026-03-11
 - Backend compile:
   - `cd server`
   - `.\gradlew.bat compileJava`
+  - 2026-05-30 verify: compile succeeded after adding shared tabletop room APIs and game security mappings.
+  - 2026-05-31 verify: compile succeeded after adding Catan, Blokus, Mahe, and Dalmuti state persistence/action rule engines.
 - Backend test:
   - `cd server`
   - `.\gradlew.bat test`
   - 2026-03-10 verify: full test suite passed (`BUILD SUCCESSFUL`).
+  - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.service.*RulesTest"` passed.
+  - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.service.MaheRulesTest"` passed after adding carried-stack forced-choice regression coverage.
+  - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.service.TabletopGameRoomServiceTest"` passed after pinning Blokus, Mahe, and Dalmuti variant metadata contracts.
+  - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.service.CatanRulesTest"` passed after adding base-game settlement build rejection coverage.
+  - 2026-05-31 verify: targeted Blokus, Mahe, and Dalmuti rules tests passed after adding invalid-action state-preservation coverage.
+  - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.service.CatanRulesTest"` passed after pinning 5-6 player resource trade plus development-card action coverage.
+  - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.service.TabletopGameRoomServiceTest"` passed after adding Blokus Duo and Dalmuti optional-rule room-start coverage.
+  - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.service.TabletopGameRoomServiceTest"` passed after adding shared room creation, room-code join, ready-toggle, and non-participant state-access coverage.
+  - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.TabletopGameRoomControllerIntegrationTest"` passed after adding authenticated MockMvc coverage for Catan, Blokus, Mahe, and Dalmuti create/code-join/ready/start/state flows plus unauthenticated access rejection.
 - Backend bootJar:
   - `cd server`
   - `.\gradlew.bat bootJar`
@@ -29,10 +41,52 @@ Last updated: 2026-03-11
   - `cd C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`
   - `npm run build`
   - 2026-03-10 verify: build succeeded after adding Las Vegas realtime game page and route.
+  - 2026-05-30 verify: build succeeded after adding Catan, Blokus, Mahe, and Dalmuti lobby routes.
+  - 2026-05-31 verify: build succeeded after adding the Catan, Blokus, Mahe, and Dalmuti play screens.
 
 ## Notes
 - Keep detailed operation/change records in `docs/CHANGELOG.md`.
 - Keep `README.md` as a short entry guide.
+- Catan, Blokus, Mahe, and Dalmuti room-flow foundation is now available:
+  - Shared backend APIs are under `/game/{catan|blokus|mahe|dalmuti}` and require `ROLE_USER`.
+  - Variant metadata: `GET /game/{game-code}/variants`, including Korean `featureTags` for rule-picker highlights; room summaries also include `variantFeatureTags` for waiting-room cards and selected-room headers.
+  - Variant metadata tests now pin not only Catan base/5-6 expansion but also Blokus base/Duo/player-count/team choices, Mahe 2-7 player base rules, and Dalmuti stripped-deck/first-deal-revolution optional rules.
+  - Room APIs: `POST/GET /rooms`, `GET /rooms/me`, `POST /rooms/join-by-code`, `POST /rooms/{roomId}/ready`, `POST /rooms/{roomId}/start`, `PATCH /rooms/{roomId}/settings`, `POST /rooms/{roomId}/leave`, `GET /rooms/{roomId}/state`.
+  - Shared tables are managed by Flyway migration `V21__tabletop_game_room_tables.sql`.
+  - Per-game action state is persisted in `GAME_STATE_JSON` via Flyway migration `V22__tabletop_game_state_json.sql`.
+  - Waiting-room seats are normalized after a player leaves, and new joins fill the lowest open seat so game-engine seats stay contiguous from 1 to the current player count.
+  - Waiting-room variant changes are guarded by service tests: the host can switch to a higher-minimum expansion while waiting for more players, but cannot switch to a variant whose maximum is below the current joined player count.
+  - Catan room start is covered by service tests: ready guests create a server-authoritative `SETUP` state, any unready guest blocks start, and the 5-6 player extension rejects 4-player starts while creating paired Catanian turn markers for both 5-player and 6-player rooms.
+  - Blokus and Dalmuti selected-variant room starts are covered by service tests: Blokus Duo starts with the 14x14 central-start board, Dalmuti First Deal Revolution starts with first-hand taxation canceled, and Dalmuti Stripped Deck starts with the expected removed-rank set.
+  - Room state snapshots require room membership, matching action authorization and keeping per-game private state behind participant access.
+  - Finished tabletop game actions mark the shared room as `FINISHED` and clear ready flags, so the existing rematch/leave room flow stays available after the last move.
+  - Blokus now exposes `POST /game/blokus/rooms/{roomId}/actions` for `PLACE` and `PASS`, with server-side placement validation, official Duo 14x14 central-start board, 2-player/3-player/team color ownership, variant player-count validation, team-score aggregation, score calculation, and finished-state winner flags including tied top scores.
+  - Blokus placement/pass rejection coverage now pins that invalid first/second placements and illegal passes while legal moves remain do not mutate the board, active color/seat, remaining pieces, or move history.
+  - Mahe now exposes `POST /game/mahe/rooms/{roomId}/actions` for `ROLL_DIE`, `STOP_ROLLING`, and `CHOOSE_DICE_COUNT`, with server-side variant/player-count validation, dice, bust, stack movement, top-turtle egg-card scoring for carried stacks, top-turtle dice-count decisions, final 7-egg reward after the deck is exhausted, and final tied-score resolution by egg-card count.
+  - Mahe carried-stack coverage now also rejects normal roll/stop actions while the top turtle is choosing the carried turtle's dice count, keeping the forced-choice phase single-purpose.
+  - Mahe forced-choice coverage now also rejects out-of-range dice-count choices without rolling dice, moving the stack, advancing the turn, or appending history.
+  - Mahe wrong-player roll coverage now pins that off-turn dice actions leave the active seat, decision seat, dice pool, and history untouched.
+  - Dalmuti now exposes `POST /game/dalmuti/rooms/{roomId}/actions` for `DECLARE_REVOLUTION`, `SKIP_REVOLUTION`, `RETURN_TAX`, `PLAY`, and `PASS`, with server-side role/tax/revolution/climbing validation, joker-only lowest-rank lead behavior, duplicate card-id rejection, official pass-to-clear timing when the last lead has already gone out, official 4-5 player stripped-deck and first-deal-revolution variant support, hidden-hand and tax-return event filtering, per-hand and cumulative scoring, and next-hand role/turn-order carryover when the same room is started again after a rematch.
+  - Dalmuti rejection coverage now pins that passing before any current trick exists does not advance the active seat or append events, and that lower-rank play attempts preserve the active hand, trick, pile, pass list, and event log.
+- Catan now exposes `POST /game/catan/rooms/{roomId}/actions` for `SETUP_BUILD`, `ROLL_DICE`, `DISCARD_RESOURCES`, `DISCARD_PROGRESS_CARD`, `CHOOSE_GOLD_RESOURCE`, `CHOOSE_AQUEDUCT_RESOURCE`, `MOVE_ROBBER`, `MOVE_PIRATE`, `BUILD_ROAD`, `BUILD_BRIDGE`, `BUILD_SHIP`, `MOVE_SHIP`, `BUILD_SETTLER`, `LOAD_SETTLER`, `BUILD_CREW`, `UNLOAD_CREW_TO_PIRATE_LAIR`, `ROLL_FISH_HAUL`, `CATCH_FISH`, `COLLECT_SPICE`, `SELL_RESOURCE_FOR_GOLD`, `CHASE_AWAY_PIRATE`, `TRANSFER_CARGO`, `DELIVER_CARGO`, `FOUND_SETTLEMENT_FROM_SHIP`, `SPEND_FISH_MOVE_ROBBER`, `SPEND_FISH_STEAL_RESOURCE`, `SPEND_FISH_TAKE_RESOURCE`, `SPEND_FISH_BUILD_ROAD`, `SPEND_FISH_DRAW_DEVELOPMENT`, `GIVE_OLD_BOOT`, `SPEND_GOLD_FOR_RESOURCE`, `BID_CAMEL`, `PLACE_CAMEL`, `RECRUIT_BARBARIAN_KNIGHT`, `EXPEL_BARBARIANS`, `BUILD_KNIGHT`, `ACTIVATE_KNIGHT`, `PROMOTE_KNIGHT`, `MOVE_KNIGHT`, `MOVE_DISPLACED_KNIGHT`, `CHASE_ROBBER_WITH_KNIGHT`, `BUILD_CITY_IMPROVEMENT`, `BUILD_CITY_WALL`, `PLAY_PROGRESS_CARD`, `REMOVE_DESERTER_KNIGHT`, `PLACE_DESERTER_KNIGHT`, `MOVE_INTRIGUE_KNIGHT`, `RESPOND_COMMERCIAL_HARBOR`, `CHOOSE_MASTER_MERCHANT_CARDS`, `CHOOSE_SPY_PROGRESS_CARD`, `CHOOSE_DEFENDER_PROGRESS_CARD`, `RESPOND_WEDDING_CARDS`, `BUILD_SETTLEMENT`, `BUILD_HARBOR_SETTLEMENT`, `BUILD_CITY`, `MARITIME_TRADE`, `PROPOSE_TRADE`, `ACCEPT_TRADE`, `REJECT_TRADE`, `CANCEL_TRADE`, `BUY_DEVELOPMENT_CARD`, `PLAY_DEVELOPMENT_CARD`, and `END_TURN`, with server-side setup order, distance rule, dice production, 7 discard/robber/pirate steal, harbor ratios, player-to-player resource trade, development cards, longest road, largest army, 5-6 player paired-turn flow, Seafarers New Shores/Four Islands/Fog Islands/Through the Desert/Forgotten Tribe/Catan for Cloth sea/ship/pirate/gold-field/foreign-island/discovery/gift-island/cloth-village rules, Traders & Barbarians Harbormaster scoring including the 5-6 player paired-turn variant, Friendly Robber protection, Fishermen fish-token/old-boot market actions, Rivers gold/bridge/richest-poor-settler effects, Caravans oasis/camel-bid/merchant-train scoring effects, and Barbarian Attack coastal-conquest/defensive-knight/captured-barbarian scoring effects, Explorers & Pirates harbor-settlement/gold/no-development-card/no-robber 7-pirate flow/starting-island sea pirate restriction/hidden exploration/discovery rewards/settler-crew cargo/pirate-lair capture/spice-village advantages/fish-spice cargo/large-small cargo capacity/council-delivery/4-point plus Swift Voyage ship path movement rules, Cities & Knights commodity/city-improvement/knight/Fortress-gated mighty-knight promotion/barbarian/event-die/active-knight movement and displacement/active-knight robber chase/first-barbarian-attack robber lock/tied weakest-player city pillage/metropolis pillage immunity/tied defender progress-card choice/progress-card/city-wall/metropolis/Aqueduct/progress-card hand-limit/Alchemist/Commercial Harbor/Deserter/Intrigue/Inventor/Master Merchant/Merchant Fleet/Saboteur/Spy/Wedding rules, hidden resource/card state filtering, and variant win checks.
+  - Catan base-game board generation now keeps 6/8 number tokens separated, and Longest Road is cleared when the former holder is no longer among tied leaders; tests now also cover opponent-building road interruption, own-building continuation, and road-build blocking through opponent buildings.
+  - Catan 5-6 player board generation now uses the official extension-scale terrain count: 30 land hexes, 2 deserts, 28 number tokens, and a 7-hex sea frame, while keeping pirate markers out of non-Seafarers 5-6 rooms and rejecting free-road placement on pure sea edges.
+  - Catan 5-6 player coverage now also pins that the paired-turn extension keeps the base game's player-to-player resource trade and development-card purchase actions available.
+  - Catan base setup/production coverage now includes full snake-order setup completion into seat 1's roll phase and city double-production on dice rolls.
+  - Catan base production now respects the 19-card resource supply; if a rolled resource cannot pay every award, that resource is skipped for the roll and logged as a supply-shortage event. Bank trades and Year of Plenty also reject resource gains the bank cannot supply.
+  - Catan gold-field and Cities & Knights Aqueduct resource choices now use the same 19-card bank-supply validation, leaving pending choices untouched when the bank cannot supply the selected resource.
+  - Sanitized Catan state now exposes public `resourceBank` counts for the five base resources, calculated from all players' resource counts without revealing opponent hands.
+  - Catan robber coverage now includes 7-discard half-rounded-down validation for odd hands, rejecting the current robber hex, rejecting non-adjacent victim seats, and requiring a victim choice when multiple adjacent players have stealable cards.
+  - Catan Largest Army now applies the same tied-leader holder rule, clearing the bonus when the previous holder is no longer tied for the top knight count.
+  - Catan base trade coverage now pins generated harbor ratios at 4:1, generic-port 3:1, and matching-resource-port 2:1. Pending player trades can no longer be overwritten by a second proposal, wrong responders cannot accept/reject them, accept revalidates both hands, and reject/cancel clear only the pending offer without moving resources.
+  - Catan base development-card coverage now includes pre-roll play timing, Knight, Road Building, Year of Plenty, Monopoly, and non-playable Victory Point cards. Rejected purchases with an empty deck or insufficient resources preserve resources and the deck, same-turn play preserves the bought card, and Road Building pre-validates the selected road chain so rejected actions do not place a partial road, discard the card, or append events.
+  - Catan normal road building now has regression coverage for rejecting disconnected or occupied edges without spending brick/lumber or road pieces.
+  - Catan setup placement now pre-validates route/building piece availability and pirate-blocked ship edges before mutating the board, so rejected Seafarers setup ships leave the vertex, edge, and piece counts unchanged.
+  - Catan normal settlement building now has regression coverage for rejecting disconnected sites and adjacent occupied vertices without spending resources or settlement pieces.
+  - Catan city upgrades now have regression coverage for rejecting opponent settlements and already-upgraded cities without spending grain/ore or city pieces.
+  - Catan base build-flow coverage now includes settlement cost/point updates, city upgrade piece return/cost updates, and end-turn cleanup into the next player's roll phase.
+  - Catan sanitized state keeps development-card victory points private: opponents receive public victory points only, while the owning viewer receives total points and the hidden development-card point count.
+  - Catan expansion-specific mechanics such as exact Seafarers scenario maps/victory goals, Cities & Knights scenario edge cases, remaining Traders modules, and Explorers exact scenario-edge/timing rules still need deeper implementation; see `docs/TABLETOP_GAMES_IMPLEMENTATION.md`.
 - Las Vegas realtime board game MVP is now available:
   - REST room APIs under `POST/GET /game/las-vegas/rooms`, room controls (`join/leave/ready/start/settings`), and state snapshot `GET /game/las-vegas/rooms/{roomId}/state`.
   - Room-code join API is available at `POST /game/las-vegas/rooms/join-by-code`.

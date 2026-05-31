@@ -1,0 +1,176 @@
+package community.game.tabletop;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import community.chat.repository.ChatRoomMemberRepository;
+import community.chat.repository.ChatRoomRepository;
+import community.chat.service.ChatService;
+import community.game.tabletop.repository.TabletopGameRoomMemberRepository;
+import community.game.tabletop.repository.TabletopGameRoomRepository;
+import community.member.entity.Member;
+import community.member.repository.MemberRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.http.MediaType;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.notNullValue;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class TabletopGameRoomControllerIntegrationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private MemberRepository memberRepository;
+
+    @Autowired
+    private TabletopGameRoomRepository roomRepository;
+
+    @Autowired
+    private TabletopGameRoomMemberRepository roomMemberRepository;
+
+    @Autowired
+    private ChatRoomRepository chatRoomRepository;
+
+    @Autowired
+    private ChatRoomMemberRepository chatRoomMemberRepository;
+
+    @MockBean
+    private ChatService chatService;
+
+    @MockBean
+    private SimpMessagingTemplate messagingTemplate;
+
+    @AfterEach
+    void tearDown() {
+        roomMemberRepository.deleteAll();
+        roomRepository.deleteAll();
+        chatRoomMemberRepository.deleteAll();
+        chatRoomRepository.deleteAll();
+        memberRepository.deleteAll();
+    }
+
+    @Test
+    @DisplayName("tabletop game APIs require authenticated users")
+    void tabletopGameApisRequireAuthentication() throws Exception {
+        mockMvc.perform(get("/game/catan/variants"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @ParameterizedTest(name = "{0} {1} shared room flow")
+    @CsvSource({
+            "catan, BASE, 3, CATAN",
+            "blokus, DUO, 2, BLOKUS",
+            "mahe, BASE, 2, MAHE",
+            "dalmuti, BASE, 4, DALMUTI"
+    })
+    @DisplayName("all new tabletop games support the shared create, code-join, ready, start, and state flow")
+    void sharedRoomFlowWorksForAllNewTabletopGames(String gamePath,
+                                                   String variantCode,
+                                                   int playerCount,
+                                                   String stateGameName) throws Exception {
+        String hostEmail = uniqueEmail(gamePath + "-host");
+        Member host = createMember(hostEmail, "방장");
+        List<Member> guests = new ArrayList<>();
+        for (int index = 2; index <= playerCount; index++) {
+            guests.add(createMember(uniqueEmail(gamePath + "-guest-" + index), "게스트" + index));
+        }
+
+        Map<String, Object> createBody = Map.of(
+                "title", gamePath + " 통합 테스트 방",
+                "variant_code", variantCode,
+                "turn_time_seconds", 45
+        );
+
+        String createResponse = mockMvc.perform(post("/game/{game-code}/rooms", gamePath)
+                        .with(user(host.getEmail()).roles("USER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createBody)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.game_code").value(gamePath))
+                .andExpect(jsonPath("$.variant_code").value(variantCode))
+                .andExpect(jsonPath("$.room_code", notNullValue()))
+                .andExpect(jsonPath("$.chat_room_id", notNullValue()))
+                .andExpect(jsonPath("$.players", hasSize(1)))
+                .andExpect(jsonPath("$.players[0].member_id").value(host.getMemberId()))
+                .andExpect(jsonPath("$.players[0].seat_no").value(1))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        JsonNode roomNode = objectMapper.readTree(createResponse);
+        long roomId = roomNode.path("room_id").asLong();
+        String roomCode = roomNode.path("room_code").asText();
+
+        int expectedPlayers = 1;
+        for (Member guest : guests) {
+            expectedPlayers++;
+            Map<String, Object> joinBody = Map.of("room_code", roomCode.toLowerCase());
+            mockMvc.perform(post("/game/{game-code}/rooms/join-by-code", gamePath)
+                            .with(user(guest.getEmail()).roles("USER"))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(joinBody)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.players", hasSize(expectedPlayers)))
+                    .andExpect(jsonPath("$.players[" + (expectedPlayers - 1) + "].member_id").value(guest.getMemberId()))
+                    .andExpect(jsonPath("$.players[" + (expectedPlayers - 1) + "].seat_no").value(expectedPlayers));
+        }
+
+        for (Member guest : guests) {
+            mockMvc.perform(post("/game/{game-code}/rooms/{roomId}/ready", gamePath, roomId)
+                            .with(user(guest.getEmail()).roles("USER")))
+                    .andExpect(status().isOk());
+        }
+
+        mockMvc.perform(post("/game/{game-code}/rooms/{roomId}/start", gamePath, roomId)
+                        .with(user(host.getEmail()).roles("USER")))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/game/{game-code}/rooms/{roomId}/state", gamePath, roomId)
+                        .with(user(host.getEmail()).roles("USER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.room.room_status").value("PLAYING"))
+                .andExpect(jsonPath("$.room.players", hasSize(playerCount)))
+                .andExpect(jsonPath("$.game_state.game").value(stateGameName))
+                .andExpect(jsonPath("$.game_state.variant_code").value(variantCode));
+    }
+
+    private Member createMember(String email, String name) {
+        Member member = new Member();
+        member.setEmail(email);
+        member.setName(name);
+        member.setPassword("encoded-password");
+        member.setRoles(List.of("ROLE_USER"));
+        return memberRepository.save(member);
+    }
+
+    private String uniqueEmail(String prefix) {
+        return prefix + "-" + System.nanoTime() + "@test.com";
+    }
+}

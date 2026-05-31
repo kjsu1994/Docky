@@ -1,0 +1,21 @@
+package community.game.tabletop.repository;
+
+import community.game.tabletop.entity.TabletopGameRoom;
+import community.game.tabletop.entity.TabletopGameRoomMember;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.List;
+import java.util.Optional;
+
+public interface TabletopGameRoomMemberRepository extends JpaRepository<TabletopGameRoomMember, Long> {
+    List<TabletopGameRoomMember> findByRoomTabletopGameRoomIdOrderBySeatNoAsc(Long roomId);
+
+    Optional<TabletopGameRoomMember> findByRoomTabletopGameRoomIdAndMemberMemberId(Long roomId, Long memberId);
+
+    boolean existsByRoomTabletopGameRoomIdAndMemberMemberId(Long roomId, Long memberId);
+
+    List<TabletopGameRoomMember> findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDesc(
+            Long memberId,
+            List<TabletopGameRoom.RoomStatus> roomStatuses
+    );
+}

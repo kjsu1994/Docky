@@ -1,0 +1,213 @@
+# Tabletop Games Implementation Notes
+
+Last updated: 2026-05-31
+
+## Scope
+- New board games requested: Catan, Blokus, Mahe, The Great Dalmuti.
+- Shared room flow must follow existing Las Vegas / No Thanks UX:
+  - room title
+  - room code join
+  - waiting room list
+  - ready toggle
+  - host start
+  - host settings
+  - leave room
+  - restore joined room after refresh
+
+## Responsibility Split
+- BE 70 / FE 30.
+- Backend owns authoritative room state, player count validation, ready/start validation, selected variant, Korean variant `featureTags`, room-summary `variantFeatureTags`, and future rule engines.
+- Frontend owns Korean-first UI, responsive board rendering, touch-friendly actions, and visual feedback.
+
+## Rule Sources Checked
+- Catan official rule downloads and expansion list: https://www.catan.com/understand-catan/game-rules
+- Catan 5-6 player expansion guidance: https://www.catan.com/play-catan-5-6-players
+- Catan Explorers & Pirates rulebook and mission rules:
+  - https://www.catan.com/sites/default/files/2025-04/CN3085%20CATAN%20%E2%80%93%20E%26P%20Rulebook.pdf
+  - https://www.catan.com/sites/default/files/2025-04/CN3085%20CATAN%20%E2%80%93%20E%26P%20Missions.pdf
+- Blokus official Mattel instruction sheet page: https://service.mattel.com/us/productDetail.aspx?prodno=BJV44&siteid=27
+- The Great Dalmuti official Wizards rules PDF: https://media.wizards.com/2015/downloads/ah/great_dalmuti_rules.pdf
+- Mahe Korean publisher/rule link page: https://www.playte.com/92
+
+## Asset Policy
+- Do not copy official board/card artwork, logos, box art, or rulebook text into the app.
+- Rules can be implemented as game mechanics, but in-app explanations should be short Korean summaries written for this app.
+- Use custom CSS/SVG/React visuals unless an external asset has a clear license compatible with public deployment.
+
+## Current Increment
+- Added shared backend room APIs for Catan, Blokus, Mahe, and Dalmuti.
+- Added Oracle Flyway migrations for shared tabletop room/member tables and persisted game-state JSON.
+- Variant metadata service tests now pin the selectable base/extension contracts for all four games, including Blokus Duo/team/player-count modes, Mahe 2-7 player base rules, and Dalmuti Stripped Decks / First Deal Revolution optional rules.
+- Waiting-room seats now stay contiguous after leave/rejoin, so the shared room flow keeps member seats aligned with per-game engine seat numbers.
+- Waiting-room variant changes now have regression coverage for both directions: a host may switch to a higher-minimum expansion while waiting for more players, but cannot switch to a variant whose maximum is below the current joined player count.
+- Catan room start is covered for the existing host-start/guest-ready flow: ready guests create a server-authoritative `SETUP` state, any unready guest blocks start, and the 5-6 player extension rejects 4-player starts while creating paired Catanian turn markers for both 5-player and 6-player rooms.
+- Shared start-flow coverage now also pins selected Blokus and Dalmuti variants: Blokus Duo creates the 14x14 two-color central-start state, Dalmuti First Deal Revolution creates a first-hand no-tax revolution state, and Dalmuti Stripped Deck creates the expected removed-rank state.
+- Room state snapshots now require room membership, the same participant boundary used for game actions.
+- Shared room-flow coverage now also pins room creation with chat/host seat setup, normalized room-code entry that fills the lowest open seat, guest ready toggling, and non-participant state-access rejection.
+- MockMvc integration coverage now exercises the authenticated controller/JSON/DB path for all four new games: create a room, join by lowercased room code, ready all guests, start as host, and fetch the playing state; unauthenticated game API access is also pinned as rejected.
+- A finished game action marks the shared room `FINISHED` and resets ready flags, preserving the existing rematch/leave flow after the final move.
+- Added frontend game hub cards and Korean-first shared room lobby pages.
+- Added the first complete per-game engine for Blokus:
+  - 20x20 authoritative board state.
+  - 21 polyomino pieces per color.
+  - first move must cover the color corner, with fixed colors placed clockwise from the top-left corner: blue, yellow, red, green.
+  - same-color edge contact is rejected.
+  - later same-color placement requires diagonal contact.
+  - `PASS` is rejected while a legal move remains.
+  - 2-player, 3-player shared-color, and 2v2 team scoring ownership follow the official Mattel variations.
+  - variant player counts are validated inside the Blokus engine, and 2v2 team scoring is covered by regression tests.
+  - Blokus Duo is selectable as `DUO`, using a 14x14 board, two central starting points, two single-color players, and the same official scoring bonuses.
+  - Final score summaries are recalculated after the terminal move/pass so winner flags are present on the finished state.
+  - Invalid first/later placements and illegal pass attempts while a legal move remains are covered as non-mutating failures: board cells, active color/seat, remaining pieces, and move history stay unchanged.
+- Added the Mahe play engine:
+  - selected variant and 2-7 player limits are validated inside the Mahe engine before game start state is created.
+  - 21-step lap threshold with a start raft.
+  - 1-3 dice push-your-luck flow.
+  - sum over 7 busts and returns the moving stack segment to start.
+  - turtle stacks move with the active turtle and everything above it.
+  - top turtle chooses dice count when another turtle carries it.
+  - egg-card deck uses 24 cards, discards 4, scores the visible card when a lap is completed, and opens the final 7-egg reward after the deck is exhausted.
+  - Out-of-range carried dice-count choices and off-turn roll attempts are covered as non-mutating failures: phase, dice, stack positions, active/decision seats, and history stay unchanged.
+- Added the Dalmuti play engine:
+  - 80-card deck: ranks 1-12 plus two jokers.
+  - role order: Greater Dalmuti, Lesser Dalmuti, merchants, Lesser Peon, Greater Peon.
+  - revolution and Greater Revolution decision flow before taxation.
+  - the current hand records round number and social turn order; Greater Revolution reverses that order.
+  - Greater/Lesser tax exchanges with Dalmuti-selected return cards.
+  - climbing validation by same card count and better rank.
+  - jokers act as wild cards with normal sets, and as the lowest rank when played alone.
+  - trick clears after every still-in player who can respond has passed; if the last lead went out on that play, all remaining players must pass before the next lead is assigned.
+  - hand scoring follows the count of players still holding cards when a player goes out, with the last remaining player scoring 0 for the hand.
+  - each player state exposes both cumulative `score` and current-hand `roundScore` for result and ranking UI.
+  - finishing order becomes the next hand's role and turn order when the host uses the existing rematch/ready/start room flow.
+  - official Stripped Decks variant for 4-5 players removes Peasants for 5 players and Peasants plus Stonecutters for 4 players.
+  - official First Deal Revolution variant starts the first hand with taxation canceled while still allowing a Greater Peon greater-revolution decision when dealt both Jesters.
+  - hidden-hand state filtering: only the viewer's own hand is returned; other players expose hand counts, and tax-return event card IDs are hidden from non-actors.
+  - Passing before any current trick exists and lower-rank play attempts are covered as non-mutating failures, preserving active seats, hands, trick state, pile/pass lists, and event logs.
+- Added the Catan base-rule play engine:
+  - 19-hex base board generation with official terrain/number counts and separated 6/8 number tokens.
+  - 5-6 player board generation now uses the official extension-scale count of 30 land hexes, 2 deserts, 28 number tokens, and a 7-hex sea frame instead of filling the entire enlarged radius with land.
+  - snake-order initial settlement + road placement.
+  - second setup settlement grants adjacent starting resources.
+  - setup-flow tests cover full snake-order completion into seat 1's first roll phase.
+  - distance rule for settlements.
+  - dice roll resource production, including city double production, with city production covered by tests.
+  - resource production respects the 19-card supply per resource; if a resource cannot pay every generated award on a roll, that resource is skipped and recorded as `RESOURCE_SUPPLY_SHORTAGE`.
+  - maritime bank trades and Year of Plenty reject requested resources the bank cannot supply, preserving the player's cards and development-card hand on rejected actions.
+  - 7 roll discard flow for players with more than 7 resource cards.
+  - robber movement with selected adjacent-player random resource steal.
+  - robber movement tests cover rejecting the current robber hex, rejecting non-adjacent victim seats, and requiring explicit victim choice when multiple adjacent players have stealable cards.
+  - road, settlement, and city build costs.
+  - generated harbor points with 4:1, 3:1, and resource-specific 2:1 maritime trade ratios.
+  - player-to-player domestic resource trades with proposal, accept, reject, cancel, single-pending-proposal protection, target-only responses, resource revalidation on acceptance, and resource-preserving reject/cancel flows.
+  - base build-flow tests cover settlement build cost/point updates, city upgrade cost/piece return, and end-turn transition to the next player's roll phase.
+  - normal road-build rejection coverage now pins that disconnected or occupied edges fail without spending brick/lumber or road pieces.
+  - normal settlement-build rejection coverage now pins the official road-connection and distance-rule guards: disconnected sites and adjacent occupied vertices fail without spending cards or settlement pieces.
+  - normal city-upgrade rejection coverage now pins that opponent settlements and already-upgraded cities fail without spending grain/ore or city pieces.
+  - development card deck: knight, victory point, road building, year of plenty, and monopoly.
+  - one development card per turn and no play on purchase turn.
+  - development-card tests cover pre-roll play timing, Knight largest-army progress, Road Building free roads, Year of Plenty resource gain, Monopoly resource collection, and Victory Point cards staying passive.
+  - development-card rejection coverage now pins that empty-deck purchases, insufficient-resource purchases, and same-turn play attempts leave resources, deck/hand/discard piles, and events unchanged.
+  - Road Building validates the full selected road sequence before mutating state, so invalid second-road choices do not leave a partial road or consume the development card.
+  - largest army and longest road bonus scoring, including clearing Longest Road when the former holder is no longer among tied leaders.
+  - Longest Road route calculation and road-build legality are covered for the base rule that an opponent settlement/city interrupts the route while the player's own building does not.
+  - Largest Army tie refresh now follows the same holder rule: the current holder keeps it only while tied for the top count, otherwise the bonus is cleared until a unique leader emerges.
+  - 5-6 player extension uses the current official paired players turn flow for 5 or 6 players: Catanian 1 rolls/acts, then Catanian 2 acts before both markers move left; regression coverage also pins the extension terrain counts, keeps pirate markers hidden in non-Seafarers rooms, and rejects road-building-card placement on pure sea edges.
+  - 5-6 player extension regression coverage now also pins that base resource trade and development-card purchase actions remain available under the paired-turn rule.
+  - Seafarers now uses a larger "New Shores" style map with a main island, sea gaps, foreign island clusters, and a 14-point target.
+  - Seafarers ship rules include ship cost, ship count, pirate blocking adjacent ship builds, pirate movement/steal from adjacent ship owners, and once-per-turn movement of open ships not built this turn.
+  - Seafarers gold fields now produce a pending resource-choice action: settlements choose 1 resource, cities choose any 2-resource combination.
+  - Seafarers setup is restricted to the main island, and the first settlement each player places on a foreign island grants a 2-point special victory bonus for that island.
+  - Seafarers Scenario 2: The Four Islands is selectable as `SEAFARERS_FOUR_ISLANDS`, uses a separate four-island generated map, a 13-point target, records each player's setup islands as home islands, and awards 2 special victory points for the first settlement each player places on each non-home island.
+  - Seafarers Scenario 3: The Fog Islands is selectable as `SEAFARERS_FOG_ISLANDS`, uses a 12-point target, starts 12 generated fog hexes undiscovered, reveals adjacent fog when a ship or road reaches it, awards 1 matching resource for discovered land, opens the existing gold-field choice flow for discovered gold, and uses no special victory-point chits.
+  - Seafarers Scenario 4: Through the Desert is selectable as `SEAFARERS_THROUGH_DESERT`, uses a 14-point target, generates a three-desert barrier plus a small land strip and small island foreign areas, restricts initial setup to the main island, and awards 2 special victory points for the first settlement each player builds in each foreign area.
+  - Seafarers Scenario 5: The Forgotten Tribe is selectable as `SEAFARERS_FORGOTTEN_TRIBE`, uses a 13-point target, generates no-settlement tribe islands, places claim-on-contact gift edges, and awards victory-point chits, hidden development cards, or harbor gifts when a player's ship reaches the marked edge.
+  - Seafarers: Catan for Cloth is selectable as `SEAFARERS_CLOTH`, uses a 14-point target, generates tribe villages with cloth supplies, grants first-contact cloth by ship connection, produces cloth on village number rolls for connected players, scores 1 VP per 2 cloth, steals cloth when no resource is available, and ends on the cloth-depletion rule.
+  - Traders & Barbarians now enables the Strongest Ports style variant: the game target is 11 points, settlements/cities on ports provide harbor points, and the first player at 3 harbor points receives the 2-point bonus until overtaken.
+  - Traders & Barbarians: Harbormaster 5-6 player variant is selectable as `TRADERS_BARBARIANS_FIVE_SIX`, combining the 11-point Harbormaster scoring with the official paired players turn flow and enlarged 5-6 player board scaffold.
+  - Traders & Barbarians Friendly Robber is selectable as `TRADERS_BARBARIANS_FRIENDLY_ROBBER`, keeps the base 10-point target, prevents moving the robber onto a hex adjacent to a player with 2 or fewer public victory points, and falls back to the desert without stealing when no legal terrain hex exists.
+  - Traders & Barbarians: The Fishermen of Catan is selectable as `TRADERS_BARBARIANS_FISHERMEN`, adds generated coastline fishing grounds, fish-token production from fishing-ground numbers, old boot handling with the +1 personal win target, and fish-market actions for robber desert movement, random resource steal, bank resource gain, free road building, and development-card draw.
+  - Traders & Barbarians: The Rivers of Catan is selectable as `TRADERS_BARBARIANS_RIVERS`, adds generated river build sites, bridge-only river crossings, gold rewards for river-adjacent roads/settlements/bridges, two 2-gold resource exchanges per turn, and richest/poor-settler point effects.
+  - Traders & Barbarians: The Caravans is selectable as `TRADERS_BARBARIANS_CARAVANS`, uses a 12-point target, places a central oasis, opens a wool/grain camel-bid step after settlement or city building, lets the winning bidder place a camel on a legal merchant-train path, counts camel road edges as double length for Longest Route, and adds +1 VP to buildings between two camels.
+  - Traders & Barbarians: Barbarian Attack is selectable as `TRADERS_BARBARIANS_BARBARIAN_ATTACK`, uses a 12-point target, adds coastal barbarian landing waves after settlement or city building, suppresses conquered coastal production and building points, lets players recruit defensive knights with knight development cards, and awards victory points for captured barbarian pairs.
+  - Explorers & Pirates now enables a 17-point variant baseline with 3 ships, 4 harbor settlements, 2 settlers, 2 starting gold, no development-card deck, no robber, first setup harbor settlements on coastal ship routes, harbor-settlement upgrades for 2 grain + 2 ore, 2-point harbor settlements that still produce only 1 card, hidden foreign-area exploration with discovery rewards and redacted API state for undiscovered hexes, gold-field coin production, 1-gold compensation for players who receive no resources on a non-7 production roll, 7-triggered pirate movement that excludes starting-island sea hexes, settler and crew cargo in harbor basins/ships, 1-large-piece or 2-small-piece cargo capacity for ships/harbor basins, founding settlements from settler ships without paying resources after adjacent land is discovered, pirate-lair crew unloading/capture rewards/hero scoring, spice-village crew placement with Swift Voyage/Pirate Bonus/Fast Gold advantages, fish shoal/spice-village mission cargo, harbor-basin cargo transfer, council-dock delivery scoring, and ship path movement of up to 4 sea routes plus Swift Voyage bonuses with 1-gold tribute through an opponent pirate hex.
+  - Cities & Knights variant now uses a 13-point target and replaces the second setup settlement with a city.
+  - Cities & Knights city production on forest/pasture/mountain gives 1 resource plus the matching commodity.
+  - Cities & Knights supports paper/cloth/coin commodities, city improvements, metropolis ownership, basic knight build/activate/promote/move actions, Fortress-gated mighty-knight promotion, stronger-knight displacement, active-knight robber chasing, active-knight barbarian defense, defender points, tied defender progress-card choices, tied weakest-player city pillage, metropolis pillage immunity, city downgrade on failed defense, and the official first-barbarian-attack lock that prevents robber movement/stealing, Bishop, and other robber movement before the first attack.
+  - Cities & Knights rolls the event die with the production dice: barbarian ship results advance the barbarian, and science/trade/politics results can draw matching progress cards based on the red die and each player's city-improvement level.
+  - Cities & Knights city walls can be built on owned cities for 2 brick, add +2 to the 7-roll discard limit, and are removed if the city is downgraded by a barbarian raid.
+  - Cities & Knights Aqueduct now opens a pending resource-choice step for science level 3+ players who receive no production on a non-7 production roll.
+  - Cities & Knights enforces the 4-card non-victory-point progress-card hand limit, including immediate off-turn discard before production resolution and active-player discard before ending the turn.
+  - Cities & Knights now supports server-resolved progress-card effects for Alchemist, Commercial Harbor, Crane, Engineer, Inventor, Irrigation, Medicine, Mining, Road Building, Smith, Warlord, Resource Monopoly, Trade Monopoly, Bishop, Deserter, Diplomat, Intrigue, Master Merchant, Merchant, Merchant Fleet, Saboteur, Spy, and Wedding; Master Merchant, Spy, and Wedding now open exact target-card selection steps.
+  - variant-specific win checks, including 10 points for the base game and 13 points for Cities & Knights.
+  - hidden resource/development-card state filtering: only the viewer's own private counts are returned in detail.
+  - Catan development-card victory points stay private in sanitized state: opponents see public victory points only, while the owner sees total and hidden development-card points.
+  - Sanitized Catan snapshots expose public `resourceBank` counts for brick, lumber, wool, grain, and ore so clients can explain bank-supply rejections without revealing opponent hand composition.
+  - Gold-field and Cities & Knights Aqueduct resource choices are checked against the 19-card bank supply before the pending choice is consumed, matching the existing production, maritime-trade, and Year of Plenty supply guards.
+  - Base-game 7-discard coverage now pins the official half-rounded-down rule for odd resource hands and rejects over-discard payloads without mutating the pending discard state.
+  - Setup placement now pre-validates route/building piece availability and pirate-blocked ship edges before writing board state, with Seafarers setup-ship rejection covered so failed attempts do not claim a vertex/edge or spend a piece.
+  - All registered Catan base/extension variants now have initialization coverage for minimum player counts, target victory points, paired-turn eligibility, and Seafarers scenario-code mapping.
+- Catan expansion-specific mechanics still require deeper implementation before this goal is fully complete:
+  - Exact Seafarers printed board layouts beyond the New Shores/Four Islands generated baselines.
+  - Cities & Knights scenario-specific event and edge-case polish.
+  - Traders & Barbarians full scenario modules beyond Harbormaster/Friendly Robber/Fishermen/Rivers/Caravans/Barbarian Attack.
+  - Explorers & Pirates remaining mission polish: exact movement/discovery phase timing and scenario-edge mission details beyond the current pirate-lair/fish/spice/council-delivery baseline.
+
+## Variant Baseline
+- Catan:
+  - Base game
+  - 5-6 player extension
+  - Seafarers: New Shores
+  - Seafarers: The Four Islands
+  - Seafarers: The Fog Islands
+  - Seafarers: Through the Desert
+  - Seafarers: The Forgotten Tribe
+  - Cities & Knights
+  - Traders & Barbarians: Harbormaster
+  - Traders & Barbarians: Harbormaster 5-6 player
+  - Traders & Barbarians: Friendly Robber
+  - Traders & Barbarians: The Fishermen of Catan
+  - Traders & Barbarians: The Rivers of Catan
+  - Traders & Barbarians: The Caravans
+  - Traders & Barbarians: Barbarian Attack
+  - Explorers & Pirates
+- Blokus:
+  - Base game
+  - Duo
+  - 2-player variant
+  - 3-player variant
+  - 2v2 team variant
+  - 3-player shared green turn order is pinned by regression coverage: player 1, then player 2, then player 3 control the non-scoring green color on successive green turns.
+  - Tied top scores are pinned by regression coverage so the finished-state winner flags include every tied winner.
+  - Invalid placement and illegal pass attempts are pinned as state-preserving failures for board cells, current turn, pieces, and move history.
+- Mahe:
+  - Base game
+  - 24 egg cards with 4 cards removed before play, 21-step lap scoring, turtle stack movement, bust return, top-turtle dice-count choice, final 7-egg reward, and final score tie-break by number of egg cards.
+  - Top-turtle dice-count choice is pinned as a single-purpose forced phase: normal roll and stop actions are rejected until the top turtle chooses the carried turtle's dice count.
+  - Carried-stack bust handling is pinned by regression coverage: when a lower turtle busts, only that turtle and the turtles above it return to start while lower turtles stay in place.
+  - Carried-stack scoring is pinned by regression coverage: when a lower turtle carries a stack across the finish line, the top turtle receives the egg card.
+  - Invalid carried dice-count choices and wrong-player roll attempts are pinned as state-preserving failures.
+- Dalmuti:
+  - Base game
+  - Stripped Decks for 4-5 players
+  - First Deal Revolution
+  - Tax exchange regression coverage now pins the official waiting behavior: Greater and Lesser Dalmuti return-card choices are collected first, then both exchanges are applied together before play begins.
+  - Joker-only play and duplicate card-id rejection are covered so Jesters remain the lowest lead rank when alone and repeated client payload IDs cannot mutate hands or tax exchanges.
+  - Pass-before-lead and lower-rank play rejection are covered so invalid client actions cannot advance turn order, change the active hand/trick, or add events.
+
+## Remaining Rule Engine Work
+1. Catan exact expansion polish: exact Seafarers printed board layouts beyond the selectable generated scenarios, Cities & Knights scenario edge cases, the remaining Traders & Barbarians full-campaign module details, and Explorers & Pirates exact timing/scenario-edge systems.
+2. Catan scenario UI polish: expansion-specific affordances for printed scenario setup notes, remaining exact victory-condition notes, and advanced mission timing hints.
+
+## Verification
+- 2026-05-31: `.\gradlew.bat compileJava` passed.
+- 2026-05-31: `.\gradlew.bat test --tests "community.game.tabletop.service.TabletopGameRoomServiceTest"` passed.
+- 2026-05-31: `.\gradlew.bat test --tests "community.game.tabletop.service.CatanRulesTest"` passed.
+- 2026-05-31: `.\gradlew.bat test --tests "community.game.tabletop.service.CatanRulesTest"` passed after adding 5-6 player trade/development-card coverage.
+- 2026-05-31: `.\gradlew.bat test --tests "community.game.tabletop.service.CatanRulesTest"` passed after adding full Catan variant initialization coverage.
+- 2026-05-31: `.\gradlew.bat test --tests "community.game.tabletop.service.*"` passed.
+- 2026-05-31: targeted Blokus, Mahe, and Dalmuti rules tests passed after adding illegal pass, wrong-player roll, and lower-rank play state-preservation coverage.
+- 2026-05-31: `.\gradlew.bat test --tests "community.game.tabletop.service.TabletopGameRoomServiceTest"` passed after adding Blokus Duo and Dalmuti optional-rule room-start coverage.
+- 2026-05-31: `.\gradlew.bat test --tests "community.game.tabletop.service.TabletopGameRoomServiceTest"` passed after adding shared create/code-join/ready/state-access room-flow coverage.
+- 2026-05-31: `.\gradlew.bat test --tests "community.game.tabletop.TabletopGameRoomControllerIntegrationTest"` passed after adding authenticated controller integration coverage for all four shared room flows.
+- 2026-05-31: `npm run build` passed from `client/api-client-ui`.
