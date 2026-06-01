@@ -2,9 +2,12 @@ package community.board.controller;
 
 import community.board.entity.UploadFile;
 import community.board.repository.UploadFileRepository;
+import community.board.support.BoardFileNames;
 import com.amazonaws.services.s3.AmazonS3Client;
 import com.amazonaws.services.s3.model.S3Object;
 import com.amazonaws.services.s3.model.S3ObjectInputStream;
+import community.exception.BusinessLogicException;
+import community.exception.ExceptionCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.InputStreamResource;
@@ -38,8 +41,12 @@ public class FileController {
             @PathVariable("file-id") Long fileId) {
 
         // 1. DB에서 파일 정보 조회
-        UploadFile uploadFile = uploadFileRepository.findById(fileId)
-                .orElseThrow(() -> new RuntimeException("파일을 찾을 수 없습니다. fileId=" + fileId));
+        UploadFile uploadFile = uploadFileRepository.findByFileId(fileId)
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.UPLOAD_FILE_NOT_FOUND));
+
+        if (uploadFile.getBoard() == null || uploadFile.getBoard().isHiddenYn()) {
+            throw new BusinessLogicException(ExceptionCode.UPLOAD_FILE_NOT_FOUND);
+        }
 
         String fileName = uploadFile.getFileName();
 
@@ -55,7 +62,7 @@ public class FileController {
             }
 
             // 4. 한글 파일명 인코딩 처리 (RFC 5987)
-            String encodedFileName = URLEncoder.encode(fileName, StandardCharsets.UTF_8)
+            String encodedFileName = URLEncoder.encode(BoardFileNames.toDisplayName(fileName), StandardCharsets.UTF_8)
                     .replace("+", "%20");
 
             return ResponseEntity.ok()

@@ -14,18 +14,21 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
 import javax.transaction.Transactional;
-import java.util.List;
 import java.util.Optional;
 
 @Transactional
 @Service
 @RequiredArgsConstructor
 public class CommentService {
+    private static final int DEFAULT_COMMENT_PAGE_SIZE = 20;
+    private static final int MAX_COMMENT_PAGE_SIZE = 50;
+
     private final CommentRepository commentRepository;
     private final MemberService memberService;
     private final LevelService levelService;
 
     public Comment createComment(Comment comment) {
+        comment.setContents(normalizeContents(comment.getContents()));
         Comment createdComment = commentRepository.save(comment);
 
         Member member = memberService.findMember(createdComment.getMember().getMemberId());
@@ -47,6 +50,7 @@ public class CommentService {
         verifyCommentEditAuthority(findComment);
 
         Optional.ofNullable(comment.getContents())
+                .map(CommentService::normalizeContents)
                 .ifPresent(findComment::setContents);
 
         return commentRepository.save(findComment);
@@ -54,7 +58,7 @@ public class CommentService {
 
     public Comment findComment(long commentId) {
         Comment comment = findByCommentIncludingHidden(commentId);
-        if (comment.isHiddenYn()) {
+        if (comment.isHiddenYn() || comment.getBoard() == null || comment.getBoard().isHiddenYn()) {
             throw new BusinessLogicException(ExceptionCode.COMMENT_NOT_FOUND);
         }
         return comment;
@@ -64,6 +68,11 @@ public class CommentService {
         return findByCommentIncludingHidden(commentId);
     }
 
+    public Comment findVisibleCommentForUpdate(long commentId) {
+        return commentRepository.findVisibleByCommentIdForUpdate(commentId)
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.COMMENT_NOT_FOUND));
+    }
+
     public void deleteComment(long commentId) {
         Comment comment = findByCommentIncludingHidden(commentId);
         verifyCommentEditAuthority(comment);
@@ -71,22 +80,17 @@ public class CommentService {
     }
 
     public Page<Comment> findCommentsByBoard(long boardId, int page, int size) {
-        return commentRepository.findByBoard_BoardIdAndHiddenYnFalse(
+        int safePage = Math.max(1, page);
+        int safeSize = Math.min(Math.max(1, size <= 0 ? DEFAULT_COMMENT_PAGE_SIZE : size), MAX_COMMENT_PAGE_SIZE);
+        return commentRepository.findVisibleByBoardId(
                 boardId,
-                PageRequest.of(page, size, Sort.by("commentId").descending())
+                PageRequest.of(safePage - 1, safeSize, Sort.by("commentId").descending())
         );
     }
 
     public Comment findByCommentIncludingHidden(long commentId) {
         Optional<Comment> optionalComment = commentRepository.findById(commentId);
         return optionalComment.orElseThrow(() -> new BusinessLogicException(ExceptionCode.COMMENT_NOT_FOUND));
-    }
-
-    public void creatorLevelUpdate() {
-        List<Comment> comments = commentRepository.findAll();
-        for (Comment comment : comments) {
-            comment.setCreatorLevel(comment.getMember().getLevel().getLevel());
-        }
     }
 
     private void verifyCommentEditAuthority(Comment comment) {
@@ -101,5 +105,9 @@ public class CommentService {
         if (!isOwner && !isAdmin) {
             throw new BusinessLogicException(ExceptionCode.COMMENT_CANNOT_CHANGE);
         }
+    }
+
+    private static String normalizeContents(String contents) {
+        return contents == null ? null : contents.trim();
     }
 }

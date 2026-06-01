@@ -10,6 +10,7 @@ import community.auth.handler.MemberAuthenticationSuccessHandler;
 import community.auth.handler.MemberLogoutHandler;
 import community.auth.handler.MemberLogoutSuccessHandler;
 import community.auth.jwt.JwtTokenizer;
+import community.auth.oauth2.CookieOAuth2AuthorizationRequestRepository;
 import community.auth.oauth2.CustomOauth2UserService;
 import community.auth.oauth2.Oauth2MemberSuccessHandler;
 import community.auth.refreshtoken.RefreshTokenRepository;
@@ -17,6 +18,7 @@ import community.auth.utils.CustomAuthorityUtils;
 import community.member.repository.MemberRepository;
 import community.stats.filter.VisitorTrackingFilter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -45,10 +47,14 @@ public class SecurityConfiguration {
     private final RedisTemplate<String, String> redisTemplate;
     private final CustomOauth2UserService customOauth2UserService;
     private final Oauth2MemberSuccessHandler oauth2MemberSuccessHandler;
+    private final CookieOAuth2AuthorizationRequestRepository cookieOAuth2AuthorizationRequestRepository;
     private final MemberAuthenticationFailureHandler memberAuthenticationFailureHandler;
     private final MemberRepository memberRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final VisitorTrackingFilter visitorTrackingFilter;
+
+    @Value("${app.cors.allowed-origin-patterns:https://ctfmon.shop,https://www.ctfmon.shop,http://localhost,http://localhost:*,http://127.0.0.1,http://127.0.0.1:*}")
+    private String[] allowedOriginPatterns;
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity httpSecurity) throws Exception {
@@ -73,7 +79,9 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(auth -> auth
                         .antMatchers(HttpMethod.POST, "/members").permitAll()
                         .antMatchers(HttpMethod.POST, "/sanctions/release-request").permitAll()
+                        .antMatchers("/optimizer/**").permitAll()
                         .antMatchers("/api/optimizer/**").permitAll()
+                        .antMatchers("/queue/**").permitAll()
                         .antMatchers("/api/queue/**").permitAll()
                         .antMatchers("/ai/**").hasAnyRole("USER", "ADMIN", "MASTER")
                         .antMatchers(HttpMethod.POST, "/reports").hasRole("USER")
@@ -117,11 +125,16 @@ public class SecurityConfiguration {
                         .anyRequest().permitAll()
                 )
                 .oauth2Login()
+                .authorizationEndpoint()
+                .authorizationRequestRepository(cookieOAuth2AuthorizationRequestRepository)
+                .and()
                 .userInfoEndpoint()
-                .userService(customOauth2UserService);
-
-        httpSecurity
-                .oauth2Login()
+                .userService(customOauth2UserService)
+                .and()
+                .failureHandler((request, response, exception) -> {
+                    cookieOAuth2AuthorizationRequestRepository.removeAuthorizationRequest(request, response);
+                    response.sendRedirect("/login?error=oauth2");
+                })
                 .successHandler(oauth2MemberSuccessHandler);
 
         return httpSecurity.build();
@@ -135,11 +148,15 @@ public class SecurityConfiguration {
     @Bean
     CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration corsConfiguration = new CorsConfiguration();
-        corsConfiguration.setAllowedOrigins(Arrays.asList("*"));
-        corsConfiguration.setAllowedMethods(Arrays.asList("GET", "POST", "DELETE", "PATCH", "PUT"));
+        corsConfiguration.setAllowedOriginPatterns(Arrays.asList(allowedOriginPatterns));
+        corsConfiguration.setAllowedMethods(Arrays.asList("GET", "POST", "DELETE", "PATCH", "PUT", "OPTIONS"));
         corsConfiguration.setAllowedHeaders(Arrays.asList("*"));
         corsConfiguration.addExposedHeader("Authorization");
         corsConfiguration.addExposedHeader("Refresh");
+        corsConfiguration.addExposedHeader("X-Total-Count");
+        corsConfiguration.addExposedHeader("X-Total-Pages");
+        corsConfiguration.addExposedHeader("X-Page-Number");
+        corsConfiguration.addExposedHeader("X-Page-Size");
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", corsConfiguration);

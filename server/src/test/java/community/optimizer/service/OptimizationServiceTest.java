@@ -1,5 +1,7 @@
 package community.optimizer.service;
 
+import community.exception.BusinessLogicException;
+import community.exception.ExceptionCode;
 import community.facility.optimizer.client.NaverMapClient;
 import community.facility.optimizer.dto.LocationDto;
 import community.facility.optimizer.dto.OptimizationResponseDto;
@@ -80,7 +82,9 @@ class OptimizationServiceTest {
         when(client.getCoordinates("B")).thenReturn(LocationDto.builder().address("B").latitude(37.5).longitude(127.0).build());
 
         assertThatThrownBy(() -> service.optimize(List.of("A", "B")))
-                .isInstanceOf(RuntimeException.class)
-                .hasMessageContaining("유효한 주소");
+                .isInstanceOf(BusinessLogicException.class)
+                .hasMessageContaining("유효한 주소")
+                .satisfies(exception -> assertThat(((BusinessLogicException) exception).getExceptionCode())
+                        .isEqualTo(ExceptionCode.INVALID_INPUT_VALUE));
     }
 }

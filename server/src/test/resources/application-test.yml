@@ -3,7 +3,7 @@ spring:
     host: localhost
     port: 6379
   datasource:
-    url: jdbc:h2:mem:testdb
+    url: jdbc:h2:mem:testdb;DB_CLOSE_ON_EXIT=FALSE
     driver-class-name: org.h2.Driver
     username: sa
     password:
@@ -27,6 +27,10 @@ spring:
     multipart:
       max-file-size: 3GB
       max-request-size: 3GB
+
+app:
+  scheduling:
+    enabled: false
 
 # 필수 환경변수 더미값 설정
 jwt:

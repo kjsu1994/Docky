@@ -6,10 +6,12 @@ import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
+import io.jsonwebtoken.JwtException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.json.BasicJsonParser;
 import org.springframework.boot.json.JsonParser;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 import java.util.Base64;
 import java.util.HashMap;
@@ -24,17 +26,33 @@ public class AuthService {
     private final Oauth2MemberSuccessHandler oauth2MemberSuccessHandler;
 
     public Map<String, String> refresh(String refreshToken) {
+        if (!StringUtils.hasText(refreshToken)) {
+            throw new BusinessLogicException(ExceptionCode.REFRESH_TOKEN_NOT_FOUND, "재발급 토큰이 없습니다.");
+        }
 
-        // 유효성 검사
-        if(!jwtTokenizer.validateToken(refreshToken)){
+        try {
+            if(!jwtTokenizer.validateToken(refreshToken)){
+                throw new BusinessLogicException(ExceptionCode.NOT_VALIDATE);
+            }
+        } catch (JwtException | IllegalArgumentException e) {
             throw new BusinessLogicException(ExceptionCode.NOT_VALIDATE);
         }
-        Base64.Decoder decoder = Base64.getUrlDecoder();
-        String payloadJWT = refreshToken.split("\\.")[1];
-        String info = new String(decoder.decode(payloadJWT));
-        JsonParser jsonParser = new BasicJsonParser();
-        Map<String, Object> jsonArray = jsonParser.parseMap(info);
 
+        Base64.Decoder decoder = Base64.getUrlDecoder();
+        String[] tokenParts = refreshToken.split("\\.");
+        if (tokenParts.length < 2) {
+            throw new BusinessLogicException(ExceptionCode.NOT_VALIDATE);
+        }
+
+        Map<String, Object> jsonArray;
+        try {
+            String payloadJWT = tokenParts[1];
+            String info = new String(decoder.decode(payloadJWT));
+            JsonParser jsonParser = new BasicJsonParser();
+            jsonArray = jsonParser.parseMap(info);
+        } catch (IllegalArgumentException e) {
+            throw new BusinessLogicException(ExceptionCode.NOT_VALIDATE);
+        }
 
         // 토큰 재발급
         long now = System.currentTimeMillis();

@@ -40,8 +40,8 @@ public class LocationSearchController {
 
     @GetMapping("/places/nearby")
     public ResponseEntity<?> nearbyPlaces(
-            @RequestParam double latitude,
-            @RequestParam double longitude,
+            @RequestParam @Min(-90) @Max(90) double latitude,
+            @RequestParam @Min(-180) @Max(180) double longitude,
             @RequestParam(name = "radius_km", defaultValue = "3") @Min(1) @Max(30) double radiusKm,
             @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "20") @Min(1) @Max(50) int limit

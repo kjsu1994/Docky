@@ -13,10 +13,10 @@ import org.springframework.web.bind.annotation.*;
 public class NaverSearchController {
     private final NaverClient naverClient;
     @GetMapping
-    public ResponseEntity searchNews(@RequestParam(required = false, defaultValue = "AI") String query,
-                                     @RequestParam(required = false, defaultValue = "1") int start,
-                                     @RequestParam(required = false, defaultValue = "20") int display,
-                                     @RequestParam(required = false, defaultValue = "sim") String sort){
+    public ResponseEntity<SearchNewsDto.Response> searchNews(@RequestParam(required = false, defaultValue = "기후위기") String query,
+                                                             @RequestParam(required = false, defaultValue = "1") int start,
+                                                             @RequestParam(required = false, defaultValue = "20") int display,
+                                                             @RequestParam(required = false, defaultValue = "sim") String sort){
 
          SearchNewsDto.Response response = naverClient.searchQuerySet(query, start, display, sort);
 

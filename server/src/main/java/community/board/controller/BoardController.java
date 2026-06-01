@@ -10,12 +10,15 @@ import community.board.service.BoardService;
 import community.board.service.S3Service;
 import community.common.dto.SingleResponseDto;
 import community.like.service.BoardLikeService;
+import community.member.entity.Member;
 import community.member.service.MemberService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
@@ -39,6 +42,11 @@ import java.util.List;
 @RequiredArgsConstructor
 @Validated
 public class BoardController {
+    private static final int BOARD_LIST_PAGE_SIZE_MAX = 50;
+    private static final int BOARD_LATEST_PAGE_SIZE_MAX = 20;
+    private static final int BOARD_RANK_PAGE_SIZE_MAX = 20;
+    private static final int MEMBER_BOARD_PAGE_SIZE_MAX = 50;
+
     private final BoardService boardService;
     private final BoardMapper boardMapper;
     private final BoardLikeService boardLikeService;
@@ -49,8 +57,10 @@ public class BoardController {
     public ResponseEntity<?> createFreeBoard(@RequestParam Board.KindOfBoard kind,
                                              @ModelAttribute MultipartFile[] files,
                                              @Valid @ModelAttribute BoardDto.Post boardPostDto) throws Exception {
+        Member loginMember = memberService.loginMemberFindByToken();
+        s3Service.validateBoardAttachmentRequest(files, 0);
         Board board = boardMapper.boardPostToBoard(boardPostDto);
-        board.setMember(memberService.loginMemberFindByToken());
+        board.setMember(loginMember);
         Board boardCreate = boardService.createBoard(board, kind);
 
         List<UploadFile> uploadFiles = s3Service.uploadFiles(files, boardCreate);
@@ -64,6 +74,8 @@ public class BoardController {
     public ResponseEntity<?> updateBoard(@PathVariable("board-id") @Positive long boardId,
                                          @ModelAttribute MultipartFile[] files,
                                          @ModelAttribute BoardDto.Patch boardPatchDto) throws Exception {
+        boardService.verifyBoardEditAuthority(boardId);
+        s3Service.validateBoardAttachmentRequest(files, s3Service.countBoardAttachments(boardId));
         Board board = boardMapper.boardPatchToBoard(boardPatchDto);
         board.setBoardId(boardId);
         Board updateBoard = boardService.updateBoard(board);
@@ -79,29 +91,45 @@ public class BoardController {
     public ResponseEntity<?> searchFreeBoards(@RequestParam Board.KindOfBoard kind,
                                               @RequestParam(required = false) String searchType,
                                               @RequestParam(required = false) String searchValue,
-                                              @PageableDefault(size = 100, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable)
+                                              @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable)
             throws Exception {
-        boardService.nameAndLevelUpdate();
-
-        Page<Board> boardPage = boardService.findBoards(kind, SearchType.from(searchType), searchValue, pageable);
+        Page<Board> boardPage = boardService.findBoards(kind, SearchType.from(searchType), searchValue, clampPageable(pageable, BOARD_LIST_PAGE_SIZE_MAX));
         List<Board> boards = boardPage.getContent();
 
         List<BoardDto.TotalPageListResponse> response = boardMapper.boardToBoardListResponse(boards);
-        return new ResponseEntity<>(response, HttpStatus.OK);
+        return ResponseEntity.ok()
+                .headers(paginationHeaders(boardPage))
+                .body(response);
+    }
+
+    @GetMapping("/latest")
+    public ResponseEntity<?> latestBoards(@RequestParam(name = "kind") List<Board.KindOfBoard> kinds,
+                                          @PageableDefault(size = 6, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
+        Page<Board> boardPage = boardService.findLatestBoards(kinds, clampPageable(pageable, BOARD_LATEST_PAGE_SIZE_MAX));
+        List<Board> boards = boardPage.getContent();
+        List<BoardDto.TotalPageListResponse> response = boardMapper.boardToBoardListResponse(boards);
+        return ResponseEntity.ok()
+                .headers(paginationHeaders(boardPage))
+                .body(response);
     }
 
     @GetMapping("/rankBoards")
     public ResponseEntity<?> rankBoards(@RequestParam Board.KindOfBoard kind,
                                         @PageableDefault(size = 5, sort = {"likeCount", "viewCount", "createdAt"}, direction = Sort.Direction.DESC) Pageable pageable) {
-        Page<Board> boardPage = boardService.rankBoards(kind, pageable);
+        Page<Board> boardPage = boardService.rankBoards(kind, clampPageable(pageable, BOARD_RANK_PAGE_SIZE_MAX));
         List<Board> boards = boardPage.getContent();
         List<BoardDto.RankResponse> response = boardMapper.boardToBoardRankListResponse(boards);
-        return new ResponseEntity<>(response, HttpStatus.OK);
+        return ResponseEntity.ok()
+                .headers(paginationHeaders(boardPage))
+                .body(response);
     }
 
     @GetMapping("/{board-id}")
-    public ResponseEntity<?> getBoardById(@PathVariable("board-id") @Positive long boardId) throws Exception {
-        boardService.updateViewCount(boardId);
+    public ResponseEntity<?> getBoardById(@PathVariable("board-id") @Positive long boardId,
+                                          @RequestParam(defaultValue = "true") boolean trackView) throws Exception {
+        if (trackView) {
+            boardService.updateViewCount(boardId);
+        }
         Board board = boardService.findBoard(boardId);
 
         List<UploadFile> uploadFiles = s3Service.uploadFiles(null, board);
@@ -113,15 +141,18 @@ public class BoardController {
 
     @GetMapping("/myBoards")
     public ResponseEntity<?> memberBoards(@PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        Page<Board> boardPage = boardService.findMemberBoards(pageable);
+        Page<Board> boardPage = boardService.findMemberBoards(clampPageable(pageable, MEMBER_BOARD_PAGE_SIZE_MAX));
         List<Board> boards = boardPage.getContent();
 
         List<BoardDto.TotalPageListResponse> response = boardMapper.boardToBoardListResponse(boards);
-        return new ResponseEntity<>(response, HttpStatus.OK);
+        return ResponseEntity.ok()
+                .headers(paginationHeaders(boardPage))
+                .body(response);
     }
 
     @DeleteMapping("/{board-id}")
     public ResponseEntity<?> deleteBoard(@PathVariable("board-id") @Positive long boardId) {
+        s3Service.deleteBoardStorageObjects(boardId);
         boardService.deleteBoard(boardId);
         return ResponseEntity.noContent().build();
     }
@@ -143,5 +174,20 @@ public class BoardController {
         BoardDto.RankResponse response = boardMapper.boardToBoardRankResponse(likeBoard);
 
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
+    private HttpHeaders paginationHeaders(Page<?> page) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.add("X-Total-Count", String.valueOf(page.getTotalElements()));
+        headers.add("X-Total-Pages", String.valueOf(page.getTotalPages()));
+        headers.add("X-Page-Number", String.valueOf(page.getNumber() + 1));
+        headers.add("X-Page-Size", String.valueOf(page.getSize()));
+        return headers;
+    }
+
+    private Pageable clampPageable(Pageable pageable, int maxSize) {
+        int safePage = Math.max(0, pageable.getPageNumber());
+        int safeSize = Math.min(Math.max(1, pageable.getPageSize()), maxSize);
+        return PageRequest.of(safePage, safeSize, pageable.getSort());
     }
 }

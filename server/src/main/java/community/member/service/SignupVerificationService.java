@@ -140,14 +140,14 @@ public class SignupVerificationService {
             message.setFrom(senderAddress);
         }
         message.setTo(email);
-        message.setSubject("[CTFMON] Email verification code");
+        message.setSubject("[CTFMON] 이메일 인증 코드");
         message.setText(buildMailBody(code, expiresAt));
 
         try {
             javaMailSender.send(message);
         } catch (MailException exception) {
             log.error("Failed to send signup verification email. email={}", email, exception);
-            throw new BusinessLogicException(ExceptionCode.INTERNAL_SERVER_ERROR, "Failed to send verification email.");
+            throw new BusinessLogicException(ExceptionCode.INTERNAL_SERVER_ERROR, "인증 메일 발송에 실패했습니다. 잠시 후 다시 시도해주세요.");
         }
     }
 
@@ -180,14 +180,14 @@ public class SignupVerificationService {
             long waitSeconds = (remainingSeconds == null || remainingSeconds < 1L) ? requestCooldownSeconds : remainingSeconds;
             throw new BusinessLogicException(
                     ExceptionCode.EMAIL_VERIFICATION_REQUEST_RATE_LIMITED,
-                    "Please wait " + waitSeconds + " seconds before requesting another verification code."
+                    "다음 인증 코드는 " + waitSeconds + "초 후에 다시 요청할 수 있습니다."
             );
         }
 
         ensureWindowAllowance(EMAIL_HOURLY_KEY_PREFIX + email, maxRequestsPerEmailPerHour,
-                "This email has reached the hourly verification request limit.");
+                "이 이메일은 시간당 인증 요청 한도를 초과했습니다.");
         ensureWindowAllowance(IP_HOURLY_KEY_PREFIX + clientIp, maxRequestsPerIpPerHour,
-                "This IP has reached the hourly verification request limit.");
+                "현재 접속 위치에서 시간당 인증 요청 한도를 초과했습니다.");
     }
 
     private void ensureWindowAllowance(String key, long maxAllowed, String message) {
@@ -219,7 +219,7 @@ public class SignupVerificationService {
             long remainingMinutes = Math.max(1L, Duration.between(LocalDateTime.now(), expiresAt).toMinutes());
             throw new BusinessLogicException(
                     ExceptionCode.EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED,
-                    "Too many invalid verification attempts. Request a new code or try again after " + remainingMinutes + " minutes."
+                    "인증 실패 횟수를 초과했습니다. 새 코드를 요청하거나 " + remainingMinutes + "분 후 다시 시도해주세요."
             );
         }
     }

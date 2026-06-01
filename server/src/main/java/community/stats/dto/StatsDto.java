@@ -37,6 +37,15 @@ public class StatsDto {
 
     @Getter
     @AllArgsConstructor
+    public static class DashboardResponse {
+        // Dashboard summary metrics
+        private SummaryResponse summary;
+        // Today's and yesterday's visitor comparison
+        private VisitorCompareResponse visitorsCompare;
+    }
+
+    @Getter
+    @AllArgsConstructor
     public static class TrendResponse {
         // Number of days included in the trend
         private int days;

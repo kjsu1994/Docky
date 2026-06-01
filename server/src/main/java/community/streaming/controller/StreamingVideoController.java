@@ -14,6 +14,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import javax.validation.constraints.Positive;
@@ -34,8 +35,10 @@ public class StreamingVideoController {
     private final StreamingStorageService streamingStorageService;
 
     @GetMapping
-    public ResponseEntity<SingleResponseDto<StreamingVideoDto.ListResponse>> getReadyVideos() {
-        return ResponseEntity.ok(new SingleResponseDto<>(streamingVideoService.getReadyVideos()));
+    public ResponseEntity<SingleResponseDto<StreamingVideoDto.ListResponse>> getReadyVideos(
+            @RequestParam(value = "page", defaultValue = "1") int page,
+            @RequestParam(value = "size", defaultValue = "24") int size) {
+        return ResponseEntity.ok(new SingleResponseDto<>(streamingVideoService.getReadyVideos(page, size)));
     }
 
     @GetMapping("/{video-id}")

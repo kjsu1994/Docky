@@ -15,13 +15,20 @@ import lombok.Setter;
 @AllArgsConstructor
 @NoArgsConstructor
 public class ChatMessageDto {
+    @JsonProperty("messageId")
+    @JsonAlias("message_id")
+    private Long messageId;
+
     @JsonProperty("roomId")
+    @JsonAlias({"room_id", "chatRoomId", "chat_room_id"})
     private Long roomId;
 
     @JsonProperty("senderId")
+    @JsonAlias("sender_id")
     private Long senderId;
 
     @JsonProperty("senderName")
+    @JsonAlias("sender_name")
     private String senderName;
 
     private String message;

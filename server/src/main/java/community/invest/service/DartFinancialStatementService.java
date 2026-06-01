@@ -2,6 +2,7 @@ package community.invest.service;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import community.common.http.ExternalApiRestTemplateFactory;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.invest.config.InvestProperties;
@@ -36,10 +37,12 @@ public class DartFinancialStatementService {
     private static final String REPORT_CODE_Q1 = "11013";
     private static final String REPORT_CODE_HALF = "11012";
     private static final String REPORT_CODE_Q3 = "11014";
+    private static final int CONNECT_TIMEOUT_MS = 2_000;
+    private static final int READ_TIMEOUT_MS = 10_000;
 
     private final DartCompanyDirectoryService dartCompanyDirectoryService;
     private final InvestProperties investProperties;
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate = ExternalApiRestTemplateFactory.create(CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
 
     public DartAnalysisResult getLatestAnnualSummary(String stockCode) {
         DartCompanyDirectoryService.DartCompany company = dartCompanyDirectoryService.getByStockCode(stockCode);
@@ -56,7 +59,7 @@ public class DartFinancialStatementService {
 
         if (annualSummaries.isEmpty()) {
             throw new BusinessLogicException(ExceptionCode.INVEST_DATA_NOT_FOUND,
-                    "No annual DART financial statement found for stock code: " + stockCode);
+                    "DART 연간 재무제표를 찾을 수 없습니다. 종목코드: " + stockCode);
         }
 
         InvestAssistantDto.FinancialSummary latest = annualSummaries.get(0);
@@ -125,7 +128,7 @@ public class DartFinancialStatementService {
 
         DartFinancialResponse response = restTemplate.getForObject(uri, DartFinancialResponse.class);
         if (response == null) {
-            throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR, "DART financial API returned empty response");
+            throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR, "DART 재무제표 API 응답이 비어 있습니다.");
         }
 
         if (!"000".equals(response.getStatus())) {
@@ -135,7 +138,7 @@ public class DartFinancialStatementService {
             log.warn("DART financial response error. year={}, corp={}, reportCode={}, fsDiv={}, status={}, message={}",
                     businessYear, company.getCorpCode(), reportCode, fsDiv, response.getStatus(), response.getMessage());
             throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
-                    "DART financial API error: " + response.getMessage());
+                    "DART 재무제표 API 오류가 발생했습니다: " + response.getMessage());
         }
 
         if (response.getList() == null || response.getList().isEmpty()) {
@@ -180,7 +183,7 @@ public class DartFinancialStatementService {
 
         DartDividendResponse response = restTemplate.getForObject(uri, DartDividendResponse.class);
         if (response == null) {
-            throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR, "DART dividend API returned empty response");
+            throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR, "DART 배당 API 응답이 비어 있습니다.");
         }
 
         if (!"000".equals(response.getStatus())) {
@@ -190,7 +193,7 @@ public class DartFinancialStatementService {
             log.warn("DART dividend response error. year={}, corp={}, status={}, message={}",
                     businessYear, company.getCorpCode(), response.getStatus(), response.getMessage());
             throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
-                    "DART dividend API error: " + response.getMessage());
+                    "DART 배당 API 오류가 발생했습니다: " + response.getMessage());
         }
 
         if (response.getList() == null || response.getList().isEmpty()) {

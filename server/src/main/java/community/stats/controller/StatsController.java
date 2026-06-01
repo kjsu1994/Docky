@@ -41,6 +41,13 @@ public class StatsController {
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
 
+    @GetMapping("/dashboard")
+    public ResponseEntity<?> getDashboard() {
+        // 홈/통계 첫 화면 요청 수를 줄이기 위해 summary와 visitor compare를 함께 반환한다.
+        StatsDto.DashboardResponse response = statsService.getDashboard();
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
     @GetMapping("/trend")
     public ResponseEntity<?> getTrend(@RequestParam(defaultValue = "7") @Min(1) @Max(365) int days) {
         // Returns period trend for charting (boards/comments/visitors)

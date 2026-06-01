@@ -1,5 +1,6 @@
 package community.invest.service;
 
+import community.common.http.ExternalApiRestTemplateFactory;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.invest.config.InvestProperties;
@@ -43,9 +44,11 @@ public class DartCompanyDirectoryService {
             "068270", List.of("셀트리온"),
             "000660", List.of("하이닉스", "에스케이하이닉스", "SK하이닉스")
     );
+    private static final int CONNECT_TIMEOUT_MS = 2_000;
+    private static final int READ_TIMEOUT_MS = 10_000;
 
     private final InvestProperties investProperties;
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate = ExternalApiRestTemplateFactory.create(CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
     private final Map<String, DartCompany> stockCodeCache = new ConcurrentHashMap<>();
 
     public DartCompany getByStockCode(String stockCode) {
@@ -56,7 +59,7 @@ public class DartCompanyDirectoryService {
         DartCompany company = stockCodeCache.get(stockCode);
         if (company == null) {
             throw new BusinessLogicException(ExceptionCode.INVEST_SYMBOL_NOT_FOUND,
-                    "DART corp code not found for stock code: " + stockCode);
+                    "DART 고유번호를 찾을 수 없습니다. 종목코드: " + stockCode);
         }
         return company;
     }
@@ -95,7 +98,7 @@ public class DartCompanyDirectoryService {
     private void validateApiKey() {
         if (!StringUtils.hasText(investProperties.getDart().getApiKey())) {
             throw new BusinessLogicException(ExceptionCode.INVEST_PROVIDER_NOT_CONFIGURED,
-                    "invest.dart.api-key is required");
+                    "DART API 키 설정이 필요합니다.");
         }
     }
 
@@ -111,7 +114,7 @@ public class DartCompanyDirectoryService {
 
         byte[] responseBytes = restTemplate.getForObject(uri, byte[].class);
         if (responseBytes == null || responseBytes.length == 0) {
-            throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR, "Failed to load DART corpCode.xml");
+            throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR, "DART 기업 고유번호 목록을 불러오지 못했습니다.");
         }
 
         try {
@@ -120,10 +123,10 @@ public class DartCompanyDirectoryService {
             log.info("Loaded DART corp directory entries: {}", stockCodeCache.size());
         } catch (IOException ex) {
             throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
-                    "Failed to unzip DART corpCode.xml response");
+                    "DART 기업 고유번호 압축 응답을 해제하지 못했습니다.");
         } catch (Exception ex) {
             throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
-                    "Failed to parse DART corpCode.xml");
+                    "DART 기업 고유번호 목록을 해석하지 못했습니다.");
         }
     }
 

@@ -32,7 +32,7 @@ class InvestAssistantUsSupplementalDataTest {
 
         BusinessLogicException providerFailure = new BusinessLogicException(
                 ExceptionCode.UPSTREAM_API_ERROR,
-                "SEC EDGAR request failed");
+                "SEC EDGAR 요청에 실패했습니다.");
 
         when(secService.getCompanyProfile("AAPL")).thenThrow(providerFailure);
         when(secService.getTechnicalIndicators("AAPL")).thenReturn(InvestAssistantV2Dto.TechnicalIndicators.builder().build());
@@ -63,7 +63,7 @@ class InvestAssistantUsSupplementalDataTest {
         assertEquals(0, BigDecimal.valueOf(180).compareTo(response.getPriceSnapshot().getPrice()));
         assertEquals("AAPL", response.getCompanyName());
         assertTrue(response.getLimitations().stream()
-                .anyMatch(item -> item.contains("US SEC fundamentals/overview provider issue: SEC EDGAR request failed")));
+                .anyMatch(item -> item.contains("미국 SEC 재무/개요 제공자 이슈: SEC EDGAR 요청에 실패했습니다.")));
     }
 
     @Test

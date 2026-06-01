@@ -2,6 +2,7 @@ package community.invest.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import community.common.http.ExternalApiRestTemplateFactory;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.invest.config.InvestProperties;
@@ -45,10 +46,12 @@ public class KisInvestPriceService {
     private static final String OVERSEAS_TR_ID = "HHDFS00000300";
     private static final String OVERSEAS_DAILY_CHART_TR_ID = "HHDFS76240000";
     private static final List<String> US_EXCHANGE_CODES = List.of("NAS", "NYS", "AMS");
+    private static final int CONNECT_TIMEOUT_MS = 2_000;
+    private static final int READ_TIMEOUT_MS = 8_000;
 
     private final InvestProperties investProperties;
     private final ObjectMapper objectMapper;
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate = ExternalApiRestTemplateFactory.create(CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
 
     private volatile String accessToken;
     private volatile Instant accessTokenExpiresAt;
@@ -75,7 +78,7 @@ public class KisInvestPriceService {
         } catch (Exception ex) {
             log.warn("KIS price lookup failed. market={}, symbol={}", market, symbol, ex);
             throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
-                    "KIS price lookup failed for symbol: " + symbol);
+                    "KIS 현재가 조회에 실패했습니다. 종목: " + symbol);
         }
     }
 
@@ -304,7 +307,7 @@ public class KisInvestPriceService {
         JsonNode output = exchangeForNode(uri, DOMESTIC_TR_ID).path("output");
         if (!output.isObject() || output.isEmpty()) {
             throw new BusinessLogicException(ExceptionCode.INVEST_DATA_NOT_FOUND,
-                    "KIS domestic quote data is empty for symbol: " + symbol);
+                    "KIS 국내 현재가 데이터가 비어 있습니다. 종목: " + symbol);
         }
 
         return InvestAssistantDto.PriceSnapshot.builder()
@@ -356,7 +359,7 @@ public class KisInvestPriceService {
         }
 
         throw new BusinessLogicException(ExceptionCode.INVEST_DATA_NOT_FOUND,
-                "KIS overseas quote data is empty for symbol: " + symbol);
+                "KIS 해외 현재가 데이터가 비어 있습니다. 종목: " + symbol);
     }
 
     private JsonNode exchangeForNode(String uri, String trId) {
@@ -369,23 +372,23 @@ public class KisInvestPriceService {
 
         String body = response.getBody();
         if (!StringUtils.hasText(body)) {
-            throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR, "KIS returned empty response");
+            throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR, "KIS 응답이 비어 있습니다.");
         }
 
         try {
             JsonNode root = objectMapper.readTree(body);
             String rtCd = text(root, "rt_cd", null);
             if (StringUtils.hasText(rtCd) && !"0".equals(rtCd)) {
-                String message = firstText(root, "msg1", "msg_cd", "msg", "KIS API error");
+                String message = firstText(root, "msg1", "msg_cd", "msg", "상세 메시지 없음");
                 throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
-                        "KIS API error: " + message);
+                        "KIS API 오류가 발생했습니다: " + message);
             }
             return root;
         } catch (BusinessLogicException ex) {
             throw ex;
         } catch (Exception ex) {
             throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
-                    "Failed to parse KIS response");
+                    "KIS 응답을 해석하지 못했습니다.");
         }
     }
 
@@ -434,7 +437,7 @@ public class KisInvestPriceService {
                 String token = text(root, "access_token", null);
                 BigDecimal expiresIn = decimal(root, "expires_in");
                 if (!StringUtils.hasText(token)) {
-                    throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR, "KIS token response is invalid");
+                    throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR, "KIS 토큰 응답이 올바르지 않습니다.");
                 }
                 accessToken = token;
                 long seconds = expiresIn == null ? 3600L : expiresIn.longValue();
@@ -444,7 +447,7 @@ public class KisInvestPriceService {
                 throw ex;
             } catch (Exception ex) {
                 throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
-                        "Failed to parse KIS token response");
+                        "KIS 토큰 응답을 해석하지 못했습니다.");
             }
         }
     }

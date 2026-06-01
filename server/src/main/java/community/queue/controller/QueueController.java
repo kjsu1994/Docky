@@ -1,8 +1,10 @@
 package community.queue.controller;
 
+import community.common.web.ClientIpResolver;
 import community.queue.dto.QueueResponseDto;
 import community.queue.service.QueueService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.util.StringUtils;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -10,11 +12,12 @@ import javax.servlet.http.HttpServletRequest;
 import java.security.Principal;
 
 @RestController
-@RequestMapping("/api/queue")
+@RequestMapping({"/queue", "/api/queue"})
 @RequiredArgsConstructor
 public class QueueController {
 
     private final QueueService queueService;
+    private final ClientIpResolver clientIpResolver;
 
     @PostMapping("/join")
     public ResponseEntity<QueueResponseDto> joinQueue(Principal principal, HttpServletRequest request) {
@@ -36,20 +39,20 @@ public class QueueController {
     }
 
     private String resolveUserId(Principal principal, HttpServletRequest request) {
-        if (principal != null && principal.getName() != null && !principal.getName().isBlank()) {
+        if (principal != null && StringUtils.hasText(principal.getName())) {
             return principal.getName();
         }
 
         String headerUser = request.getHeader("X-Queue-User");
-        if (headerUser != null && !headerUser.isBlank()) {
-            return "ANON:" + headerUser;
+        if (StringUtils.hasText(headerUser)) {
+            return "ANON:" + normalizeQueueUser(headerUser);
         }
 
-        String forwardedFor = request.getHeader("X-Forwarded-For");
-        if (forwardedFor != null && !forwardedFor.isBlank()) {
-            return "ANON:" + forwardedFor.split(",")[0].trim();
-        }
+        return "ANON:" + clientIpResolver.resolve(request);
+    }
 
-        return "ANON:" + request.getRemoteAddr();
+    private String normalizeQueueUser(String headerUser) {
+        String normalized = headerUser.trim().replaceAll("[\\r\\n\\t]", " ");
+        return normalized.length() > 80 ? normalized.substring(0, 80) : normalized;
     }
 }

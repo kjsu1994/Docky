@@ -35,6 +35,8 @@ public class QueueService {
     private static final long STARVATION_WAIT_SEC = 120;
     private static final long STARVATION_BONUS_MS = 30_000;
     private static final int MAX_ACTIVE_USERS = 200;
+    private static final long MIN_POLL_INTERVAL_SEC = 2;
+    private static final long MAX_POLL_INTERVAL_SEC = 8;
 
     public QueueResponseDto joinQueue(String userId) {
         cleanupExpiredActiveUsers();
@@ -50,6 +52,7 @@ public class QueueService {
                     .waitedSeconds(0L)
                     .priority("BLOCKED")
                     .rejoinGraceSeconds(0L)
+                    .pollIntervalSeconds(0L)
                     .status("BLOCKED")
                     .build();
         }
@@ -63,6 +66,7 @@ public class QueueService {
                     .waitedSeconds(0L)
                     .priority("NORMAL")
                     .rejoinGraceSeconds(resolveGraceSeconds(userId))
+                    .pollIntervalSeconds(0L)
                     .status("ALLOWED")
                     .build();
         }
@@ -94,6 +98,7 @@ public class QueueService {
                     .waitedSeconds(0L)
                     .priority("BLOCKED")
                     .rejoinGraceSeconds(0L)
+                    .pollIntervalSeconds(0L)
                     .status("BLOCKED")
                     .build();
         }
@@ -107,29 +112,32 @@ public class QueueService {
                     .waitedSeconds(0L)
                     .priority("NORMAL")
                     .rejoinGraceSeconds(resolveGraceSeconds(userId))
+                    .pollIntervalSeconds(0L)
                     .status("ALLOWED")
                     .build();
         }
 
-        Long rank = redisTemplate.opsForZSet().rank(WAITING_KEY, userId);
+        Long zeroBasedRank = redisTemplate.opsForZSet().rank(WAITING_KEY, userId);
         Long total = redisTemplate.opsForZSet().zCard(WAITING_KEY);
 
-        if (rank == null) {
+        if (zeroBasedRank == null) {
             return joinQueue(userId);
         }
 
+        long displayRank = zeroBasedRank + 1;
         long waitedSeconds = resolveWaitedSeconds(userId);
-        long expectedTime = rank * AVG_PROCESS_TIME_SEC;
+        long expectedTime = zeroBasedRank * AVG_PROCESS_TIME_SEC;
         String priority = waitedSeconds >= STARVATION_WAIT_SEC ? "STARVING" : "NORMAL";
 
         return QueueResponseDto.builder()
                 .userId(userId)
-                .rank(rank)
+                .rank(displayRank)
                 .totalWaiting(total)
                 .expectedTime(expectedTime)
                 .waitedSeconds(waitedSeconds)
                 .priority(priority)
                 .rejoinGraceSeconds(resolveGraceSeconds(userId))
+                .pollIntervalSeconds(resolvePollIntervalSeconds(displayRank, total))
                 .status("WAITING")
                 .build();
     }
@@ -218,6 +226,20 @@ public class QueueService {
     private long resolveGraceSeconds(String userId) {
         Long ttl = redisTemplate.getExpire(RESUME_SCORE_PREFIX + userId, TimeUnit.SECONDS);
         return ttl == null || ttl < 0 ? 0L : ttl;
+    }
+
+    private long resolvePollIntervalSeconds(long rank, Long totalWaiting) {
+        long total = totalWaiting == null ? 0L : totalWaiting;
+        if (rank <= 5) {
+            return MIN_POLL_INTERVAL_SEC;
+        }
+        if (total >= 100) {
+            return MAX_POLL_INTERVAL_SEC;
+        }
+        if (total >= 50) {
+            return 5L;
+        }
+        return 3L;
     }
 
     private long resolveWaitedSeconds(String userId) {

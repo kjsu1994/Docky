@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -22,16 +23,20 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class TodoService {
 
+    private static final long MAX_RANGE_DAYS = 93L;
+
     private final TodoRepository todoRepository;
     private final MemberService memberService;
 
     public TodoDto.Response createTodo(TodoDto.Post requestBody) {
         Member member = memberService.loginMemberFindByToken();
+        String title = normalizeRequiredTitle(requestBody.getTitle());
+        LocalDate dueDate = normalizeRequiredDueDate(requestBody.getDueDate());
 
         Todo todo = new Todo();
         todo.setMember(member);
-        todo.setTitle(requestBody.getTitle().trim());
-        todo.setDueDate(requestBody.getDueDate());
+        todo.setTitle(title);
+        todo.setDueDate(dueDate);
 
         return toResponse(todoRepository.save(todo));
     }
@@ -86,6 +91,27 @@ public class TodoService {
         if (fromDate == null || toDate == null || fromDate.isAfter(toDate)) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
+        long requestedDays = ChronoUnit.DAYS.between(fromDate, toDate) + 1;
+        if (requestedDays > MAX_RANGE_DAYS) {
+            throw new BusinessLogicException(
+                    ExceptionCode.INVALID_INPUT_VALUE,
+                    "할 일 조회 기간은 최대 93일까지만 선택할 수 있습니다."
+            );
+        }
+    }
+
+    private String normalizeRequiredTitle(String title) {
+        if (title == null || title.isBlank()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        return title.trim();
+    }
+
+    private LocalDate normalizeRequiredDueDate(LocalDate dueDate) {
+        if (dueDate == null) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        return dueDate;
     }
 
     private void applyStatus(Todo todo, Todo.Status nextStatus) {

@@ -2,6 +2,7 @@ package community.common.location.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import community.common.http.ExternalApiRestTemplateFactory;
 import community.common.location.dto.LocationSearchDto;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
@@ -35,6 +36,8 @@ public class LocationSearchService {
     private static final String NAVER_GEOCODE_URL = "https://maps.apigw.ntruss.com/map-geocode/v2/geocode";
     private static final String NAVER_LOCAL_SEARCH_URL = "https://naveropenapi.apigw.ntruss.com/map-place/v1/search";
     private static final String NAVER_OPENAPI_LOCAL_SEARCH_URL = "https://openapi.naver.com/v1/search/local.json";
+    private static final int CONNECT_TIMEOUT_MS = 2_000;
+    private static final int READ_TIMEOUT_MS = 5_000;
 
     @Value("${naver.client.id}")
     private String clientId;
@@ -49,7 +52,7 @@ public class LocationSearchService {
     private String openApiClientSecret;
 
     private final ObjectMapper objectMapper;
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate = ExternalApiRestTemplateFactory.create(CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
     private final AtomicBoolean placeSearchUnauthorized = new AtomicBoolean(false);
 
     public LocationSearchDto.SuggestResponse suggest(String query, int limit) {

@@ -158,7 +158,7 @@ class InvestOpinionEngineTest {
                 newsIssues,
                 InvestAssistantV3Dto.EtfProfile.builder()
                         .etf(false)
-                        .summary("Single-stock style analysis is being used for this asset.")
+                        .summary("이 자산에는 개별 종목형 분석을 적용하고 있습니다.")
                         .build());
 
         assertEquals("NEUTRAL", recommendation.getSignal());
@@ -177,7 +177,7 @@ class InvestOpinionEngineTest {
                 List.of(),
                 InvestAssistantV3Dto.EtfProfile.builder()
                         .etf(false)
-                        .summary("Single-stock style analysis is being used for this asset.")
+                        .summary("이 자산에는 개별 종목형 분석을 적용하고 있습니다.")
                         .build());
 
         assertEquals("NEUTRAL", recommendation.getSignal());

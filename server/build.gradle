@@ -12,15 +12,27 @@ bootJar {
     archiveFileName = 'app.jar'
 }
 
-// bootJar 생성 후 docker compose 백엔드 경로로 app.jar를 자동 복사
-tasks.register('copyBootJarToCompose', Copy) {
+def composeBackendJarDirs = [
+    'C:/compose/backend'
+]
+
+// Keep bootJar copies away from live blue/green bind mounts.
+// deploy.ps1 stops the inactive slot before replacing its mounted jar.
+tasks.register('copyBootJarToCompose') {
     dependsOn bootJar
-    from("$buildDir/libs/app.jar")
-    into("C:/compose/backend")
-    rename { 'app.jar' } // 대상 경로에서 파일명을 고정해 항상 교체
+    doLast {
+        def jarFile = tasks.named('bootJar').get().archiveFile.get().asFile
+        composeBackendJarDirs.each { targetDir ->
+            copy {
+                from jarFile
+                into targetDir
+                rename { 'app.jar' }
+            }
+        }
+    }
 }
 
-// bootJar 작업이 끝나면 자동으로 복사 작업 수행
+// bootJar publishes only the candidate artifact. Use deploy.ps1 for blue/green rollout.
 bootJar.finalizedBy(tasks.named('copyBootJarToCompose'))
 
 configurations {
@@ -58,6 +70,7 @@ dependencies {
     implementation 'com.github.ulisesbocchio:jasypt-spring-boot-starter:3.0.3' // yml Secret Key 암호화
     implementation 'io.jsonwebtoken:jjwt-api:0.11.5' //jwt
     implementation 'com.google.code.gson:gson'//gson
+    implementation 'org.jsoup:jsoup:1.22.2'
     runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.11.5'//jwt
     runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.11.5'//jwt
     implementation 'org.springdoc:springdoc-openapi-ui:1.6.9'
@@ -94,6 +107,7 @@ tasks.register('reactivationSmokeTest', Test) {
 
 // querydsl QClass 파일 생성 위치를 지정
     tasks.withType(JavaCompile) {
+        options.encoding = 'UTF-8'
         options.getGeneratedSourceOutputDirectory().set(file(generated))
     }
 

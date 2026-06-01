@@ -74,9 +74,9 @@ public class CommentController {
 
     @GetMapping
     public ResponseEntity<?> getComments(@RequestParam @Positive long boardId,
-                                         @RequestParam int page,
-                                         @RequestParam int size) {
-        Page<Comment> pageComments = commentService.findCommentsByBoard(boardId, page - 1, size);
+                                         @RequestParam(defaultValue = "1") int page,
+                                         @RequestParam(defaultValue = "20") int size) {
+        Page<Comment> pageComments = commentService.findCommentsByBoard(boardId, page, size);
         List<Comment> comments = pageComments.getContent();
         List<CommentDto.InfoResponse> response = mapper.commentToCommentResponses(comments);
 

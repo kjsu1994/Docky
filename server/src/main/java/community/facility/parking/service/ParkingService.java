@@ -1,6 +1,7 @@
 package community.facility.parking.service;
 
 import community.common.csv.CsvValueParser;
+import community.common.location.GeoSearchBounds;
 import community.facility.parking.dto.ParkingDto;
 import community.facility.parking.entity.ParkingLot;
 import community.facility.parking.repository.ParkingLotRepository;
@@ -144,7 +145,7 @@ public class ParkingService {
                 || !parser.getHeaderMap().containsKey("주차장명")
                 || !parser.getHeaderMap().containsKey("위도")
                 || !parser.getHeaderMap().containsKey("경도")) {
-            throw new IllegalStateException("Required parking CSV headers not found");
+            throw new IllegalStateException("필수 주차장 CSV 헤더를 찾을 수 없습니다.");
         }
     }
 
@@ -156,16 +157,15 @@ public class ParkingService {
                                                 String keyword,
                                                 String sort,
                                                 int limit) {
-        double latRange = radiusKm / 111.0d;
-        double lngRange = radiusKm / (111.0d * Math.cos(Math.toRadians(latitude)));
+        GeoSearchBounds bounds = GeoSearchBounds.from(latitude, longitude, radiusKm);
 
         List<ParkingLot> candidates = parkingLotRepository.searchInRadius(
                 normalizeKeyword(keyword),
                 paidOnly,
-                latitude - latRange,
-                latitude + latRange,
-                longitude - lngRange,
-                longitude + lngRange
+                bounds.getMinLatitude(),
+                bounds.getMaxLatitude(),
+                bounds.getMinLongitude(),
+                bounds.getMaxLongitude()
         );
 
         Comparator<ParkingDto.LotResponse> comparator;

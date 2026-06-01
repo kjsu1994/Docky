@@ -24,8 +24,8 @@ public class LibraryController {
 
     @GetMapping("/lots")
     public ResponseEntity<?> searchLots(
-            @RequestParam double latitude,
-            @RequestParam double longitude,
+            @RequestParam @Min(-90) @Max(90) double latitude,
+            @RequestParam @Min(-180) @Max(180) double longitude,
             @RequestParam(name = "radius_km", defaultValue = "3") @Min(0) @Max(30) double radiusKm,
             @RequestParam(defaultValue = "50") @Min(1) @Max(200) int limit
     ) {

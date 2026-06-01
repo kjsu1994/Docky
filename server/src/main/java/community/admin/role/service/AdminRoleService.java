@@ -27,6 +27,7 @@ public class AdminRoleService {
     private static final String ROLE_USER = "ROLE_USER";
     private static final String ROLE_ADMIN = "ROLE_ADMIN";
     private static final String ROLE_MASTER = "ROLE_MASTER";
+    private static final int PAGE_SIZE_MAX = 50;
     private static final Set<String> ALLOWED_ROLES = Set.of(ROLE_USER, ROLE_ADMIN, ROLE_MASTER);
 
     private final MemberRepository memberRepository;
@@ -36,7 +37,7 @@ public class AdminRoleService {
 
     @Transactional(readOnly = true)
     public AdminRoleDto.RoleMemberPageResponse getRoleMembers(String keyword, int page, int size) {
-        Pageable pageable = PageRequest.of(Math.max(0, page - 1), size);
+        Pageable pageable = pageRequest(page, size);
         Page<Member> result = (keyword != null && !keyword.trim().isEmpty())
                 ? memberRepository.findByNameContainingOrEmailContaining(keyword.trim(), keyword.trim(), pageable)
                 : memberRepository.findAll(pageable);
@@ -47,8 +48,8 @@ public class AdminRoleService {
 
         return new AdminRoleDto.RoleMemberPageResponse(
                 items,
-                page,
-                size,
+                responsePage(pageable),
+                pageable.getPageSize(),
                 result.getTotalElements(),
                 result.getTotalPages()
         );
@@ -80,10 +81,10 @@ public class AdminRoleService {
         }
 
         // 마지막 관리자 계정의 admin 권한 제거를 막아 운영 잠금을 방지한다.
-        if (beforeRoles.contains(ROLE_ADMIN) && !afterRoles.contains(ROLE_ADMIN) && isLastAdmin(target.getMemberId())) {
+        if (beforeRoles.contains(ROLE_ADMIN) && !afterRoles.contains(ROLE_ADMIN) && isLastActiveRoleHolder(ROLE_ADMIN)) {
             throw new BusinessLogicException(ExceptionCode.ACCESS_DENIED);
         }
-        if (beforeRoles.contains(ROLE_MASTER) && !afterRoles.contains(ROLE_MASTER) && isLastMaster(target.getMemberId())) {
+        if (beforeRoles.contains(ROLE_MASTER) && !afterRoles.contains(ROLE_MASTER) && isLastActiveRoleHolder(ROLE_MASTER)) {
             throw new BusinessLogicException(ExceptionCode.ACCESS_DENIED);
         }
 
@@ -122,7 +123,7 @@ public class AdminRoleService {
 
     @Transactional(readOnly = true)
     public AdminRoleDto.RoleAuditPageResponse getRoleAudits(int page, int size) {
-        Pageable pageable = PageRequest.of(Math.max(0, page - 1), size);
+        Pageable pageable = pageRequest(page, size);
         Page<AdminRoleAudit> result = adminRoleAuditRepository.findAllByOrderByCreatedAtDesc(pageable);
 
         List<AdminRoleDto.RoleAuditResponse> items = result.getContent().stream()
@@ -141,8 +142,8 @@ public class AdminRoleService {
 
         return new AdminRoleDto.RoleAuditPageResponse(
                 items,
-                page,
-                size,
+                responsePage(pageable),
+                pageable.getPageSize(),
                 result.getTotalElements(),
                 result.getTotalPages()
         );
@@ -186,33 +187,21 @@ public class AdminRoleService {
         return roles.stream().sorted().collect(Collectors.toList());
     }
 
-    private boolean isLastAdmin(long targetMemberId) {
-        long adminCount = memberRepository.findAll().stream()
-                .filter(member -> member.getMemberStatus() == Member.MemberStatus.MEMBER_ACTIVE)
-                .filter(member -> member.getRoles() != null && member.getRoles().contains(ROLE_ADMIN))
-                .count();
-
-        if (adminCount > 1) {
-            return false;
-        }
-        Member target = memberService.findVerifiedMember(targetMemberId);
-        return target.getRoles() != null && target.getRoles().contains(ROLE_ADMIN);
-    }
-
-    private boolean isLastMaster(long targetMemberId) {
-        long masterCount = memberRepository.findAll().stream()
-                .filter(member -> member.getMemberStatus() == Member.MemberStatus.MEMBER_ACTIVE)
-                .filter(member -> member.getRoles() != null && member.getRoles().contains(ROLE_MASTER))
-                .count();
-
-        if (masterCount > 1) {
-            return false;
-        }
-        Member target = memberService.findVerifiedMember(targetMemberId);
-        return target.getRoles() != null && target.getRoles().contains(ROLE_MASTER);
+    private boolean isLastActiveRoleHolder(String role) {
+        return memberRepository.countByMemberStatusAndRole(Member.MemberStatus.MEMBER_ACTIVE, role) <= 1;
     }
 
     private boolean isMaster(Member member) {
         return member.getRoles() != null && member.getRoles().contains(ROLE_MASTER);
+    }
+
+    private Pageable pageRequest(int page, int size) {
+        int safePage = Math.max(1, page);
+        int safeSize = Math.min(Math.max(1, size), PAGE_SIZE_MAX);
+        return PageRequest.of(safePage - 1, safeSize);
+    }
+
+    private int responsePage(Pageable pageable) {
+        return pageable.getPageNumber() + 1;
     }
 }

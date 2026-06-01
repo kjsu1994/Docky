@@ -378,7 +378,7 @@ public class MedicalImportJobService {
         String base = throwable.getMessage();
         String root = cursor.getMessage();
         if (root == null || root.isBlank()) {
-            return base == null ? "Medical import failed." : base;
+            return base == null ? "의료기관 가져오기에 실패했습니다." : base;
         }
         if (base == null || base.isBlank() || root.equals(base)) {
             return root;

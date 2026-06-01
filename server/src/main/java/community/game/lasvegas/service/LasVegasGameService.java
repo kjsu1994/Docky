@@ -16,6 +16,7 @@ import community.game.lasvegas.repository.LasVegasRoomRepository;
 import community.member.entity.Member;
 import community.member.service.MemberService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,6 +50,7 @@ public class LasVegasGameService {
     private static final int DICE_PER_PLAYER = 8;
     private static final int CASINO_COUNT = 6;
     private static final int CASINO_MIN_TOTAL = 7;
+    private static final int WAITING_ROOM_LIST_LIMIT = 50;
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
     // Las Vegas(기본판) money card distribution in 10k units.
@@ -112,7 +114,10 @@ public class LasVegasGameService {
 
     @Transactional(readOnly = true)
     public List<LasVegasRoomDto.RoomSummary> listWaitingRooms() {
-        return roomRepository.findByRoomStatusOrderByCreatedAtDesc(LasVegasRoom.RoomStatus.WAITING)
+        return roomRepository.findByRoomStatusOrderByCreatedAtDesc(
+                        LasVegasRoom.RoomStatus.WAITING,
+                        PageRequest.of(0, WAITING_ROOM_LIST_LIMIT)
+                )
                 .stream().map(this::summary).collect(Collectors.toList());
     }
 
@@ -291,8 +296,20 @@ public class LasVegasGameService {
         return summary(room);
     }
 
+    public void handleAction(Long roomId, LasVegasGameWsDto.ActionRequest action, String senderEmail) {
+        if (senderEmail == null || senderEmail.isBlank()) {
+            throw new BusinessLogicException(ExceptionCode.NOT_LOGIN);
+        }
+        if (action == null) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        Member sender = memberService.findActiveMemberByEmail(senderEmail);
+        action.setMemberId(sender.getMemberId());
+        handleAction(roomId, action);
+    }
+
     public void handleAction(Long roomId, LasVegasGameWsDto.ActionRequest action) {
-        if (action.getMemberId() == null) throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        if (action == null || action.getMemberId() == null) throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         synchronized (roomLock(roomId)) {
             LasVegasRoom room = findRoom(roomId);
             RuntimeState rt = runtimeByRoom.get(roomId);

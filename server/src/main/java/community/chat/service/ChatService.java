@@ -24,9 +24,8 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -34,6 +33,9 @@ import java.util.Map;
 public class ChatService {
     private static final ZoneId CHAT_ZONE_ID = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter CHAT_TIME_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
+    private static final int TALK_MESSAGE_MAX_LENGTH = 2000;
+    private static final int ATTACHMENT_URL_MAX_LENGTH = 1000;
+    private static final int ATTACHMENT_TEXT_MAX_LENGTH = 255;
 
     private final ChatMessageRepository chatMessageRepository;
     private final ChatRoomRepository chatRoomRepository;
@@ -44,7 +46,7 @@ public class ChatService {
     private final ChatRoomMemberRepository chatRoomMemberRepository;
     private final AiChatRoomService aiChatRoomService;
 
-    private final Map<Long, ChannelTopic> topics = new HashMap<>();
+    private final ConcurrentMap<Long, ChannelTopic> topics = new ConcurrentHashMap<>();
 
     private String formatChatCreatedAt(LocalDateTime createdAt) {
         LocalDateTime target = createdAt != null ? createdAt : LocalDateTime.now();
@@ -56,7 +58,7 @@ public class ChatService {
         log.info("채팅방 나가기 시도: room={}, member={}", roomId, member.getMemberId());
 
         ChatRoom room = chatRoomRepository.findById(roomId)
-                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.CHAT_ROOM_NOT_FOUND));
 
         ChatRoomMember roomMember = chatRoomMemberRepository
                 .findByChatRoomChatRoomIdAndMemberMemberId(roomId, member.getMemberId())
@@ -83,6 +85,7 @@ public class ChatService {
                 .findByChatRoomChatRoomIdOrderByCreatedAtDesc(roomId, pageable);
 
         return messagePage.map(msg -> ChatMessageDto.builder()
+                .messageId(msg.getMessageId())
                 .roomId(msg.getChatRoom().getChatRoomId())
                 .senderId(msg.getSender().getMemberId())
                 .senderName(msg.getSender().getName())
@@ -99,9 +102,30 @@ public class ChatService {
 
     @Transactional
     public void sendAndSaveMessage(ChatMessageDto messageDto) {
+        normalizeIncomingMessage(messageDto);
         ChatRoom room = chatRoomRepository.findById(messageDto.getRoomId())
-                .orElseThrow(() -> new RuntimeException("채팅방을 찾을 수 없습니다."));
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.CHAT_ROOM_NOT_FOUND));
         Member sender = memberService.findVerifiedMember(messageDto.getSenderId());
+        sendAndSaveMessage(room, sender, messageDto);
+    }
+
+    @Transactional
+    public void sendAndSaveMessage(ChatMessageDto messageDto, String senderEmail) {
+        if (senderEmail == null || senderEmail.isBlank()) {
+            throw new BusinessLogicException(ExceptionCode.NOT_LOGIN);
+        }
+        Member sender = memberService.findActiveMemberByEmail(senderEmail);
+        if (messageDto != null) {
+            messageDto.setSenderId(sender.getMemberId());
+        }
+        normalizeIncomingMessage(messageDto);
+        ChatRoom room = chatRoomRepository.findById(messageDto.getRoomId())
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.CHAT_ROOM_NOT_FOUND));
+        sendAndSaveMessage(room, sender, messageDto);
+    }
+
+    private void sendAndSaveMessage(ChatRoom room, Member sender, ChatMessageDto messageDto) {
+        verifyRoomMember(room.getChatRoomId(), sender.getMemberId());
 
         ChatMessage savedMessage = saveMessageEntity(room, sender, messageDto);
         publishSavedMessage(room, sender, savedMessage, messageDto);
@@ -113,7 +137,7 @@ public class ChatService {
             } catch (BusinessLogicException ex) {
                 log.error("AI reply generation failed. roomId={}, senderId={}", room.getChatRoomId(), sender.getMemberId(), ex);
                 aiReply = aiChatRoomService.createFailureReply(
-                        "AI 응답 생성에 실패했습니다. 현재 로컬 Ollama 모델 메모리가 부족하거나 설정에 문제가 있습니다."
+                        "AI 응답 생성에 실패했습니다. 현재 로컬 Ollama 모델 메모리가 부족하거나 설정 문제가 있습니다."
                 );
             } catch (Exception ex) {
                 log.error("Unexpected AI reply generation failure. roomId={}, senderId={}", room.getChatRoomId(), sender.getMemberId(), ex);
@@ -153,17 +177,66 @@ public class ChatService {
                 .build();
         chatMessage = chatMessageRepository.saveAndFlush(chatMessage);
 
-        List<ChatRoomMember> members = chatRoomMemberRepository.findByChatRoomChatRoomId(room.getChatRoomId());
-        for (ChatRoomMember roomMember : members) {
-            if (roomMember.getMember().getMemberId() != sender.getMemberId()) {
-                roomMember.incrementUnreadCount();
-                chatRoomMemberRepository.save(roomMember);
-            }
-        }
+        chatRoomMemberRepository.incrementUnreadCountForRoomExceptSender(room.getChatRoomId(), sender.getMemberId());
         return chatMessage;
     }
 
+    private void normalizeIncomingMessage(ChatMessageDto messageDto) {
+        if (messageDto == null || messageDto.getRoomId() == null || messageDto.getRoomId() <= 0 ||
+                messageDto.getSenderId() == null || messageDto.getSenderId() <= 0) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        ChatMessage.MessageType type = messageDto.getType() == null
+                ? ChatMessage.MessageType.TALK
+                : messageDto.getType();
+        if (type == ChatMessage.MessageType.TALK) {
+            messageDto.setType(type);
+            messageDto.setMessage(normalizeRequiredText(messageDto.getMessage(), TALK_MESSAGE_MAX_LENGTH));
+            return;
+        }
+        if (type == ChatMessage.MessageType.FILE) {
+            messageDto.setType(type);
+            messageDto.setFileUrl(normalizeRequiredText(messageDto.getFileUrl(), ATTACHMENT_URL_MAX_LENGTH));
+            messageDto.setFileName(normalizeRequiredText(messageDto.getFileName(), ATTACHMENT_TEXT_MAX_LENGTH));
+            messageDto.setFileContentType(normalizeOptionalText(messageDto.getFileContentType(), ATTACHMENT_TEXT_MAX_LENGTH));
+            if (messageDto.getFileSize() != null && messageDto.getFileSize() < 0) {
+                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+            }
+            messageDto.setMessage(messageDto.getFileName());
+            return;
+        }
+        throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+    }
+
+    private void verifyRoomMember(Long roomId, Long senderId) {
+        chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(roomId, senderId)
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.ACCESS_DENIED));
+    }
+
+    private String normalizeRequiredText(String value, int maxLength) {
+        String normalized = normalizeOptionalText(value, maxLength);
+        if (normalized == null) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        return normalized;
+    }
+
+    private String normalizeOptionalText(String value, int maxLength) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        if (trimmed.isBlank()) {
+            return null;
+        }
+        if (trimmed.length() > maxLength) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        return trimmed;
+    }
+
     private void publishSavedMessage(ChatRoom room, Member sender, ChatMessage chatMessage, ChatMessageDto messageDto) {
+        messageDto.setMessageId(chatMessage.getMessageId());
         messageDto.setCreatedAt(formatChatCreatedAt(chatMessage.getCreatedAt()));
         messageDto.setSenderName(sender.getName());
         messageDto.setMessage(chatMessage.getMessage());
@@ -205,12 +278,10 @@ public class ChatService {
     }
 
     private ChannelTopic ensureTopic(Long roomId) {
-        ChannelTopic topic = topics.get(roomId);
-        if (topic == null) {
-            topic = new ChannelTopic("room_" + roomId);
+        return topics.computeIfAbsent(roomId, id -> {
+            ChannelTopic topic = new ChannelTopic("room_" + id);
             redisMessageListener.addMessageListener(redisSubscriber, topic);
-            topics.put(roomId, topic);
-        }
-        return topic;
+            return topic;
+        });
     }
 }

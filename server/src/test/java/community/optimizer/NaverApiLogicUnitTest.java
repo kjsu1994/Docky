@@ -19,20 +19,23 @@ import static org.junit.jupiter.api.Assertions.*;
  * Naver API Logic Unit Test (No DB Dependency)
  */
 @EnabledIfEnvironmentVariable(named = "RUN_REAL_API_TESTS", matches = "true")
+@EnabledIfEnvironmentVariable(named = "NAVER_MAP_CLIENT_ID", matches = ".+")
+@EnabledIfEnvironmentVariable(named = "NAVER_MAP_CLIENT_SECRET", matches = ".+")
 public class NaverApiLogicUnitTest {
+
+    private static final String CLIENT_ID_ENV = "NAVER_MAP_CLIENT_ID";
+    private static final String CLIENT_SECRET_ENV = "NAVER_MAP_CLIENT_SECRET";
 
     private NaverMapClient naverMapClient;
     private OptimizationService optimizationService;
 
-    // Actual API Keys
-    private final String REAL_ID = "hpqjn6tjrs";
-    private final String REAL_SECRET = "5iBM15iKhvJb7pjQiPIAIMfRtaeBraEMIu7iNV5Y";
-
     @BeforeEach
     void setUp() {
+        String clientId = requireEnv(CLIENT_ID_ENV);
+        String clientSecret = requireEnv(CLIENT_SECRET_ENV);
         naverMapClient = new NaverMapClient();
-        ReflectionTestUtils.setField(naverMapClient, "clientId", REAL_ID);
-        ReflectionTestUtils.setField(naverMapClient, "clientSecret", REAL_SECRET);
+        ReflectionTestUtils.setField(naverMapClient, "clientId", clientId);
+        ReflectionTestUtils.setField(naverMapClient, "clientSecret", clientSecret);
         optimizationService = new OptimizationService(naverMapClient);
     }
 
@@ -70,5 +73,12 @@ public class NaverApiLogicUnitTest {
 
         assertNotNull(response.getCandidates().get(0).getAddress());
         assertTrue(response.getAvgTravelTime() > 0);
+    }
+
+    private String requireEnv(String name) {
+        String value = System.getenv(name);
+        assertNotNull(value, name + " must be set when RUN_REAL_API_TESTS=true");
+        assertFalse(value.isBlank(), name + " must not be blank when RUN_REAL_API_TESTS=true");
+        return value;
     }
 }

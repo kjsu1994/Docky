@@ -3,6 +3,7 @@ package community.admin.member.controller;
 import community.admin.member.dto.AdminMemberDto;
 import community.admin.member.service.AdminMemberService;
 import community.common.dto.SingleResponseDto;
+import community.common.web.ClientIpResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -24,6 +25,7 @@ import javax.validation.Valid;
 public class AdminMemberController {
 
     private final AdminMemberService adminMemberService;
+    private final ClientIpResolver clientIpResolver;
 
     @GetMapping("/{member-id}")
     public ResponseEntity<?> getMemberDetail(@PathVariable("member-id") long memberId) {
@@ -35,7 +37,7 @@ public class AdminMemberController {
     public ResponseEntity<?> adjustMemberLevelExp(@PathVariable("member-id") long memberId,
                                                   @Valid @RequestBody AdminMemberDto.LevelAdjustRequest requestBody,
                                                   HttpServletRequest request) {
-        String sourceIp = request != null ? request.getRemoteAddr() : null;
+        String sourceIp = clientIpResolver.resolve(request);
         return new ResponseEntity<>(
                 new SingleResponseDto<>(adminMemberService.adjustMemberLevelExp(
                         memberId,

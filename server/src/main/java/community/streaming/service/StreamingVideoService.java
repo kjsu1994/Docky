@@ -9,6 +9,8 @@ import community.streaming.dto.StreamingVideoDto;
 import community.streaming.entity.StreamingVideo;
 import community.streaming.repository.StreamingVideoRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -21,6 +23,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 @Service
@@ -28,11 +32,21 @@ import java.util.stream.Collectors;
 @Transactional
 public class StreamingVideoService {
 
+    private static final String READY_VIDEOS_CACHE_KEY = "ready-videos";
+    private static final long READY_VIDEOS_CACHE_TTL_MILLIS = 5_000L;
+    private static final int DEFAULT_READY_VIDEO_PAGE_SIZE = 24;
+    private static final int MAX_READY_VIDEO_PAGE_SIZE = 50;
+    private static final int DEFAULT_ADMIN_VIDEO_PAGE_SIZE = 50;
+    private static final int MAX_ADMIN_VIDEO_PAGE_SIZE = 100;
+    private static final int MAX_BATCH_VIDEO_FILES = 8;
+
     private final StreamingVideoRepository streamingVideoRepository;
     private final MemberService memberService;
     private final StreamingStorageService streamingStorageService;
     private final StreamingProcessingService streamingProcessingService;
     private final StreamingProperties streamingProperties;
+    private final Object readyVideosCacheLock = new Object();
+    private final Map<String, CachedValue<StreamingVideoDto.ListResponse>> readyVideosCache = new ConcurrentHashMap<>();
 
     public StreamingVideoDto.Response createVideo(String title, String description, MultipartFile file) {
         if (!StringUtils.hasText(title)) {
@@ -45,6 +59,9 @@ public class StreamingVideoService {
     public StreamingVideoDto.ListResponse createVideos(String title, String description, List<MultipartFile> files) {
         if (files == null || files.isEmpty()) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "업로드할 영상 파일을 하나 이상 선택해주세요.");
+        }
+        if (files.size() > MAX_BATCH_VIDEO_FILES) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "한 번에 최대 8개 영상만 등록할 수 있습니다.");
         }
 
         Member loginMember = memberService.loginMemberFindByToken();
@@ -62,10 +79,26 @@ public class StreamingVideoService {
 
     @Transactional(readOnly = true)
     public StreamingVideoDto.ListResponse getAdminVideos() {
-        List<StreamingVideoDto.Response> items = streamingVideoRepository.findAllByOrderByCreatedAtDesc().stream()
+        return getAdminVideos(1, DEFAULT_ADMIN_VIDEO_PAGE_SIZE);
+    }
+
+    @Transactional(readOnly = true)
+    public StreamingVideoDto.ListResponse getAdminVideos(int page, int size) {
+        int safePage = Math.max(1, page);
+        int safeSize = Math.min(Math.max(1, size), MAX_ADMIN_VIDEO_PAGE_SIZE);
+        Page<StreamingVideo> result = streamingVideoRepository.findAllByOrderByCreatedAtDesc(
+                PageRequest.of(safePage - 1, safeSize)
+        );
+        List<StreamingVideoDto.Response> items = result.getContent().stream()
                 .map(video -> StreamingVideoDto.fromEntity(video, true))
                 .collect(Collectors.toList());
-        return new StreamingVideoDto.ListResponse(items);
+        return new StreamingVideoDto.ListResponse(
+                items,
+                safePage,
+                safeSize,
+                result.getTotalElements(),
+                result.getTotalPages()
+        );
     }
 
     @Transactional(readOnly = true)
@@ -78,10 +111,43 @@ public class StreamingVideoService {
 
     @Transactional(readOnly = true)
     public StreamingVideoDto.ListResponse getReadyVideos() {
-        List<StreamingVideoDto.Response> items = streamingVideoRepository.findByStatusOrderByCreatedAtDesc(StreamingVideo.Status.READY).stream()
-                .map(video -> StreamingVideoDto.fromEntity(video, false))
-                .collect(Collectors.toList());
-        return new StreamingVideoDto.ListResponse(items);
+        return getReadyVideos(1, DEFAULT_READY_VIDEO_PAGE_SIZE);
+    }
+
+    @Transactional(readOnly = true)
+    public StreamingVideoDto.ListResponse getReadyVideos(int page, int size) {
+        int safePage = Math.max(1, page);
+        int safeSize = Math.min(Math.max(1, size), MAX_READY_VIDEO_PAGE_SIZE);
+        String cacheKey = READY_VIDEOS_CACHE_KEY + ":" + safePage + ":" + safeSize;
+        long now = System.currentTimeMillis();
+        CachedValue<StreamingVideoDto.ListResponse> cached = readyVideosCache.get(cacheKey);
+        if (isFresh(cached, now)) {
+            return cached.value;
+        }
+
+        synchronized (readyVideosCacheLock) {
+            cached = readyVideosCache.get(cacheKey);
+            if (isFresh(cached, now)) {
+                return cached.value;
+            }
+
+            Page<StreamingVideo> result = streamingVideoRepository.findByStatusOrderByCreatedAtDesc(
+                    StreamingVideo.Status.READY,
+                    PageRequest.of(safePage - 1, safeSize)
+            );
+            List<StreamingVideoDto.Response> items = result.getContent().stream()
+                    .map(video -> StreamingVideoDto.fromEntity(video, false))
+                    .collect(Collectors.toList());
+            StreamingVideoDto.ListResponse response = new StreamingVideoDto.ListResponse(
+                    items,
+                    safePage,
+                    safeSize,
+                    result.getTotalElements(),
+                    result.getTotalPages()
+            );
+            readyVideosCache.put(cacheKey, new CachedValue<>(response, now + READY_VIDEOS_CACHE_TTL_MILLIS));
+            return response;
+        }
     }
 
     @Transactional(readOnly = true)
@@ -109,16 +175,21 @@ public class StreamingVideoService {
         StreamingVideo video = findVideo(videoId);
         streamingStorageService.deleteVideoFiles(videoId);
         streamingVideoRepository.delete(video);
+        clearReadyVideosCache();
     }
 
     public StreamingVideoDto.ListResponse importInboxFiles(List<String> fileNames, String description) {
-        if (fileNames == null || fileNames.isEmpty()) {
+        List<String> selectedFileNames = normalizeInboxFileNames(fileNames);
+        if (selectedFileNames.isEmpty()) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "가져올 inbox 파일을 하나 이상 선택해주세요.");
+        }
+        if (selectedFileNames.size() > MAX_BATCH_VIDEO_FILES) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "한 번에 최대 8개 영상만 등록할 수 있습니다.");
         }
 
         Member loginMember = memberService.loginMemberFindByToken();
         List<StreamingVideoDto.Response> items = new ArrayList<>();
-        for (String fileName : fileNames) {
+        for (String fileName : selectedFileNames) {
             items.add(importInboxFile(fileName, description, loginMember));
         }
         return new StreamingVideoDto.ListResponse(items);
@@ -181,21 +252,15 @@ public class StreamingVideoService {
         savedVideo.setSourcePath(relativeStoragePath(sourcePath));
         savedVideo.markProcessing();
         streamingVideoRepository.save(savedVideo);
+        clearReadyVideosCache();
 
         queueVideoProcessing(savedVideo.getVideoId());
         return StreamingVideoDto.fromEntity(savedVideo, true);
     }
 
     private StreamingVideoDto.Response importInboxFile(String fileName, String description, Member loginMember) {
+        StreamingStorageService.InboxFileItem inboxFile = streamingStorageService.getInboxFileItem(fileName);
         Path inboxFilePath = streamingStorageService.resolveInboxFile(fileName);
-        if (!Files.exists(inboxFilePath) || !Files.isRegularFile(inboxFilePath)) {
-            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "선택한 inbox 파일을 찾을 수 없습니다.");
-        }
-
-        StreamingStorageService.InboxFileItem inboxFile = streamingStorageService.scanInboxFiles().stream()
-                .filter(item -> item.getFileName().equals(fileName))
-                .findFirst()
-                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "선택한 inbox 파일을 찾을 수 없습니다."));
 
         if (!inboxFile.isReady()) {
             throw new BusinessLogicException(
@@ -219,9 +284,21 @@ public class StreamingVideoService {
         savedVideo.setSourcePath(relativeStoragePath(sourcePath));
         savedVideo.markProcessing();
         streamingVideoRepository.save(savedVideo);
+        clearReadyVideosCache();
 
         queueVideoProcessing(savedVideo.getVideoId());
         return StreamingVideoDto.fromEntity(savedVideo, true);
+    }
+
+    private List<String> normalizeInboxFileNames(List<String> fileNames) {
+        if (fileNames == null) {
+            return List.of();
+        }
+        return fileNames.stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .distinct()
+                .collect(Collectors.toList());
     }
 
     private String deriveTitleFromFilename(String originalFilename) {
@@ -255,5 +332,23 @@ public class StreamingVideoService {
             return;
         }
         streamingProcessingService.processVideoAsync(videoId);
+    }
+
+    public void clearReadyVideosCache() {
+        readyVideosCache.clear();
+    }
+
+    private boolean isFresh(CachedValue<?> cached, long now) {
+        return cached != null && cached.expiresAtMillis > now;
+    }
+
+    private static class CachedValue<T> {
+        private final T value;
+        private final long expiresAtMillis;
+
+        private CachedValue(T value, long expiresAtMillis) {
+            this.value = value;
+            this.expiresAtMillis = expiresAtMillis;
+        }
     }
 }

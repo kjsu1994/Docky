@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.ActiveProfiles;
 
 import java.util.Arrays;
 import java.util.List;
@@ -20,8 +19,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  * This test only runs when RUN_REAL_API_TESTS=true is set.
  */
 @SpringBootTest
-@ActiveProfiles("api-key")
 @EnabledIfEnvironmentVariable(named = "RUN_REAL_API_TESTS", matches = "true")
+@EnabledIfEnvironmentVariable(named = "NAVER_MAP_CLIENT_ID", matches = ".+")
+@EnabledIfEnvironmentVariable(named = "NAVER_MAP_CLIENT_SECRET", matches = ".+")
 public class OptimizationRealApiTest {
 
     @Autowired

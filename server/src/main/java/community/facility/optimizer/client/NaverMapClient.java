@@ -2,6 +2,7 @@ package community.facility.optimizer.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import community.common.http.ExternalApiRestTemplateFactory;
 import community.facility.optimizer.dto.LocationDto;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,6 +32,8 @@ public class NaverMapClient {
     private static final String DIRECTIONS_15_URL = "https://maps.apigw.ntruss.com/map-direction-15/v1/driving";
     private static final String DIRECTIONS_5_URL = "https://maps.apigw.ntruss.com/map-direction/v1/driving";
     private static final String PLACE_URL = "https://naveropenapi.apigw.ntruss.com/map-place/v1/search";
+    private static final int CONNECT_TIMEOUT_MS = 2_000;
+    private static final int READ_TIMEOUT_MS = 8_000;
 
     @Value("${naver.client.id}")
     private String clientId;
@@ -41,7 +44,7 @@ public class NaverMapClient {
     @Value("${naver.directions.enable-15:false}")
     private boolean enableDirections15;
 
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate = ExternalApiRestTemplateFactory.create(CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     /**

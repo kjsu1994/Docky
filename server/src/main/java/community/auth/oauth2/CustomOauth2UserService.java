@@ -1,7 +1,6 @@
 package community.auth.oauth2;
 
 import community.auth.dto.OauthAttributes;
-import community.auth.dto.SessionMemberDto;
 import community.auth.utils.CustomAuthorityUtils;
 import community.member.entity.Level;
 import community.member.entity.Member;
@@ -19,7 +18,6 @@ import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import javax.servlet.http.HttpSession;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -31,7 +29,6 @@ import java.util.stream.Collectors;
 @Service
 public class CustomOauth2UserService implements OAuth2UserService<OAuth2UserRequest, OAuth2User> {
     private final MemberRepository memberRepository;
-    private final HttpSession httpSession;
     private final CustomAuthorityUtils authorityUtils;
 
     public PasswordEncoder getPasswordEncoder() {
@@ -58,8 +55,6 @@ public class CustomOauth2UserService implements OAuth2UserService<OAuth2UserRequ
             ensureGoogleLinked(member);
             syncRoles(member);
         }
-
-        httpSession.setAttribute("user", new SessionMemberDto(member));
 
         Set<SimpleGrantedAuthority> authorities = member.getRoles().stream()
                 .map(this::normalizeRole)

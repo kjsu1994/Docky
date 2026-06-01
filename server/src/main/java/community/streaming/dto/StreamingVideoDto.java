@@ -36,10 +36,29 @@ public class StreamingVideoDto {
         private LocalDateTime modifiedAt;
     }
 
-    @Getter
-    @AllArgsConstructor
     public static class ListResponse {
+        @Getter
         private List<Response> items;
+        @Getter
+        private int page;
+        @Getter
+        private int size;
+        @Getter
+        private long totalElements;
+        @Getter
+        private int totalPages;
+
+        public ListResponse(List<Response> items) {
+            this(items, 1, items == null ? 0 : items.size(), items == null ? 0 : items.size(), 1);
+        }
+
+        public ListResponse(List<Response> items, int page, int size, long totalElements, int totalPages) {
+            this.items = items;
+            this.page = page;
+            this.size = size;
+            this.totalElements = totalElements;
+            this.totalPages = totalPages;
+        }
     }
 
     @Getter

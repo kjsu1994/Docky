@@ -50,7 +50,7 @@ public class InvestChartService {
                 : directOrAggregated(series.getPoints(), interval);
         if (points.isEmpty()) {
             throw new BusinessLogicException(ExceptionCode.INVEST_DATA_NOT_FOUND,
-                    "Chart data is empty for symbol: " + symbol);
+                    "차트 데이터가 비어 있습니다. 종목: " + symbol);
         }
 
         return InvestChartDto.ChartResponse.builder()
@@ -74,8 +74,8 @@ public class InvestChartService {
                     .currency("USD")
                     .points(points)
                     .limitations(List.of(interval == ChartInterval.DAY
-                            ? "US chart uses KIS daily history."
-                            : "US chart prefers direct KIS weekly/monthly history and falls back to server aggregation when unavailable."))
+                            ? "미국 차트는 KIS 일봉 이력을 사용합니다."
+                            : "미국 주봉/월봉 차트는 KIS 직접 이력을 우선 사용하고, 없으면 서버 집계값으로 대체합니다."))
                     .build();
         }
 
@@ -86,12 +86,12 @@ public class InvestChartService {
                     .currency("USD")
                     .points(List.of(toSinglePoint(snapshot)))
                     .limitations(List.of(
-                            "US chart fell back to a single KIS snapshot candle because KIS daily history was unavailable."))
+                            "KIS 일봉 이력이 없어 단일 현재가 스냅샷 캔들로 대체했습니다."))
                     .build();
         }
 
         throw new BusinessLogicException(ExceptionCode.INVEST_DATA_NOT_FOUND,
-                "US chart data is empty for symbol: " + symbol);
+                "미국 차트 데이터가 비어 있습니다. 종목: " + symbol);
     }
 
     private ChartSeries getKrDailyChartSeries(String symbol, ChartInterval interval) {
@@ -100,15 +100,15 @@ public class InvestChartService {
                 : kisInvestPriceService.getDomesticCandles(symbol, interval.name(), resolveHistoryStartDate(interval));
         if (points == null || points.isEmpty()) {
             throw new BusinessLogicException(ExceptionCode.INVEST_DATA_NOT_FOUND,
-                    "KR chart data is empty for symbol: " + symbol);
+                    "국내 차트 데이터가 비어 있습니다. 종목: " + symbol);
         }
         return ChartSeries.builder()
                 .source("KIS")
                 .currency("KRW")
                 .points(points)
                 .limitations(List.of(interval == ChartInterval.DAY
-                        ? "KR chart uses KIS daily history."
-                        : "KR chart prefers direct KIS weekly/monthly history and falls back to shorter listing history when unavailable."))
+                        ? "국내 차트는 KIS 일봉 이력을 사용합니다."
+                        : "국내 주봉/월봉 차트는 KIS 직접 이력을 우선 사용하고, 없으면 가능한 상장 이력 범위로 대체합니다."))
                 .build();
     }
 
@@ -270,7 +270,7 @@ public class InvestChartService {
                 return ChartInterval.valueOf(value.trim().toUpperCase(Locale.ROOT));
             } catch (IllegalArgumentException ex) {
                 throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE,
-                        "interval must be DAY, WEEK, or MONTH");
+                        "차트 주기는 DAY, WEEK, MONTH 중 하나여야 합니다.");
             }
         }
     }

@@ -27,6 +27,10 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class AdminAuditService {
+    private static final int MAX_PAGE_SIZE = 200;
+    private static final int MIN_ALL_AUDIT_POOL_PER_TYPE = 60;
+    private static final int MAX_ALL_AUDIT_POOL_PER_TYPE = 300;
+    private static final int ALL_AUDIT_POOL_MULTIPLIER = 3;
 
     private final AdminRoleAuditRepository adminRoleAuditRepository;
     private final AdminModerationActionRepository adminModerationActionRepository;
@@ -37,14 +41,14 @@ public class AdminAuditService {
     public AdminAuditDto.PageResponse getAudits(String type, int page, int size) {
         String auditType = type == null ? "ALL" : type.toUpperCase();
         int safePage = Math.max(1, page);
-        int safeSize = Math.max(1, size);
+        int safeSize = Math.min(Math.max(1, size), MAX_PAGE_SIZE);
         Pageable pageable = PageRequest.of(safePage - 1, safeSize);
 
         if (!"ALL".equals(auditType)) {
             return getSingleTypeAudits(auditType, pageable, safePage, safeSize);
         }
 
-        int poolSize = Math.max(100, safeSize * 6);
+        int poolSize = Math.min(MAX_ALL_AUDIT_POOL_PER_TYPE, Math.max(MIN_ALL_AUDIT_POOL_PER_TYPE, safeSize * ALL_AUDIT_POOL_MULTIPLIER));
         Pageable poolPageable = PageRequest.of(0, poolSize);
         List<AdminAuditDto.ItemResponse> merged = new ArrayList<>();
         merged.addAll(mapRoleAudits(adminRoleAuditRepository.findAllByOrderByCreatedAtDesc(poolPageable).getContent()));

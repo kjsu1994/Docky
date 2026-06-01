@@ -20,18 +20,22 @@ public class ReportDto {
     @Setter
     @NoArgsConstructor
     public static class CreateRequest {
-        @NotBlank
+        @JsonProperty("target_type")
+        @JsonAlias("targetType")
+        @NotBlank(message = "신고 대상 유형을 입력해주세요.")
         private String targetType;
 
-        @NotNull
-        @Positive
+        @JsonProperty("target_id")
+        @JsonAlias("targetId")
+        @NotNull(message = "신고 대상 식별자를 입력해주세요.")
+        @Positive(message = "신고 대상 식별자가 올바르지 않습니다.")
         private Long targetId;
 
-        @NotBlank
-        @Size(max = 120)
+        @NotBlank(message = "신고 사유를 입력해주세요.")
+        @Size(max = 120, message = "신고 사유는 120자 이하로 입력해주세요.")
         private String reason;
 
-        @Size(max = 2000)
+        @Size(max = 2000, message = "상세 내용은 2,000자 이하로 입력해주세요.")
         private String detail;
     }
 

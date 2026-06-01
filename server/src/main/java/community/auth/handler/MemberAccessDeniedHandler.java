@@ -19,7 +19,7 @@ public class MemberAccessDeniedHandler implements AccessDeniedHandler {
     public void handle(HttpServletRequest request,
                        HttpServletResponse response,
                        AccessDeniedException accessDeniedException) throws IOException, ServletException {
-        ErrorResponder.sendErrorResponse(response, ExceptionCode.ACCESS_DENIED, accessDeniedException.getMessage());
+        ErrorResponder.sendErrorResponse(response, ExceptionCode.ACCESS_DENIED);
         log.warn("Forbidden error happened: {}", accessDeniedException.getMessage());
     }
 }

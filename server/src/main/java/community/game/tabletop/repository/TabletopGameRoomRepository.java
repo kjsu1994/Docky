@@ -2,6 +2,7 @@ package community.game.tabletop.repository;
 
 import community.game.tabletop.entity.TabletopGameCode;
 import community.game.tabletop.entity.TabletopGameRoom;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -15,7 +16,8 @@ public interface TabletopGameRoomRepository extends JpaRepository<TabletopGameRo
 
     List<TabletopGameRoom> findByGameCodeAndRoomStatusOrderByCreatedAtDesc(
             TabletopGameCode gameCode,
-            TabletopGameRoom.RoomStatus roomStatus
+            TabletopGameRoom.RoomStatus roomStatus,
+            Pageable pageable
     );
 
     @Query("select room from TabletopGameRoom room " +

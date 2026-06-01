@@ -91,6 +91,16 @@ public class StreamingStorageService {
         }
     }
 
+    public InboxFileItem getInboxFileItem(String fileName) {
+        ensureRoot();
+        String safeFileName = requireDirectInboxFileName(fileName);
+        Path inboxFilePath = resolveInboxFile(safeFileName);
+        if (!Files.exists(inboxFilePath) || !Files.isRegularFile(inboxFilePath)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "선택한 inbox 파일을 찾을 수 없습니다.");
+        }
+        return toInboxFileItem(inboxFilePath);
+    }
+
     public Path resolveInboxFile(String fileName) {
         Path inboxDir = resolveInboxDirectory().normalize().toAbsolutePath();
         Path resolved = inboxDir.resolve(fileName).normalize().toAbsolutePath();
@@ -247,6 +257,17 @@ public class StreamingStorageService {
                 ready,
                 blockedReason
         );
+    }
+
+    private String requireDirectInboxFileName(String fileName) {
+        if (!StringUtils.hasText(fileName)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "가져올 inbox 파일명을 확인할 수 없습니다.");
+        }
+        String trimmed = fileName.trim();
+        if (trimmed.contains("/") || trimmed.contains("\\")) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "inbox 파일명에는 경로를 포함할 수 없습니다.");
+        }
+        return trimmed;
     }
 
     private String deriveTitleFromFilename(String originalFilename) {

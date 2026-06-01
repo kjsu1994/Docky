@@ -22,20 +22,34 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 @Transactional
 public class AdminBannerService {
+    private static final int ADMIN_BANNER_PAGE_SIZE_MAX = 50;
+    private static final long PUBLIC_BANNER_CACHE_TTL_MILLIS = 5_000L;
+    private static final long IMPRESSION_DEDUP_TTL_MILLIS = 30_000L;
+    private static final int IMPRESSION_DEDUP_CACHE_MAX_SIZE = 50_000;
+    private static final int BANNER_EVENT_PLACEMENT_LENGTH_MAX = 40;
+    private static final int BANNER_EVENT_CLIENT_IP_LENGTH_MAX = 80;
+    private static final int BANNER_EVENT_MEMBER_EMAIL_LENGTH_MAX = 100;
+    private static final int BANNER_EVENT_USER_AGENT_LENGTH_MAX = 500;
 
     private final AdminBannerRepository adminBannerRepository;
     private final AdminBannerEventRepository adminBannerEventRepository;
     private final MemberRepository memberRepository;
+    private final Object publicBannerCacheLock = new Object();
+    private final Map<String, CachedValue<AdminBannerDto.PublicListResponse>> publicBannerCache = new ConcurrentHashMap<>();
+    private final Map<String, Long> recentImpressionEventKeys = new ConcurrentHashMap<>();
 
     @Transactional(readOnly = true)
     public AdminBannerDto.PageResponse getAdminBanners(String placement, String type, Boolean activeYn, int page, int size) {
-        Pageable pageable = PageRequest.of(Math.max(0, page - 1), size);
+        Pageable pageable = pageRequest(page, size);
         AdminBanner.Placement parsedPlacement = parsePlacement(placement, true);
         AdminBanner.BannerType parsedType = parseBannerType(type, true);
 
@@ -43,21 +57,25 @@ public class AdminBannerService {
         List<AdminBannerDto.Response> items = result.getContent().stream()
                 .map(AdminBannerDto::toResponse)
                 .collect(Collectors.toList());
-        return new AdminBannerDto.PageResponse(items, page, size, result.getTotalElements(), result.getTotalPages());
+        return new AdminBannerDto.PageResponse(items, pageable.getPageNumber() + 1, pageable.getPageSize(), result.getTotalElements(), result.getTotalPages());
     }
 
     public AdminBannerDto.Response createBanner(AdminBannerDto.CreateRequest request) {
         AdminBanner banner = new AdminBanner();
         applyCreateRequest(banner, request);
         validateSchedule(banner.getStartAt(), banner.getEndAt());
-        return AdminBannerDto.toResponse(adminBannerRepository.save(banner));
+        AdminBannerDto.Response response = AdminBannerDto.toResponse(adminBannerRepository.save(banner));
+        clearPublicBannerCache();
+        return response;
     }
 
     public AdminBannerDto.Response updateBanner(long bannerId, AdminBannerDto.UpdateRequest request) {
         AdminBanner banner = findBanner(bannerId);
         applyUpdateRequest(banner, request);
         validateSchedule(banner.getStartAt(), banner.getEndAt());
-        return AdminBannerDto.toResponse(adminBannerRepository.save(banner));
+        AdminBannerDto.Response response = AdminBannerDto.toResponse(adminBannerRepository.save(banner));
+        clearPublicBannerCache();
+        return response;
     }
 
     public AdminBannerDto.Response updateActive(long bannerId, AdminBannerDto.ActiveRequest request) {
@@ -66,20 +84,44 @@ public class AdminBannerService {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
         banner.setActiveYn(request.getActiveYn());
-        return AdminBannerDto.toResponse(adminBannerRepository.save(banner));
+        AdminBannerDto.Response response = AdminBannerDto.toResponse(adminBannerRepository.save(banner));
+        clearPublicBannerCache();
+        return response;
     }
 
     public void deleteBanner(long bannerId) {
         AdminBanner banner = findBanner(bannerId);
         adminBannerRepository.delete(banner);
+        clearPublicBannerCache();
     }
 
     @Transactional(readOnly = true)
     public AdminBannerDto.PublicListResponse getPublicBanners(String placement, String target, int limit) {
         int normalizedLimit = Math.max(1, Math.min(30, limit));
-        Pageable pageable = PageRequest.of(0, normalizedLimit);
         AdminBanner.Placement parsedPlacement = parsePlacement(placement, false);
         AdminBanner.TargetAudience parsedTarget = parseTargetAudience(target, false);
+        String cacheKey = parsedPlacement.name() + ":" + parsedTarget.name() + ":" + normalizedLimit;
+        long now = System.currentTimeMillis();
+        CachedValue<AdminBannerDto.PublicListResponse> cached = publicBannerCache.get(cacheKey);
+        if (isFresh(cached, now)) {
+            return cached.value;
+        }
+
+        synchronized (publicBannerCacheLock) {
+            cached = publicBannerCache.get(cacheKey);
+            if (isFresh(cached, now)) {
+                return cached.value;
+            }
+            AdminBannerDto.PublicListResponse response = loadPublicBanners(parsedPlacement, parsedTarget, normalizedLimit);
+            publicBannerCache.put(cacheKey, new CachedValue<>(response, now + PUBLIC_BANNER_CACHE_TTL_MILLIS));
+            return response;
+        }
+    }
+
+    private AdminBannerDto.PublicListResponse loadPublicBanners(AdminBanner.Placement parsedPlacement,
+                                                               AdminBanner.TargetAudience parsedTarget,
+                                                               int normalizedLimit) {
+        Pageable pageable = PageRequest.of(0, normalizedLimit);
         List<AdminBanner.TargetAudience> targets = parsedTarget == AdminBanner.TargetAudience.ALL
                 ? Arrays.asList(AdminBanner.TargetAudience.ALL)
                 : Arrays.asList(AdminBanner.TargetAudience.ALL, parsedTarget);
@@ -92,33 +134,98 @@ public class AdminBannerService {
                 ).stream()
                 .map(AdminBannerDto::toResponse)
                 .collect(Collectors.toList());
-        return new AdminBannerDto.PublicListResponse(items);
+        // 캐시 응답은 caller-side mutation으로 오염되지 않도록 immutable snapshot으로 보관한다.
+        return new AdminBannerDto.PublicListResponse(List.copyOf(items));
     }
 
     public void createBannerEvent(AdminBannerDto.EventCreateRequest request, String clientIp, String userAgent) {
-        AdminBanner banner = findBanner(request.getBannerId());
-        AdminBannerEvent event = new AdminBannerEvent();
-        event.setBannerId(banner.getBannerId());
-        event.setEventType(parseEventType(request.getEventType()));
-        event.setPlacement(trimToNull(request.getPlacement()));
-        event.setClientIp(trimToNull(clientIp));
-        event.setUserAgent(trimToNull(userAgent));
+        Long bannerId = request.getBannerId();
+        if (bannerId == null) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        AdminBannerEvent.EventType eventType = parseEventType(request.getEventType());
+        String placement = normalizeEventPlacement(request.getPlacement());
+        String normalizedClientIp = trimToLength(clientIp, BANNER_EVENT_CLIENT_IP_LENGTH_MAX);
+        String normalizedUserAgent = trimToLength(userAgent, BANNER_EVENT_USER_AGENT_LENGTH_MAX);
+        String principal = resolvePrincipal();
+        String impressionDedupKey = eventType == AdminBannerEvent.EventType.IMPRESSION
+                ? buildImpressionDedupKey(bannerId, placement, normalizedClientIp, normalizedUserAgent, principal)
+                : null;
 
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication != null) {
-            String principal = authentication.getName();
-            if (principal != null && !principal.isBlank() && !"anonymousUser".equalsIgnoreCase(principal)) {
+        if (impressionDedupKey != null && reserveDuplicateImpressionEvent(impressionDedupKey)) {
+            return;
+        }
+
+        try {
+            AdminBanner banner = findBanner(bannerId);
+            AdminBannerEvent event = new AdminBannerEvent();
+            event.setBannerId(banner.getBannerId());
+            event.setEventType(eventType);
+            event.setPlacement(placement);
+            event.setClientIp(normalizedClientIp);
+            event.setUserAgent(normalizedUserAgent);
+
+            if (principal != null) {
                 Member member = memberRepository.findByEmail(principal).orElse(null);
                 if (member != null) {
                     event.setMemberId(member.getMemberId());
-                    event.setMemberEmail(member.getEmail());
+                    event.setMemberEmail(trimToLength(member.getEmail(), BANNER_EVENT_MEMBER_EMAIL_LENGTH_MAX));
                 } else {
-                    event.setMemberEmail(principal);
+                    event.setMemberEmail(trimToLength(principal, BANNER_EVENT_MEMBER_EMAIL_LENGTH_MAX));
                 }
             }
-        }
 
-        adminBannerEventRepository.save(event);
+            adminBannerEventRepository.save(event);
+        } catch (RuntimeException eventError) {
+            releaseImpressionEventKey(impressionDedupKey);
+            throw eventError;
+        }
+    }
+
+    private String resolvePrincipal() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null) return null;
+        String principal = authentication.getName();
+        if (principal == null || principal.isBlank() || "anonymousUser".equalsIgnoreCase(principal)) return null;
+        return principal;
+    }
+
+    private boolean reserveDuplicateImpressionEvent(String key) {
+        long now = System.currentTimeMillis();
+        trimExpiredImpressionKeys(now);
+
+        long expiresAt = now + IMPRESSION_DEDUP_TTL_MILLIS;
+        Long previousExpiresAt = recentImpressionEventKeys.putIfAbsent(key, expiresAt);
+        if (previousExpiresAt == null) return false;
+        if (previousExpiresAt > now) return true;
+
+        recentImpressionEventKeys.put(key, expiresAt);
+        return false;
+    }
+
+    private String buildImpressionDedupKey(Long bannerId, String placement, String clientIp, String userAgent, String principal) {
+        String actor = principal == null || principal.isBlank()
+                ? "anon:" + nullToDash(clientIp) + ":" + Integer.toHexString(Objects.hashCode(userAgent))
+                : "member:" + principal.trim().toLowerCase(Locale.ROOT);
+        return bannerId + ":" + nullToDash(placement) + ":" + actor;
+    }
+
+    private void releaseImpressionEventKey(String key) {
+        if (key != null) {
+            recentImpressionEventKeys.remove(key);
+        }
+    }
+
+    private void trimExpiredImpressionKeys(long now) {
+        if (recentImpressionEventKeys.size() <= IMPRESSION_DEDUP_CACHE_MAX_SIZE) return;
+        recentImpressionEventKeys.entrySet().removeIf(entry -> entry.getValue() <= now);
+        if (recentImpressionEventKeys.size() > IMPRESSION_DEDUP_CACHE_MAX_SIZE) {
+            recentImpressionEventKeys.clear();
+        }
+    }
+
+    private String nullToDash(String value) {
+        return value == null ? "-" : value;
     }
 
     private AdminBanner findBanner(long bannerId) {
@@ -226,6 +333,36 @@ public class AdminBannerService {
         return trimmed.isEmpty() ? null : trimmed;
     }
 
+    private String trimToLength(String value, int maxLength) {
+        String trimmed = trimToNull(value);
+        if (trimmed == null || trimmed.length() <= maxLength) return trimmed;
+        return trimmed.substring(0, maxLength);
+    }
+
+    private String normalizeEventPlacement(String raw) {
+        String trimmed = trimToLength(raw, BANNER_EVENT_PLACEMENT_LENGTH_MAX);
+        if (trimmed == null) return null;
+        try {
+            return AdminBanner.Placement.valueOf(trimmed.toUpperCase(Locale.ROOT)).name();
+        } catch (Exception ignored) {
+            return trimmed;
+        }
+    }
+
+    private void clearPublicBannerCache() {
+        publicBannerCache.clear();
+    }
+
+    private boolean isFresh(CachedValue<?> cached, long now) {
+        return cached != null && cached.expiresAtMillis > now;
+    }
+
+    private Pageable pageRequest(int page, int size) {
+        int safePage = Math.max(1, page);
+        int safeSize = Math.min(Math.max(1, size), ADMIN_BANNER_PAGE_SIZE_MAX);
+        return PageRequest.of(safePage - 1, safeSize);
+    }
+
     private AdminBannerEvent.EventType parseEventType(String raw) {
         if (raw == null || raw.isBlank()) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
@@ -234,6 +371,16 @@ public class AdminBannerService {
             return AdminBannerEvent.EventType.valueOf(raw.trim().toUpperCase(Locale.ROOT));
         } catch (Exception e) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private static class CachedValue<T> {
+        private final T value;
+        private final long expiresAtMillis;
+
+        private CachedValue(T value, long expiresAtMillis) {
+            this.value = value;
+            this.expiresAtMillis = expiresAtMillis;
         }
     }
 }

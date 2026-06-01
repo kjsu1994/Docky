@@ -49,7 +49,7 @@ class InvestAssistantKrResilienceTest {
         assertNull(response.getPriceSnapshot());
         assertNotNull(response.getFinancialSummary());
         assertTrue(response.getLimitations().stream()
-                .anyMatch(item -> item.contains("KR KIS quote issue")));
+                .anyMatch(item -> item.contains("국내 KIS 현재가 이슈")));
     }
 
     @Test
@@ -79,7 +79,7 @@ class InvestAssistantKrResilienceTest {
         assertNull(response.getPriceSnapshot());
         assertNotNull(response.getFinancialSummary());
         assertTrue(response.getLimitations().stream()
-                .anyMatch(item -> item.contains("KR KIS quote issue")));
+                .anyMatch(item -> item.contains("국내 KIS 현재가 이슈")));
     }
 
     @Test
@@ -95,7 +95,7 @@ class InvestAssistantKrResilienceTest {
         when(directoryService.findBySymbol("480020")).thenReturn(Optional.of(buildKrEtfCandidate()));
         when(dartService.getLatestAnnualSummary("480020"))
                 .thenThrow(new BusinessLogicException(ExceptionCode.INVEST_DATA_NOT_FOUND,
-                        "No annual DART financial statement found for stock code: 480020"));
+                        "DART 연간 재무제표를 찾을 수 없습니다. 종목코드: 480020"));
         when(kisService.isConfigured()).thenReturn(true);
         when(kisService.getPriceSnapshot(InvestMarket.KR, "480020")).thenReturn(buildPriceSnapshot());
         when(opinionEngine.buildOpinion(eq(InvestMarket.KR), isNull()))
@@ -108,9 +108,9 @@ class InvestAssistantKrResilienceTest {
         assertNotNull(response.getPriceSnapshot());
         assertNull(response.getFinancialSummary());
         assertTrue(response.getLimitations().stream()
-                .anyMatch(item -> item.contains("KR ETF fallback activated")));
+                .anyMatch(item -> item.contains("국내 ETF 보완 경로가 활성화되었습니다")));
         assertTrue(response.getLimitations().stream()
-                .anyMatch(item -> item.contains("KR ETF profile is using KIS symbol directory and quote data only.")));
+                .anyMatch(item -> item.contains("국내 ETF 프로필은 KIS 종목 디렉터리와 현재가 데이터만 사용합니다.")));
     }
 
     @Test
@@ -127,7 +127,7 @@ class InvestAssistantKrResilienceTest {
         when(directoryService.findBySymbol("480020")).thenReturn(Optional.of(buildKrEtfCandidate()));
         when(dartService.getLatestAnnualSummary("480020"))
                 .thenThrow(new BusinessLogicException(ExceptionCode.INVEST_DATA_NOT_FOUND,
-                        "No annual DART financial statement found for stock code: 480020"));
+                        "DART 연간 재무제표를 찾을 수 없습니다. 종목코드: 480020"));
         when(kisService.isConfigured()).thenReturn(true);
         when(kisService.getPriceSnapshot(InvestMarket.KR, "480020")).thenReturn(buildPriceSnapshot());
         when(opinionEngine.buildOpinion(eq(InvestMarket.KR), isNull()))
@@ -143,7 +143,7 @@ class InvestAssistantKrResilienceTest {
         assertEquals("ETF", response.getOverview().getSector());
         assertTrue(response.getNewsIssues().isEmpty());
         assertTrue(response.getLimitations().stream()
-                .anyMatch(item -> item.contains("KR ETF overview/quote fallback is active")));
+                .anyMatch(item -> item.contains("국내 ETF 개요/현재가 보완 경로가 활성화되었습니다")));
     }
 
     @Test
@@ -160,7 +160,7 @@ class InvestAssistantKrResilienceTest {
         when(directoryService.findBySymbol("480020")).thenReturn(Optional.of(buildKrEtfCandidate()));
         when(dartService.getLatestAnnualSummary("480020"))
                 .thenThrow(new BusinessLogicException(ExceptionCode.INVEST_DATA_NOT_FOUND,
-                        "No annual DART financial statement found for stock code: 480020"));
+                        "DART 연간 재무제표를 찾을 수 없습니다. 종목코드: 480020"));
         when(kisService.isConfigured()).thenReturn(true);
         when(kisService.getPriceSnapshot(InvestMarket.KR, "480020")).thenReturn(buildPriceSnapshot());
         when(opinionEngine.buildRecommendation(eq(InvestMarket.KR), isNull(), any(), isNull(), eq(List.of()), any()))
@@ -178,7 +178,7 @@ class InvestAssistantKrResilienceTest {
         assertEquals(List.of("price_snapshot"), response.getAvailableSections());
         assertFalse(response.getLimitations().isEmpty());
         assertTrue(response.getLimitations().stream()
-                .anyMatch(item -> item.contains("KR ETF profile is using KIS symbol directory and quote data")));
+                .anyMatch(item -> item.contains("국내 ETF 프로필은 KIS 종목 디렉터리와 현재가 데이터")));
     }
 
     private DartFinancialStatementService.DartAnalysisResult buildKrResult() {

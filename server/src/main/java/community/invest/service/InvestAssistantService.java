@@ -33,21 +33,21 @@ public class InvestAssistantService {
                 try {
                     priceSnapshot = kisInvestPriceService.getPriceSnapshot(market, symbol);
                 } catch (BusinessLogicException ex) {
-                    limitations.add("KR KIS quote issue: " + ex.getMessage());
+                    limitations.add("국내 KIS 현재가 이슈: " + ex.getMessage());
                 } catch (Exception ex) {
-                    limitations.add("KR KIS quote issue: unexpected provider error");
+                    limitations.add("국내 KIS 현재가 이슈: 예상하지 못한 제공자 오류");
                 }
             }
 
-            limitations.add("KR analysis uses annual DART financial statements for fundamentals.");
+            limitations.add("국내 분석은 DART 연간 재무제표를 기초 데이터로 사용합니다.");
             limitations.add(kisInvestPriceService.isConfigured()
                     ? (priceSnapshot != null
-                    ? "KR price snapshot uses Korea Investment Open API."
-                    : "KR price snapshot could not be resolved from Korea Investment Open API for this symbol.")
-                    : "KR price snapshot is empty until KIS app key/app secret are configured.");
-            limitations.add("KR technical indicators and issue scoring are not integrated yet.");
+                    ? "국내 현재가 스냅샷은 한국투자증권 Open API를 사용합니다."
+                    : "해당 종목의 국내 현재가 스냅샷을 한국투자증권 Open API에서 확인하지 못했습니다.")
+                    : "KIS 앱 키/시크릿 설정 전까지 국내 현재가 스냅샷은 비어 있습니다.");
+            limitations.add("국내 기술지표와 이슈 점수는 아직 연동되지 않았습니다.");
             if (krEtfCandidate.isPresent()) {
-                limitations.add("KR ETF profile is using KIS symbol directory and quote data only.");
+                limitations.add("국내 ETF 프로필은 KIS 종목 디렉터리와 현재가 데이터만 사용합니다.");
             }
 
             InvestAssistantDto.FinancialSummary summary = result == null ? null : result.getSummary();
@@ -72,29 +72,29 @@ public class InvestAssistantService {
         try {
             profile = secEdgarInvestService.getCompanyProfile(symbol);
         } catch (BusinessLogicException ex) {
-            limitations.add("US SEC fundamentals/overview provider issue: " + ex.getMessage());
+            limitations.add("미국 SEC 재무/개요 제공자 이슈: " + ex.getMessage());
         }
         if (kisInvestPriceService.isConfigured()) {
             try {
                 kisPriceSnapshot = kisInvestPriceService.getPriceSnapshot(market, symbol);
             } catch (BusinessLogicException ex) {
-                limitations.add("US KIS quote issue: " + ex.getMessage());
+                limitations.add("미국 KIS 현재가 이슈: " + ex.getMessage());
             }
         }
 
         if (profile == null && kisPriceSnapshot == null) {
             throw new BusinessLogicException(ExceptionCode.INVEST_DATA_NOT_FOUND,
-                    "No US invest data could be resolved for symbol: " + symbol);
+                    "미국 투자 데이터를 확인하지 못했습니다. 종목: " + symbol);
         }
 
         InvestAssistantDto.FinancialSummary financialSummary = secEdgarInvestService.enrichFinancialSummary(profile, kisPriceSnapshot);
         limitations.add(kisInvestPriceService.isConfigured()
                 ? (kisPriceSnapshot != null
-                ? "US price snapshot uses Korea Investment Open API."
-                : "US price snapshot could not be resolved from Korea Investment Open API for this symbol.")
-                : "US price snapshot is empty until KIS app key/app secret are configured.");
-        limitations.add("US analysis uses SEC EDGAR annual filing data for fundamentals.");
-        limitations.add("US news sentiment, intraday depth, and analyst revisions are not integrated yet.");
+                ? "미국 현재가 스냅샷은 한국투자증권 Open API를 사용합니다."
+                : "해당 종목의 미국 현재가 스냅샷을 한국투자증권 Open API에서 확인하지 못했습니다.")
+                : "KIS 앱 키/시크릿 설정 전까지 미국 현재가 스냅샷은 비어 있습니다.");
+        limitations.add("미국 분석은 SEC EDGAR 연간 공시 데이터를 기초 데이터로 사용합니다.");
+        limitations.add("미국 뉴스 감성, 장중 호가 깊이, 애널리스트 추정치는 아직 연동되지 않았습니다.");
 
         return InvestAssistantDto.AnalysisResponse.builder()
                 .market(market.name())
@@ -121,7 +121,7 @@ public class InvestAssistantService {
             if (!isKrEtfFallbackTarget(ex)) {
                 throw ex;
             }
-            limitations.add("KR ETF fallback activated: DART fundamentals are unavailable for this ETF symbol.");
+            limitations.add("국내 ETF 보완 경로가 활성화되었습니다. 이 ETF 종목은 DART 재무제표를 사용할 수 없습니다.");
             return null;
         }
     }

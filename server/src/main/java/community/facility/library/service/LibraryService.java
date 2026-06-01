@@ -1,6 +1,7 @@
 package community.facility.library.service;
 
 import community.common.csv.CsvValueParser;
+import community.common.location.GeoSearchBounds;
 import community.facility.library.dto.LibraryDto;
 import community.facility.library.entity.LibraryLot;
 import community.facility.library.repository.LibraryLotRepository;
@@ -142,7 +143,7 @@ public class LibraryService {
                 || !parser.getHeaderMap().containsKey("소재지도로명주소")
                 || !parser.getHeaderMap().containsKey("위도")
                 || !parser.getHeaderMap().containsKey("경도")) {
-            throw new IllegalStateException("Required library CSV headers not found");
+            throw new IllegalStateException("필수 도서관 CSV 헤더를 찾을 수 없습니다.");
         }
     }
 
@@ -151,14 +152,13 @@ public class LibraryService {
                                                 double longitude,
                                                 double radiusKm,
                                                 int limit) {
-        double latRange = radiusKm / 111.0d;
-        double lngRange = radiusKm / (111.0d * Math.cos(Math.toRadians(latitude)));
+        GeoSearchBounds bounds = GeoSearchBounds.from(latitude, longitude, radiusKm);
 
         List<LibraryLot> candidates = libraryLotRepository.searchInRadius(
-                latitude - latRange,
-                latitude + latRange,
-                longitude - lngRange,
-                longitude + lngRange
+                bounds.getMinLatitude(),
+                bounds.getMaxLatitude(),
+                bounds.getMinLongitude(),
+                bounds.getMaxLongitude()
         );
 
         Comparator<LibraryDto.LotResponse> comparator = Comparator.comparing(

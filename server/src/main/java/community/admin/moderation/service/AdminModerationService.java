@@ -6,6 +6,7 @@ import community.admin.moderation.repository.AdminModerationActionRepository;
 import community.admin.notification.service.AdminNotificationService;
 import community.board.entity.Board;
 import community.board.repository.BoardRepository;
+import community.board.service.BoardService;
 import community.comment.entity.Comment;
 import community.comment.repository.CommentRepository;
 import community.member.entity.Member;
@@ -30,16 +31,18 @@ import java.util.stream.Collectors;
 @Transactional
 @Slf4j
 public class AdminModerationService {
+    private static final int PAGE_SIZE_MAX = 50;
 
     private final BoardRepository boardRepository;
     private final CommentRepository commentRepository;
     private final MemberRepository memberRepository;
     private final AdminModerationActionRepository adminModerationActionRepository;
     private final AdminNotificationService adminNotificationService;
+    private final BoardService boardService;
 
     @Transactional(readOnly = true)
     public AdminModerationDto.PageResponse<AdminModerationDto.BoardItemResponse> getBoards(Boolean hiddenYn, int page, int size) {
-        Pageable pageable = PageRequest.of(Math.max(0, page - 1), size);
+        Pageable pageable = pageRequest(page, size);
         Page<Board> boards = hiddenYn == null
                 ? boardRepository.findAllByOrderByCreatedAtDesc(pageable)
                 : boardRepository.findByHiddenYnOrderByCreatedAtDesc(hiddenYn, pageable);
@@ -56,12 +59,12 @@ public class AdminModerationService {
                         board.getCreatedAt()
                 ))
                 .collect(Collectors.toList());
-        return new AdminModerationDto.PageResponse<>(items, page, size, boards.getTotalElements(), boards.getTotalPages());
+        return new AdminModerationDto.PageResponse<>(items, responsePage(pageable), pageable.getPageSize(), boards.getTotalElements(), boards.getTotalPages());
     }
 
     @Transactional(readOnly = true)
     public AdminModerationDto.PageResponse<AdminModerationDto.CommentItemResponse> getComments(Boolean hiddenYn, int page, int size) {
-        Pageable pageable = PageRequest.of(Math.max(0, page - 1), size);
+        Pageable pageable = pageRequest(page, size);
         Page<Comment> comments = hiddenYn == null
                 ? commentRepository.findAllByOrderByCreatedAtDesc(pageable)
                 : commentRepository.findByHiddenYnOrderByCreatedAtDesc(hiddenYn, pageable);
@@ -79,7 +82,7 @@ public class AdminModerationService {
                         comment.getCreatedAt()
                 ))
                 .collect(Collectors.toList());
-        return new AdminModerationDto.PageResponse<>(items, page, size, comments.getTotalElements(), comments.getTotalPages());
+        return new AdminModerationDto.PageResponse<>(items, responsePage(pageable), pageable.getPageSize(), comments.getTotalElements(), comments.getTotalPages());
     }
 
     public AdminModerationDto.BoardItemResponse updateBoardHidden(long boardId, AdminModerationDto.UpdateHiddenRequest request) {
@@ -91,6 +94,7 @@ public class AdminModerationService {
         board.setModeratedAt(LocalDateTime.now());
         board.setModerateReason(request.getReason());
         Board saved = boardRepository.save(board);
+        boardService.clearBoardReadCaches();
 
         logModerationAction("BOARD", saved.getBoardId(), saved.isHiddenYn() ? "HIDE" : "RECOVER", request.getReason(), actor);
         return new AdminModerationDto.BoardItemResponse(
@@ -129,6 +133,9 @@ public class AdminModerationService {
                 log.warn("Board batch moderation failed. boardId={}, hiddenYn={}", id, request.getHiddenYn(), e);
                 failedIds.add(id);
             }
+        }
+        if (processedCount > 0) {
+            boardService.clearBoardReadCaches();
         }
         return new AdminModerationDto.BatchUpdateHiddenResponse(ids.size(), processedCount, failedIds);
     }
@@ -209,6 +216,16 @@ public class AdminModerationService {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         return memberRepository.findByEmail(email)
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));
+    }
+
+    private Pageable pageRequest(int page, int size) {
+        int safePage = Math.max(1, page);
+        int safeSize = Math.min(Math.max(1, size), PAGE_SIZE_MAX);
+        return PageRequest.of(safePage - 1, safeSize);
+    }
+
+    private int responsePage(Pageable pageable) {
+        return pageable.getPageNumber() + 1;
     }
 }
 

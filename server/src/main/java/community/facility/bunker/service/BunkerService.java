@@ -1,6 +1,7 @@
 package community.facility.bunker.service;
 
 import community.common.csv.CsvValueParser;
+import community.common.location.GeoSearchBounds;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.facility.bunker.dto.BunkerDto;
@@ -120,7 +121,7 @@ public class BunkerService {
 
         throw new BusinessLogicException(
                 ExceptionCode.INVALID_INPUT_VALUE,
-                "Bunker CSV file not found. Use /data/csv_data/Bunker_Dataset.csv in docker runtime."
+                "대피소 CSV 파일을 찾을 수 없습니다. Docker 런타임에서는 /data/csv_data/Bunker_Dataset.csv 경로를 사용해주세요."
         );
     }
 
@@ -177,7 +178,7 @@ public class BunkerService {
                 || !parser.getHeaderMap().containsKey(COL_FACILITY_NAME)
                 || !parser.getHeaderMap().containsKey(COL_LATITUDE)
                 || !parser.getHeaderMap().containsKey(COL_LONGITUDE)) {
-            throw new IllegalStateException("Required bunker CSV headers not found");
+            throw new IllegalStateException("필수 대피소 CSV 헤더를 찾을 수 없습니다.");
         }
     }
 
@@ -186,14 +187,13 @@ public class BunkerService {
                                                double longitude,
                                                double radiusKm,
                                                int limit) {
-        double latRange = radiusKm / 111.0d;
-        double lngRange = radiusKm / (111.0d * Math.cos(Math.toRadians(latitude)));
+        GeoSearchBounds bounds = GeoSearchBounds.from(latitude, longitude, radiusKm);
 
         List<BunkerLot> candidates = bunkerLotRepository.searchInRadius(
-                latitude - latRange,
-                latitude + latRange,
-                longitude - lngRange,
-                longitude + lngRange
+                bounds.getMinLatitude(),
+                bounds.getMaxLatitude(),
+                bounds.getMinLongitude(),
+                bounds.getMaxLongitude()
         );
 
         Comparator<BunkerDto.LotResponse> comparator = Comparator.comparing(

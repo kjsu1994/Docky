@@ -17,11 +17,11 @@ public class InvestAssistantDto {
     @AllArgsConstructor
     public static class AnalysisRequest {
 
-        @NotBlank
-        @Pattern(regexp = "KR|US", message = "market must be KR or US")
+        @NotBlank(message = "market은 KR 또는 US여야 합니다.")
+        @Pattern(regexp = "KR|US", message = "market은 KR 또는 US여야 합니다.")
         private String market;
 
-        @NotBlank
+        @NotBlank(message = "종목코드를 입력해주세요.")
         private String symbol;
     }
 

@@ -2,6 +2,7 @@ package community.auth.handler;
 
 import community.auth.utils.ErrorResponder;
 import community.exception.ExceptionCode;
+import io.jsonwebtoken.ExpiredJwtException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.AuthenticationEntryPoint;
@@ -20,9 +21,19 @@ public class MemberAuthenticationEntryPoint implements AuthenticationEntryPoint 
                          HttpServletResponse response,
                          AuthenticationException authException) throws IOException, ServletException {
         Exception exception = (Exception) request.getAttribute("exception");
-        String message = exception != null ? exception.getMessage() : authException.getMessage();
+        ExceptionCode exceptionCode = resolveExceptionCode(exception);
 
-        ErrorResponder.sendErrorResponse(response, ExceptionCode.UNAUTHORIZED, message);
-        log.warn("Unauthorized error happened: {}", message);
+        ErrorResponder.sendErrorResponse(response, exceptionCode);
+        log.warn("Unauthorized error happened: {}", exception != null ? exception.getMessage() : authException.getMessage());
+    }
+
+    private ExceptionCode resolveExceptionCode(Exception exception) {
+        if (exception instanceof ExpiredJwtException) {
+            return ExceptionCode.CREDENTIALS_EXPIRED;
+        }
+        if (exception != null) {
+            return ExceptionCode.AUTHENTICATION_FAILED;
+        }
+        return ExceptionCode.UNAUTHORIZED;
     }
 }

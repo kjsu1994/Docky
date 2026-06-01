@@ -143,6 +143,12 @@ public class MemberService {
         return optionalMember.orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));
     }
 
+    public Member findActiveMemberByEmail(String email) {
+        Member member = findVerifiedEmail(email);
+        verifyActiveMember(member);
+        return member;
+    }
+
     private Member findVerifiedEmail(String email) {
         Optional<Member> findMember = memberRepository.findByEmail(email);
         return findMember.orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));

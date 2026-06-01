@@ -8,6 +8,7 @@ import community.board.entity.Board;
 import community.board.entity.UploadFile;
 import community.board.repository.BoardRepository;
 import community.board.repository.UploadFileRepository;
+import community.board.support.BoardFileNames;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.member.entity.Member;
@@ -21,14 +22,18 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @RequiredArgsConstructor
 @Transactional
 @Service
 public class S3Service {
+    public static final int BOARD_ATTACHMENT_MAX_FILES = 5;
+    public static final long BOARD_ATTACHMENT_MAX_SIZE = 20L * 1024 * 1024;
     private static final long CHAT_FILE_MAX_SIZE = 20L * 1024 * 1024;
 
     @Value("${cloud.aws.s3.bucket}")
@@ -41,14 +46,17 @@ public class S3Service {
 
     /* ── 게시판 다중파일 업로드 ─────────────────────────── */
     public List<UploadFile> uploadFiles(MultipartFile[] multipartFileList, Board board) throws Exception {
-        if (multipartFileList == null) {
-            return uploadFileRepository.findByBoardBoardId(board.getBoardId());
+        List<UploadFile> existingFiles = uploadFileRepository.findByBoardBoardId(board.getBoardId());
+        List<MultipartFile> uploadCandidates = boardAttachmentFiles(multipartFileList);
+        if (uploadCandidates.isEmpty()) {
+            return existingFiles;
         }
+        validateBoardAttachmentFiles(uploadCandidates, existingFiles.size());
 
         String lastImagePath = null;
 
-        for (MultipartFile multipartFile : multipartFileList) {
-            String fileName = multipartFile.getOriginalFilename();
+        for (MultipartFile multipartFile : uploadCandidates) {
+            String fileName = BoardFileNames.buildBoardObjectKey(board.getBoardId(), multipartFile.getOriginalFilename());
             long size = multipartFile.getSize();
 
             ObjectMetadata objectMetaData = new ObjectMetadata();
@@ -83,6 +91,28 @@ public class S3Service {
         }
 
         return uploadFileRepository.findByBoardBoardId(board.getBoardId());
+    }
+
+    public void validateBoardAttachmentRequest(MultipartFile[] multipartFileList, int existingFileCount) {
+        validateBoardAttachmentFiles(boardAttachmentFiles(multipartFileList), existingFileCount);
+    }
+
+    public int countBoardAttachments(Long boardId) {
+        if (boardId == null) {
+            return 0;
+        }
+        return uploadFileRepository.findByBoardBoardId(boardId).size();
+    }
+
+    public void deleteBoardStorageObjects(Long boardId) {
+        Board board = boardRepository.findById(boardId)
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
+        verifyBoardEditAuthority(board);
+
+        List<UploadFile> uploadFiles = uploadFileRepository.findByBoardBoardId(boardId);
+        for (UploadFile uploadFile : uploadFiles) {
+            deleteObjectIfExists(uploadFile.getFileName());
+        }
     }
 
     /* ── 에디터 본문 이미지 단독 업로드 ────────────────── */
@@ -183,6 +213,34 @@ public class S3Service {
         return originalName.substring(originalName.lastIndexOf("."));
     }
 
+    private List<MultipartFile> boardAttachmentFiles(MultipartFile[] multipartFileList) {
+        if (multipartFileList == null || multipartFileList.length == 0) {
+            return List.of();
+        }
+        return Arrays.stream(multipartFileList)
+                .filter(file -> file != null && !file.isEmpty())
+                .collect(Collectors.toList());
+    }
+
+    private void validateBoardAttachmentFiles(List<MultipartFile> files, int existingFileCount) {
+        int safeExistingCount = Math.max(0, existingFileCount);
+        if (safeExistingCount + files.size() > BOARD_ATTACHMENT_MAX_FILES) {
+            throw new BusinessLogicException(
+                    ExceptionCode.INVALID_INPUT_VALUE,
+                    "게시글 첨부파일은 최대 " + BOARD_ATTACHMENT_MAX_FILES + "개까지 업로드할 수 있습니다."
+            );
+        }
+
+        for (MultipartFile file : files) {
+            if (file.getSize() > BOARD_ATTACHMENT_MAX_SIZE) {
+                throw new BusinessLogicException(
+                        ExceptionCode.INVALID_INPUT_VALUE,
+                        "게시글 첨부파일은 파일당 20MB 이하만 업로드할 수 있습니다."
+                );
+            }
+        }
+    }
+
     public List<UploadFile> deleteBoardFile(Long boardId, Long fileId) {
         Board board = boardRepository.findById(boardId)
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
@@ -191,14 +249,18 @@ public class S3Service {
         UploadFile uploadFile = uploadFileRepository.findByFileIdAndBoardBoardId(fileId, boardId)
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.UPLOAD_FILE_NOT_FOUND));
 
-        if (amazonS3Client.doesObjectExist(S3Bucket, uploadFile.getFileName())) {
-            amazonS3Client.deleteObject(S3Bucket, uploadFile.getFileName());
-        }
+        deleteObjectIfExists(uploadFile.getFileName());
 
         uploadFileRepository.delete(uploadFile);
         updateDelegateImagePath(board);
 
         return uploadFileRepository.findByBoardBoardId(boardId);
+    }
+
+    private void deleteObjectIfExists(String fileName) {
+        if (amazonS3Client.doesObjectExist(S3Bucket, fileName)) {
+            amazonS3Client.deleteObject(S3Bucket, fileName);
+        }
     }
 
     private void verifyBoardEditAuthority(Board board) {

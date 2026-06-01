@@ -23,9 +23,11 @@ class ErrorResponderTest {
 
         JsonNode node = objectMapper.readTree(response.getContentAsString());
         assertEquals(403, response.getStatus());
+        assertEquals("UTF-8", response.getCharacterEncoding());
+        assertEquals("application/json;charset=UTF-8", response.getContentType());
         assertEquals(403, node.path("status").asInt());
         assertEquals("FORBIDDEN", node.path("code").asText());
-        assertEquals("Forbidden", node.path("message").asText());
+        assertEquals("접근 권한이 없습니다.", node.path("message").asText());
         assertFalse(node.has("valueErrors"));
         assertFalse(node.has("fieldErrors"));
         assertFalse(node.has("violationErrors"));
@@ -41,7 +43,7 @@ class ErrorResponderTest {
         assertEquals(ExceptionCode.UNAUTHORIZED.getStatus(), response.getStatus());
         assertEquals(ExceptionCode.UNAUTHORIZED.getStatus(), node.path("status").asInt());
         assertEquals(ExceptionCode.UNAUTHORIZED.name(), node.path("code").asText());
-        assertEquals(ExceptionCode.UNAUTHORIZED.getMessage(), node.path("message").asText());
+        assertEquals("로그인이 필요합니다.", node.path("message").asText());
         assertFalse(node.has("fieldErrors"));
         assertFalse(node.has("violationErrors"));
     }
@@ -68,7 +70,7 @@ class ErrorResponderTest {
         assertEquals(ExceptionCode.ACCOUNT_LOCKED.getStatus(), response.getStatus());
         assertEquals(ExceptionCode.ACCOUNT_LOCKED.getStatus(), node.path("status").asInt());
         assertEquals(ExceptionCode.ACCOUNT_LOCKED.name(), node.path("code").asText());
-        assertEquals(ExceptionCode.ACCOUNT_LOCKED.getMessage(), node.path("message").asText());
+        assertEquals("계정이 잠금 상태입니다.", node.path("message").asText());
         if (node.has("sanction_info")) {
             assertTrue(node.path("sanction_info").isNull());
         }

@@ -24,14 +24,14 @@ public class AiChatDto {
         private String model;
 
         @Valid
-        @NotEmpty(message = "messages must not be empty")
+        @NotEmpty(message = "메시지는 1개 이상 필요합니다.")
         private List<Message> messages;
 
         private String template;
         private Boolean stream;
 
-        @DecimalMin(value = "0.0", message = "temperature must be >= 0")
-        @DecimalMax(value = "2.0", message = "temperature must be <= 2")
+        @DecimalMin(value = "0.0", message = "temperature는 0 이상이어야 합니다.")
+        @DecimalMax(value = "2.0", message = "temperature는 2 이하여야 합니다.")
         private Double temperature;
     }
 
@@ -40,8 +40,8 @@ public class AiChatDto {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class Message {
-        @NotBlank(message = "role must not be blank")
-        @Pattern(regexp = "system|user|assistant", message = "role must be one of system, user, assistant")
+        @NotBlank(message = "role을 입력해주세요.")
+        @Pattern(regexp = "system|user|assistant", message = "role은 system, user, assistant 중 하나여야 합니다.")
         private String role;
 
         private String content;

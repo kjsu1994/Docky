@@ -17,4 +17,5 @@ public class QueueResponseDto {
     private Long waitedSeconds;
     private String priority;
     private Long rejoinGraceSeconds;
+    private Long pollIntervalSeconds;
 }

@@ -4,10 +4,12 @@ import com.querydsl.core.types.dsl.DateTimeExpression;
 import com.querydsl.core.types.dsl.StringExpression;
 import community.board.entity.Board;
 import community.board.entity.QBoard;
+import community.common.projection.DailyCountProjection;
 import community.member.entity.Member;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.querydsl.QuerydslPredicateExecutor;
@@ -16,8 +18,10 @@ import org.springframework.data.querydsl.binding.QuerydslBindings;
 import org.springframework.data.repository.query.Param;
 import org.springframework.data.rest.core.annotation.RepositoryRestResource;
 
+import javax.persistence.LockModeType;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 @RepositoryRestResource
 public interface BoardRepository extends JpaRepository<Board, Long>,
@@ -29,17 +33,30 @@ public interface BoardRepository extends JpaRepository<Board, Long>,
     int updateViewCount(Long id);
 
     Page<Board> findAllByKindOfBoardAndHiddenYnFalse(Board.KindOfBoard kindOfBoard, Pageable pageable);
-    List<Board> findAllByKindOfBoardAndHiddenYnFalse(Board.KindOfBoard kindOfBoard);
+    Page<Board> findByKindOfBoardInAndHiddenYnFalse(List<Board.KindOfBoard> kindOfBoards, Pageable pageable);
     Page<Board> findAllByOrderByCreatedAtDesc(Pageable pageable);
     Page<Board> findByHiddenYnOrderByCreatedAtDesc(boolean hiddenYn, Pageable pageable);
 
     Page<Board> findAllByMemberAndHiddenYnFalse(Member member, Pageable pageable);
     List<Board> findTop10ByMemberOrderByCreatedAtDesc(Member member);
-    List<Board> findAllByMember(Member member);
 
     Page<Board> findByKindOfBoardAndTitleContainingAndHiddenYnFalse(Board.KindOfBoard kindOfBoard, String title, Pageable pageable);
     Page<Board> findByKindOfBoardAndContentsContainingAndHiddenYnFalse(Board.KindOfBoard kindOfBoard, String contents, Pageable pageable);
     Page<Board> findByKindOfBoardAndBoardCreatorContainingAndHiddenYnFalse(Board.KindOfBoard kindOfBoard, String boardCreator, Pageable pageable);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select b from Board b where b.boardId = :boardId and b.hiddenYn = false")
+    Optional<Board> findVisibleByBoardIdForUpdate(@Param("boardId") Long boardId);
+
+    @Query("select b from Board b " +
+            "where b.kindOfBoard = :kindOfBoard " +
+            "and b.hiddenYn = false " +
+            "and (b.title like concat('%', concat(:keyword, '%')) " +
+            "or b.contents like concat('%', concat(:keyword, '%')) " +
+            "or b.boardCreator like concat('%', concat(:keyword, '%')))")
+    Page<Board> searchVisibleByKindAndKeyword(@Param("kindOfBoard") Board.KindOfBoard kindOfBoard,
+                                              @Param("keyword") String keyword,
+                                              Pageable pageable);
 
     @Query("select count(b) " +
             "from Board b " +
@@ -47,6 +64,17 @@ public interface BoardRepository extends JpaRepository<Board, Long>,
             "and b.createdAt < :endDateTime")
     long countByCreatedAtBetween(@Param("startDateTime") LocalDateTime startDateTime,
                                  @Param("endDateTime") LocalDateTime endDateTime);
+
+    @Query("select year(b.createdAt) as bucketYear, " +
+            "month(b.createdAt) as bucketMonth, " +
+            "day(b.createdAt) as bucketDay, " +
+            "count(b) as totalCount " +
+            "from Board b " +
+            "where b.createdAt >= :startDateTime " +
+            "and b.createdAt < :endDateTime " +
+            "group by year(b.createdAt), month(b.createdAt), day(b.createdAt)")
+    List<DailyCountProjection> countDailyCreatedAtBetween(@Param("startDateTime") LocalDateTime startDateTime,
+                                                          @Param("endDateTime") LocalDateTime endDateTime);
 
     @Override
     default void customize(QuerydslBindings bindings, QBoard root) {

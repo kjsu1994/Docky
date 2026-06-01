@@ -16,6 +16,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -140,7 +141,7 @@ class StreamingVideoControllerIntegrationTest {
                 .andExpect(jsonPath("$.data.items[1].title").value("beta"))
                 .andExpect(jsonPath("$.data.items[1].source_extension").value("webm"));
 
-        List<StreamingVideo> savedVideos = streamingVideoRepository.findAllByOrderByCreatedAtDesc();
+        List<StreamingVideo> savedVideos = streamingVideoRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(0, 10)).getContent();
         org.assertj.core.api.Assertions.assertThat(savedVideos).hasSize(2);
         verify(streamingProcessingService).processVideoAsync(savedVideos.get(0).getVideoId());
         verify(streamingProcessingService).processVideoAsync(savedVideos.get(1).getVideoId());

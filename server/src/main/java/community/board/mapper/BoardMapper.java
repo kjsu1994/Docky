@@ -4,8 +4,11 @@ import community.board.dto.BoardDto;
 import community.board.dto.UploadDto;
 import community.board.entity.Board;
 import community.board.entity.UploadFile;
-import community.member.entity.Level;
+import community.board.support.BoardFileNames;
+import community.board.support.BoardListContentSummary;
+import org.mapstruct.AfterMapping;
 import org.mapstruct.Mapper;
+import org.mapstruct.MappingTarget;
 import org.mapstruct.ReportingPolicy;
 
 import java.util.List;
@@ -20,6 +23,23 @@ public interface BoardMapper {
     BoardDto.RankResponse boardToBoardRankResponse(Board board); // 좋아요 누르기용 매핑
     BoardDto.TotalPageResponse boardToBoardTotalPageResponse(Board board, List<UploadDto> uploadDto); //매핑된 업로드리스트 출력
     List<UploadDto> uploadFilesToUploadDtoList(List<UploadFile> uploadFiles); // 업로드 엔티티 dto 매핑
+
+    @AfterMapping
+    default void summarizeListContents(Board board, @MappingTarget BoardDto.TotalPageListResponse response) {
+        response.setContents(BoardListContentSummary.summarize(board.getContents()));
+    }
+
+    default UploadDto uploadFileToUploadDto(UploadFile uploadFile) {
+        if (uploadFile == null) {
+            return null;
+        }
+
+        UploadDto uploadDto = new UploadDto();
+        uploadDto.setFileId(uploadFile.getFileId());
+        uploadDto.setFileName(BoardFileNames.toDisplayName(uploadFile.getFileName()));
+        uploadDto.setImagePath(uploadFile.getImagePath());
+        return uploadDto;
+    }
 
 
 

@@ -36,21 +36,21 @@ public class InvestAssistantV2Service {
                 try {
                     priceSnapshot = kisInvestPriceService.getPriceSnapshot(market, symbol);
                 } catch (BusinessLogicException ex) {
-                    limitations.add("KR KIS quote issue: " + ex.getMessage());
+                    limitations.add("국내 KIS 현재가 이슈: " + ex.getMessage());
                 } catch (Exception ex) {
-                    limitations.add("KR KIS quote issue: unexpected provider error");
+                    limitations.add("국내 KIS 현재가 이슈: 예상하지 못한 제공자 오류");
                 }
             }
 
-            limitations.add("KR v2 uses DART annual financial summary and Naver news search results.");
+            limitations.add("국내 v2 분석은 DART 연간 재무 요약과 네이버 뉴스 검색 결과를 사용합니다.");
             limitations.add(kisInvestPriceService.isConfigured()
                     ? (priceSnapshot != null
-                    ? "KR price snapshot uses Korea Investment Open API."
-                    : "KR price snapshot could not be resolved from Korea Investment Open API for this symbol.")
-                    : "KR price snapshot is empty until KIS app key/app secret are configured.");
-            limitations.add("KR technical indicators still need a historical market-data provider.");
+                    ? "국내 현재가 스냅샷은 한국투자증권 Open API를 사용합니다."
+                    : "해당 종목의 국내 현재가 스냅샷을 한국투자증권 Open API에서 확인하지 못했습니다.")
+                    : "KIS 앱 키/시크릿 설정 전까지 국내 현재가 스냅샷은 비어 있습니다.");
+            limitations.add("국내 기술지표는 아직 시세 이력 제공자 연동이 필요합니다.");
             if (krEtfCandidate.isPresent()) {
-                limitations.add("KR ETF overview/quote fallback is active; ETF holdings and DART-style fundamentals are not integrated yet.");
+                limitations.add("국내 ETF 개요/현재가 보완 경로가 활성화되었습니다. ETF 구성종목과 DART형 재무 데이터는 아직 연동되지 않았습니다.");
             }
 
             String companyName = result != null
@@ -83,35 +83,35 @@ public class InvestAssistantV2Service {
         try {
             profile = secEdgarInvestService.getCompanyProfile(symbol);
         } catch (BusinessLogicException ex) {
-            limitations.add("US SEC fundamentals/overview provider issue: " + ex.getMessage());
+            limitations.add("미국 SEC 재무/개요 제공자 이슈: " + ex.getMessage());
         }
         if (kisInvestPriceService.isConfigured()) {
             try {
                 kisPriceSnapshot = kisInvestPriceService.getPriceSnapshot(market, symbol);
             } catch (BusinessLogicException ex) {
-                limitations.add("US KIS quote issue: " + ex.getMessage());
+                limitations.add("미국 KIS 현재가 이슈: " + ex.getMessage());
             }
         }
         try {
             technicalIndicators = secEdgarInvestService.getTechnicalIndicators(symbol);
         } catch (BusinessLogicException ex) {
-            limitations.add("US technical-indicator provider issue: " + ex.getMessage());
+            limitations.add("미국 기술지표 제공자 이슈: " + ex.getMessage());
         }
 
         if (profile == null && kisPriceSnapshot == null
                 && technicalIndicators == null && newsIssues.isEmpty()) {
             throw new BusinessLogicException(ExceptionCode.INVEST_DATA_NOT_FOUND,
-                    "No US invest data could be resolved for symbol: " + symbol);
+                    "미국 투자 데이터를 확인하지 못했습니다. 종목: " + symbol);
         }
 
         InvestAssistantDto.FinancialSummary financialSummary = secEdgarInvestService.enrichFinancialSummary(profile, kisPriceSnapshot);
         limitations.add(kisInvestPriceService.isConfigured()
                 ? (kisPriceSnapshot != null
-                ? "US price snapshot uses Korea Investment Open API, while fundamentals use SEC EDGAR."
-                : "US price snapshot could not be resolved from Korea Investment Open API for this symbol.")
-                : "US price snapshot is empty until KIS app key/app secret are configured.");
-        limitations.add("US v2 uses SEC EDGAR annual filing data and KIS daily candles.");
-        limitations.add("US news sentiment and analyst estimates are not integrated yet.");
+                ? "미국 현재가 스냅샷은 한국투자증권 Open API를 사용하고, 재무 데이터는 SEC EDGAR를 사용합니다."
+                : "해당 종목의 미국 현재가 스냅샷을 한국투자증권 Open API에서 확인하지 못했습니다.")
+                : "KIS 앱 키/시크릿 설정 전까지 미국 현재가 스냅샷은 비어 있습니다.");
+        limitations.add("미국 v2 분석은 SEC EDGAR 연간 공시 데이터와 KIS 일봉 캔들을 사용합니다.");
+        limitations.add("미국 뉴스 감성과 애널리스트 추정치는 아직 연동되지 않았습니다.");
 
         return InvestAssistantV2Dto.AnalysisResponse.builder()
                 .market(market.name())
@@ -146,7 +146,7 @@ public class InvestAssistantV2Service {
             if (!isKrEtfFallbackTarget(ex)) {
                 throw ex;
             }
-            limitations.add("KR ETF fallback activated: DART fundamentals are unavailable for this ETF symbol.");
+            limitations.add("국내 ETF 보완 경로가 활성화되었습니다. 이 ETF 종목은 DART 재무제표를 사용할 수 없습니다.");
             return null;
         }
     }
@@ -163,7 +163,7 @@ public class InvestAssistantV2Service {
                 .currency(candidate.getCurrency())
                 .sector("ETF")
                 .industry(candidate.getAssetType())
-                .description("KR ETF fallback profile based on KIS symbol directory metadata.")
+                .description("KIS 종목 디렉터리 메타데이터 기반 국내 ETF 보완 프로필입니다.")
                 .build();
     }
 }

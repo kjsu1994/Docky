@@ -18,6 +18,7 @@ import community.game.tabletop.repository.TabletopGameRoomRepository;
 import community.member.entity.Member;
 import community.member.service.MemberService;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import java.lang.reflect.Field;
@@ -59,6 +60,28 @@ class TabletopGameRoomServiceTest {
             new DalmutiRules(),
             new CatanRules()
     );
+
+    @Test
+    void listWaitingRoomsUsesBoundedRecentQuery() {
+        TabletopGameRoom room = waitingTabletopRoom(TabletopGameCode.CATAN, TabletopGameVariant.CATAN_BASE);
+        setRoomIdUnchecked(room, 10L);
+        PageRequest firstFifty = PageRequest.of(0, 50);
+        when(roomRepository.findByGameCodeAndRoomStatusOrderByCreatedAtDesc(
+                TabletopGameCode.CATAN,
+                TabletopGameRoom.RoomStatus.WAITING,
+                firstFifty
+        )).thenReturn(List.of(room));
+        when(roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of());
+
+        List<TabletopGameRoomDto.RoomSummary> rooms = service.listWaitingRooms("catan");
+
+        assertThat(rooms).hasSize(1);
+        verify(roomRepository).findByGameCodeAndRoomStatusOrderByCreatedAtDesc(
+                TabletopGameCode.CATAN,
+                TabletopGameRoom.RoomStatus.WAITING,
+                firstFifty
+        );
+    }
 
     @Test
     void nextAvailableSeatNoFillsTheLowestOpenSeat() {

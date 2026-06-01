@@ -22,4 +22,11 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
             "from Member m " +
             "where m.memberStatus = :memberStatus")
     long countByMemberStatus(@Param("memberStatus") Member.MemberStatus memberStatus);
+
+    @Query("select count(distinct m) " +
+            "from Member m join m.roles role " +
+            "where m.memberStatus = :memberStatus " +
+            "and role = :role")
+    long countByMemberStatusAndRole(@Param("memberStatus") Member.MemberStatus memberStatus,
+                                    @Param("role") String role);
 }

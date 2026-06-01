@@ -1,6 +1,7 @@
 package community.facility.restroom.service;
 
 import community.common.csv.CsvValueParser;
+import community.common.location.GeoSearchBounds;
 import community.facility.restroom.dto.RestroomDto;
 import community.facility.restroom.entity.RestroomLot;
 import community.facility.restroom.repository.RestroomLotRepository;
@@ -147,7 +148,7 @@ public class RestroomService {
                 || !parser.getHeaderMap().containsKey("화장실명")
                 || !parser.getHeaderMap().containsKey("WGS84위도")
                 || !parser.getHeaderMap().containsKey("WGS84경도")) {
-            throw new IllegalStateException("Required restroom CSV headers not found");
+            throw new IllegalStateException("필수 화장실 CSV 헤더를 찾을 수 없습니다.");
         }
     }
 
@@ -159,16 +160,15 @@ public class RestroomService {
                                                  String keyword,
                                                  String sort,
                                                  int limit) {
-        double latRange = radiusKm / 111.0d;
-        double lngRange = radiusKm / (111.0d * Math.cos(Math.toRadians(latitude)));
+        GeoSearchBounds bounds = GeoSearchBounds.from(latitude, longitude, radiusKm);
 
         List<RestroomLot> candidates = restroomLotRepository.searchInRadius(
                 normalizeKeyword(keyword),
                 normalizeRestroomType(restroomType),
-                latitude - latRange,
-                latitude + latRange,
-                longitude - lngRange,
-                longitude + lngRange
+                bounds.getMinLatitude(),
+                bounds.getMaxLatitude(),
+                bounds.getMinLongitude(),
+                bounds.getMaxLongitude()
         );
 
         Comparator<RestroomDto.LotResponse> comparator;

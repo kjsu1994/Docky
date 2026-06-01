@@ -3,6 +3,8 @@ package community.facility.optimizer.service;
 import community.facility.optimizer.client.NaverMapClient;
 import community.facility.optimizer.dto.LocationDto;
 import community.facility.optimizer.dto.OptimizationResponseDto;
+import community.exception.BusinessLogicException;
+import community.exception.ExceptionCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -29,13 +31,18 @@ public class OptimizationService {
     private final NaverMapClient naverMapClient;
 
     public OptimizationResponseDto optimize(List<String> addresses) {
+        if (addresses == null || addresses.size() < 2) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "주소는 최소 2개 이상 입력해주세요.");
+        }
+
         List<LocationDto> userLocations = addresses.stream()
+                .filter(address -> address != null && !address.isBlank())
                 .map(naverMapClient::getCoordinates)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toList());
 
         if (userLocations.size() < 2) {
-            throw new RuntimeException("유효한 주소가 부족합니다.");
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "유효한 주소는 최소 2개 이상 필요합니다.");
         }
 
         double centerLat = userLocations.stream().mapToDouble(LocationDto::getLatitude).average().orElse(0);
@@ -51,7 +58,7 @@ public class OptimizationService {
                 .collect(Collectors.toList());
 
         if (ranked.isEmpty()) {
-            throw new RuntimeException("중간 지점을 계산할 수 없습니다.");
+            throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR, "중간 지점을 계산할 수 없습니다. 잠시 후 다시 시도해주세요.");
         }
 
         CandidateEvaluation best = ranked.get(0);

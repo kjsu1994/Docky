@@ -1,6 +1,7 @@
 package community.game.lasvegas.repository;
 
 import community.game.lasvegas.entity.LasVegasRoom;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -12,7 +13,7 @@ import java.util.Optional;
 public interface LasVegasRoomRepository extends JpaRepository<LasVegasRoom, Long> {
     Optional<LasVegasRoom> findByRoomCode(String roomCode);
 
-    List<LasVegasRoom> findByRoomStatusOrderByCreatedAtDesc(LasVegasRoom.RoomStatus roomStatus);
+    List<LasVegasRoom> findByRoomStatusOrderByCreatedAtDesc(LasVegasRoom.RoomStatus roomStatus, Pageable pageable);
 
     @Query("select room from LasVegasRoom room " +
             "where room.roomStatus in :statuses " +

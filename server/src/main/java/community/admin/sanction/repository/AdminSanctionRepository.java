@@ -5,6 +5,8 @@ import community.member.entity.Member;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -13,8 +15,39 @@ import java.util.Optional;
 public interface AdminSanctionRepository extends JpaRepository<AdminSanction, Long> {
     Page<AdminSanction> findAllByOrderByCreatedAtDesc(Pageable pageable);
     Page<AdminSanction> findBySanctionStatusOrderByCreatedAtDesc(AdminSanction.SanctionStatus status, Pageable pageable);
-    List<AdminSanction> findBySanctionStatusOrderByCreatedAtDesc(AdminSanction.SanctionStatus status);
-    List<AdminSanction> findByTargetMemberOrderByCreatedAtDesc(Member targetMember);
+    @Query(
+            value = "select s from AdminSanction s join fetch s.targetMember m " +
+                    "where s.sanctionStatus = :status " +
+                    "and s.startsAt <= :now " +
+                    "and (s.endsAt is null or s.endsAt >= :now) " +
+                    "and not exists (" +
+                    "  select newer.sanctionId from AdminSanction newer " +
+                    "  where newer.targetMember = s.targetMember " +
+                    "  and newer.sanctionStatus = :status " +
+                    "  and newer.startsAt <= :now " +
+                    "  and (newer.endsAt is null or newer.endsAt >= :now) " +
+                    "  and (newer.createdAt > s.createdAt " +
+                    "    or (newer.createdAt = s.createdAt and newer.sanctionId > s.sanctionId))" +
+                    ") " +
+                    "order by s.createdAt desc, s.sanctionId desc",
+            countQuery = "select count(s) from AdminSanction s " +
+                    "where s.sanctionStatus = :status " +
+                    "and s.startsAt <= :now " +
+                    "and (s.endsAt is null or s.endsAt >= :now) " +
+                    "and not exists (" +
+                    "  select newer.sanctionId from AdminSanction newer " +
+                    "  where newer.targetMember = s.targetMember " +
+                    "  and newer.sanctionStatus = :status " +
+                    "  and newer.startsAt <= :now " +
+                    "  and (newer.endsAt is null or newer.endsAt >= :now) " +
+                    "  and (newer.createdAt > s.createdAt " +
+                    "    or (newer.createdAt = s.createdAt and newer.sanctionId > s.sanctionId))" +
+                    ")"
+    )
+    Page<AdminSanction> findCurrentActiveLatestByMember(@Param("status") AdminSanction.SanctionStatus status,
+                                                        @Param("now") LocalDateTime now,
+                                                        Pageable pageable);
+    List<AdminSanction> findByTargetMemberOrderByCreatedAtDesc(Member targetMember, Pageable pageable);
     Optional<AdminSanction> findTopByTargetMemberMemberIdAndSanctionStatusOrderByCreatedAtDesc(
             long memberId, AdminSanction.SanctionStatus status);
     boolean existsByTargetMemberMemberIdAndSanctionStatusAndStartsAtLessThanEqualAndEndsAtGreaterThanEqual(

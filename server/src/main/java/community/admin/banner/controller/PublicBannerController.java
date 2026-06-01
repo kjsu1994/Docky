@@ -3,6 +3,7 @@ package community.admin.banner.controller;
 import community.admin.banner.dto.AdminBannerDto;
 import community.admin.banner.service.AdminBannerService;
 import community.common.dto.SingleResponseDto;
+import community.common.web.ClientIpResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -26,6 +27,7 @@ import javax.validation.constraints.Min;
 public class PublicBannerController {
 
     private final AdminBannerService adminBannerService;
+    private final ClientIpResolver clientIpResolver;
 
     @GetMapping
     public ResponseEntity<?> getPublicBanners(@RequestParam(defaultValue = "HOME_HERO") String placement,
@@ -38,8 +40,7 @@ public class PublicBannerController {
     @PostMapping("/events")
     public ResponseEntity<?> createBannerEvent(@Valid @RequestBody AdminBannerDto.EventCreateRequest request,
                                                HttpServletRequest httpServletRequest) {
-        String forwarded = httpServletRequest.getHeader("X-Forwarded-For");
-        String clientIp = (forwarded != null && !forwarded.isBlank()) ? forwarded : httpServletRequest.getRemoteAddr();
+        String clientIp = clientIpResolver.resolve(httpServletRequest);
         String userAgent = httpServletRequest.getHeader("User-Agent");
         adminBannerService.createBannerEvent(request, clientIp, userAgent);
         return new ResponseEntity<>(HttpStatus.CREATED);

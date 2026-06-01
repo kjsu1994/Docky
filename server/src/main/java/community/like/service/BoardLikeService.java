@@ -38,7 +38,7 @@ public class BoardLikeService {
                     result.isZScoreExceeded());
         }
 
-        Board board = boardService.findBoard(boardId);
+        Board board = boardService.findVisibleBoardForUpdate(boardId);
         Member boardMember = memberService.findMember(board.getMember().getMemberId());
         BoardLike boardLike = boardLikeRepository.findByMemberAndBoard(member, board);
 
@@ -62,7 +62,8 @@ public class BoardLikeService {
         boardLikeRepository.save(boardLike);
         memberRepository.save(member);
         memberRepository.save(boardMember);
+        boardService.clearBoardReadCaches();
 
-        return boardService.findBoard(boardId);
+        return board;
     }
 }

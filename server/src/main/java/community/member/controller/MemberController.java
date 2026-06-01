@@ -30,6 +30,8 @@ import org.springframework.web.multipart.MultipartFile;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.validation.Valid;
+import javax.validation.constraints.Max;
+import javax.validation.constraints.Min;
 import javax.validation.constraints.Positive;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -41,6 +43,9 @@ import java.util.stream.Collectors;
 @Slf4j
 @RequiredArgsConstructor
 public class MemberController {
+    private static final int MEMBER_LIST_PAGE_SIZE_MAX = 100;
+    private static final int RANK_PAGE_SIZE_MAX = 100;
+    private static final int LEVEL_HISTORY_PAGE_SIZE_MAX = 50;
 
     private final MemberService memberService;
     private final MemberMapper mapper;
@@ -133,7 +138,7 @@ public class MemberController {
     @GetMapping("/list")
     public ResponseEntity<?> getMembersList(@RequestParam(required = false) String keyword,
                                             @PageableDefault(size = 10, sort = "memberId", direction = Sort.Direction.DESC) Pageable pageable) {
-        Page<Member> memberPage = memberService.findMembers(keyword, pageable);
+        Page<Member> memberPage = memberService.findMembers(keyword, clampPageable(pageable, MEMBER_LIST_PAGE_SIZE_MAX));
         List<MemberDto.Response> response = memberPage.getContent().stream()
                 .map(member -> mapper.memberToMemberResponse(member, null))
                 .collect(Collectors.toList());
@@ -143,7 +148,7 @@ public class MemberController {
     @DeleteMapping
     public ResponseEntity<?> deleteMember() {
         memberService.deleteMember();
-        return new ResponseEntity<>("?뚯썝?덊눜 ?꾨즺.", HttpStatus.NO_CONTENT);
+        return ResponseEntity.noContent().build();
     }
     @PostMapping("/withdraw/reauth")
     public ResponseEntity<?> grantWithdrawReauth() {
@@ -160,7 +165,7 @@ public class MemberController {
     public ResponseEntity<?> donationRanks(
             @PageableDefault(size = 10, sort = {"treeCount", "memberId"}, direction = Sort.Direction.DESC) Pageable pageable
     ) {
-        Page<Member> memberPage = memberService.memberPage(pageable);
+        Page<Member> memberPage = memberService.memberPage(clampPageable(pageable, RANK_PAGE_SIZE_MAX));
         List<MemberDto.donationRanks> response = mapper.membersToDonationRanks(memberPage.getContent());
         return new ResponseEntity<>(response, HttpStatus.OK);
     }
@@ -169,7 +174,7 @@ public class MemberController {
     public ResponseEntity<?> rankBoards(
             @PageableDefault(size = 10, sort = {"totalExp", "level", "levelId"}, direction = Sort.Direction.DESC) Pageable pageable
     ) {
-        Page<Level> levelPage = levelService.levelRanks(pageable);
+        Page<Level> levelPage = levelService.levelRanks(clampPageable(pageable, RANK_PAGE_SIZE_MAX));
         List<LevelDto> response = mapper.levelsToLevelResponseList(levelPage.getContent());
         return new ResponseEntity<>(response, HttpStatus.OK);
     }
@@ -183,11 +188,18 @@ public class MemberController {
     }
 
     @GetMapping("/level/history")
-    public ResponseEntity<?> myLevelHistory(@RequestParam(defaultValue = "1") int page,
-                                            @RequestParam(defaultValue = "20") int size) {
+    public ResponseEntity<?> myLevelHistory(@RequestParam(defaultValue = "1") @Min(1) int page,
+                                            @RequestParam(defaultValue = "20") @Min(1) @Max(LEVEL_HISTORY_PAGE_SIZE_MAX) int size) {
         Member member = memberService.loginMemberFindByToken();
-        Pageable pageable = PageRequest.of(Math.max(page - 1, 0), Math.max(size, 1), Sort.by(Sort.Direction.DESC, "createdAt"));
+        int safeSize = Math.min(Math.max(size, 1), LEVEL_HISTORY_PAGE_SIZE_MAX);
+        Pageable pageable = PageRequest.of(Math.max(page - 1, 0), safeSize, Sort.by(Sort.Direction.DESC, "createdAt"));
         Page<LevelDto.HistoryResponse> historyPage = levelService.getMyHistory(member.getMemberId(), pageable);
         return new ResponseEntity<>(new MultiResponseDto<>(historyPage.getContent(), historyPage), HttpStatus.OK);
+    }
+
+    private Pageable clampPageable(Pageable pageable, int maxSize) {
+        int safePage = Math.max(0, pageable.getPageNumber());
+        int safeSize = Math.min(Math.max(1, pageable.getPageSize()), maxSize);
+        return PageRequest.of(safePage, safeSize, pageable.getSort());
     }
 }

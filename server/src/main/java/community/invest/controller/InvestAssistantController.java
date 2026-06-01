@@ -34,31 +34,31 @@ public class InvestAssistantController {
 
     @GetMapping("/analysis")
     public ResponseEntity<SingleResponseDto<InvestAssistantDto.AnalysisResponse>> getAnalysis(
-            @RequestParam("market") @Pattern(regexp = "KR|US", message = "market must be KR or US") String market,
-            @RequestParam("symbol") @NotBlank String symbol) {
+            @RequestParam("market") @Pattern(regexp = "KR|US", message = "market은 KR 또는 US여야 합니다.") String market,
+            @RequestParam("symbol") @NotBlank(message = "종목코드를 입력해주세요.") String symbol) {
         return ResponseEntity.ok(new SingleResponseDto<>(investAssistantService.analyze(market, symbol)));
     }
 
     @GetMapping("/analysis/v2")
     public ResponseEntity<SingleResponseDto<InvestAssistantV2Dto.AnalysisResponse>> getAnalysisV2(
-            @RequestParam("market") @Pattern(regexp = "KR|US", message = "market must be KR or US") String market,
-            @RequestParam("symbol") @NotBlank String symbol) {
+            @RequestParam("market") @Pattern(regexp = "KR|US", message = "market은 KR 또는 US여야 합니다.") String market,
+            @RequestParam("symbol") @NotBlank(message = "종목코드를 입력해주세요.") String symbol) {
         return ResponseEntity.ok(new SingleResponseDto<>(
                 investAssistantV2Service.analyze(market, symbol)));
     }
 
     @GetMapping("/analysis/v3")
     public ResponseEntity<SingleResponseDto<InvestAssistantV3Dto.AnalysisResponse>> getAnalysisV3(
-            @RequestParam("market") @Pattern(regexp = "KR|US", message = "market must be KR or US") String market,
-            @RequestParam("symbol") @NotBlank String symbol) {
+            @RequestParam("market") @Pattern(regexp = "KR|US", message = "market은 KR 또는 US여야 합니다.") String market,
+            @RequestParam("symbol") @NotBlank(message = "종목코드를 입력해주세요.") String symbol) {
         return ResponseEntity.ok(new SingleResponseDto<>(
                 investAssistantV3Service.analyze(market, symbol)));
     }
 
     @GetMapping("/chart")
     public ResponseEntity<SingleResponseDto<InvestChartDto.ChartResponse>> getChart(
-            @RequestParam("market") @Pattern(regexp = "KR|US", message = "market must be KR or US") String market,
-            @RequestParam("symbol") @NotBlank String symbol,
+            @RequestParam("market") @Pattern(regexp = "KR|US", message = "market은 KR 또는 US여야 합니다.") String market,
+            @RequestParam("symbol") @NotBlank(message = "종목코드를 입력해주세요.") String symbol,
             @RequestParam(name = "interval", required = false) String interval) {
         return ResponseEntity.ok(new SingleResponseDto<>(
                 investChartService.getChart(market, symbol, interval)));
@@ -66,8 +66,8 @@ public class InvestAssistantController {
 
     @GetMapping("/symbols/suggest")
     public ResponseEntity<SingleResponseDto<InvestAssistantDto.SymbolSuggestResponse>> suggestSymbols(
-            @RequestParam("market") @Pattern(regexp = "KR|US", message = "market must be KR or US") String market,
-            @RequestParam("query") @NotBlank String query,
+            @RequestParam("market") @Pattern(regexp = "KR|US", message = "market은 KR 또는 US여야 합니다.") String market,
+            @RequestParam("query") @NotBlank(message = "검색어를 입력해주세요.") String query,
             @RequestParam(name = "limit", required = false) Integer limit) {
         return ResponseEntity.ok(new SingleResponseDto<>(
                 investSymbolSearchService.suggest(market, query, limit)));

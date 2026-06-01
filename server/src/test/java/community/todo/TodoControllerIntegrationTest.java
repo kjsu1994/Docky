@@ -143,6 +143,21 @@ class TodoControllerIntegrationTest {
                 .andExpect(jsonPath("$.code").value("TODO_NOT_FOUND"));
     }
 
+    @Test
+    @DisplayName("todo range query rejects oversized date windows")
+    void todoRangeQueryRejectsOversizedDateWindows() throws Exception {
+        String email = uniqueEmail("todo-range");
+        createMember(email);
+
+        mockMvc.perform(get("/todos")
+                        .with(user(email).roles("USER"))
+                        .param("from_date", "2026-01-01")
+                        .param("to_date", "2026-05-01"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT_VALUE"))
+                .andExpect(jsonPath("$.message").value("할 일 조회 기간은 최대 93일까지만 선택할 수 있습니다."));
+    }
+
     private Member createMember(String email) {
         Member member = new Member();
         member.setEmail(email);

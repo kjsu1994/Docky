@@ -52,8 +52,10 @@ public class AdminStreamingController {
     }
 
     @GetMapping
-    public ResponseEntity<SingleResponseDto<StreamingVideoDto.ListResponse>> getAdminVideos() {
-        return ResponseEntity.ok(new SingleResponseDto<>(streamingVideoService.getAdminVideos()));
+    public ResponseEntity<SingleResponseDto<StreamingVideoDto.ListResponse>> getAdminVideos(
+            @RequestParam(value = "page", defaultValue = "1") int page,
+            @RequestParam(value = "size", defaultValue = "50") int size) {
+        return ResponseEntity.ok(new SingleResponseDto<>(streamingVideoService.getAdminVideos(page, size)));
     }
 
     @GetMapping("/inbox")

@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -67,24 +68,32 @@ public class RestroomCoordinateBackfillService {
     }
 
     private void runBackfill(String csvPath) {
-        List<Long> missingIds = restroomLotRepository.findAllMissingCoordinateIds();
-        if (missingIds.isEmpty()) {
+        long targetRows = restroomLotRepository.countMissingCoordinateRows();
+        if (targetRows <= 0) {
             log.info("Restroom coordinate backfill skipped: no missing rows. csvPath={}", csvPath);
             return;
         }
 
+        int effectiveBatchSize = Math.max(1, batchSize);
         int apiCalls = 0;
         int success = 0;
         int failure = 0;
         int skippedNoAddress = 0;
+        long lastSeenId = 0L;
         Map<String, AddressCoordinateService.Coordinate> coordinateCache = new HashMap<>();
         Map<String, Boolean> failureCache = new HashMap<>();
 
-        log.info("Restroom coordinate backfill started. targetRows={}, csvPath={}", missingIds.size(), csvPath);
+        log.info("Restroom coordinate backfill started. targetRows={}, csvPath={}", targetRows, csvPath);
 
-        for (int start = 0; start < missingIds.size(); start += batchSize) {
-            int end = Math.min(start + batchSize, missingIds.size());
-            List<Long> chunkIds = missingIds.subList(start, end);
+        while (apiCalls < maxApiCallsPerRun) {
+            List<Long> chunkIds = restroomLotRepository.findMissingCoordinateIdsAfter(
+                    lastSeenId,
+                    PageRequest.of(0, effectiveBatchSize)
+            );
+            if (chunkIds.isEmpty()) {
+                break;
+            }
+            lastSeenId = chunkIds.get(chunkIds.size() - 1);
             List<RestroomLot> chunkLots = restroomLotRepository.findAllById(chunkIds);
             List<RestroomLot> toUpdate = new ArrayList<>();
 
@@ -136,7 +145,7 @@ public class RestroomCoordinateBackfillService {
         }
 
         log.info("Restroom coordinate backfill completed. targetRows={}, success={}, failure={}, skippedNoAddress={}, apiCalls={}, csvPath={}",
-                missingIds.size(), success, failure, skippedNoAddress, apiCalls, csvPath);
+                targetRows, success, failure, skippedNoAddress, apiCalls, csvPath);
     }
 
     private void sleepThrottle() {

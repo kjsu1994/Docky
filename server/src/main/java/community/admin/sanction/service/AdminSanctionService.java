@@ -21,9 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -33,6 +31,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional
 public class AdminSanctionService {
+    private static final int PAGE_SIZE_MAX = 50;
 
     private final AdminSanctionRepository adminSanctionRepository;
     private final MemberRepository memberRepository;
@@ -94,7 +93,7 @@ public class AdminSanctionService {
     @Transactional(readOnly = true)
     public AdminSanctionDto.PageResponse getSanctions(String status, int page, int size) {
         int normalizedPage = Math.max(1, page);
-        int normalizedSize = Math.max(1, size);
+        int normalizedSize = safeSize(size);
 
         if ("ACTIVE".equalsIgnoreCase(status)) {
             return getActiveSanctionsDeduplicated(normalizedPage, normalizedSize);
@@ -178,7 +177,7 @@ public class AdminSanctionService {
         adminNotificationService.createNotification(
                 "MEMBER_SANCTION_RELEASE_REQUESTED",
                 "MEDIUM",
-                "Sanction release request",
+                "회원 제재 해제 요청",
                 message,
                 "/app/admin/anomalies",
                 payloadJson
@@ -188,13 +187,15 @@ public class AdminSanctionService {
                 true,
                 target.getEmail(),
                 LocalDateTime.now(),
-                "Release request submitted"
+                "제재 해제 요청이 접수되었습니다."
         );
     }
 
     @Transactional(readOnly = true)
     public AdminSanctionDto.ReleaseRequestPageResponse getPendingReleaseRequests(int page, int size) {
-        Pageable pageable = PageRequest.of(Math.max(0, page - 1), size);
+        int normalizedPage = Math.max(1, page);
+        int normalizedSize = safeSize(size);
+        Pageable pageable = PageRequest.of(normalizedPage - 1, normalizedSize);
         Page<AdminNotification> result = adminNotificationRepository.findByNotificationTypeAndReadYnOrderByCreatedAtDesc(
                 "MEMBER_SANCTION_RELEASE_REQUESTED",
                 false,
@@ -205,7 +206,7 @@ public class AdminSanctionService {
                 .map(this::toReleaseRequestItem)
                 .collect(Collectors.toList());
 
-        return new AdminSanctionDto.ReleaseRequestPageResponse(items, page, size, result.getTotalElements(), result.getTotalPages());
+        return new AdminSanctionDto.ReleaseRequestPageResponse(items, normalizedPage, normalizedSize, result.getTotalElements(), result.getTotalPages());
     }
 
     private Member findLoginMember() {
@@ -233,34 +234,18 @@ public class AdminSanctionService {
 
     private AdminSanctionDto.PageResponse getActiveSanctionsDeduplicated(int page, int size) {
         LocalDateTime now = LocalDateTime.now();
-        List<AdminSanction> candidates = adminSanctionRepository.findBySanctionStatusOrderByCreatedAtDesc(
-                AdminSanction.SanctionStatus.ACTIVE
+        Pageable pageable = PageRequest.of(page - 1, size);
+        Page<AdminSanction> result = adminSanctionRepository.findCurrentActiveLatestByMember(
+                AdminSanction.SanctionStatus.ACTIVE,
+                now,
+                pageable
         );
 
-        // Keep only currently active sanctions and one latest sanction per member.
-        Map<Long, AdminSanction> latestByMember = new LinkedHashMap<>();
-        for (AdminSanction sanction : candidates) {
-            if (!isCurrentlyActive(sanction, now)) continue;
-            Long memberId = sanction.getTargetMember() == null ? null : sanction.getTargetMember().getMemberId();
-            if (memberId == null) continue;
-            latestByMember.putIfAbsent(memberId, sanction);
-        }
-
-        List<AdminSanction> deduplicated = new ArrayList<>(latestByMember.values());
-        int totalElements = deduplicated.size();
-        int fromIndex = Math.min((page - 1) * size, totalElements);
-        int toIndex = Math.min(fromIndex + size, totalElements);
-        List<AdminSanctionDto.Response> items = deduplicated.subList(fromIndex, toIndex).stream()
+        List<AdminSanctionDto.Response> items = result.getContent().stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
-        int totalPages = totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / size);
 
-        return new AdminSanctionDto.PageResponse(items, page, size, totalElements, totalPages);
-    }
-
-    private boolean isCurrentlyActive(AdminSanction sanction, LocalDateTime now) {
-        if (sanction.getStartsAt() != null && sanction.getStartsAt().isAfter(now)) return false;
-        return sanction.getEndsAt() == null || !sanction.getEndsAt().isBefore(now);
+        return new AdminSanctionDto.PageResponse(items, page, size, result.getTotalElements(), result.getTotalPages());
     }
 
     private AdminSanctionDto.ReleaseRequestItemResponse toReleaseRequestItem(AdminNotification notification) {
@@ -307,5 +292,9 @@ public class AdminSanctionService {
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    private int safeSize(int size) {
+        return Math.min(Math.max(1, size), PAGE_SIZE_MAX);
     }
 }

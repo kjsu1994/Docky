@@ -37,11 +37,11 @@ public class ImageController {
     public ResponseEntity<?> uploadEditorImage(@RequestParam("file") MultipartFile file) throws Exception {
         String contentType = file.getContentType();
         if (contentType == null || !contentType.startsWith("image/")) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Only image files are allowed."));
+            return ResponseEntity.badRequest().body(Map.of("message", "이미지 파일만 업로드할 수 있습니다."));
         }
 
         if (file.getSize() > 5 * 1024 * 1024) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Image size must be 5MB or less."));
+            return ResponseEntity.badRequest().body(Map.of("message", "이미지 크기는 5MB 이하여야 합니다."));
         }
 
         String imageUrl = s3Service.uploadEditorImage(file);

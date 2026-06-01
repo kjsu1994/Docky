@@ -1,6 +1,7 @@
 package community.facility.medical.service;
 
 import community.common.csv.CsvValueParser;
+import community.common.location.GeoSearchBounds;
 import community.common.location.service.AddressCoordinateService;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
@@ -137,7 +138,7 @@ public class MedicalService {
                                       ImportProgressListener progressListener) throws IOException {
         Path equipmentPath = resolveImportPath(
                 equipmentCsvPath,
-                "Medical CSV file not found. Use /data/csv_data/Medical_Dataset.csv in docker runtime."
+                "의료기관 CSV 파일을 찾을 수 없습니다. Docker 런타임에서는 /data/csv_data/Medical_Dataset.csv 경로를 사용해주세요."
         );
         Path locationPath = resolveLocationPath(equipmentPath, locationCsvPath);
 
@@ -155,11 +156,10 @@ public class MedicalService {
         }
 
         GeocodeCounter geocodeCounter = new GeocodeCounter(maxGeocodeCallsPerImport);
-        Map<String, AddressCoordinateService.Coordinate> existingCoordinateByInstitutionCode = medicalLotRepository.findAll().stream()
-                .filter(lot -> StringUtils.hasText(lot.getInstitutionCode()) && lot.getLatitude() != null && lot.getLongitude() != null)
+        Map<String, AddressCoordinateService.Coordinate> existingCoordinateByInstitutionCode = medicalLotRepository.findExistingCoordinatesByInstitutionCode().stream()
                 .collect(Collectors.toMap(
-                        lot -> canonicalInstitutionKey(lot.getInstitutionCode()),
-                        lot -> new AddressCoordinateService.Coordinate(lot.getLatitude(), lot.getLongitude()),
+                        row -> canonicalInstitutionKey(row.getInstitutionCode()),
+                        row -> new AddressCoordinateService.Coordinate(row.getLatitude(), row.getLongitude()),
                         (first, second) -> first
                 ));
 
@@ -369,37 +369,52 @@ public class MedicalService {
                 .build());
         medicalImportBatchWriter.clearGeocodeQueue();
 
-        List<MedicalLot> candidates = medicalLotRepository.findJoinableLotsMissingCoordinate();
-        int totalCandidates = candidates.size();
+        int totalCandidates = (int) Math.min(Integer.MAX_VALUE, medicalLotRepository.countJoinableLotsMissingCoordinate());
         int seeded = 0;
+        int processed = 0;
         int skippedNoAddress = 0;
-        List<MedicalGeocodeQueue> queueRows = new ArrayList<>();
-
-        for (MedicalLot lot : candidates) {
-            String seedAddress = addressCoordinateService.choosePrimaryAddress(lot.getRoadAddress(), lot.getRegionAddress());
-            if (!StringUtils.hasText(seedAddress)) {
-                skippedNoAddress++;
-                continue;
-            }
-            MedicalGeocodeQueue queue = new MedicalGeocodeQueue();
-            queue.setMedicalLot(lot);
-            queue.setSeedAddress(seedAddress);
-            queue.setStatus(QUEUE_STATUS_PENDING);
-            queue.setAttemptCount(0);
-            queueRows.add(queue);
-        }
-
         int normalizedChunkSize = Math.max(1, lotCommitBatchSize);
-        for (int start = 0; start < queueRows.size(); start += normalizedChunkSize) {
-            int end = Math.min(start + normalizedChunkSize, queueRows.size());
-            List<MedicalGeocodeQueue> chunk = queueRows.subList(start, end);
-            List<MedicalGeocodeQueue> savedChunk = medicalImportBatchWriter.saveGeocodeQueueChunk(chunk);
-            seeded += savedChunk.size();
+        long lastId = 0L;
+
+        while (true) {
+            List<MedicalLot> candidates = medicalLotRepository.findJoinableLotsMissingCoordinateAfter(
+                    lastId,
+                    PageRequest.of(0, normalizedChunkSize)
+            );
+            if (candidates.isEmpty()) {
+                break;
+            }
+
+            List<MedicalGeocodeQueue> queueRows = new ArrayList<>(candidates.size());
+            for (MedicalLot lot : candidates) {
+                if (lot.getMedicalLotId() != null) {
+                    lastId = lot.getMedicalLotId();
+                }
+                processed++;
+
+                String seedAddress = addressCoordinateService.choosePrimaryAddress(lot.getRoadAddress(), lot.getRegionAddress());
+                if (!StringUtils.hasText(seedAddress)) {
+                    skippedNoAddress++;
+                    continue;
+                }
+                MedicalGeocodeQueue queue = new MedicalGeocodeQueue();
+                queue.setMedicalLot(lot);
+                queue.setSeedAddress(seedAddress);
+                queue.setStatus(QUEUE_STATUS_PENDING);
+                queue.setAttemptCount(0);
+                queueRows.add(queue);
+            }
+
+            if (!queueRows.isEmpty()) {
+                List<MedicalGeocodeQueue> savedChunk = medicalImportBatchWriter.saveGeocodeQueueChunk(queueRows);
+                seeded += savedChunk.size();
+            }
+
             publishProgress(progressListener, ImportProgressSnapshot.builder()
                     .phase("QUEUE_SEEDING")
                     .message("Seeding medical geocode queue from missing-coordinate lots.")
                     .totalLots(totalCandidates)
-                    .processedLots(Math.min(totalCandidates, start + savedChunk.size() + skippedNoAddress))
+                    .processedLots(Math.min(totalCandidates, processed))
                     .savedLots(seeded)
                     .build());
         }
@@ -422,7 +437,7 @@ public class MedicalService {
             processed++;
             if (lot == null) {
                 queue.setStatus(QUEUE_STATUS_SKIPPED);
-                queue.setLastError("Medical lot not found");
+                queue.setLastError("의료기관 데이터를 찾을 수 없습니다.");
                 queue.setLastTriedAt(now);
                 continue;
             }
@@ -512,14 +527,13 @@ public class MedicalService {
                                                 double longitude,
                                                 double radiusKm,
                                                 int limit) {
-        double latRange = radiusKm / 111.0d;
-        double lngRange = radiusKm / (111.0d * Math.cos(Math.toRadians(latitude)));
+        GeoSearchBounds bounds = GeoSearchBounds.from(latitude, longitude, radiusKm);
 
         List<MedicalLot> candidates = medicalLotRepository.searchInRadius(
-                latitude - latRange,
-                latitude + latRange,
-                longitude - lngRange,
-                longitude + lngRange
+                bounds.getMinLatitude(),
+                bounds.getMaxLatitude(),
+                bounds.getMinLongitude(),
+                bounds.getMaxLongitude()
         );
 
         Comparator<MedicalDto.LotResponse> comparator = Comparator.comparing(
@@ -541,7 +555,7 @@ public class MedicalService {
     @Transactional(readOnly = true)
     public MedicalDto.LotDetailResponse getLotDetail(Long medicalLotId) {
         MedicalLot lot = medicalLotRepository.findById(medicalLotId)
-                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "Medical lot not found"));
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "의료기관 데이터를 찾을 수 없습니다."));
 
         List<MedicalDto.EquipmentItem> equipmentItems = medicalEquipmentRepository.findByMedicalLotId(medicalLotId)
                 .stream()
@@ -840,7 +854,7 @@ public class MedicalService {
         if (parser.getHeaderMap() == null
                 || !hasAnyHeader(parser, COL_INSTITUTION_NAME)
                 || !hasAnyHeader(parser, COL_EQUIPMENT_TYPE_NAME)) {
-            throw new IllegalStateException("Required medical equipment CSV headers not found");
+            throw new IllegalStateException("필수 의료장비 CSV 헤더를 찾을 수 없습니다.");
         }
     }
 
@@ -848,7 +862,7 @@ public class MedicalService {
         if (parser.getHeaderMap() == null
                 || (!hasAnyHeader(parser, COL_INSTITUTION_CODE) && !hasAnyHeader(parser, COL_INSTITUTION_NAME))
                 || !hasAnyHeader(parser, COL_ROAD_ADDRESS)) {
-            throw new IllegalStateException("Required medical location CSV headers not found");
+            throw new IllegalStateException("필수 의료기관 위치 CSV 헤더를 찾을 수 없습니다.");
         }
     }
 
@@ -865,7 +879,7 @@ public class MedicalService {
         if (StringUtils.hasText(locationCsvPath)) {
             return resolveImportPath(
                     locationCsvPath,
-                    "Medical location CSV file not found. Use /data/csv_data/Medical_Location_Dataset.csv in docker runtime."
+                    "의료기관 위치 CSV 파일을 찾을 수 없습니다. Docker 런타임에서는 /data/csv_data/Medical_Location_Dataset.csv 경로를 사용해주세요."
             );
         }
 
@@ -883,7 +897,7 @@ public class MedicalService {
 
         throw new BusinessLogicException(
                 ExceptionCode.INVALID_INPUT_VALUE,
-                "Medical location CSV file not found. Provide MEDICAL_LOCATION_CSV_PATH or place Medical_Location_Dataset.csv in the same folder."
+                "의료기관 위치 CSV 파일을 찾을 수 없습니다. MEDICAL_LOCATION_CSV_PATH를 지정하거나 같은 폴더에 Medical_Location_Dataset.csv를 배치해주세요."
         );
     }
 

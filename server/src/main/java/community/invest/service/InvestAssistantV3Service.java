@@ -52,10 +52,10 @@ public class InvestAssistantV3Service {
                     availableSections.add("price_snapshot");
                 }
             } catch (BusinessLogicException ex) {
-                limitations.add("KR KIS quote issue: " + ex.getMessage());
+                limitations.add("국내 KIS 현재가 이슈: " + ex.getMessage());
             }
         } else {
-            limitations.add("KR real-time quote is empty until KIS app key/app secret are configured.");
+            limitations.add("KIS 앱 키/시크릿 설정 전까지 국내 실시간 현재가는 비어 있습니다.");
         }
 
         InvestAssistantV3Dto.DividendSnapshot dividendSnapshot = buildKrDividendSnapshot(
@@ -87,13 +87,13 @@ public class InvestAssistantV3Service {
                     availableSections.add("news_issues");
                 }
             } catch (BusinessLogicException ex) {
-                limitations.add("KR news provider issue: " + ex.getMessage());
+                limitations.add("국내 뉴스 제공자 이슈: " + ex.getMessage());
             }
         }
 
-        limitations.add("KR technical indicators, ETF holdings, and analyst consensus are not integrated yet.");
+        limitations.add("국내 기술지표, ETF 구성종목, 애널리스트 컨센서스는 아직 연동되지 않았습니다.");
         if (krEtfCandidate.isPresent()) {
-            limitations.add("KR ETF profile is using KIS symbol directory and quote data; holdings, AUM, and fee data are not integrated yet.");
+            limitations.add("국내 ETF 프로필은 KIS 종목 디렉터리와 현재가 데이터를 사용합니다. 구성종목, 순자산, 보수 데이터는 아직 연동되지 않았습니다.");
         }
 
         String companyName = result != null
@@ -140,7 +140,7 @@ public class InvestAssistantV3Service {
             availableSections.add("overview");
             availableSections.add("financial_summary");
         } catch (BusinessLogicException ex) {
-            limitations.add("US SEC fundamentals/overview provider issue: " + ex.getMessage());
+            limitations.add("미국 SEC 재무/개요 제공자 이슈: " + ex.getMessage());
         }
 
         if (kisInvestPriceService.isConfigured()) {
@@ -150,10 +150,10 @@ public class InvestAssistantV3Service {
                     availableSections.add("price_snapshot");
                 }
             } catch (BusinessLogicException ex) {
-                limitations.add("US KIS quote issue: " + ex.getMessage());
+                limitations.add("미국 KIS 현재가 이슈: " + ex.getMessage());
             }
         } else {
-            limitations.add("US real-time quote is empty until KIS app key/app secret are configured.");
+            limitations.add("KIS 앱 키/시크릿 설정 전까지 미국 실시간 현재가는 비어 있습니다.");
         }
 
         try {
@@ -167,12 +167,12 @@ public class InvestAssistantV3Service {
                 availableSections.add("technical_indicators");
             }
         } catch (BusinessLogicException ex) {
-            limitations.add("US technical-indicator provider issue: " + ex.getMessage());
+            limitations.add("미국 기술지표 제공자 이슈: " + ex.getMessage());
         }
 
         if (profile == null && priceSnapshot == null && technicalIndicators == null && newsIssues.isEmpty()) {
             throw new BusinessLogicException(ExceptionCode.INVEST_DATA_NOT_FOUND,
-                    "No US invest data could be resolved for symbol: " + symbol);
+                    "미국 투자 데이터를 확인하지 못했습니다. 종목: " + symbol);
         }
 
         InvestAssistantDto.FinancialSummary financialSummary = secEdgarInvestService.enrichFinancialSummary(profile, priceSnapshot);
@@ -182,8 +182,8 @@ public class InvestAssistantV3Service {
             financialSummary = mergeDividendYield(financialSummary, dividendSnapshot);
         }
 
-        limitations.add("US v3 uses SEC EDGAR annual filing data and KIS market data.");
-        limitations.add("US news sentiment, fund flows, options activity, and analyst consensus are not integrated yet.");
+        limitations.add("미국 v3 분석은 SEC EDGAR 연간 공시 데이터와 KIS 시장 데이터를 사용합니다.");
+        limitations.add("미국 뉴스 감성, 자금 흐름, 옵션 활동, 애널리스트 컨센서스는 아직 연동되지 않았습니다.");
 
         InvestAssistantV3Dto.EtfProfile etfProfile = buildEtfProfile(
                 InvestMarket.US,
@@ -231,7 +231,7 @@ public class InvestAssistantV3Service {
             if (!isKrEtfFallbackTarget(ex)) {
                 throw ex;
             }
-            limitations.add("KR ETF fallback activated: DART fundamentals are unavailable for this ETF symbol.");
+            limitations.add("국내 ETF 보완 경로가 활성화되었습니다. 이 ETF 종목은 DART 재무제표를 사용할 수 없습니다.");
             return null;
         }
     }
@@ -248,7 +248,7 @@ public class InvestAssistantV3Service {
                 .currency(candidate.getCurrency())
                 .sector("ETF")
                 .industry(candidate.getAssetType())
-                .description("KR ETF fallback profile based on KIS symbol directory metadata.")
+                .description("KIS 종목 디렉터리 메타데이터 기반 국내 ETF 보완 프로필입니다.")
                 .build();
     }
 
@@ -495,18 +495,18 @@ public class InvestAssistantV3Service {
         List<String> highlights = new ArrayList<>();
         if (etf) {
             highlights.add(market == InvestMarket.US
-                    ? "US ETF profile is inferred from provider description only."
-                    : "KR ETF profile still needs a dedicated market-data provider.");
+                    ? "미국 ETF 프로필은 제공자 설명만으로 추정했습니다."
+                    : "국내 ETF 프로필은 전용 시장 데이터 제공자 연동이 추가로 필요합니다.");
             if (overview != null && overview.getExchange() != null) {
-                highlights.add("Listed on " + overview.getExchange() + ".");
+                highlights.add(overview.getExchange() + " 상장 종목입니다.");
             }
         }
 
         return InvestAssistantV3Dto.EtfProfile.builder()
                 .etf(etf)
                 .summary(etf
-                        ? "ETF-like asset detected. Holdings, AUM, expense ratio, and distribution data are not integrated yet."
-                        : "Single-stock style analysis is being used for this asset.")
+                        ? "ETF형 자산으로 감지되었습니다. 구성종목, 순자산, 보수율, 분배금 데이터는 아직 연동되지 않았습니다."
+                        : "이 자산에는 개별 종목형 분석을 적용하고 있습니다.")
                 .highlights(highlights)
                 .build();
     }

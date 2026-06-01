@@ -2,6 +2,7 @@ package community.invest.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import community.common.http.ExternalApiRestTemplateFactory;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.invest.config.InvestProperties;
@@ -58,11 +59,13 @@ public class SecEdgarInvestService {
             "CommonStockDividendsPerShareCashPaid",
             "CommonStockDividendsPerShareDeclaredAndPaid");
     private static final LocalDate TECHNICAL_LOOKBACK_START = LocalDate.now().minusMonths(18);
+    private static final int CONNECT_TIMEOUT_MS = 2_000;
+    private static final int READ_TIMEOUT_MS = 8_000;
 
     private final InvestProperties investProperties;
     private final ObjectMapper objectMapper;
     private final KisInvestPriceService kisInvestPriceService;
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate = ExternalApiRestTemplateFactory.create(CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
     private final Map<String, TickerRecord> tickerCache = new ConcurrentHashMap<>();
     private volatile boolean tickerLoaded;
 
@@ -94,7 +97,7 @@ public class SecEdgarInvestService {
     public InvestAssistantV2Dto.TechnicalIndicators getTechnicalIndicators(String rawSymbol) {
         if (!kisInvestPriceService.isConfigured()) {
             throw new BusinessLogicException(ExceptionCode.INVEST_PROVIDER_NOT_CONFIGURED,
-                    "KIS_APP_KEY/KIS_APP_SECRET are required for US price and technical data");
+                    "미국 가격 및 기술지표 조회에는 KIS_APP_KEY/KIS_APP_SECRET 설정이 필요합니다.");
         }
 
         List<InvestChartDto.CandlePoint> candles = kisInvestPriceService.getOverseasDailyCandles(normalizeSymbol(rawSymbol), TECHNICAL_LOOKBACK_START);
@@ -215,7 +218,7 @@ public class SecEdgarInvestService {
                 .currency("USD")
                 .sector(null)
                 .industry(sicDescription)
-                .description("SEC EDGAR filing profile for " + tickerRecord.getCompanyName())
+                .description("SEC EDGAR 공시 프로필: " + tickerRecord.getCompanyName())
                 .build();
     }
 
@@ -386,7 +389,7 @@ public class SecEdgarInvestService {
         TickerRecord record = tickerCache.get(symbol);
         if (record == null) {
             throw new BusinessLogicException(ExceptionCode.INVEST_DATA_NOT_FOUND,
-                    "SEC ticker directory did not resolve symbol: " + symbol);
+                    "SEC 티커 목록에서 종목을 찾을 수 없습니다. 종목: " + symbol);
         }
         return record;
     }
@@ -422,7 +425,7 @@ public class SecEdgarInvestService {
             String body = response.getBody();
             if (!StringUtils.hasText(body)) {
                 throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
-                        "SEC EDGAR returned empty response");
+                        "SEC EDGAR 응답이 비어 있습니다.");
             }
             return objectMapper.readTree(body);
         } catch (BusinessLogicException ex) {
@@ -430,13 +433,13 @@ public class SecEdgarInvestService {
         } catch (Exception ex) {
             log.warn("SEC EDGAR request failed. url={}, message={}", url, ex.getMessage());
             throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
-                    "SEC EDGAR request failed");
+                    "SEC EDGAR 요청에 실패했습니다.");
         }
     }
 
     private String normalizeSymbol(String rawSymbol) {
         if (!StringUtils.hasText(rawSymbol)) {
-            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "symbol is required");
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "종목코드를 입력해주세요.");
         }
         return rawSymbol.trim().toUpperCase(Locale.ROOT);
     }

@@ -8,6 +8,8 @@ import community.member.service.MemberService;
 import community.admin.report.dto.ReportDto;
 import community.admin.report.entity.ContentReport;
 import community.admin.report.repository.ContentReportRepository;
+import community.exception.BusinessLogicException;
+import community.exception.ExceptionCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -23,6 +25,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional
 public class ReportService {
+    private static final int PAGE_SIZE_MAX = 50;
 
     private final ContentReportRepository contentReportRepository;
     private final MemberService memberService;
@@ -32,26 +35,29 @@ public class ReportService {
 
     public ReportDto.Response createReport(ReportDto.CreateRequest request) {
         Member reporter = memberService.loginMemberFindByToken();
-        ContentReport.ReportTargetType targetType = ContentReport.ReportTargetType.valueOf(request.getTargetType().toUpperCase());
+        ContentReport.ReportTargetType targetType = parseTargetType(request.getTargetType());
+        long targetId = normalizeRequiredId(request.getTargetId());
+        String reason = normalizeRequiredText(request.getReason());
+        String detail = normalizeText(request.getDetail());
 
-        validateTarget(targetType, request.getTargetId());
+        validateTarget(targetType, targetId);
 
         boolean duplicated = contentReportRepository.existsByReporterMemberIdAndTargetTypeAndTargetIdAndReportStatus(
                 reporter.getMemberId(),
                 targetType,
-                request.getTargetId(),
+                targetId,
                 ContentReport.ReportStatus.OPEN
         );
         if (duplicated) {
-            throw new IllegalArgumentException("이미 접수된 신고가 있습니다.");
+            throw new BusinessLogicException(ExceptionCode.CONTENT_REPORT_EXISTS);
         }
 
         ContentReport report = new ContentReport();
         report.setReporter(reporter);
         report.setTargetType(targetType);
-        report.setTargetId(request.getTargetId());
-        report.setReason(request.getReason());
-        report.setDetail(request.getDetail());
+        report.setTargetId(targetId);
+        report.setReason(reason);
+        report.setDetail(detail);
         report.setReportStatus(ContentReport.ReportStatus.OPEN);
 
         ContentReport saved = contentReportRepository.save(report);
@@ -60,7 +66,7 @@ public class ReportService {
                 "REPORT_CREATED",
                 "HIGH",
                 "새 신고가 접수되었습니다",
-                "type=" + targetType + ", targetId=" + request.getTargetId() + ", reason=" + request.getReason(),
+                "type=" + targetType + ", targetId=" + targetId + ", reason=" + reason,
                 "/app/admin/anomalies",
                 "{\"reportId\":" + saved.getReportId() + "}"
         );
@@ -71,24 +77,24 @@ public class ReportService {
     @Transactional(readOnly = true)
     public ReportDto.PageResponse getMyReports(int page, int size) {
         Member reporter = memberService.loginMemberFindByToken();
-        Pageable pageable = PageRequest.of(Math.max(0, page - 1), size);
+        Pageable pageable = pageRequest(page, size);
         Page<ContentReport> reports = contentReportRepository.findByReporterMemberIdOrderByCreatedAtDesc(reporter.getMemberId(), pageable);
-        return toPageResponse(reports, page, size);
+        return toPageResponse(reports, pageable);
     }
 
     @Transactional(readOnly = true)
     public ReportDto.PageResponse getAdminReports(String status, int page, int size) {
-        Pageable pageable = PageRequest.of(Math.max(0, page - 1), size);
+        Pageable pageable = pageRequest(page, size);
         Page<ContentReport> reports;
 
         if (status == null || status.isBlank() || "ALL".equalsIgnoreCase(status)) {
             reports = contentReportRepository.findAllByOrderByCreatedAtDesc(pageable);
         } else {
-            ContentReport.ReportStatus reportStatus = ContentReport.ReportStatus.valueOf(status.toUpperCase());
+            ContentReport.ReportStatus reportStatus = parseReportStatus(status);
             reports = contentReportRepository.findByReportStatusOrderByCreatedAtDesc(reportStatus, pageable);
         }
 
-        return toPageResponse(reports, page, size);
+        return toPageResponse(reports, pageable);
     }
 
     @Transactional(readOnly = true)
@@ -100,8 +106,8 @@ public class ReportService {
         Member admin = memberService.loginMemberFindByToken();
         ContentReport report = getReportOrThrow(reportId);
 
-        report.setReportStatus(ContentReport.ReportStatus.valueOf(request.getReportStatus().toUpperCase()));
-        report.setAdminNote(request.getAdminNote());
+        report.setReportStatus(parseReportStatus(request.getReportStatus()));
+        report.setAdminNote(normalizeText(request.getAdminNote()));
         report.setHandledBy(admin.getEmail());
         report.setHandledAt(LocalDateTime.now());
 
@@ -128,26 +134,78 @@ public class ReportService {
             commentService.findComment(targetId);
             return;
         }
-        throw new IllegalArgumentException("지원하지 않는 targetType 입니다: " + targetType);
+        throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
     }
 
     private ContentReport getReportOrThrow(long reportId) {
         return contentReportRepository.findById(reportId)
-                .orElseThrow(() -> new IllegalArgumentException("Report not found: " + reportId));
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.CONTENT_REPORT_NOT_FOUND));
     }
 
-    private ReportDto.PageResponse toPageResponse(Page<ContentReport> pageData, int page, int size) {
+    private ReportDto.PageResponse toPageResponse(Page<ContentReport> pageData, Pageable pageable) {
         List<ReportDto.Response> items = pageData.getContent().stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
 
         return new ReportDto.PageResponse(
                 items,
-                page,
-                size,
+                pageable.getPageNumber() + 1,
+                pageable.getPageSize(),
                 pageData.getTotalElements(),
                 pageData.getTotalPages()
         );
+    }
+
+    private Pageable pageRequest(int page, int size) {
+        int safePage = Math.max(1, page);
+        int safeSize = Math.min(Math.max(1, size), PAGE_SIZE_MAX);
+        return PageRequest.of(safePage - 1, safeSize);
+    }
+
+    private ContentReport.ReportTargetType parseTargetType(String rawTargetType) {
+        try {
+            return ContentReport.ReportTargetType.valueOf(normalizeRequiredToken(rawTargetType));
+        } catch (IllegalArgumentException e) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private ContentReport.ReportStatus parseReportStatus(String rawReportStatus) {
+        try {
+            return ContentReport.ReportStatus.valueOf(normalizeRequiredToken(rawReportStatus));
+        } catch (IllegalArgumentException e) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private String normalizeRequiredToken(String value) {
+        if (value == null || value.isBlank()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        return value.trim().toUpperCase();
+    }
+
+    private long normalizeRequiredId(Long value) {
+        if (value == null || value <= 0) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        return value;
+    }
+
+    private String normalizeRequiredText(String value) {
+        String normalized = normalizeText(value);
+        if (normalized == null) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        return normalized;
+    }
+
+    private String normalizeText(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isBlank() ? null : trimmed;
     }
 
     private ReportDto.Response toResponse(ContentReport report) {

@@ -1,4 +1,17 @@
 ﻿spring:
+  autoconfigure:
+    exclude:
+      # MinIO/S3 client is built explicitly in AWSConfig; skip Spring Cloud AWS EC2/RDS/SQS/CloudWatch auto-probes.
+      - org.springframework.cloud.aws.autoconfigure.context.ContextInstanceDataAutoConfiguration
+      - org.springframework.cloud.aws.autoconfigure.context.ContextCredentialsAutoConfiguration
+      - org.springframework.cloud.aws.autoconfigure.context.ContextRegionProviderAutoConfiguration
+      - org.springframework.cloud.aws.autoconfigure.context.ContextResourceLoaderAutoConfiguration
+      - org.springframework.cloud.aws.autoconfigure.context.ContextStackAutoConfiguration
+      - org.springframework.cloud.aws.autoconfigure.mail.MailSenderAutoConfiguration
+      - org.springframework.cloud.aws.autoconfigure.cache.ElastiCacheAutoConfiguration
+      - org.springframework.cloud.aws.autoconfigure.messaging.MessagingAutoConfiguration
+      - org.springframework.cloud.aws.autoconfigure.jdbc.AmazonRdsDatabaseAutoConfiguration
+      - org.springframework.cloud.aws.autoconfigure.metrics.CloudWatchExportAutoConfiguration
   security:
     oauth2:
       client:
@@ -64,7 +77,10 @@
           starttls:
             enable: ${SMTP_STARTTLS_ENABLE:true}
 
-  data: # Spring Data REST 관련 설정
+  data: # Spring Data REST/Redis repository settings
+    redis:
+      repositories:
+        enabled: false
     rest:
       base-path: /api  # endpoint 시작 경로
       detection-strategy: annotated

@@ -37,7 +37,7 @@ public class OllamaChatService {
     public AiChatDto.ChatResponse chat(AiChatDto.ChatRequest request) {
         if (!ollamaProperties.isEnabled() || !StringUtils.hasText(ollamaProperties.getBaseUrl())) {
             throw new BusinessLogicException(ExceptionCode.AI_PROVIDER_NOT_CONFIGURED,
-                    "Ollama is disabled or base URL is empty.");
+                    "Ollama 제공자 설정이 비활성화되었거나 기본 URL이 비어 있습니다.");
         }
 
         validateRequest(request);
@@ -75,7 +75,7 @@ public class OllamaChatService {
             String reply = choice.path("message").path("content").asText("");
             if (!StringUtils.hasText(reply)) {
                 throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
-                        "Ollama response did not include a reply message.");
+                        "Ollama 응답에 답변 메시지가 포함되지 않았습니다.");
             }
 
             JsonNode usageNode = root.path("usage");
@@ -96,19 +96,19 @@ public class OllamaChatService {
         } catch (Exception ex) {
             log.warn("Ollama chat request failed. model={}, url={}", model, url, ex);
             throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
-                    "Ollama chat request failed.");
+                    "Ollama 채팅 요청에 실패했습니다.");
         }
     }
 
     private void validateRequest(AiChatDto.ChatRequest request) {
         if (Boolean.TRUE.equals(request.getStream())) {
             throw new BusinessLogicException(ExceptionCode.AI_STREAM_NOT_SUPPORTED,
-                    "Streaming is not supported by this endpoint yet.");
+                    "이 엔드포인트는 아직 스트리밍 응답을 지원하지 않습니다.");
         }
 
         if (request.getMessages() == null || request.getMessages().isEmpty()) {
             throw new BusinessLogicException(ExceptionCode.AI_INVALID_MESSAGE,
-                    "At least one message is required.");
+                    "메시지를 1개 이상 입력해주세요.");
         }
 
         int imageCount = 0;
@@ -117,7 +117,7 @@ public class OllamaChatService {
             boolean hasImages = message.getImages() != null && !message.getImages().isEmpty();
             if (!hasContent && !hasImages) {
                 throw new BusinessLogicException(ExceptionCode.AI_INVALID_MESSAGE,
-                        "Each message must include content or at least one image.");
+                        "각 메시지에는 텍스트 또는 이미지가 1개 이상 포함되어야 합니다.");
             }
 
             if (hasImages) {
@@ -130,7 +130,7 @@ public class OllamaChatService {
 
         if (imageCount > ollamaProperties.getMaxImagesPerRequest()) {
             throw new BusinessLogicException(ExceptionCode.AI_INVALID_MESSAGE,
-                    "Too many images in one request. max_images_per_request="
+                    "한 번에 첨부할 수 있는 이미지 수를 초과했습니다. max_images_per_request="
                             + ollamaProperties.getMaxImagesPerRequest());
         }
     }
@@ -162,7 +162,7 @@ public class OllamaChatService {
     private void validateBase64Image(String imageValue) {
         if (!StringUtils.hasText(imageValue)) {
             throw new BusinessLogicException(ExceptionCode.AI_INVALID_MESSAGE,
-                    "Image must not be blank.");
+                    "이미지 값은 비어 있을 수 없습니다.");
         }
 
         String normalized = normalizeBase64Image(imageValue);
@@ -170,11 +170,11 @@ public class OllamaChatService {
             byte[] bytes = Base64.getDecoder().decode(normalized.getBytes(StandardCharsets.UTF_8));
             if (bytes.length > ollamaProperties.getMaxImageBytes()) {
                 throw new BusinessLogicException(ExceptionCode.AI_IMAGE_TOO_LARGE,
-                        "Image exceeds max allowed bytes: " + ollamaProperties.getMaxImageBytes());
+                        "이미지가 허용 바이트 크기를 초과했습니다: " + ollamaProperties.getMaxImageBytes());
             }
         } catch (IllegalArgumentException ex) {
             throw new BusinessLogicException(ExceptionCode.AI_INVALID_MESSAGE,
-                    "Image must be a valid base64 string.");
+                    "이미지는 올바른 base64 문자열이어야 합니다.");
         }
     }
 

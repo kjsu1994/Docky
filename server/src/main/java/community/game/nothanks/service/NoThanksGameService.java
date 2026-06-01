@@ -16,6 +16,7 @@ import community.game.nothanks.repository.NoThanksRoomRepository;
 import community.member.entity.Member;
 import community.member.service.MemberService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,6 +53,7 @@ public class NoThanksGameService {
     private static final int REMOVE_CARD_COUNT = 9;
     private static final int DEFAULT_START_CHIPS = 11;
     private static final int DEFAULT_TURN_SECONDS = 15;
+    private static final int WAITING_ROOM_LIST_LIMIT = 50;
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
 
@@ -77,13 +79,13 @@ public class NoThanksGameService {
     public NoThanksRoomDto.RoomSummary createRoom(NoThanksRoomDto.CreateRequest request) {
         Member me = memberService.loginMemberFindByToken();
         String title = (request.getTitle() == null || request.getTitle().isBlank())
-                ? me.getName() + " No Thanks Room"
+                ? me.getName() + "님의 노땡스 방"
                 : request.getTitle().trim();
         int startChipCount = sanitizeStartChipCount(request.getStartChipCount());
         int turnSeconds = sanitizeTurnSeconds(request.getTurnTimeSeconds());
 
         ChatRoom chatRoom = chatRoomRepository.save(ChatRoom.builder()
-                .title(title + " Chat")
+                .title(title + " 채팅")
                 .type(ChatRoom.ChatRoomType.GROUP)
                 .build());
         chatRoomMemberRepository.save(ChatRoomMember.builder().chatRoom(chatRoom).member(me).build());
@@ -112,7 +114,10 @@ public class NoThanksGameService {
 
     @Transactional(readOnly = true)
     public List<NoThanksRoomDto.RoomSummary> listWaitingRooms() {
-        return roomRepository.findByRoomStatusOrderByCreatedAtDesc(NoThanksRoom.RoomStatus.WAITING)
+        return roomRepository.findByRoomStatusOrderByCreatedAtDesc(
+                        NoThanksRoom.RoomStatus.WAITING,
+                        PageRequest.of(0, WAITING_ROOM_LIST_LIMIT)
+                )
                 .stream()
                 .map(this::summary)
                 .collect(Collectors.toList());
@@ -155,7 +160,7 @@ public class NoThanksGameService {
         }
         room.touchActivity();
         roomRepository.save(room);
-        broadcast(roomId, "room_updated", "Player joined the room.");
+        broadcast(roomId, "room_updated", "플레이어가 방에 입장했습니다.");
         return summary(room);
     }
 
@@ -196,7 +201,7 @@ public class NoThanksGameService {
         }
         room.touchActivity();
         roomRepository.save(room);
-        broadcast(roomId, "room_updated", "Player left the room.");
+        broadcast(roomId, "room_updated", "플레이어가 방에서 나갔습니다.");
         return summary(room);
     }
 
@@ -208,7 +213,7 @@ public class NoThanksGameService {
         verifyHost(room, me.getMemberId());
         room.updateSettings(sanitizeStartChipCount(request.getStartChipCount()), sanitizeTurnSeconds(request.getTurnTimeSeconds()));
         roomRepository.save(room);
-        broadcast(roomId, "room_updated", "Room settings saved.");
+        broadcast(roomId, "room_updated", "방 설정이 저장되었습니다.");
         return summary(room);
     }
 
@@ -223,7 +228,7 @@ public class NoThanksGameService {
         roomMemberRepository.save(roomMember);
         room.touchActivity();
         roomRepository.save(room);
-        broadcast(roomId, "room_updated", "Ready state updated.");
+        broadcast(roomId, "room_updated", "준비 상태가 변경되었습니다.");
     }
 
     @Transactional
@@ -245,7 +250,7 @@ public class NoThanksGameService {
             startFreshGame(rt);
             scheduleTimeout(roomId, rt);
         }
-        broadcast(roomId, "game_started", "No Thanks game started.");
+        broadcast(roomId, "game_started", "노땡스 게임이 시작되었습니다.");
     }
 
     @Transactional(readOnly = true)
@@ -268,7 +273,7 @@ public class NoThanksGameService {
         resetReadyStates(roomId);
         room.reopenWaiting();
         roomRepository.save(room);
-        broadcast(roomId, "game_forced_finished", "The current game was force-finished and the room returned to waiting.");
+        broadcast(roomId, "game_forced_finished", "현재 게임이 강제 종료되어 방이 대기 상태로 돌아왔습니다.");
         return summary(room);
     }
 
@@ -292,12 +297,24 @@ public class NoThanksGameService {
 
         cancelTimeout(roomId);
         runtimeByRoom.remove(roomId);
-        broadcast(roomId, "room_updated", "Room reopened for another game.");
+        broadcast(roomId, "room_updated", "같은 방에서 다시 준비합니다.");
         return summary(room);
     }
 
+    public void handleAction(Long roomId, NoThanksGameWsDto.ActionRequest action, String senderEmail) {
+        if (senderEmail == null || senderEmail.isBlank()) {
+            throw new BusinessLogicException(ExceptionCode.NOT_LOGIN);
+        }
+        if (action == null) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        Member sender = memberService.findActiveMemberByEmail(senderEmail);
+        action.setMemberId(sender.getMemberId());
+        handleAction(roomId, action);
+    }
+
     public void handleAction(Long roomId, NoThanksGameWsDto.ActionRequest action) {
-        if (action.getMemberId() == null) {
+        if (action == null || action.getMemberId() == null) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
         synchronized (roomLock(roomId)) {
@@ -315,7 +332,7 @@ public class NoThanksGameService {
                 scheduleTimeout(roomId, rt);
                 room.touchActivity();
                 roomRepository.save(room);
-                broadcast(roomId, "player_passed", "A chip was placed on the current card.");
+                broadcast(roomId, "player_passed", "현재 카드에 칩을 1개 올렸습니다.");
                 return;
             }
             if ("TAKE".equals(type)) {
@@ -335,7 +352,7 @@ public class NoThanksGameService {
         rt.potChips += 1;
         moveNextTurn(rt);
         if (auto) {
-            rt.lastMessage = "Turn timed out, so one chip was paid automatically.";
+            rt.lastMessage = "제한 시간이 지나 칩 1개를 자동으로 냈습니다.";
         }
     }
 
@@ -351,7 +368,7 @@ public class NoThanksGameService {
         rt.turnMemberId = memberId;
         rt.turnCursor = rt.turnOrder.indexOf(memberId);
         if (auto) {
-            rt.lastMessage = "Turn timed out, so the card was taken automatically.";
+            rt.lastMessage = "제한 시간이 지나 카드를 자동으로 가져갔습니다.";
         }
         if (rt.currentCard == null) {
             finishGame(room, rt, room.getNoThanksRoomId());
@@ -360,7 +377,7 @@ public class NoThanksGameService {
         room.touchActivity();
         roomRepository.save(room);
         scheduleTimeout(room.getNoThanksRoomId(), rt);
-        broadcast(room.getNoThanksRoomId(), auto ? "turn_timeout_auto_take" : "player_took_card", auto ? rt.lastMessage : "The current card was taken.");
+        broadcast(room.getNoThanksRoomId(), auto ? "turn_timeout_auto_take" : "player_took_card", auto ? rt.lastMessage : "현재 카드를 가져갔습니다.");
     }
 
     private void finishGame(NoThanksRoom room, RuntimeState rt, Long roomId) {
@@ -369,7 +386,7 @@ public class NoThanksGameService {
         room.markFinished();
         roomRepository.save(room);
         cancelTimeout(roomId);
-        broadcast(roomId, "game_finished", "No Thanks game finished.");
+        broadcast(roomId, "game_finished", "노땡스 게임이 종료되었습니다.");
     }
 
     private void startFreshGame(RuntimeState rt) {

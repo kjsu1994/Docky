@@ -19,6 +19,7 @@ import community.game.tabletop.repository.TabletopGameRoomRepository;
 import community.member.entity.Member;
 import community.member.service.MemberService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,6 +37,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class TabletopGameRoomService {
     private static final int DEFAULT_TURN_SECONDS = 30;
+    private static final int WAITING_ROOM_LIST_LIMIT = 50;
 
     private final TabletopGameRoomRepository roomRepository;
     private final TabletopGameRoomMemberRepository roomMemberRepository;
@@ -93,7 +95,11 @@ public class TabletopGameRoomService {
     public List<TabletopGameRoomDto.RoomSummary> listWaitingRooms(String gamePath) {
         TabletopGameCode gameCode = TabletopGameCode.fromPath(gamePath);
         return roomRepository
-                .findByGameCodeAndRoomStatusOrderByCreatedAtDesc(gameCode, TabletopGameRoom.RoomStatus.WAITING)
+                .findByGameCodeAndRoomStatusOrderByCreatedAtDesc(
+                        gameCode,
+                        TabletopGameRoom.RoomStatus.WAITING,
+                        PageRequest.of(0, WAITING_ROOM_LIST_LIMIT)
+                )
                 .stream()
                 .map(this::summary)
                 .collect(Collectors.toList());
