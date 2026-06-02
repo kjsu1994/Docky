@@ -19,6 +19,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class OptimizationController {
 
+    private static final int MAX_PARTICIPANT_COUNT = 8;
+
     private final OptimizationService optimizationService;
 
     /**
@@ -29,6 +31,9 @@ public class OptimizationController {
     public ResponseEntity<OptimizationResponseDto> optimize(@RequestBody List<String> addresses) {
         if (addresses == null || addresses.size() < 2) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "주소는 최소 2개 이상 입력해주세요.");
+        }
+        if (addresses.size() > MAX_PARTICIPANT_COUNT) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "주소는 최대 8개까지 입력할 수 있습니다.");
         }
         return ResponseEntity.ok(optimizationService.optimize(addresses));
     }

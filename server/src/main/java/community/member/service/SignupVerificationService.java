@@ -146,9 +146,20 @@ public class SignupVerificationService {
         try {
             javaMailSender.send(message);
         } catch (MailException exception) {
-            log.error("Failed to send signup verification email. email={}", email, exception);
+            log.error("Failed to send signup verification email. emailDomain={}", emailDomain(email), exception);
             throw new BusinessLogicException(ExceptionCode.INTERNAL_SERVER_ERROR, "인증 메일 발송에 실패했습니다. 잠시 후 다시 시도해주세요.");
         }
+    }
+
+    private String emailDomain(String email) {
+        if (email == null) {
+            return "unknown";
+        }
+        int atIndex = email.lastIndexOf('@');
+        if (atIndex < 0 || atIndex == email.length() - 1) {
+            return "unknown";
+        }
+        return email.substring(atIndex + 1);
     }
 
     private String buildMailBody(String code, LocalDateTime expiresAt) {

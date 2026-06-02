@@ -11,7 +11,10 @@ import java.time.LocalDateTime;
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "ANOMALY_ACTION_LOG_TB")
+@Table(name = "ANOMALY_ACTION_LOG_TB", indexes = {
+        @Index(name = "idx_anomaly_action_log_created_id", columnList = "created_at, action_log_id"),
+        @Index(name = "idx_anomaly_action_log_incident_created_id", columnList = "incident_id, created_at, action_log_id")
+})
 public class AnomalyActionLog {
 
     @Id

@@ -8,10 +8,15 @@ import community.member.entity.Member;
 import community.member.repository.MemberRepository;
 import community.member.service.MemberService;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -59,6 +64,47 @@ class AdminRoleServiceTest {
         );
     }
 
+    @Test
+    void roleMemberSearchNormalizesKeywordBeforeRepositorySearch() {
+        MemberRepository memberRepository = mock(MemberRepository.class);
+        AdminRoleService service = new AdminRoleService(
+                memberRepository,
+                mock(MemberService.class),
+                mock(AdminRoleAuditRepository.class),
+                mock(AdminNotificationService.class)
+        );
+        String rawKeyword = "  Admin   USER   " + "a".repeat(100);
+        String expectedKeyword = MemberService.normalizeSearchKeyword(rawKeyword);
+
+        when(memberRepository.findByNameContainingOrEmailContaining(eq(expectedKeyword), eq(expectedKeyword), any()))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        service.getRoleMembers(rawKeyword, 1, 20);
+
+        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+        verify(memberRepository).findByNameContainingOrEmailContaining(eq(expectedKeyword), eq(expectedKeyword), pageableCaptor.capture());
+        assertMemberIdDescending(pageableCaptor.getValue());
+        verify(memberRepository, never()).findAll(any(Pageable.class));
+    }
+
+    @Test
+    void roleMemberListUsesStableMemberIdSort() {
+        MemberRepository memberRepository = mock(MemberRepository.class);
+        AdminRoleService service = new AdminRoleService(
+                memberRepository,
+                mock(MemberService.class),
+                mock(AdminRoleAuditRepository.class),
+                mock(AdminNotificationService.class)
+        );
+        when(memberRepository.findAll(any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
+
+        service.getRoleMembers(null, 1, 20);
+
+        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+        verify(memberRepository).findAll(pageableCaptor.capture());
+        assertMemberIdDescending(pageableCaptor.getValue());
+    }
+
     private AdminRoleDto.RoleUpdateRequest roleUpdateRequest(List<String> roles, String reason) {
         AdminRoleDto.RoleUpdateRequest request = new AdminRoleDto.RoleUpdateRequest();
         ReflectionTestUtils.setField(request, "roles", roles);
@@ -73,5 +119,11 @@ class AdminRoleServiceTest {
         member.setName(email);
         member.setRoles(roles);
         return member;
+    }
+
+    private void assertMemberIdDescending(Pageable pageable) {
+        Sort.Order memberIdOrder = pageable.getSort().getOrderFor("memberId");
+        assertThat(memberIdOrder).isNotNull();
+        assertThat(memberIdOrder.getDirection()).isEqualTo(Sort.Direction.DESC);
     }
 }

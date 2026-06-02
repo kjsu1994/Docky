@@ -14,6 +14,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.math.BigDecimal;
 import java.net.URL;
+import java.net.URLConnection;
 import java.nio.charset.Charset;
 import java.time.Duration;
 import java.time.Instant;
@@ -33,6 +34,8 @@ public class KisOverseasSymbolDirectoryService {
 
     private static final Charset KIS_MASTER_CHARSET = Charset.forName("MS949");
     private static final Duration CACHE_TTL = Duration.ofHours(12);
+    private static final int MASTER_CONNECT_TIMEOUT_MS = 3000;
+    private static final int MASTER_READ_TIMEOUT_MS = 5000;
     private static final List<UsMarketFile> US_MARKET_FILES = List.of(
             new UsMarketFile("nas", "NAS", "NASDAQ"),
             new UsMarketFile("nys", "NYS", "NYSE"),
@@ -114,7 +117,7 @@ public class KisOverseasSymbolDirectoryService {
                 "https://new.real.download.dws.co.kr/common/master/%smst.cod.zip",
                 marketFile.prefix);
 
-        try (InputStream inputStream = new URL(url).openStream();
+        try (InputStream inputStream = openMasterStream(url);
              ZipInputStream zipInputStream = new ZipInputStream(inputStream)) {
 
             ZipEntry entry;
@@ -129,6 +132,13 @@ public class KisOverseasSymbolDirectoryService {
                 }
             }
         }
+    }
+
+    private InputStream openMasterStream(String url) throws IOException {
+        URLConnection connection = new URL(url).openConnection();
+        connection.setConnectTimeout(MASTER_CONNECT_TIMEOUT_MS);
+        connection.setReadTimeout(MASTER_READ_TIMEOUT_MS);
+        return connection.getInputStream();
     }
 
     private void parseLine(Map<String, UsSymbolInfo> entries, UsMarketFile marketFile, String line) {

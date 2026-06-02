@@ -1,5 +1,6 @@
 package community.chat.service;
 
+import community.board.service.S3Service;
 import community.chat.dto.ChatMessageDto;
 import community.chat.entity.ChatMessage;
 import community.chat.entity.ChatRoom;
@@ -13,19 +14,30 @@ import community.member.entity.Member;
 import community.member.service.MemberService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.listener.ChannelTopic;
-import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.net.URI;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -36,17 +48,33 @@ public class ChatService {
     private static final int TALK_MESSAGE_MAX_LENGTH = 2000;
     private static final int ATTACHMENT_URL_MAX_LENGTH = 1000;
     private static final int ATTACHMENT_TEXT_MAX_LENGTH = 255;
+    private static final int ATTACHMENT_OBJECT_KEY_MAX_LENGTH = 512;
+    private static final String CHAT_OBJECT_PREFIX = "chat/";
+    private static final String CHAT_FILE_VIEW_PATH = "/api/chat/file/view";
+    private static final String CHAT_FILE_DOWNLOAD_PATH = "/api/chat/file/download";
+    private static final String AI_REPLY_LOCK_PREFIX = "chat:ai:reply:lock:";
+    private static final String AI_REPLY_LOCK_VALUE = "LOCKED";
+    private static final long AI_REPLY_LOCK_TTL_SECONDS = 150L;
+    private static final String AI_REPLY_BUSY_MESSAGE = "이전 질문에 답변 중입니다. 답변이 도착한 뒤 다시 보내주세요.";
+    private static final String AI_REPLY_QUEUE_FULL_MESSAGE = "AI 요청이 많아 응답을 시작하지 못했습니다. 잠시 후 다시 보내주세요.";
+    private static final List<String> ALLOWED_PUBLIC_ATTACHMENT_HOSTS = List.of(
+            "ctfmon.shop",
+            "www.ctfmon.shop",
+            "localhost",
+            "127.0.0.1",
+            "host.docker.internal"
+    );
 
     private final ChatMessageRepository chatMessageRepository;
     private final ChatRoomRepository chatRoomRepository;
     private final MemberService memberService;
     private final RedisPublisher redisPublisher;
-    private final RedisSubscriber redisSubscriber;
-    private final RedisMessageListenerContainer redisMessageListener;
     private final ChatRoomMemberRepository chatRoomMemberRepository;
     private final AiChatRoomService aiChatRoomService;
-
-    private final ConcurrentMap<Long, ChannelTopic> topics = new ConcurrentHashMap<>();
+    private final RedisTemplate<String, Object> redisTemplate;
+    @Qualifier("chatAiReplyExecutor")
+    private final Executor chatAiReplyExecutor;
+    private final TransactionOperations transactionOperations;
 
     private String formatChatCreatedAt(LocalDateTime createdAt) {
         LocalDateTime target = createdAt != null ? createdAt : LocalDateTime.now();
@@ -75,14 +103,15 @@ public class ChatService {
                 .createdAt(OffsetDateTime.now(CHAT_ZONE_ID).format(CHAT_TIME_FORMATTER))
                 .build();
 
-        ChannelTopic topic = ensureTopic(roomId);
+        ChannelTopic topic = topicForRoom(roomId);
         redisPublisher.publish(topic, leaveMessage);
+        releaseTopicIfRoomUnused(roomId);
     }
 
     @Transactional(readOnly = true)
     public Page<ChatMessageDto> getMessages(Long roomId, Pageable pageable) {
         Page<ChatMessage> messagePage = chatMessageRepository
-                .findByChatRoomChatRoomIdOrderByCreatedAtDesc(roomId, pageable);
+                .findByChatRoomChatRoomIdOrderByCreatedAtDescMessageIdDesc(roomId, pageable);
 
         return messagePage.map(msg -> ChatMessageDto.builder()
                 .messageId(msg.getMessageId())
@@ -96,7 +125,7 @@ public class ChatService {
                 .fileName(msg.getAttachmentName())
                 .fileContentType(msg.getAttachmentContentType())
                 .fileSize(msg.getAttachmentSize())
-                .fileImage(isImageAttachment(msg.getAttachmentContentType(), msg.getAttachmentName()))
+                .fileImage(isRasterImageAttachment(msg.getAttachmentContentType(), msg.getAttachmentName()))
                 .build());
     }
 
@@ -131,29 +160,7 @@ public class ChatService {
         publishSavedMessage(room, sender, savedMessage, messageDto);
 
         if (shouldGenerateAiReply(room, sender, savedMessage)) {
-            AiChatRoomService.AiReply aiReply;
-            try {
-                aiReply = aiChatRoomService.generateReply(room);
-            } catch (BusinessLogicException ex) {
-                log.error("AI reply generation failed. roomId={}, senderId={}", room.getChatRoomId(), sender.getMemberId(), ex);
-                aiReply = aiChatRoomService.createFailureReply(
-                        "AI 응답 생성에 실패했습니다. 현재 로컬 Ollama 모델 메모리가 부족하거나 설정 문제가 있습니다."
-                );
-            } catch (Exception ex) {
-                log.error("Unexpected AI reply generation failure. roomId={}, senderId={}", room.getChatRoomId(), sender.getMemberId(), ex);
-                aiReply = aiChatRoomService.createFailureReply(
-                        "AI 응답 생성 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요."
-                );
-            }
-
-            ChatMessageDto assistantDto = ChatMessageDto.builder()
-                    .roomId(room.getChatRoomId())
-                    .senderId(aiReply.getAiMember().getMemberId())
-                    .message(aiReply.getMessage())
-                    .type(ChatMessage.MessageType.TALK)
-                    .build();
-            ChatMessage assistantMessage = saveMessageEntity(room, aiReply.getAiMember(), assistantDto);
-            publishSavedMessage(room, aiReply.getAiMember(), assistantMessage, assistantDto);
+            queueAiReply(room.getChatRoomId(), sender.getMemberId());
         }
     }
 
@@ -162,6 +169,103 @@ public class ChatService {
                 && chatMessage.getType() == ChatMessage.MessageType.TALK
                 && sender.getEmail() != null
                 && !sender.getEmail().equalsIgnoreCase("ai-assistant@system.local");
+    }
+
+    private void queueAiReply(Long roomId, Long senderId) {
+        Runnable dispatch = () -> dispatchAiReply(roomId, senderId);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    dispatch.run();
+                }
+            });
+            return;
+        }
+        dispatch.run();
+    }
+
+    private void dispatchAiReply(Long roomId, Long senderId) {
+        try {
+            chatAiReplyExecutor.execute(() -> transactionOperations.executeWithoutResult(status ->
+                    generateAndPublishAiReply(roomId, senderId)));
+        } catch (RejectedExecutionException ex) {
+            log.warn("AI reply executor rejected task. roomId={}, senderId={}", roomId, senderId, ex);
+            transactionOperations.executeWithoutResult(status ->
+                    publishAiReply(roomId, aiChatRoomService.createFailureReply(AI_REPLY_QUEUE_FULL_MESSAGE)));
+        }
+    }
+
+    private void generateAndPublishAiReply(Long roomId, Long senderId) {
+        ChatRoom room = chatRoomRepository.findById(roomId).orElse(null);
+        if (room == null || !aiChatRoomService.isAiRoom(room)) {
+            return;
+        }
+
+        AiChatRoomService.AiReply aiReply;
+        if (!tryAcquireAiReplyLock(roomId)) {
+            aiReply = aiChatRoomService.createFailureReply(AI_REPLY_BUSY_MESSAGE);
+            publishAiReply(room, aiReply);
+            return;
+        }
+
+        try {
+            aiReply = aiChatRoomService.generateReply(room);
+        } catch (BusinessLogicException ex) {
+            log.error("AI reply generation failed. roomId={}, senderId={}", roomId, senderId, ex);
+            aiReply = aiChatRoomService.createFailureReply(
+                    "AI 응답 생성에 실패했습니다. 현재 로컬 Ollama 모델 메모리가 부족하거나 설정 문제가 있습니다."
+            );
+        } catch (Exception ex) {
+            log.error("Unexpected AI reply generation failure. roomId={}, senderId={}", roomId, senderId, ex);
+            aiReply = aiChatRoomService.createFailureReply(
+                    "AI 응답 생성 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요."
+            );
+        } finally {
+            releaseAiReplyLock(roomId);
+        }
+
+        publishAiReply(room, aiReply);
+    }
+
+    private boolean tryAcquireAiReplyLock(Long roomId) {
+        try {
+            return Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(
+                    AI_REPLY_LOCK_PREFIX + roomId,
+                    AI_REPLY_LOCK_VALUE,
+                    AI_REPLY_LOCK_TTL_SECONDS,
+                    TimeUnit.SECONDS
+            ));
+        } catch (Exception ex) {
+            log.warn("AI reply lock acquisition failed. roomId={}", roomId, ex);
+            return false;
+        }
+    }
+
+    private void releaseAiReplyLock(Long roomId) {
+        try {
+            redisTemplate.delete(AI_REPLY_LOCK_PREFIX + roomId);
+        } catch (Exception ex) {
+            log.warn("AI reply lock release failed. roomId={}", roomId, ex);
+        }
+    }
+
+    private void publishAiReply(Long roomId, AiChatRoomService.AiReply aiReply) {
+        ChatRoom room = chatRoomRepository.findById(roomId).orElse(null);
+        if (room != null) {
+            publishAiReply(room, aiReply);
+        }
+    }
+
+    private void publishAiReply(ChatRoom room, AiChatRoomService.AiReply aiReply) {
+        ChatMessageDto assistantDto = ChatMessageDto.builder()
+                .roomId(room.getChatRoomId())
+                .senderId(aiReply.getAiMember().getMemberId())
+                .message(aiReply.getMessage())
+                .type(ChatMessage.MessageType.TALK)
+                .build();
+        ChatMessage assistantMessage = saveMessageEntity(room, aiReply.getAiMember(), assistantDto);
+        publishSavedMessage(room, aiReply.getAiMember(), assistantMessage, assistantDto);
     }
 
     private ChatMessage saveMessageEntity(ChatRoom room, Member sender, ChatMessageDto messageDto) {
@@ -177,6 +281,10 @@ public class ChatService {
                 .build();
         chatMessage = chatMessageRepository.saveAndFlush(chatMessage);
 
+        LocalDateTime activityAt = chatMessage.getCreatedAt() == null
+                ? LocalDateTime.now()
+                : chatMessage.getCreatedAt();
+        chatRoomMemberRepository.touchRoomActivity(room.getChatRoomId(), activityAt);
         chatRoomMemberRepository.incrementUnreadCountForRoomExceptSender(room.getChatRoomId(), sender.getMemberId());
         return chatMessage;
     }
@@ -196,12 +304,13 @@ public class ChatService {
         }
         if (type == ChatMessage.MessageType.FILE) {
             messageDto.setType(type);
-            messageDto.setFileUrl(normalizeRequiredText(messageDto.getFileUrl(), ATTACHMENT_URL_MAX_LENGTH));
+            String rawFileUrl = normalizeRequiredText(messageDto.getFileUrl(), ATTACHMENT_URL_MAX_LENGTH);
             messageDto.setFileName(normalizeRequiredText(messageDto.getFileName(), ATTACHMENT_TEXT_MAX_LENGTH));
             messageDto.setFileContentType(normalizeOptionalText(messageDto.getFileContentType(), ATTACHMENT_TEXT_MAX_LENGTH));
             if (messageDto.getFileSize() != null && messageDto.getFileSize() < 0) {
                 throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
             }
+            messageDto.setFileUrl(normalizeChatAttachmentUrl(rawFileUrl, messageDto.getFileName(), messageDto.getFileContentType()));
             messageDto.setMessage(messageDto.getFileName());
             return;
         }
@@ -235,6 +344,83 @@ public class ChatService {
         return trimmed;
     }
 
+    private String normalizeChatAttachmentUrl(String rawFileUrl, String fileName, String contentType) {
+        URI uri;
+        try {
+            uri = URI.create(rawFileUrl);
+        } catch (IllegalArgumentException e) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+
+        if (uri.isAbsolute() && !isAllowedPublicAttachmentHost(uri)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+
+        String path = uri.getRawPath();
+        if (!CHAT_FILE_VIEW_PATH.equals(path) && !CHAT_FILE_DOWNLOAD_PATH.equals(path)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+
+        String objectKey = extractQueryParam(uri.getRawQuery(), "path");
+        if (!isValidChatObjectKey(objectKey)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+
+        String publicPath = isRasterImageAttachment(contentType, fileName)
+                ? CHAT_FILE_VIEW_PATH
+                : CHAT_FILE_DOWNLOAD_PATH;
+        String encodedPath = URLEncoder.encode(objectKey, StandardCharsets.UTF_8);
+        if (CHAT_FILE_VIEW_PATH.equals(publicPath)) {
+            return publicPath + "?path=" + encodedPath;
+        }
+        return publicPath + "?path=" + encodedPath
+                + "&name=" + URLEncoder.encode(fileName, StandardCharsets.UTF_8);
+    }
+
+    private boolean isAllowedPublicAttachmentHost(URI uri) {
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        if (!"https".equals(scheme) && !"http".equals(scheme)) {
+            return false;
+        }
+        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+        return ALLOWED_PUBLIC_ATTACHMENT_HOSTS.contains(host);
+    }
+
+    private String extractQueryParam(String rawQuery, String name) {
+        if (rawQuery == null || rawQuery.isBlank()) {
+            return null;
+        }
+        for (String part : rawQuery.split("&")) {
+            int separator = part.indexOf('=');
+            String rawName = separator >= 0 ? part.substring(0, separator) : part;
+            if (name.equals(urlDecode(rawName))) {
+                return separator >= 0 ? urlDecode(part.substring(separator + 1)) : "";
+            }
+        }
+        return null;
+    }
+
+    private String urlDecode(String rawValue) {
+        try {
+            return URLDecoder.decode(rawValue, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private boolean isValidChatObjectKey(String objectKey) {
+        return objectKey != null
+                && !objectKey.isBlank()
+                && objectKey.length() <= ATTACHMENT_OBJECT_KEY_MAX_LENGTH
+                && objectKey.startsWith(CHAT_OBJECT_PREFIX)
+                && !objectKey.contains("..")
+                && !objectKey.contains("\\")
+                && !objectKey.startsWith("/")
+                && !objectKey.contains("?")
+                && !objectKey.contains("#")
+                && objectKey.chars().noneMatch(Character::isWhitespace);
+    }
+
     private void publishSavedMessage(ChatRoom room, Member sender, ChatMessage chatMessage, ChatMessageDto messageDto) {
         messageDto.setMessageId(chatMessage.getMessageId());
         messageDto.setCreatedAt(formatChatCreatedAt(chatMessage.getCreatedAt()));
@@ -244,9 +430,9 @@ public class ChatService {
         messageDto.setFileName(chatMessage.getAttachmentName());
         messageDto.setFileContentType(chatMessage.getAttachmentContentType());
         messageDto.setFileSize(chatMessage.getAttachmentSize());
-        messageDto.setFileImage(isImageAttachment(chatMessage.getAttachmentContentType(), chatMessage.getAttachmentName()));
+        messageDto.setFileImage(isRasterImageAttachment(chatMessage.getAttachmentContentType(), chatMessage.getAttachmentName()));
 
-        ChannelTopic topic = ensureTopic(room.getChatRoomId());
+        ChannelTopic topic = topicForRoom(room.getChatRoomId());
         redisPublisher.publish(topic, messageDto);
     }
 
@@ -259,29 +445,23 @@ public class ChatService {
         return messageDto.getMessage();
     }
 
-    private boolean isImageAttachment(String contentType, String fileName) {
-        if (contentType != null && contentType.startsWith("image/")) {
-            return true;
-        }
-        if (fileName == null) {
-            return false;
-        }
-        String lower = fileName.toLowerCase();
-        return lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
-                lower.endsWith(".png") || lower.endsWith(".gif") ||
-                lower.endsWith(".webp") || lower.endsWith(".bmp") ||
-                lower.endsWith(".svg");
+    private boolean isRasterImageAttachment(String contentType, String fileName) {
+        return S3Service.isAllowedRasterImageContentType(contentType)
+                || S3Service.isAllowedRasterImageFileName(fileName);
     }
 
     public void enterChatRoom(Long roomId) {
-        ensureTopic(roomId);
+        // RedisConfig에서 room_* 패턴을 한 번만 구독하므로 방별 동적 리스너 등록은 필요 없다.
     }
 
-    private ChannelTopic ensureTopic(Long roomId) {
-        return topics.computeIfAbsent(roomId, id -> {
-            ChannelTopic topic = new ChannelTopic("room_" + id);
-            redisMessageListener.addMessageListener(redisSubscriber, topic);
-            return topic;
-        });
+    public void releaseTopicIfRoomUnused(Long roomId) {
+        // 기존 게임/채팅 서비스 호출부 호환을 위해 유지한다. 실제 구독은 전역 패턴 리스너가 담당한다.
+    }
+
+    private ChannelTopic topicForRoom(Long roomId) {
+        if (roomId == null || roomId <= 0) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        return new ChannelTopic("room_" + roomId);
     }
 }

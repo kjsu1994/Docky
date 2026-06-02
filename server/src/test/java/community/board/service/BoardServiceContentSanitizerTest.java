@@ -54,16 +54,16 @@ class BoardServiceContentSanitizerTest {
 
         Member owner = member(1L);
         Board stored = board(10L, owner, "<p>기존 본문</p>");
-        when(boardRepository.findById(10L)).thenReturn(Optional.of(stored));
+        when(boardRepository.findByBoardId(10L)).thenReturn(Optional.of(stored));
         when(memberService.loginMemberFindByToken()).thenReturn(owner);
 
         Board patch = new Board();
         patch.setBoardId(10L);
-        patch.setContents("<img src=\"/api/image/view?path=boards%2F10%2Fimage.png\" onerror=\"alert(1)\"><a href=\"javascript:alert(1)\">위험 링크</a>");
+        patch.setContents("<img src=\"/api/image/view?path=editor%2Fimage.png\" onerror=\"alert(1)\"><a href=\"javascript:alert(1)\">위험 링크</a>");
 
         Board updated = boardService.updateBoard(patch);
 
-        assertThat(updated.getContents()).contains("src=\"/api/image/view?path=boards%2F10%2Fimage.png\"");
+        assertThat(updated.getContents()).contains("src=\"/api/image/view?path=editor%2Fimage.png\"");
         assertThat(updated.getContents()).contains(">위험 링크</a>");
         assertThat(updated.getContents()).doesNotContain("onerror").doesNotContain("javascript:");
     }

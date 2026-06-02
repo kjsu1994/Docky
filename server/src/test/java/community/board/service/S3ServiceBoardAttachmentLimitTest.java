@@ -12,8 +12,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -29,7 +29,7 @@ class S3ServiceBoardAttachmentLimitTest {
         AmazonS3Client amazonS3Client = mock(AmazonS3Client.class);
         S3Service s3Service = service(amazonS3Client, uploadFileRepository);
         Board board = board(10L);
-        when(uploadFileRepository.findByBoardBoardId(10L)).thenReturn(List.of());
+        when(uploadFileRepository.countByBoardBoardId(10L)).thenReturn(0L);
 
         MultipartFile[] files = new MultipartFile[]{
                 file("1.txt", 1),
@@ -52,7 +52,7 @@ class S3ServiceBoardAttachmentLimitTest {
         AmazonS3Client amazonS3Client = mock(AmazonS3Client.class);
         S3Service s3Service = service(amazonS3Client, uploadFileRepository);
         Board board = board(10L);
-        when(uploadFileRepository.findByBoardBoardId(10L)).thenReturn(List.of());
+        when(uploadFileRepository.countByBoardBoardId(10L)).thenReturn(0L);
 
         MultipartFile[] files = new MultipartFile[]{
                 file("large.bin", S3Service.BOARD_ATTACHMENT_MAX_SIZE + 1),
@@ -62,6 +62,18 @@ class S3ServiceBoardAttachmentLimitTest {
                 .isInstanceOf(BusinessLogicException.class)
                 .hasMessage("게시글 첨부파일은 파일당 20MB 이하만 업로드할 수 있습니다.");
         verify(amazonS3Client, never()).putObject(any());
+    }
+
+    @Test
+    void countBoardAttachmentsUsesCountQueryWithoutLoadingFileEntities() {
+        UploadFileRepository uploadFileRepository = mock(UploadFileRepository.class);
+        S3Service s3Service = service(mock(AmazonS3Client.class), uploadFileRepository);
+        when(uploadFileRepository.countByBoardBoardId(10L)).thenReturn(4L);
+
+        int count = s3Service.countBoardAttachments(10L);
+
+        assertThat(count).isEqualTo(4);
+        verify(uploadFileRepository, never()).findByBoardBoardIdOrderByFileIdAsc(10L);
     }
 
     private S3Service service(AmazonS3Client amazonS3Client, UploadFileRepository uploadFileRepository) {

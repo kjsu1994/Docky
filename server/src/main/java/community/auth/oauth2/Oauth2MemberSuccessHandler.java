@@ -102,7 +102,7 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
         response.setHeader("RefreshToken", refreshToken);
 
         URI memberUri = memberCreateURI(request, accessToken, refreshToken);
-        log.info("OAuth2 success redirect prepared. email={}, redirectPath={}", email, memberUri);
+        log.info("OAuth2 success redirect prepared. memberId={}", member.getMemberId());
         getRedirectStrategy().sendRedirect(request, response, memberUri.toString());
     }
 

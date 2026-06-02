@@ -9,10 +9,13 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import javax.annotation.PreDestroy;
 import java.time.LocalDateTime;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -23,6 +26,15 @@ public class MedicalImportJobService {
     private static final String REDIS_START_LOCK_KEY = "medical:import:job:start-lock";
     private static final long START_LOCK_TTL_MINUTES = 120L;
     private static final String PHASE_DISTRIBUTED_BACKFILL = "BACKFILL_DISTRIBUTED";
+    private static final String MSG_IDLE = "아직 의료기관 가져오기 작업이 시작되지 않았습니다.";
+    private static final String MSG_WAITING_LOCK = "다른 서버에서 의료기관 가져오기 시작 잠금을 보유하고 있습니다.";
+    private static final String MSG_START_REJECTED = "의료기관 가져오기 작업 대기열이 가득 찼습니다. 잠시 후 다시 시도해 주세요.";
+    private static final String MSG_STARTED = "의료기관 CSV 가져오기를 시작했습니다.";
+    private static final String MSG_DISTRIBUTED_BACKFILL_IN_PROGRESS = "분산 좌표 보강 작업을 진행하는 중입니다.";
+    private static final String MSG_DISTRIBUTED_BACKFILL_COMPLETED = "분산 좌표 보강 작업이 완료되었습니다.";
+    private static final String MSG_FULL_IMPORT_COMPLETED = "의료기관 전체 가져오기 단계가 완료되었습니다.";
+    private static final String MSG_SWITCHING_TO_BACKFILL = "전체 가져오기가 완료되어 분산 좌표 보강 단계로 전환합니다.";
+    private static final String MSG_IMPORT_FAILED = "의료기관 가져오기에 실패했습니다. 서버 로그를 확인해 주세요.";
 
     private final MedicalService medicalService;
     private final RedisTemplate<String, String> redisTemplate;
@@ -30,15 +42,23 @@ public class MedicalImportJobService {
     private final int distributedChunkSize;
     private final int distributedLeaseSeconds;
     private final String workerId = "node-" + UUID.randomUUID();
-    private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "medical-import-worker");
-        t.setDaemon(true);
-        return t;
-    });
+    private final ExecutorService executor = new ThreadPoolExecutor(
+            1,
+            1,
+            0L,
+            TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(1),
+            r -> {
+                Thread t = new Thread(r, "medical-import-worker");
+                t.setDaemon(true);
+                return t;
+            },
+            new ThreadPoolExecutor.AbortPolicy()
+    );
     private final AtomicReference<MedicalDto.ImportJobResponse> current = new AtomicReference<>(
             MedicalDto.ImportJobResponse.builder()
                     .status("IDLE")
-                    .message("No medical import job has been started.")
+                    .message(MSG_IDLE)
                     .build()
     );
 
@@ -74,12 +94,11 @@ public class MedicalImportJobService {
                 return saveStatus(busySnapshot);
             }
             return saveStatus(MedicalDto.ImportJobResponse.builder()
-                    .status("RUNNING")
+                    .status("IDLE")
                     .phase("WAITING_LOCK")
                     .csvPath(csvPath)
                     .locationCsvPath(locationCsvPath)
-                    .message("Medical CSV import start-lock is held by another node.")
-                    .startedAt(startedAt)
+                    .message(MSG_WAITING_LOCK)
                     .build());
         }
 
@@ -88,16 +107,36 @@ public class MedicalImportJobService {
                 .phase("STARTING")
                 .csvPath(csvPath)
                 .locationCsvPath(locationCsvPath)
-                .message("Medical CSV import started.")
+                .message(MSG_STARTED)
                 .startedAt(startedAt)
                 .build();
         saveStatus(started);
-        executor.submit(() -> runFullImport(csvPath, locationCsvPath, startedAt, lockToken));
+        try {
+            executor.execute(() -> runFullImport(csvPath, locationCsvPath, startedAt, lockToken));
+        } catch (RejectedExecutionException e) {
+            releaseStartLock(lockToken);
+            log.warn("Medical import worker queue rejected start request. csvPath={}, locationCsvPath={}",
+                    csvPath, locationCsvPath);
+            return saveStatus(MedicalDto.ImportJobResponse.builder()
+                    .status("FAILED")
+                    .phase("REJECTED")
+                    .csvPath(csvPath)
+                    .locationCsvPath(locationCsvPath)
+                    .message(MSG_START_REJECTED)
+                    .startedAt(startedAt)
+                    .finishedAt(LocalDateTime.now())
+                    .build());
+        }
         return started;
     }
 
     public MedicalDto.ImportJobResponse getStatus() {
         return loadStatus();
+    }
+
+    @PreDestroy
+    public void shutdownExecutor() {
+        executor.shutdownNow();
     }
 
     @Scheduled(fixedDelayString = "${medical.csv.distributed.worker-delay-ms:1500}")
@@ -119,7 +158,7 @@ public class MedicalImportJobService {
 
             if (chunk.getClaimedCount() == 0) {
                 if (chunk.getClaimableRemaining() == 0 && chunk.getActiveLeaseCount() == 0) {
-                    finalizeAsSucceeded(status, "Medical CSV distributed backfill completed.");
+                    finalizeAsSucceeded(status, MSG_DISTRIBUTED_BACKFILL_COMPLETED);
                 }
                 return;
             }
@@ -149,14 +188,14 @@ public class MedicalImportJobService {
                     .joinableLotsWithCoordinate(coverage.getJoinableLotsWithCoordinate())
                     .unresolvedByLocationCsv(coverage.getUnresolvedByLocationCsv())
                     .joinableMissingCoordinate(coverage.getJoinableMissingCoordinate())
-                    .message("Distributed backfill in progress.")
+                    .message(MSG_DISTRIBUTED_BACKFILL_IN_PROGRESS)
                     .startedAt(status.getStartedAt())
                     .build());
 
             if (coverage.getJoinableMissingCoordinate() == 0L
                     && chunk.getClaimableRemaining() == 0L
                     && chunk.getActiveLeaseCount() == 0L) {
-                finalizeAsSucceeded(loadStatus(), "Medical CSV distributed backfill completed.");
+                finalizeAsSucceeded(loadStatus(), MSG_DISTRIBUTED_BACKFILL_COMPLETED);
             }
         } catch (Exception e) {
             log.error("Distributed medical backfill tick failed. workerId={}", workerId, e);
@@ -235,7 +274,7 @@ public class MedicalImportJobService {
                         .joinableLotsWithCoordinate(coverage.getJoinableLotsWithCoordinate())
                         .unresolvedByLocationCsv(coverage.getUnresolvedByLocationCsv())
                         .joinableMissingCoordinate(coverage.getJoinableMissingCoordinate())
-                        .message("Medical CSV import completed in full-import phase.")
+                        .message(MSG_FULL_IMPORT_COMPLETED)
                         .startedAt(startedAt)
                         .finishedAt(LocalDateTime.now())
                         .build());
@@ -262,7 +301,7 @@ public class MedicalImportJobService {
                     .joinableLotsWithCoordinate(coverage.getJoinableLotsWithCoordinate())
                     .unresolvedByLocationCsv(coverage.getUnresolvedByLocationCsv())
                     .joinableMissingCoordinate(coverage.getJoinableMissingCoordinate())
-                    .message("Full import completed. Switching to distributed backfill.")
+                    .message(MSG_SWITCHING_TO_BACKFILL)
                     .startedAt(startedAt)
                     .build());
         } catch (Exception e) {
@@ -371,18 +410,6 @@ public class MedicalImportJobService {
     }
 
     private String buildRootCauseMessage(Throwable throwable) {
-        Throwable cursor = throwable;
-        while (cursor.getCause() != null && cursor.getCause() != cursor) {
-            cursor = cursor.getCause();
-        }
-        String base = throwable.getMessage();
-        String root = cursor.getMessage();
-        if (root == null || root.isBlank()) {
-            return base == null ? "의료기관 가져오기에 실패했습니다." : base;
-        }
-        if (base == null || base.isBlank() || root.equals(base)) {
-            return root;
-        }
-        return base + " | root_cause: " + root;
+        return MSG_IMPORT_FAILED;
     }
 }

@@ -26,7 +26,13 @@ public class ChatController {
         if (principal == null) {
             throw new BusinessLogicException(ExceptionCode.NOT_LOGIN);
         }
-        log.info("채팅 메시지 수신: room={}, principal={}", message == null ? null : message.getRoomId(), principal.getName());
+        if (log.isDebugEnabled()) {
+            log.debug(
+                    "Chat message received. room={}, type={}",
+                    message == null ? null : message.getRoomId(),
+                    message == null ? null : message.getType()
+            );
+        }
         chatService.sendAndSaveMessage(message, principal.getName());
     }
 }

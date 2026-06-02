@@ -46,6 +46,17 @@ public class BoardController {
     private static final int BOARD_LATEST_PAGE_SIZE_MAX = 20;
     private static final int BOARD_RANK_PAGE_SIZE_MAX = 20;
     private static final int MEMBER_BOARD_PAGE_SIZE_MAX = 50;
+    static final int BOARD_SEARCH_VALUE_MAX_LENGTH = 80;
+    private static final Sort BOARD_LIST_SORT = Sort.by(
+            Sort.Order.desc("createdAt"),
+            Sort.Order.desc("boardId")
+    );
+    private static final Sort BOARD_RANK_SORT = Sort.by(
+            Sort.Order.desc("likeCount"),
+            Sort.Order.desc("viewCount"),
+            Sort.Order.desc("createdAt"),
+            Sort.Order.desc("boardId")
+    );
 
     private final BoardService boardService;
     private final BoardMapper boardMapper;
@@ -93,7 +104,12 @@ public class BoardController {
                                               @RequestParam(required = false) String searchValue,
                                               @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable)
             throws Exception {
-        Page<Board> boardPage = boardService.findBoards(kind, SearchType.from(searchType), searchValue, clampPageable(pageable, BOARD_LIST_PAGE_SIZE_MAX));
+        Page<Board> boardPage = boardService.findBoards(
+                kind,
+                SearchType.from(searchType),
+                normalizeSearchValue(searchValue),
+                clampPageable(pageable, BOARD_LIST_PAGE_SIZE_MAX, BOARD_LIST_SORT)
+        );
         List<Board> boards = boardPage.getContent();
 
         List<BoardDto.TotalPageListResponse> response = boardMapper.boardToBoardListResponse(boards);
@@ -105,7 +121,7 @@ public class BoardController {
     @GetMapping("/latest")
     public ResponseEntity<?> latestBoards(@RequestParam(name = "kind") List<Board.KindOfBoard> kinds,
                                           @PageableDefault(size = 6, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        Page<Board> boardPage = boardService.findLatestBoards(kinds, clampPageable(pageable, BOARD_LATEST_PAGE_SIZE_MAX));
+        Page<Board> boardPage = boardService.findLatestBoards(kinds, clampPageable(pageable, BOARD_LATEST_PAGE_SIZE_MAX, BOARD_LIST_SORT));
         List<Board> boards = boardPage.getContent();
         List<BoardDto.TotalPageListResponse> response = boardMapper.boardToBoardListResponse(boards);
         return ResponseEntity.ok()
@@ -116,7 +132,7 @@ public class BoardController {
     @GetMapping("/rankBoards")
     public ResponseEntity<?> rankBoards(@RequestParam Board.KindOfBoard kind,
                                         @PageableDefault(size = 5, sort = {"likeCount", "viewCount", "createdAt"}, direction = Sort.Direction.DESC) Pageable pageable) {
-        Page<Board> boardPage = boardService.rankBoards(kind, clampPageable(pageable, BOARD_RANK_PAGE_SIZE_MAX));
+        Page<Board> boardPage = boardService.rankBoards(kind, clampPageable(pageable, BOARD_RANK_PAGE_SIZE_MAX, BOARD_RANK_SORT));
         List<Board> boards = boardPage.getContent();
         List<BoardDto.RankResponse> response = boardMapper.boardToBoardRankListResponse(boards);
         return ResponseEntity.ok()
@@ -141,7 +157,7 @@ public class BoardController {
 
     @GetMapping("/myBoards")
     public ResponseEntity<?> memberBoards(@PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        Page<Board> boardPage = boardService.findMemberBoards(clampPageable(pageable, MEMBER_BOARD_PAGE_SIZE_MAX));
+        Page<Board> boardPage = boardService.findMemberBoards(clampPageable(pageable, MEMBER_BOARD_PAGE_SIZE_MAX, BOARD_LIST_SORT));
         List<Board> boards = boardPage.getContent();
 
         List<BoardDto.TotalPageListResponse> response = boardMapper.boardToBoardListResponse(boards);
@@ -185,9 +201,20 @@ public class BoardController {
         return headers;
     }
 
-    private Pageable clampPageable(Pageable pageable, int maxSize) {
+    private Pageable clampPageable(Pageable pageable, int maxSize, Sort fixedSort) {
         int safePage = Math.max(0, pageable.getPageNumber());
         int safeSize = Math.min(Math.max(1, pageable.getPageSize()), maxSize);
-        return PageRequest.of(safePage, safeSize, pageable.getSort());
+        return PageRequest.of(safePage, safeSize, fixedSort);
+    }
+
+    static String normalizeSearchValue(String searchValue) {
+        if (searchValue == null || searchValue.isBlank()) {
+            return null;
+        }
+        String normalized = searchValue.trim().replaceAll("\\s+", " ");
+        if (normalized.length() > BOARD_SEARCH_VALUE_MAX_LENGTH) {
+            return normalized.substring(0, BOARD_SEARCH_VALUE_MAX_LENGTH);
+        }
+        return normalized;
     }
 }

@@ -8,10 +8,12 @@ import org.springframework.data.redis.core.SetOperations;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import javax.servlet.FilterChain;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -115,6 +117,31 @@ class VisitorTrackingFilterTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void expiredLocalSuppressionEntriesArePrunedPeriodically() throws Exception {
+        RedisTemplate<String, String> redisTemplate = mock(RedisTemplate.class);
+        SetOperations<String, String> setOperations = mock(SetOperations.class);
+        ClientIpResolver clientIpResolver = mock(ClientIpResolver.class);
+        VisitorTrackingFilter filter = new VisitorTrackingFilter(redisTemplate, clientIpResolver);
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/stats/dashboard");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        FilterChain chain = mock(FilterChain.class);
+        Map<String, Long> recentVisitorWrites = (Map<String, Long>) ReflectionTestUtils.getField(filter, "recentVisitorWrites");
+
+        assertThat(recentVisitorWrites).isNotNull();
+        recentVisitorWrites.put("stats:visitors:20000101:ANON:expired", System.currentTimeMillis() - 1L);
+        when(redisTemplate.opsForSet()).thenReturn(setOperations);
+        when(clientIpResolver.resolve(request)).thenReturn("203.0.113.31");
+        when(setOperations.add(startsWith("stats:visitors:"), eq("ANON:203.0.113.31"))).thenReturn(1L);
+
+        filter.doFilter(request, response, chain);
+
+        assertThat(recentVisitorWrites).doesNotContainKey("stats:visitors:20000101:ANON:expired");
+        verify(setOperations).add(startsWith("stats:visitors:"), eq("ANON:203.0.113.31"));
+        verify(chain).doFilter(request, response);
+    }
+
+    @Test
     void parallelRepeatedVisitorWritesReserveBeforeRedisWrite() throws Exception {
         @SuppressWarnings("unchecked")
         RedisTemplate<String, String> redisTemplate = mock(RedisTemplate.class);
@@ -167,14 +194,25 @@ class VisitorTrackingFilterTest {
     }
 
     @Test
-    void operationalDocumentationAndAnalyticsPathsAreNotCountedAsVisitors() throws Exception {
+    void operationalDocumentationAnalyticsAndStreamingAssetPathsAreNotCountedAsVisitors() throws Exception {
         @SuppressWarnings("unchecked")
         RedisTemplate<String, String> redisTemplate = mock(RedisTemplate.class);
         ClientIpResolver clientIpResolver = mock(ClientIpResolver.class);
         VisitorTrackingFilter filter = new VisitorTrackingFilter(redisTemplate, clientIpResolver);
         FilterChain chain = mock(FilterChain.class);
 
-        for (String path : List.of("/actuator/health", "/swagger-ui/index.html", "/v3/api-docs", "/webjars/swagger-ui.css", "/favicon.ico", "/banners/events")) {
+        for (String path : List.of(
+                "/actuator/health",
+                "/swagger-ui/index.html",
+                "/v3/api-docs",
+                "/webjars/swagger-ui.css",
+                "/favicon.ico",
+                "/banners/events",
+                "/streaming/videos/10/playlist.m3u8",
+                "/streaming/videos/10/hls/index.m3u8",
+                "/streaming/videos/10/hls/segment-001.ts",
+                "/streaming/videos/10/thumbnail"
+        )) {
             String method = "/banners/events".equals(path) ? "POST" : "GET";
             MockHttpServletRequest request = new MockHttpServletRequest(method, path);
             MockHttpServletResponse response = new MockHttpServletResponse();
@@ -183,6 +221,6 @@ class VisitorTrackingFilterTest {
         }
 
         verifyNoInteractions(redisTemplate, clientIpResolver);
-        verify(chain, times(6)).doFilter(any(), any());
+        verify(chain, times(10)).doFilter(any(), any());
     }
 }

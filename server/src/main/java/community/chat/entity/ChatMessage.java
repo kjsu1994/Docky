@@ -12,7 +12,15 @@ import javax.persistence.*;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity
-@Table(name = "chat_messages")
+@Table(
+        name = "chat_messages",
+        indexes = {
+                @Index(
+                        name = "idx_chat_msg_room_created_id",
+                        columnList = "chat_room_id, createdAt, messageId"
+                )
+        }
+)
 public class ChatMessage extends AuditingFields {
 
     @Id

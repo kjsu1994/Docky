@@ -6,5 +6,5 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface AdminRoleAuditRepository extends JpaRepository<AdminRoleAudit, Long> {
-    Page<AdminRoleAudit> findAllByOrderByCreatedAtDesc(Pageable pageable);
+    Page<AdminRoleAudit> findAllByOrderByCreatedAtDescRoleAuditIdDesc(Pageable pageable);
 }

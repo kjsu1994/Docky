@@ -82,6 +82,8 @@ class TodoControllerIntegrationTest {
                         .param("to_date", "2026-03-08"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items", hasSize(1)))
+                .andExpect(jsonPath("$.data.truncated").value(false))
+                .andExpect(jsonPath("$.data.item_limit").value(500))
                 .andExpect(jsonPath("$.data.items[0].todo_id").value(todoId))
                 .andExpect(jsonPath("$.data.items[0].title").value("Write integration test"));
 
@@ -141,6 +143,37 @@ class TodoControllerIntegrationTest {
                         .content(objectMapper.writeValueAsString(patchBody)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("TODO_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("todo range returns open items before done items on the same date")
+    void todoRangeReturnsOpenItemsBeforeDoneItems() throws Exception {
+        String email = uniqueEmail("todo-order");
+        Member member = createMember(email);
+
+        Todo doneTodo = new Todo();
+        doneTodo.setMember(member);
+        doneTodo.setTitle("완료된 오래된 할 일");
+        doneTodo.setDueDate(LocalDate.of(2026, 3, 5));
+        doneTodo.markDone(java.time.LocalDateTime.of(2026, 3, 5, 10, 0));
+        todoRepository.save(doneTodo);
+
+        Todo openTodo = new Todo();
+        openTodo.setMember(member);
+        openTodo.setTitle("아직 남은 할 일");
+        openTodo.setDueDate(LocalDate.of(2026, 3, 5));
+        todoRepository.save(openTodo);
+
+        mockMvc.perform(get("/todos")
+                        .with(user(email).roles("USER"))
+                        .param("from_date", "2026-03-05")
+                        .param("to_date", "2026-03-05"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items", hasSize(2)))
+                .andExpect(jsonPath("$.data.items[0].title").value("아직 남은 할 일"))
+                .andExpect(jsonPath("$.data.items[0].status").value("TODO"))
+                .andExpect(jsonPath("$.data.items[1].title").value("완료된 오래된 할 일"))
+                .andExpect(jsonPath("$.data.items[1].status").value("DONE"));
     }
 
     @Test

@@ -67,7 +67,7 @@ public class AdminSanctionService {
                 "MEMBER_SANCTION_CREATED",
                 "HIGH",
                 "회원 제재 등록",
-                "member=" + target.getEmail() + ", reason=" + request.getReason(),
+                "제재 대상: " + target.getEmail() + ", 사유: " + request.getReason(),
                 "/app/admin/anomalies",
                 "{\"sanctionId\":" + saved.getSanctionId() + "}"
         );
@@ -102,9 +102,9 @@ public class AdminSanctionService {
         Pageable pageable = PageRequest.of(Math.max(0, normalizedPage - 1), normalizedSize);
         Page<AdminSanction> result;
         if (status == null || status.isBlank() || "ALL".equalsIgnoreCase(status)) {
-            result = adminSanctionRepository.findAllByOrderByCreatedAtDesc(pageable);
+            result = adminSanctionRepository.findAllByOrderByCreatedAtDescSanctionIdDesc(pageable);
         } else {
-            result = adminSanctionRepository.findBySanctionStatusOrderByCreatedAtDesc(
+            result = adminSanctionRepository.findBySanctionStatusOrderByCreatedAtDescSanctionIdDesc(
                     AdminSanction.SanctionStatus.valueOf(status.toUpperCase()),
                     pageable
             );
@@ -129,7 +129,7 @@ public class AdminSanctionService {
     @Transactional(readOnly = true)
     public Optional<AdminSanctionDto.ActiveInfoResponse> getActiveSanctionInfoByMemberId(long memberId) {
         LocalDateTime now = LocalDateTime.now();
-        return adminSanctionRepository.findTopByTargetMemberMemberIdAndSanctionStatusOrderByCreatedAtDesc(
+        return adminSanctionRepository.findTopByTargetMemberMemberIdAndSanctionStatusOrderByCreatedAtDescSanctionIdDesc(
                         memberId, AdminSanction.SanctionStatus.ACTIVE)
                 .filter(sanction -> sanction.getStartsAt() != null && !sanction.getStartsAt().isAfter(now))
                 .filter(sanction -> sanction.getEndsAt() == null || !sanction.getEndsAt().isBefore(now))
@@ -157,10 +157,10 @@ public class AdminSanctionService {
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.NOT_ACCEPTABLE));
 
         String requestReason = request.getRequestReason() == null ? "" : request.getRequestReason().trim();
-        String message = "member=" + target.getEmail()
-                + ", sanctionId=" + activeSanction.getSanctionId()
-                + ", sanctionReason=" + activeSanction.getReason()
-                + ", requestReason=" + (requestReason.isBlank() ? "(empty)" : requestReason);
+        String message = "제재 대상: " + target.getEmail()
+                + ", 제재 ID: " + activeSanction.getSanctionId()
+                + ", 제재 사유: " + activeSanction.getReason()
+                + ", 해제 요청 사유: " + (requestReason.isBlank() ? "미입력" : requestReason);
 
         String payloadJson;
         try {
@@ -196,7 +196,7 @@ public class AdminSanctionService {
         int normalizedPage = Math.max(1, page);
         int normalizedSize = safeSize(size);
         Pageable pageable = PageRequest.of(normalizedPage - 1, normalizedSize);
-        Page<AdminNotification> result = adminNotificationRepository.findByNotificationTypeAndReadYnOrderByCreatedAtDesc(
+        Page<AdminNotification> result = adminNotificationRepository.findByNotificationTypeAndReadYnOrderByCreatedAtDescNotificationIdDesc(
                 "MEMBER_SANCTION_RELEASE_REQUESTED",
                 false,
                 pageable

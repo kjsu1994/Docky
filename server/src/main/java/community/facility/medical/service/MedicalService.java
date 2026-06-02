@@ -1,6 +1,7 @@
 package community.facility.medical.service;
 
 import community.common.csv.CsvValueParser;
+import community.common.location.GeoSearchCandidateWindow;
 import community.common.location.GeoSearchBounds;
 import community.common.location.service.AddressCoordinateService;
 import community.exception.BusinessLogicException;
@@ -62,6 +63,21 @@ public class MedicalService {
     private static final String CACHE_STATUS_SUCCESS = "SUCCESS";
     private static final String CACHE_STATUS_FAILED = "FAILED";
     private static final int ORACLE_SAFE_IN_CLAUSE_CHUNK_SIZE = 900;
+    private static final int EQUIPMENT_DETAIL_ITEM_LIMIT = 100;
+    private static final String MSG_CSV_PARSING = "의료기관 CSV를 분석하는 중입니다.";
+    private static final String MSG_RESOLVING_COORDINATES = "의료기관 좌표를 확인하는 중입니다.";
+    private static final String MSG_CLEARING_DATA = "기존 의료기관 데이터를 정리하는 중입니다.";
+    private static final String MSG_SAVING_LOTS = "의료기관 기본 정보를 저장하는 중입니다.";
+    private static final String MSG_SAVING_EQUIPMENT = "의료기관 장비 정보를 저장하는 중입니다.";
+    private static final String MSG_SAVING_EQUIPMENT_WITH_FALLBACK = "일부 장비 행을 건너뛰고 의료기관 장비 정보를 저장하는 중입니다.";
+    private static final String MSG_BACKFILL_COORDINATES = "의료기관 좌표 보강 작업을 진행하는 중입니다.";
+    private static final String MSG_SAVING_GEOCODE_QUEUE = "의료기관 좌표 보강 진행 상태를 저장하는 중입니다.";
+    private static final String MSG_RESETTING_GEOCODE_QUEUE = "의료기관 좌표 보강 대기열을 초기화하는 중입니다.";
+    private static final String MSG_SEEDING_GEOCODE_QUEUE = "좌표가 없는 의료기관을 보강 대기열에 등록하는 중입니다.";
+    private static final String ERR_GEOCODE_API_CAP_DEFERRED = "좌표 API 호출 한도에 도달해 다음 라운드에서 다시 처리합니다.";
+    private static final String ERR_COORDINATE_NOT_RESOLVED = "좌표를 확인하지 못했습니다.";
+    private static final String ERR_COORDINATE_NOT_RESOLVED_RETRY = "좌표를 확인하지 못해 다시 시도할 예정입니다.";
+    private static final String ERR_PROCESSING_LEASE_EXPIRED = "처리 임대 시간이 만료되어 다시 대기 상태로 전환했습니다.";
     private static final String[] COL_INSTITUTION_CODE = {"암호화된 요양기호", "암호화된요양기호"};
     private static final String[] COL_INSTITUTION_NAME = {"요양기관명"};
     private static final String[] COL_INSTITUTION_TYPE = {"요양종별"};
@@ -144,7 +160,7 @@ public class MedicalService {
 
         publishProgress(progressListener, ImportProgressSnapshot.builder()
                 .phase("AGGREGATING")
-                .message("Medical CSV parsing started.")
+                .message(MSG_CSV_PARSING)
                 .build());
 
         AggregationBundle bundle;
@@ -156,23 +172,19 @@ public class MedicalService {
         }
 
         GeocodeCounter geocodeCounter = new GeocodeCounter(maxGeocodeCallsPerImport);
-        Map<String, AddressCoordinateService.Coordinate> existingCoordinateByInstitutionCode = medicalLotRepository.findExistingCoordinatesByInstitutionCode().stream()
-                .collect(Collectors.toMap(
-                        row -> canonicalInstitutionKey(row.getInstitutionCode()),
-                        row -> new AddressCoordinateService.Coordinate(row.getLatitude(), row.getLongitude()),
-                        (first, second) -> first
-                ));
+        Map<String, AddressCoordinateService.Coordinate> existingCoordinateByInstitutionCode =
+                loadExistingCoordinatesByInstitutionCode(bundle.accumulatorByInstitutionCode.keySet());
 
         publishProgress(progressListener, ImportProgressSnapshot.builder()
                 .phase("GEOCODING")
-                .message("Resolving medical lot coordinates.")
+                .message(MSG_RESOLVING_COORDINATES)
                 .totalLots(bundle.accumulatorByInstitutionCode.size())
                 .build());
         List<MedicalLot> lots = buildLots(bundle, geocodeCounter, existingCoordinateByInstitutionCode, progressListener);
 
         publishProgress(progressListener, ImportProgressSnapshot.builder()
                 .phase("CLEARING")
-                .message("Clearing previous medical data.")
+                .message(MSG_CLEARING_DATA)
                 .totalLots(lots.size())
                 .geocodeApiCallCount(geocodeCounter.apiCallCount)
                 .geocodedAddressCount(geocodeCounter.successCount)
@@ -192,7 +204,7 @@ public class MedicalService {
             savedLotCount += savedChunk.size();
             publishProgress(progressListener, ImportProgressSnapshot.builder()
                     .phase("SAVING_LOTS")
-                    .message("Saving medical lots.")
+                    .message(MSG_SAVING_LOTS)
                     .totalLots(lots.size())
                     .savedLots(savedLotCount)
                     .geocodeApiCallCount(geocodeCounter.apiCallCount)
@@ -209,7 +221,7 @@ public class MedicalService {
         for (int start = 0; start < equipments.size(); start += normalizedEquipmentChunkSize) {
             int end = Math.min(start + normalizedEquipmentChunkSize, equipments.size());
             List<MedicalEquipment> chunk = equipments.subList(start, end);
-            String progressMessage = "Saving medical equipment rows.";
+            String progressMessage = MSG_SAVING_EQUIPMENT;
             try {
                 medicalImportBatchWriter.saveEquipmentChunk(chunk);
                 savedEquipmentRowCount += chunk.size();
@@ -234,7 +246,7 @@ public class MedicalService {
                 }
                 savedEquipmentRowCount += rowSavedInFallback;
                 skippedEquipmentRowCount += rowSkippedInFallback;
-                progressMessage = "Saving medical equipment rows with fallback. skipped_rows=" + skippedEquipmentRowCount;
+                progressMessage = MSG_SAVING_EQUIPMENT_WITH_FALLBACK + " 건너뛴 행: " + skippedEquipmentRowCount;
                 log.warn("Medical equipment batch fallback applied. chunkStart={}, chunkSize={}, fallbackSaved={}, fallbackSkipped={}",
                         start, chunk.size(), rowSavedInFallback, rowSkippedInFallback, batchEx);
             }
@@ -278,7 +290,7 @@ public class MedicalService {
 
         publishProgress(progressListener, ImportProgressSnapshot.builder()
                 .phase("BACKFILL_GEOCODING")
-                .message("Resolving coordinates from medical geocode queue.")
+                .message(MSG_BACKFILL_COORDINATES)
                 .totalLots(totalCandidates)
                 .processedLots(0)
                 .build());
@@ -305,7 +317,7 @@ public class MedicalService {
 
             publishProgress(progressListener, ImportProgressSnapshot.builder()
                     .phase("BACKFILL_SAVING")
-                    .message("Saving medical geocode queue progress.")
+                    .message(MSG_SAVING_GEOCODE_QUEUE)
                     .totalLots(totalCandidates)
                     .processedLots(processed)
                     .savedLots(savedUpdatedCount)
@@ -365,7 +377,7 @@ public class MedicalService {
     private void rebuildGeocodeQueue(ImportProgressListener progressListener) {
         publishProgress(progressListener, ImportProgressSnapshot.builder()
                 .phase("QUEUE_RESET")
-                .message("Resetting medical geocode queue.")
+                .message(MSG_RESETTING_GEOCODE_QUEUE)
                 .build());
         medicalImportBatchWriter.clearGeocodeQueue();
 
@@ -412,7 +424,7 @@ public class MedicalService {
 
             publishProgress(progressListener, ImportProgressSnapshot.builder()
                     .phase("QUEUE_SEEDING")
-                    .message("Seeding medical geocode queue from missing-coordinate lots.")
+                    .message(MSG_SEEDING_GEOCODE_QUEUE)
                     .totalLots(totalCandidates)
                     .processedLots(Math.min(totalCandidates, processed))
                     .savedLots(seeded)
@@ -452,7 +464,7 @@ public class MedicalService {
             // KR/EN: When API cap is exhausted, defer remaining rows as PENDING instead of hard-failing.
             if (geocodeCounter.apiCallCount >= geocodeCounter.maxApiCalls) {
                 queue.setStatus(QUEUE_STATUS_PENDING);
-                queue.setLastError("Deferred: geocode API cap reached for this round");
+                queue.setLastError(ERR_GEOCODE_API_CAP_DEFERRED);
                 queue.setLastTriedAt(now);
                 continue;
             }
@@ -475,10 +487,10 @@ public class MedicalService {
                 int attempts = queue.getAttemptCount() == null ? 0 : queue.getAttemptCount();
                 if (attempts >= Math.max(1, maxGeocodeAttemptsPerLot)) {
                     queue.setStatus(QUEUE_STATUS_FAILED);
-                    queue.setLastError("Coordinate not resolved");
+                    queue.setLastError(ERR_COORDINATE_NOT_RESOLVED);
                 } else {
                     queue.setStatus(QUEUE_STATUS_PENDING);
-                    queue.setLastError("Coordinate not resolved (will retry)");
+                    queue.setLastError(ERR_COORDINATE_NOT_RESOLVED_RETRY);
                 }
             }
             queue.setLeasedBy(null);
@@ -488,7 +500,7 @@ public class MedicalService {
         for (MedicalGeocodeQueue queue : queueChunk) {
             if (QUEUE_STATUS_PROCESSING.equals(queue.getStatus())) {
                 queue.setStatus(QUEUE_STATUS_PENDING);
-                queue.setLastError("Processing lease expired before completion");
+                queue.setLastError(ERR_PROCESSING_LEASE_EXPIRED);
             }
             queue.setLeasedBy(null);
             queue.setLeasedUntil(null);
@@ -528,12 +540,16 @@ public class MedicalService {
                                                 double radiusKm,
                                                 int limit) {
         GeoSearchBounds bounds = GeoSearchBounds.from(latitude, longitude, radiusKm);
+        int responseLimit = GeoSearchCandidateWindow.responseLimit(limit);
 
         List<MedicalLot> candidates = medicalLotRepository.searchInRadius(
+                latitude,
+                longitude,
                 bounds.getMinLatitude(),
                 bounds.getMaxLatitude(),
                 bounds.getMinLongitude(),
-                bounds.getMaxLongitude()
+                bounds.getMaxLongitude(),
+                PageRequest.of(0, GeoSearchCandidateWindow.candidateLimit(responseLimit))
         );
 
         Comparator<MedicalDto.LotResponse> comparator = Comparator.comparing(
@@ -543,7 +559,7 @@ public class MedicalService {
                 .map(lot -> toLotResponse(lot, latitude, longitude))
                 .filter(item -> item.getDistanceKm() != null && item.getDistanceKm() <= radiusKm)
                 .sorted(comparator)
-                .limit(Math.max(1, Math.min(limit, 200)))
+                .limit(responseLimit)
                 .collect(Collectors.toList());
 
         return MedicalDto.SearchResponse.builder()
@@ -557,14 +573,18 @@ public class MedicalService {
         MedicalLot lot = medicalLotRepository.findById(medicalLotId)
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "의료기관 데이터를 찾을 수 없습니다."));
 
-        List<MedicalDto.EquipmentItem> equipmentItems = medicalEquipmentRepository.findByMedicalLotId(medicalLotId)
+        long equipmentTotalCount = medicalEquipmentRepository.countByMedicalLotMedicalLotId(medicalLotId);
+        List<MedicalDto.EquipmentItem> equipmentItems = medicalEquipmentRepository.findByMedicalLotId(
+                        medicalLotId,
+                        PageRequest.of(0, EQUIPMENT_DETAIL_ITEM_LIMIT)
+                )
                 .stream()
                 .map(this::toEquipmentItem)
                 .collect(Collectors.toList());
 
         return MedicalDto.LotDetailResponse.builder()
                 .lot(toLotResponse(lot, null, null))
-                .equipmentTotalCount(equipmentItems.size())
+                .equipmentTotalCount((int) Math.min(Integer.MAX_VALUE, equipmentTotalCount))
                 .equipmentItems(equipmentItems)
                 .build();
     }
@@ -713,7 +733,7 @@ public class MedicalService {
             if (processed % 500 == 0 || processed == total) {
                 publishProgress(progressListener, ImportProgressSnapshot.builder()
                         .phase("GEOCODING")
-                        .message("Resolving medical lot coordinates.")
+                        .message(MSG_RESOLVING_COORDINATES)
                         .totalLots(total)
                         .processedLots(processed)
                         .geocodeApiCallCount(geocodeCounter.apiCallCount)
@@ -723,6 +743,27 @@ public class MedicalService {
         }
 
         return lots;
+    }
+
+    private Map<String, AddressCoordinateService.Coordinate> loadExistingCoordinatesByInstitutionCode(Set<String> institutionCodes) {
+        if (institutionCodes == null || institutionCodes.isEmpty()) {
+            return Map.of();
+        }
+
+        List<String> lookupCodes = institutionCodes.stream()
+                .filter(StringUtils::hasText)
+                .collect(Collectors.toList());
+        Map<String, AddressCoordinateService.Coordinate> coordinates = new HashMap<>();
+        for (int start = 0; start < lookupCodes.size(); start += ORACLE_SAFE_IN_CLAUSE_CHUNK_SIZE) {
+            int end = Math.min(start + ORACLE_SAFE_IN_CLAUSE_CHUNK_SIZE, lookupCodes.size());
+            medicalLotRepository.findExistingCoordinatesByInstitutionCodeIn(lookupCodes.subList(start, end)).forEach(row -> {
+                String key = canonicalInstitutionKey(row.getInstitutionCode());
+                if (StringUtils.hasText(key)) {
+                    coordinates.putIfAbsent(key, new AddressCoordinateService.Coordinate(row.getLatitude(), row.getLongitude()));
+                }
+            });
+        }
+        return coordinates;
     }
 
     private List<MedicalEquipment> buildEquipmentRows(AggregationBundle bundle, Map<String, MedicalLot> lotByInstitutionCode) {
@@ -1037,7 +1078,7 @@ public class MedicalService {
             cache.setLastError(null);
         } else {
             cache.setStatus(CACHE_STATUS_FAILED);
-            cache.setLastError("Coordinate not resolved");
+            cache.setLastError(ERR_COORDINATE_NOT_RESOLVED);
         }
         medicalGeocodeCacheRepository.save(cache);
     }

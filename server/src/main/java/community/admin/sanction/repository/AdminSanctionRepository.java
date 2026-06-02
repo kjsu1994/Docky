@@ -4,6 +4,7 @@ import community.admin.sanction.entity.AdminSanction;
 import community.member.entity.Member;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -13,8 +14,12 @@ import java.util.List;
 import java.util.Optional;
 
 public interface AdminSanctionRepository extends JpaRepository<AdminSanction, Long> {
-    Page<AdminSanction> findAllByOrderByCreatedAtDesc(Pageable pageable);
-    Page<AdminSanction> findBySanctionStatusOrderByCreatedAtDesc(AdminSanction.SanctionStatus status, Pageable pageable);
+    @EntityGraph(attributePaths = "targetMember")
+    Page<AdminSanction> findAllByOrderByCreatedAtDescSanctionIdDesc(Pageable pageable);
+
+    @EntityGraph(attributePaths = "targetMember")
+    Page<AdminSanction> findBySanctionStatusOrderByCreatedAtDescSanctionIdDesc(AdminSanction.SanctionStatus status, Pageable pageable);
+
     @Query(
             value = "select s from AdminSanction s join fetch s.targetMember m " +
                     "where s.sanctionStatus = :status " +
@@ -47,8 +52,12 @@ public interface AdminSanctionRepository extends JpaRepository<AdminSanction, Lo
     Page<AdminSanction> findCurrentActiveLatestByMember(@Param("status") AdminSanction.SanctionStatus status,
                                                         @Param("now") LocalDateTime now,
                                                         Pageable pageable);
-    List<AdminSanction> findByTargetMemberOrderByCreatedAtDesc(Member targetMember, Pageable pageable);
-    Optional<AdminSanction> findTopByTargetMemberMemberIdAndSanctionStatusOrderByCreatedAtDesc(
+
+    @EntityGraph(attributePaths = "targetMember")
+    List<AdminSanction> findByTargetMemberOrderByCreatedAtDescSanctionIdDesc(Member targetMember, Pageable pageable);
+
+    @EntityGraph(attributePaths = "targetMember")
+    Optional<AdminSanction> findTopByTargetMemberMemberIdAndSanctionStatusOrderByCreatedAtDescSanctionIdDesc(
             long memberId, AdminSanction.SanctionStatus status);
     boolean existsByTargetMemberMemberIdAndSanctionStatusAndStartsAtLessThanEqualAndEndsAtGreaterThanEqual(
             long memberId, AdminSanction.SanctionStatus status, LocalDateTime now1, LocalDateTime now2);

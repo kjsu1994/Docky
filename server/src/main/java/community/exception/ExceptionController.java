@@ -18,6 +18,11 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import javax.validation.ConstraintViolationException;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 
 @Slf4j
 @RestControllerAdvice
@@ -87,8 +92,8 @@ public class ExceptionController {
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ErrorResponse> handleMethodArgumentTypeMismatchException(MethodArgumentTypeMismatchException e) {
-        String message = String.format("요청 파라미터 '%s' 타입이 올바르지 않습니다. 필요한 타입: %s", e.getName(),
-                e.getRequiredType() == null ? "unknown" : e.getRequiredType().getSimpleName());
+        String message = String.format("요청 파라미터 '%s' 타입이 올바르지 않습니다. 필요한 형식: %s",
+                e.getName(), requiredTypeLabel(e.getRequiredType()));
         ErrorResponse response = ErrorResponse.of(ExceptionCode.METHOD_ARGUMENT_TYPE_MISMATCH, message);
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
     }
@@ -110,5 +115,42 @@ public class ExceptionController {
         log.error("Unhandled exception", e);
         ErrorResponse response = ErrorResponse.of(ExceptionCode.INTERNAL_SERVER_ERROR);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(response);
+    }
+
+    private String requiredTypeLabel(Class<?> requiredType) {
+        if (requiredType == null) {
+            return "확인 가능한 요청 형식";
+        }
+        if (requiredType == String.class) {
+            return "문자열";
+        }
+        if (requiredType == Boolean.class || requiredType == boolean.class) {
+            return "참/거짓";
+        }
+        if (requiredType == Long.class || requiredType == long.class
+                || requiredType == Integer.class || requiredType == int.class
+                || requiredType == Short.class || requiredType == short.class
+                || requiredType == Byte.class || requiredType == byte.class
+                || requiredType == BigInteger.class) {
+            return "정수";
+        }
+        if (requiredType == Double.class || requiredType == double.class
+                || requiredType == Float.class || requiredType == float.class
+                || requiredType == BigDecimal.class) {
+            return "숫자";
+        }
+        if (requiredType == LocalDate.class) {
+            return "날짜";
+        }
+        if (requiredType == LocalDateTime.class) {
+            return "날짜와 시간";
+        }
+        if (requiredType == LocalTime.class) {
+            return "시간";
+        }
+        if (requiredType.isEnum()) {
+            return "허용된 값";
+        }
+        return "요청 형식";
     }
 }

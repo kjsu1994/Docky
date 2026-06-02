@@ -8,22 +8,26 @@ import community.exception.ExceptionCode;
 import community.game.lasvegas.dto.LasVegasGameWsDto;
 import community.game.lasvegas.dto.LasVegasRoomDto;
 import community.game.lasvegas.entity.LasVegasRoom;
+import community.game.lasvegas.entity.LasVegasRoomMember;
 import community.game.lasvegas.repository.LasVegasRoomMemberRepository;
 import community.game.lasvegas.repository.LasVegasRoomRepository;
 import community.member.entity.Member;
 import community.member.service.MemberService;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import java.lang.reflect.Field;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -33,13 +37,15 @@ class LasVegasGameServiceTest {
     private final LasVegasRoomRepository roomRepository = mock(LasVegasRoomRepository.class);
     private final LasVegasRoomMemberRepository roomMemberRepository = mock(LasVegasRoomMemberRepository.class);
     private final MemberService memberService = mock(MemberService.class);
+    private final ChatRoomMemberRepository chatRoomMemberRepository = mock(ChatRoomMemberRepository.class);
+    private final ChatService chatService = mock(ChatService.class);
     private final LasVegasGameService service = new LasVegasGameService(
             roomRepository,
             roomMemberRepository,
             memberService,
             mock(ChatRoomRepository.class),
-            mock(ChatRoomMemberRepository.class),
-            mock(ChatService.class),
+            chatRoomMemberRepository,
+            chatService,
             mock(SimpMessagingTemplate.class)
     );
 
@@ -58,14 +64,54 @@ class LasVegasGameServiceTest {
                 .build();
         setRoomIdUnchecked(room, 10L);
         PageRequest firstFifty = PageRequest.of(0, 50);
-        when(roomRepository.findByRoomStatusOrderByCreatedAtDesc(LasVegasRoom.RoomStatus.WAITING, firstFifty))
+        when(roomRepository.findByRoomStatusOrderByCreatedAtDescLasVegasRoomIdDesc(LasVegasRoom.RoomStatus.WAITING, firstFifty))
                 .thenReturn(List.of(room));
         when(roomMemberRepository.findByRoomLasVegasRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of());
 
         List<LasVegasRoomDto.RoomSummary> rooms = service.listWaitingRooms();
 
         assertThat(rooms).hasSize(1);
-        verify(roomRepository).findByRoomStatusOrderByCreatedAtDesc(LasVegasRoom.RoomStatus.WAITING, firstFifty);
+        verify(roomRepository).findByRoomStatusOrderByCreatedAtDescLasVegasRoomIdDesc(LasVegasRoom.RoomStatus.WAITING, firstFifty);
+    }
+
+    @Test
+    void listMyActiveRoomsUsesBoundedRecentMembershipQuery() {
+        Member member = new Member();
+        member.setMemberId(100L);
+        member.setName("host");
+        LasVegasRoom room = LasVegasRoom.builder()
+                .roomCode("ROOMCODE")
+                .title("라스베가스 테스트 방")
+                .hostMemberId(100L)
+                .chatRoomId(1L)
+                .minPlayers(2)
+                .maxPlayers(6)
+                .roundCount(3)
+                .turnTimeSeconds(30)
+                .roomStatus(LasVegasRoom.RoomStatus.FINISHED)
+                .build();
+        setRoomIdUnchecked(room, 10L);
+        LasVegasRoomMember membership = LasVegasRoomMember.builder()
+                .room(room)
+                .member(member)
+                .seatNo(1)
+                .ready(false)
+                .build();
+        List<LasVegasRoom.RoomStatus> statuses = List.of(
+                LasVegasRoom.RoomStatus.WAITING,
+                LasVegasRoom.RoomStatus.PLAYING,
+                LasVegasRoom.RoomStatus.FINISHED
+        );
+        PageRequest firstTwenty = PageRequest.of(0, 20);
+        when(memberService.loginMemberFindByToken()).thenReturn(member);
+        when(roomMemberRepository.findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDescLasVegasRoomMemberIdDesc(100L, statuses, firstTwenty))
+                .thenReturn(List.of(membership));
+        when(roomMemberRepository.findByRoomLasVegasRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of(membership));
+
+        List<LasVegasRoomDto.RoomSummary> rooms = service.listMyActiveRooms();
+
+        assertThat(rooms).hasSize(1);
+        verify(roomMemberRepository).findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDescLasVegasRoomMemberIdDesc(100L, statuses, firstTwenty);
     }
 
     @Test
@@ -88,13 +134,54 @@ class LasVegasGameServiceTest {
                 LasVegasRoom.RoomStatus.PLAYING,
                 LasVegasRoom.RoomStatus.FINISHED
         );
-        when(roomRepository.findInactiveRooms(eq(cutoff), eq(statuses))).thenReturn(List.of(room));
+        PageRequest cleanupBatch = PageRequest.of(0, 100);
+        when(roomRepository.findInactiveRooms(eq(cutoff), eq(statuses), eq(cleanupBatch))).thenReturn(List.of(room));
 
         int deletedCount = service.cleanupInactiveRooms(cutoff);
 
         assertThat(deletedCount).isEqualTo(1);
-        verify(roomMemberRepository).deleteByRoomLasVegasRoomId(10L);
-        verify(roomRepository).deleteAll(List.of(room));
+        InOrder inOrder = inOrder(roomMemberRepository, chatRoomMemberRepository, chatService, roomRepository);
+        inOrder.verify(roomRepository).findInactiveRooms(cutoff, statuses, cleanupBatch);
+        inOrder.verify(roomMemberRepository).deleteByRoomLasVegasRoomId(10L);
+        inOrder.verify(chatRoomMemberRepository).deleteByChatRoomChatRoomId(1L);
+        inOrder.verify(chatService).releaseTopicIfRoomUnused(1L);
+        inOrder.verify(roomRepository).deleteAll(List.of(room));
+    }
+
+    @Test
+    void leaveLastMemberClearsRuntimeLockBeforeDeletingRoom() {
+        Member host = new Member();
+        host.setMemberId(100L);
+        host.setName("host");
+        LasVegasRoom room = LasVegasRoom.builder()
+                .roomCode("ROOMCODE")
+                .title("Las Vegas")
+                .hostMemberId(100L)
+                .chatRoomId(1L)
+                .minPlayers(2)
+                .maxPlayers(6)
+                .roundCount(3)
+                .turnTimeSeconds(30)
+                .roomStatus(LasVegasRoom.RoomStatus.WAITING)
+                .build();
+        setRoomIdUnchecked(room, 10L);
+        LasVegasRoomMember membership = LasVegasRoomMember.builder()
+                .room(room)
+                .member(host)
+                .seatNo(1)
+                .ready(false)
+                .build();
+        lockByRoom().put(10L, new Object());
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomLasVegasRoomIdAndMemberMemberId(10L, 100L)).thenReturn(Optional.of(membership));
+        when(roomMemberRepository.findByRoomLasVegasRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of());
+
+        service.leaveRoom(10L);
+
+        assertThat(lockByRoom()).doesNotContainKey(10L);
+        verify(chatService).releaseTopicIfRoomUnused(1L);
+        verify(roomRepository).delete(room);
     }
 
     @Test
@@ -129,6 +216,17 @@ class LasVegasGameServiceTest {
             Field field = LasVegasRoom.class.getDeclaredField("lasVegasRoomId");
             field.setAccessible(true);
             field.set(room, roomId);
+        } catch (Exception exception) {
+            throw new AssertionError(exception);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<Long, Object> lockByRoom() {
+        try {
+            Field field = LasVegasGameService.class.getDeclaredField("lockByRoom");
+            field.setAccessible(true);
+            return (Map<Long, Object>) field.get(service);
         } catch (Exception exception) {
             throw new AssertionError(exception);
         }

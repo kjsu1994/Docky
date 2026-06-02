@@ -15,6 +15,7 @@ import community.member.entity.Member;
 import community.member.service.MemberService;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -34,7 +36,23 @@ import java.util.stream.Collectors;
 public class S3Service {
     public static final int BOARD_ATTACHMENT_MAX_FILES = 5;
     public static final long BOARD_ATTACHMENT_MAX_SIZE = 20L * 1024 * 1024;
+    public static final long INLINE_IMAGE_MAX_SIZE = 5L * 1024 * 1024;
     private static final long CHAT_FILE_MAX_SIZE = 20L * 1024 * 1024;
+    private static final List<String> RASTER_IMAGE_CONTENT_TYPES = List.of(
+            MediaType.IMAGE_JPEG_VALUE,
+            MediaType.IMAGE_PNG_VALUE,
+            MediaType.IMAGE_GIF_VALUE,
+            "image/webp",
+            "image/bmp"
+    );
+    private static final List<String> RASTER_IMAGE_EXTENSIONS = List.of(
+            ".jpg",
+            ".jpeg",
+            ".png",
+            ".gif",
+            ".webp",
+            ".bmp"
+    );
 
     @Value("${cloud.aws.s3.bucket}")
     private String S3Bucket;
@@ -46,12 +64,11 @@ public class S3Service {
 
     /* ── 게시판 다중파일 업로드 ─────────────────────────── */
     public List<UploadFile> uploadFiles(MultipartFile[] multipartFileList, Board board) throws Exception {
-        List<UploadFile> existingFiles = uploadFileRepository.findByBoardBoardId(board.getBoardId());
         List<MultipartFile> uploadCandidates = boardAttachmentFiles(multipartFileList);
         if (uploadCandidates.isEmpty()) {
-            return existingFiles;
+            return findBoardUploadFiles(board.getBoardId());
         }
-        validateBoardAttachmentFiles(uploadCandidates, existingFiles.size());
+        validateBoardAttachmentFiles(uploadCandidates, uploadFileRepository.countByBoardBoardId(board.getBoardId()));
 
         String lastImagePath = null;
 
@@ -78,7 +95,7 @@ public class S3Service {
 
             // 이미지 파일일 때만 대표이미지로 추적
             String contentType = multipartFile.getContentType();
-            if (contentType != null && contentType.startsWith("image/")) {
+            if (isAllowedRasterImageContentType(contentType)) {
                 lastImagePath = imagePath;
             }
         }
@@ -90,7 +107,7 @@ public class S3Service {
             boardRepository.save(managedBoard);
         }
 
-        return uploadFileRepository.findByBoardBoardId(board.getBoardId());
+        return findBoardUploadFiles(board.getBoardId());
     }
 
     public void validateBoardAttachmentRequest(MultipartFile[] multipartFileList, int existingFileCount) {
@@ -101,7 +118,7 @@ public class S3Service {
         if (boardId == null) {
             return 0;
         }
-        return uploadFileRepository.findByBoardBoardId(boardId).size();
+        return (int) Math.min(Integer.MAX_VALUE, uploadFileRepository.countByBoardBoardId(boardId));
     }
 
     public void deleteBoardStorageObjects(Long boardId) {
@@ -109,7 +126,7 @@ public class S3Service {
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
         verifyBoardEditAuthority(board);
 
-        List<UploadFile> uploadFiles = uploadFileRepository.findByBoardBoardId(boardId);
+        List<UploadFile> uploadFiles = findBoardUploadFiles(boardId);
         for (UploadFile uploadFile : uploadFiles) {
             deleteObjectIfExists(uploadFile.getFileName());
         }
@@ -123,10 +140,10 @@ public class S3Service {
      * - 반환된 URL이 에디터 HTML의 <img src="..."> 로 삽입됨
      */
     public String uploadEditorImage(MultipartFile file) throws Exception {
+        validateRasterImageContentType(file == null ? null : file.getContentType(), "이미지 파일만 업로드할 수 있습니다.");
+        validateImageSize(file, "이미지 크기는 5MB 이하여야 합니다.");
         String originalName = file.getOriginalFilename();
-        String ext = (originalName != null && originalName.contains("."))
-                ? originalName.substring(originalName.lastIndexOf("."))
-                : ".jpg";
+        String ext = resolveRasterImageExtension(file.getContentType(), originalName);
 
         // editor/ 폴더로 분리해서 일반 첨부파일과 구분
         String fileName = "editor/" + UUID.randomUUID() + ext;
@@ -183,11 +200,10 @@ public class S3Service {
 
         for (MultipartFile multipartFile : multipartFileList) {
             String contentType = multipartFile.getContentType();
-            if (contentType == null || !contentType.startsWith("image/")) {
-                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
-            }
+            validateRasterImageContentType(contentType, "프로필 이미지는 JPG, PNG, GIF, WebP, BMP 형식만 업로드할 수 있습니다.");
+            validateImageSize(multipartFile, "프로필 이미지는 5MB 이하로 업로드할 수 있습니다.");
 
-            String fileName = "profile/" + UUID.randomUUID() + resolveExtension(multipartFile.getOriginalFilename());
+            String fileName = "profile/" + UUID.randomUUID() + resolveRasterImageExtension(contentType, multipartFile.getOriginalFilename());
             long size = multipartFile.getSize();
 
             ObjectMetadata objectMetaData = new ObjectMetadata();
@@ -213,6 +229,67 @@ public class S3Service {
         return originalName.substring(originalName.lastIndexOf("."));
     }
 
+    public static boolean isAllowedRasterImageContentType(String contentType) {
+        String normalized = normalizeContentType(contentType);
+        return normalized != null && RASTER_IMAGE_CONTENT_TYPES.contains(normalized);
+    }
+
+    public static boolean isAllowedRasterImageFileName(String fileName) {
+        if (fileName == null || fileName.isBlank()) {
+            return false;
+        }
+        String lower = fileName.toLowerCase(Locale.ROOT);
+        return RASTER_IMAGE_EXTENSIONS.stream().anyMatch(lower::endsWith);
+    }
+
+    public static String inferRasterImageContentType(String fileName) {
+        if (fileName == null) {
+            return null;
+        }
+        String lower = fileName.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".png")) return MediaType.IMAGE_PNG_VALUE;
+        if (lower.endsWith(".gif")) return MediaType.IMAGE_GIF_VALUE;
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".bmp")) return "image/bmp";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return MediaType.IMAGE_JPEG_VALUE;
+        return null;
+    }
+
+    private void validateRasterImageContentType(String contentType, String message) {
+        if (!isAllowedRasterImageContentType(contentType)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, message);
+        }
+    }
+
+    private void validateImageSize(MultipartFile file, String message) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "빈 이미지는 업로드할 수 없습니다.");
+        }
+        if (file.getSize() > INLINE_IMAGE_MAX_SIZE) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, message);
+        }
+    }
+
+    private String resolveRasterImageExtension(String contentType, String originalName) {
+        String originalExtension = resolveExtension(originalName).toLowerCase(Locale.ROOT);
+        if (RASTER_IMAGE_EXTENSIONS.contains(originalExtension)) {
+            return originalExtension;
+        }
+        String normalized = normalizeContentType(contentType);
+        if (MediaType.IMAGE_PNG_VALUE.equals(normalized)) return ".png";
+        if (MediaType.IMAGE_GIF_VALUE.equals(normalized)) return ".gif";
+        if ("image/webp".equals(normalized)) return ".webp";
+        if ("image/bmp".equals(normalized)) return ".bmp";
+        return ".jpg";
+    }
+
+    private static String normalizeContentType(String contentType) {
+        if (contentType == null || contentType.isBlank()) {
+            return null;
+        }
+        return contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+    }
+
     private List<MultipartFile> boardAttachmentFiles(MultipartFile[] multipartFileList) {
         if (multipartFileList == null || multipartFileList.length == 0) {
             return List.of();
@@ -222,8 +299,8 @@ public class S3Service {
                 .collect(Collectors.toList());
     }
 
-    private void validateBoardAttachmentFiles(List<MultipartFile> files, int existingFileCount) {
-        int safeExistingCount = Math.max(0, existingFileCount);
+    private void validateBoardAttachmentFiles(List<MultipartFile> files, long existingFileCount) {
+        long safeExistingCount = Math.max(0L, existingFileCount);
         if (safeExistingCount + files.size() > BOARD_ATTACHMENT_MAX_FILES) {
             throw new BusinessLogicException(
                     ExceptionCode.INVALID_INPUT_VALUE,
@@ -254,7 +331,7 @@ public class S3Service {
         uploadFileRepository.delete(uploadFile);
         updateDelegateImagePath(board);
 
-        return uploadFileRepository.findByBoardBoardId(boardId);
+        return findBoardUploadFiles(boardId);
     }
 
     private void deleteObjectIfExists(String fileName) {
@@ -279,7 +356,7 @@ public class S3Service {
     }
 
     private void updateDelegateImagePath(Board board) {
-        List<UploadFile> files = uploadFileRepository.findByBoardBoardId(board.getBoardId());
+        List<UploadFile> files = findBoardUploadFiles(board.getBoardId());
         String imagePath = files.stream()
                 .filter(file -> isImageFile(file.getFileName()))
                 .max(Comparator.comparing(UploadFile::getFileId))
@@ -291,13 +368,11 @@ public class S3Service {
     }
 
     private boolean isImageFile(String fileName) {
-        if (fileName == null) {
-            return false;
-        }
-        String lower = fileName.toLowerCase();
-        return lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
-                lower.endsWith(".png") || lower.endsWith(".gif") ||
-                lower.endsWith(".webp") || lower.endsWith(".bmp");
+        return isAllowedRasterImageFileName(fileName);
+    }
+
+    private List<UploadFile> findBoardUploadFiles(Long boardId) {
+        return uploadFileRepository.findByBoardBoardIdOrderByFileIdAsc(boardId);
     }
 
     @Getter

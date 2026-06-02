@@ -160,7 +160,7 @@ class ReportServiceTest {
     @Test
     void getAdminReportDetailRejectsMissingReportWithStandardException() {
         ContentReportRepository reportRepository = mock(ContentReportRepository.class);
-        when(reportRepository.findById(99L)).thenReturn(Optional.empty());
+        when(reportRepository.findByReportId(99L)).thenReturn(Optional.empty());
         ReportService reportService = new ReportService(
                 reportRepository,
                 mock(MemberService.class),
@@ -179,7 +179,7 @@ class ReportServiceTest {
         ContentReportRepository reportRepository = mock(ContentReportRepository.class);
         MemberService memberService = mock(MemberService.class);
         when(memberService.loginMemberFindByToken()).thenReturn(member(3L));
-        when(reportRepository.findByReporterMemberIdOrderByCreatedAtDesc(eq(3L), any(Pageable.class))).thenReturn(Page.empty());
+        when(reportRepository.findByReporterMemberIdOrderByCreatedAtDescReportIdDesc(eq(3L), any(Pageable.class))).thenReturn(Page.empty());
         ReportService reportService = new ReportService(
                 reportRepository,
                 memberService,

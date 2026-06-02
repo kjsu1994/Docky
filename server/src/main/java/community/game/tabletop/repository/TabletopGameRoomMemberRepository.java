@@ -2,6 +2,8 @@ package community.game.tabletop.repository;
 
 import community.game.tabletop.entity.TabletopGameRoom;
 import community.game.tabletop.entity.TabletopGameRoomMember;
+import community.game.tabletop.entity.TabletopGameCode;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
@@ -16,8 +18,10 @@ public interface TabletopGameRoomMemberRepository extends JpaRepository<Tabletop
 
     boolean existsByRoomTabletopGameRoomIdAndMemberMemberId(Long roomId, Long memberId);
 
-    List<TabletopGameRoomMember> findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDesc(
+    List<TabletopGameRoomMember> findByMemberMemberIdAndRoomGameCodeAndRoomRoomStatusInOrderByModifiedAtDescTabletopGameRoomMemberIdDesc(
             Long memberId,
-            List<TabletopGameRoom.RoomStatus> roomStatuses
+            TabletopGameCode gameCode,
+            List<TabletopGameRoom.RoomStatus> roomStatuses,
+            Pageable pageable
     );
 }

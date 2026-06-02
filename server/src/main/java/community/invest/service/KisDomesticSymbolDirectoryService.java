@@ -14,6 +14,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.math.BigDecimal;
 import java.net.URL;
+import java.net.URLConnection;
 import java.nio.charset.Charset;
 import java.time.Duration;
 import java.time.Instant;
@@ -34,6 +35,8 @@ public class KisDomesticSymbolDirectoryService {
 
     private static final Charset KIS_MASTER_CHARSET = Charset.forName("MS949");
     private static final Duration CACHE_TTL = Duration.ofHours(12);
+    private static final int MASTER_CONNECT_TIMEOUT_MS = 3000;
+    private static final int MASTER_READ_TIMEOUT_MS = 5000;
     private static final int FIXED_TAIL_LENGTH = 228;
     private static final List<String> ETF_ETN_NAME_PREFIXES = Arrays.asList(
             "ACE", "ARIRANG", "HANARO", "KBSTAR", "KODEX", "KOSEF", "PLUS",
@@ -120,7 +123,7 @@ public class KisDomesticSymbolDirectoryService {
                 "https://new.real.download.dws.co.kr/common/master/%s.mst.zip",
                 marketFile.fileName);
 
-        try (InputStream inputStream = new URL(url).openStream();
+        try (InputStream inputStream = openMasterStream(url);
              ZipInputStream zipInputStream = new ZipInputStream(inputStream)) {
 
             ZipEntry entry;
@@ -135,6 +138,13 @@ public class KisDomesticSymbolDirectoryService {
                 }
             }
         }
+    }
+
+    private InputStream openMasterStream(String url) throws IOException {
+        URLConnection connection = new URL(url).openConnection();
+        connection.setConnectTimeout(MASTER_CONNECT_TIMEOUT_MS);
+        connection.setReadTimeout(MASTER_READ_TIMEOUT_MS);
+        return connection.getInputStream();
     }
 
     private void parseLine(Map<String, KrSymbolInfo> entries, KrMarketFile marketFile, String line) {

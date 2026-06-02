@@ -1,584 +1,226 @@
 # CommunityServer
 
-Last updated: 2026-06-01
-## Docs
-- Change history: `docs/CHANGELOG.md`
-- Project rules: `AGENTS.md`
-- Security review: `docs/SECURITY_REVIEW_2026-02-28.md`
-- Tabletop game implementation notes: `docs/TABLETOP_GAMES_IMPLEMENTATION.md`
-- Board game planning memo: `보드게임.md`
+Last updated: 2026-06-02
 
-## Paths
-- Backend root: `server`
-- Frontend root: `C:/Users/honeybadger/Desktop/ctfmon_project/client`
-- Frontend app source: `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`
+이 문서는 `CommunityServer`의 기능별 운영 요약이다. 날짜순 세부 작업 로그를 길게 쌓기보다, 실제 유지보수자가 기능 영역별로 현재 상태와 검증 명령을 빠르게 찾을 수 있게 정리한다.
 
-## Common Commands
-- Backend compile:
-  - `cd server`
-  - `.\gradlew.bat compileJava`
-  - 2026-05-30 verify: compile succeeded after adding shared tabletop room APIs and game security mappings.
-  - 2026-05-31 verify: compile succeeded after adding Catan, Blokus, Mahe, and Dalmuti state persistence/action rule engines.
-  - 2026-06-01 verify: compile succeeded after removing the full-board name/level write pass from `/boards` list reads and adding short dashboard stats caching.
-  - 2026-06-01 verify: compile succeeded after tightening CORS origins and adding queue polling interval metadata.
-  - 2026-06-01 verify: compile succeeded after enforcing UTF-8 Java compilation for Korean API error messages.
-  - 2026-06-01 verify: compile succeeded after localizing AI/invest validation, upstream, and limitation messages.
-  - 2026-06-01 verify: compile succeeded during the client adapter error-message hardening recheck; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded during the board/comment adapter error-boundary recheck; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded during the news/stats/todo/mypage adapter error-boundary recheck; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded during the client text-quality smoke guard recheck; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded during the queue/tabletop adapter-boundary recheck; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded during the client Korean text-source cleanup and facility/invest/admin UI recheck; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded after bounding `/chat/rooms` to the latest 100 participating rooms.
-  - 2026-06-01 verify: compile succeeded after cleaning remaining chat Korean copy/encoding regressions.
-  - 2026-06-01 verify: compile succeeded after returning standard optimizer validation error bodies.
-  - 2026-06-01 verify: compile succeeded after removing hardcoded real Naver API test credentials and standardizing Naver news upstream errors.
-  - 2026-06-01 verify: compile succeeded after adding bounded connect/read timeouts to Naver-backed external API clients.
-  - 2026-06-01 verify: compile succeeded after adding bounded connect/read timeouts to KIS, DART, and SEC EDGAR investment API clients.
-  - 2026-06-01 verify: compile succeeded after changing parking/restroom/library/bunker coordinate backfill to cursor-based missing-id batches.
-  - 2026-06-01 verify: compile succeeded after bounding `/todos` range queries to 93 days.
-  - 2026-06-01 verify: compile succeeded after centralizing facility nearby-search bounding-box calculation for parking/restroom/library/bunker/medical.
-  - 2026-06-01 verify: compile succeeded after capping `GET /admin/audits?type=ALL` per-source merge prefetch windows.
-  - 2026-06-01 verify: compile succeeded after changing medical missing-coordinate queue seeding to cursor batches.
-  - 2026-06-01 verify: compile succeeded after bounding streaming batch upload/inbox import size and replacing per-file full inbox rescans with direct metadata lookup.
-  - 2026-06-01 verify: compile succeeded after hardening refresh-token reissue/delete header handling.
-  - 2026-06-01 verify: compile succeeded after centralizing docker/nginx client IP resolution for queue, visitor tracking, banner events, and admin member level adjustments.
-  - 2026-06-01 verify: compile succeeded during the client home/admin Korean label pass; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded during the admin operations member-detail label pass; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded during the admin role-label UI pass; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded after clamping board list, my-board, and board-ranking page sizes.
-  - 2026-06-01 verify: compile succeeded after clamping admin anomaly/report/sanction/moderation/role/banner list page sizes.
-  - 2026-06-01 verify: compile succeeded after bounding admin anomaly CSV export rows.
-  - 2026-06-01 verify: compile succeeded after bounding admin anomaly incident detail action logs.
-  - 2026-06-01 verify: compile succeeded after changing stats trend board/comment buckets to DB daily aggregate queries.
-  - 2026-06-01 verify: compile succeeded after suppressing duplicate visitor-tracking Redis writes per backend instance.
-  - 2026-06-01 verify: compile succeeded after adding a combined latest-board list endpoint for homepage reads.
-  - 2026-06-01 verify: compile succeeded after trimming board list response contents to thumbnail plus summary HTML.
-  - 2026-06-01 verify: compile succeeded after normalizing queue backend routes for Vite/nginx `/api` rewrites.
-  - 2026-06-01 verify: compile succeeded after moving board attachment storage keys to UUID-scoped object keys while preserving display filenames.
-  - 2026-06-01 verify: compile succeeded after limiting board attachments to 5 files per board and 20MB per file.
-  - 2026-06-01 verify: compile succeeded after blocking direct downloads of attachments that belong to hidden boards.
-  - 2026-06-01 verify: compile succeeded after excluding comments whose parent board is hidden from public comment reads.
-  - 2026-06-01 verify: compile succeeded after deleting board attachment objects from MinIO/S3 when a board is deleted.
-  - 2026-06-01 verify: compile succeeded during the board detail duplicate-action UX pass; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded during the board content sanitizer pass; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded after adding jsoup-backed board content sanitization at the server create/update boundary.
-  - 2026-06-01 verify: compile succeeded after tightening comment request DTO validation and snake_case/camel alias compatibility.
-  - 2026-06-01 verify: compile succeeded after serializing board/comment like toggles with target-row write locks.
-  - 2026-06-01 verify: compile succeeded after standardizing content-report request binding and report error handling.
-  - 2026-06-01 verify: compile succeeded after making `/todos` due-date binding explicitly snake_case with camel alias compatibility and standard create-boundary validation.
-  - 2026-06-01 verify: compile succeeded after hardening WebSocket chat message save validation and chat-room not-found errors.
-  - 2026-06-01 verify: compile succeeded after requiring JWT-authenticated STOMP chat sessions and reusing the configured CORS origin patterns for `/ws/chat`.
-  - 2026-06-01 verify: compile succeeded after making Las Vegas and No Thanks STOMP actions resolve the acting member from the JWT principal instead of client `member_id`.
-  - 2026-06-01 verify: compile succeeded after restricting chat/game STOMP subscriptions to room members.
-  - 2026-06-01 verify: compile succeeded after normalizing optimizer backend routes for Vite/nginx `/api` rewrites.
-  - 2026-06-01 verify: compile succeeded during the client home dashboard memory-cache pass; home-related server stats/latest-board/banner cache code was rechecked and no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded during the client home cached-return UX pass; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded during the client custom-cursor render optimization pass; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded during the client bottom-navigation render optimization pass; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded during the client home banner hidden-tab pause pass; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded during the client home dashboard cache-bound pass; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded during the client home banner offscreen-pause pass; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded during the client home banner visible-impression pass; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded during the client home initial-shell rendering pass; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded during the client home progressive-section rendering pass; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded during the client home route-chunk prefetch pass; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded during the client home accessibility status pass; no server code changes were needed in this pass.
-  - 2026-06-01 verify: compile succeeded during the client home AdSense consent storage-sync pass; no server code changes were needed in this pass.
-- Backend test:
-  - `cd server`
-  - `.\gradlew.bat test`
-  - 2026-03-10 verify: full test suite passed (`BUILD SUCCESSFUL`).
-  - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.service.*RulesTest"` passed.
-  - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.service.MaheRulesTest"` passed after adding carried-stack forced-choice regression coverage.
-  - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.service.TabletopGameRoomServiceTest"` passed after pinning Blokus, Mahe, and Dalmuti variant metadata contracts.
-  - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.service.CatanRulesTest"` passed after adding base-game settlement build rejection coverage.
-  - 2026-05-31 verify: targeted Blokus, Mahe, and Dalmuti rules tests passed after adding invalid-action state-preservation coverage.
-  - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.service.CatanRulesTest"` passed after pinning 5-6 player resource trade plus development-card action coverage.
-  - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.service.TabletopGameRoomServiceTest"` passed after adding Blokus Duo and Dalmuti optional-rule room-start coverage.
-  - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.service.TabletopGameRoomServiceTest"` passed after adding shared room creation, room-code join, ready-toggle, and non-participant state-access coverage.
-  - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.TabletopGameRoomControllerIntegrationTest"` passed after adding authenticated MockMvc coverage for Catan, Blokus, Mahe, and Dalmuti create/code-join/ready/start/state flows plus unauthenticated access rejection.
-  - 2026-05-31 verify: `.\gradlew.bat test --tests "community.game.tabletop.service.TabletopGameRoomServiceTest" --tests "community.game.lasvegas.service.LasVegasGameServiceTest" --tests "community.game.nothanks.service.NoThanksGameServiceTest"` passed after adding 1-day inactive room cleanup coverage.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.queue.QueueControllerIntegrationTest"` passed after queue display-rank and polling interval coverage.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.queue.QueueControllerIntegrationTest"` passed after pinning canonical `/queue/**` backend routes and legacy `/api/queue/**` compatibility.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.todo.TodoControllerIntegrationTest"` passed after confirming the `/todos` contract used by the client todo adapter.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.todo.TodoControllerIntegrationTest"` passed after adding `/todos` oversized range rejection coverage.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.stats.service.StatsServiceTest"` passed after adding dashboard summary and trend cache coverage.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.stats.service.StatsServiceTest" --tests "community.stats.repository.StatsDailyCountRepositoryTest"` passed after moving `/stats/trend` board/comment daily counts to aggregate queries.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.admin.banner.service.AdminBannerServiceTest"` passed after adding public banner cache and invalidation coverage.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.naver.service.NaverClientTest"` passed after adding `/news` request normalization and short provider-response cache coverage.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.board.service.BoardServiceRankingCacheTest"` passed after adding board ranking cache and invalidation coverage.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.board.service.BoardServiceRankingCacheTest"` passed after bounding the board ranking candidate query.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.board.controller.BoardControllerPageSizeTest"` passed after clamping board list, my-board, and board-ranking page sizes.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.board.controller.BoardControllerPageSizeTest"` passed after adding the `/boards/latest` page-size cap.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.comment.service.CommentServicePaginationTest"` passed after bounding comment list page size and normalizing invalid page values.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.admin.member.service.AdminMemberServiceTest"` passed after removing stale board/comment all-by-member repository paths and the unused comment creator-level full-table update method.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.facility.medical.repository.MedicalLotRepositoryTest"` passed after replacing medical import coordinate reuse full-entity lookup with a lightweight projection query.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.streaming.StreamingVideoServiceCacheTest"` passed after adding ready streaming video list cache coverage.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.admin.member.service.AdminMemberServiceTest" --tests "community.admin.report.repository.ContentReportRepositoryTest"` passed after moving admin member received-report lookup to author subqueries.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.admin.sanction.repository.AdminSanctionRepositoryTest"` passed after moving the active-sanction de-duplication query into paged DB selection.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.admin.role.service.AdminRoleServiceTest" --tests "community.member.repository.MemberRepositoryTest"` passed after moving admin role-holder counts to a DB count query.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.member.controller.MemberControllerPageSizeTest" --tests "community.admin.sanction.repository.AdminSanctionRepositoryTest"` passed after clamping member list, ranking, and level-history page sizes.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.member.MemberReactivationIntegrationTest"` passed after localizing signup email-verification rate-limit and failure messages.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.stats.admin.AdminAnomalyServiceTest" --tests "community.stats.repository.AnomalyIncidentRepositoryTest"` passed after moving admin anomaly KPI status/actor counts to DB aggregate queries.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.stats.admin.AdminAnomalyServiceTest" --tests "community.stats.repository.AnomalyIncidentRepositoryTest"` passed after bounding admin anomaly CSV export rows with a pageable query.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.stats.admin.AdminAnomalyServiceTest"` passed after bounding incident detail action logs with a pageable query.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.streaming.StreamingVideoServiceCacheTest"` passed after paging the public ready streaming video list cache.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.streaming.StreamingVideoServiceCacheTest"` passed after paging the admin streaming video list query.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.streaming.StreamingVideoServiceCacheTest"` passed after bounding streaming batch upload/inbox import size and removing repeated full inbox scans during import.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.game.lasvegas.service.LasVegasGameServiceTest" --tests "community.game.nothanks.service.NoThanksGameServiceTest" --tests "community.game.tabletop.service.TabletopGameRoomServiceTest"` passed after bounding game waiting-room list queries.
-  - 2026-06-01 verify: `.\gradlew.bat compileJava` and `.\gradlew.bat test --tests "community.chat.ChatRoomControllerIntegrationTest"` passed after bounding chat message history pages.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.chat.ChatRoomControllerIntegrationTest"` passed after bounding `/chat/rooms` to the latest 100 participating rooms.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.chat.ChatRoomControllerIntegrationTest" --tests "community.chat.AiChatRoomIntegrationTest"` passed after cleaning chat file-preview and AI-room Korean copy regressions.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.auth.utils.ErrorResponderTest"` passed after switching common auth/API error responses to Korean UTF-8 JSON.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.invest.service.InvestAssistantKrResilienceTest" --tests "community.invest.service.InvestAssistantUsSupplementalDataTest" --tests "community.invest.service.InvestOpinionEngineTest" --tests "community.invest.service.InvestChartServiceTest" --tests "community.ai.AiControllerIntegrationTest"` passed after Korean-first AI/invest message localization.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.optimizer.service.OptimizationServiceTest" --tests "community.optimizer.controller.OptimizationControllerTest"` passed after standardizing optimizer invalid-input errors.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.naver.service.NaverClientTest" --tests "community.optimizer.NaverApiLogicUnitTest" --tests "community.optimizer.OptimizationRealApiTest"` passed after moving real Naver API test credentials to environment variables; real API tests stay disabled unless `RUN_REAL_API_TESTS=true` and map credentials are present.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.common.http.ExternalApiRestTemplateFactoryTest" --tests "community.naver.service.NaverClientTest" --tests "community.optimizer.service.OptimizationServiceTest"` passed after adding bounded Naver external API timeouts.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.common.http.ExternalApiRestTemplateFactoryTest" --tests "community.invest.service.InvestChartServiceTest" --tests "community.invest.service.InvestAssistantKrResilienceTest" --tests "community.invest.service.InvestAssistantUsSupplementalDataTest" --tests "community.invest.service.InvestOpinionEngineTest"` passed after applying the same external timeout guard to investment providers.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.facility.FacilityMissingCoordinateRepositoryTest"` passed after adding cursor-page coverage for parking/restroom/library/bunker missing-coordinate id queries.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.common.location.GeoSearchBoundsTest"` passed after adding finite edge-coordinate bounding-box coverage for facility radius search.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.admin.audit.service.AdminAuditServiceTest"` passed after pinning the `type=ALL` audit merge prefetch cap.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.facility.medical.repository.MedicalLotRepositoryTest"` passed after adding cursor-page coverage for medical missing-coordinate queue candidates.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.auth.refreshtoken.AuthControllerTest" --tests "community.auth.refreshtoken.AuthServiceTest"` passed after accepting `Refresh`/`Authorization` refresh-token headers and converting malformed refresh tokens to standard Korean auth errors.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.common.web.ClientIpResolverTest" --tests "community.queue.controller.QueueControllerClientIpTest" --tests "community.stats.filter.VisitorTrackingFilterTest"` passed after standardizing proxy client IP handling across queue and visitor telemetry.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.stats.filter.VisitorTrackingFilterTest"` passed after adding local duplicate suppression for visitor telemetry Redis writes.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.admin.pagination.AdminListPageSizeTest"` passed after pinning the 50-row management-list page-size cap.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.board.support.BoardFileNamesTest" --tests "community.board.mapper.BoardMapperUploadFileTest" --tests "community.board.service.S3ServiceBoardAttachmentTest"` passed after pinning board attachment object-key uniqueness and display-name mapping.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.board.mapper.BoardMapperUploadFileTest"` passed after bounding board list contents to first image plus a short summary.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.board.service.S3ServiceBoardAttachmentTest" --tests "community.board.service.S3ServiceBoardAttachmentLimitTest" --tests "community.board.support.BoardFileNamesTest" --tests "community.board.mapper.BoardMapperUploadFileTest" --tests "community.board.controller.BoardControllerPageSizeTest"` passed after adding board attachment count/size guard coverage and rechecking board controller construction.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.board.controller.FileControllerTest" --tests "community.board.service.S3ServiceBoardAttachmentTest" --tests "community.board.service.S3ServiceBoardAttachmentLimitTest" --tests "community.board.controller.BoardControllerPageSizeTest"` passed after blocking hidden-board attachment direct downloads before S3 lookup.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.comment.service.CommentServicePaginationTest"` passed after pinning visible-comment reads to visible parent boards only.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.board.service.S3ServiceBoardDeletionTest" --tests "community.board.controller.BoardControllerDeleteTest" --tests "community.board.service.S3ServiceBoardAttachmentTest" --tests "community.board.service.S3ServiceBoardAttachmentLimitTest" --tests "community.board.controller.FileControllerTest"` passed after adding board-delete attachment object cleanup coverage.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.board.support.BoardContentSanitizerTest" --tests "community.board.service.BoardServiceContentSanitizerTest" --tests "community.board.service.BoardServiceRankingCacheTest"` passed after adding server-side board content sanitizer coverage.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.comment.dto.CommentDtoContractTest" --tests "community.comment.service.CommentServicePaginationTest"` passed after pinning comment snake_case request binding, legacy camel alias compatibility, 2,000-character validation, and content trimming.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.like.service.BoardLikeServiceTest" --tests "community.like.service.CommentLikeServiceTest" --tests "community.comment.service.CommentServicePaginationTest"` passed after routing board/comment like toggles through locked visible target rows and making comment like updates transactional.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.admin.report.dto.ReportDtoContractTest" --tests "community.admin.report.service.ReportServiceTest" --tests "community.admin.pagination.AdminListPageSizeTest"` passed after pinning report snake_case request binding, duplicate-report conflict errors, invalid status/type validation, and existing page-size caps.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.todo.dto.TodoDtoContractTest" --tests "community.todo.service.TodoServiceTest" --tests "community.todo.TodoControllerIntegrationTest"` passed after pinning `/todos` `due_date`/`dueDate` request compatibility, title/date validation, and existing authenticated CRUD/range behavior.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.chat.dto.ChatMessageDtoContractTest" --tests "community.chat.service.ChatServiceTest" --tests "community.chat.ChatRoomControllerIntegrationTest"` passed after pinning chat message alias compatibility, room membership save checks, and TALK/FILE payload validation.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.chat.config.StompJwtAuthenticationInterceptorTest" --tests "community.chat.service.ChatServiceTest" --tests "community.chat.ChatRoomControllerIntegrationTest"` passed after pinning STOMP JWT CONNECT authentication and server-trusted chat sender resolution.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.chat.config.StompJwtAuthenticationInterceptorTest"` passed after restricting chat/game STOMP subscriptions to room members.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.game.lasvegas.service.LasVegasGameServiceTest" --tests "community.game.nothanks.service.NoThanksGameServiceTest"` passed after pinning server-trusted Las Vegas and No Thanks STOMP actor resolution.
-  - 2026-06-01 verify: `.\gradlew.bat test --tests "community.optimizer.controller.OptimizationControllerTest"` passed after pinning canonical `/optimizer/**` backend routes and legacy `/api/optimizer/**` compatibility.
-- Backend bootJar:
-  - `cd server`
-  - `.\gradlew.bat bootJar`
-  - Comment MapStruct mappings were clarified so `bootJar` no longer emits the previous 5 unmapped-target warnings from `CommentMapper`.
-  - Unchecked-generic warnings were also removed by tightening type handling in member update, JWT request/claim parsing, and Dice/Plinko Redis state reads, without changing existing runtime behavior.
-- Frontend build:
-  - `cd C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`
-  - `npm run build`
-  - 2026-03-10 verify: build succeeded after adding Las Vegas realtime game page and route.
-  - 2026-05-30 verify: build succeeded after adding Catan, Blokus, Mahe, and Dalmuti lobby routes.
-  - 2026-05-31 verify: build succeeded after adding the Catan, Blokus, Mahe, and Dalmuti play screens.
-  - 2026-06-01 verify: `npm.cmd run build` passed after documenting investment provider timeout handling and rechecking the invest UI adapter boundary.
-  - 2026-06-01 verify: `npm.cmd run build` passed after documenting the facility nearby-search bounding-box contract preservation.
-  - 2026-06-01 verify: `npm.cmd run build` passed after documenting the admin audit merge-prefetch cap with the existing admin adapter contract.
-  - 2026-06-01 verify: `npm.cmd run build` passed after documenting medical missing-coordinate queue seeding while preserving the facility adapter contract.
-  - 2026-06-01 verify: `npm.cmd run build` passed after aligning admin operations moderation requests with the 50-row server cap.
-  - 2026-06-01 verify: `npm.cmd run build` passed after documenting the board attachment display-filename contract.
-  - 2026-06-01 verify: `npm.cmd run build` passed after adding client-side board attachment count/size validation.
-  - 2026-06-01 verify: `npm.cmd run build` passed after documenting hidden-board attachment download blocking.
-  - 2026-06-01 verify: `npm.cmd run build` passed after documenting the hidden-parent-board comment visibility contract.
+## 문서와 경로
 
-## Notes
-- Keep detailed operation/change records in `docs/CHANGELOG.md`.
-- Keep `README.md` as a short entry guide.
-- 2026-06-01 homepage performance pass:
-  - `GET /boards` no longer calls `BoardService.nameAndLevelUpdate()` on every list request.
-  - Board creator/level snapshots remain written during board creation, while list reads stay read-only to avoid full-table writes under concurrent homepage traffic.
-  - `GET /stats/summary` and `GET /stats/visitors/compare` now use a 5-second in-memory cache per backend instance to reduce repeated count/Redis reads from concurrent homepage loads.
-  - `GET /stats/trend?days={days}` now uses the same short in-memory cache keyed by requested days. Cache misses fetch board/comment daily buckets with two DB aggregate queries instead of two count queries per day; Redis visitor lookups remain one per day.
-  - Visitor tracking now suppresses duplicate Redis writes for the same visitor for 5 minutes per backend instance and refreshes the daily visitor key TTL only when a new visitor is added, reducing Redis write amplification during multi-API page loads.
-- `GET /boards/latest?kind=FREE_BOARD&kind=ADMIN_NOTICE&page=0&size=6` returns the latest visible posts across multiple board kinds in one bounded page, so the homepage no longer needs separate free-board and notice-list API calls.
-- `GET /boards/latest` now uses a 5-second in-memory cache per backend instance for identical kind/page/sort requests. Board create/update/delete, like toggles, and admin board hide/recover actions clear the board read caches so the homepage avoids repeated DB reads while keeping writes visible quickly.
-- Board list-style responses (`GET /boards`, `/boards/myBoards`, `/boards/latest`) keep the `contents` field but return only the first image tag plus a short text summary. Detail reads (`GET /boards/{board-id}`) still return the full sanitized content.
-  - `GET /banners?placement=HOME_HERO&target=...` now uses a 5-second in-memory cache per backend instance, and admin banner create/update/active/delete actions clear the cache.
-  - `GET /news` now normalizes blank/invalid search params and uses a 60-second in-memory cache per backend instance to reduce repeated Naver Open API calls from concurrent news searches.
-  - `GET /boards/rankBoards?kind={kind}` now reuses a 5-second in-memory sorted ranking cache per board kind. Board create/update/delete and like toggles clear the cache; view-count changes rely on the short TTL to avoid cache thrash during high traffic. Cache misses fetch only a bounded top engagement candidate window before applying the time-decay ranking score, avoiding full board-list heap growth as each board grows.
-  - `GET /comments?boardId={id}&page={page}&size={size}` now defaults to page 1 / size 20 and clamps size to 50 so long comment threads cannot be requested as unbounded payloads.
-  - Stale maintenance paths that loaded all boards/comments for one member, plus the unused full-comment creator-level rewrite method, were removed so future admin/member work cannot accidentally reintroduce full-list heap growth.
-  - `GET /streaming/videos` now reuses a 5-second in-memory ready-video cache per backend instance. Upload/import/delete actions clear the cache, and newly finished transcoding becomes visible after the short TTL at the latest.
-  - `GET /streaming/videos?page={page}&size={size}` now returns the ready-video list in bounded pages, with each page cached separately for 5 seconds to avoid full-list payload and heap growth as the video catalog grows.
-  - `GET /admin/streaming/videos?page={page}&size={size}` now returns the admin video list in bounded pages to avoid full-list payload and heap growth while the video catalog grows.
-  - `POST /admin/streaming/videos/batch` and `POST /admin/streaming/videos/inbox/import` now accept at most 8 files per request, matching the serialized streaming transcode queue and preventing one admin request from overflowing async processing capacity. Inbox import resolves each selected file directly instead of rescanning the full inbox directory once per file.
-  - `GET /chat/rooms` now includes each room's latest message preview/time and unread count in one response, reducing per-room message-history fetches from the chat clients.
-  - `GET /chat/rooms` now keeps the existing array response shape but fetches only the latest 100 participating rooms for the current member, bounding response size and the latest-message `IN` query under high chat usage.
-  - Chat unread-count increments now use one bulk update per saved message instead of loading and saving every room member, and Redis room-topic registration uses a concurrent map for safer multi-user WebSocket traffic.
-  - Chat message/member history endpoints now verify room membership before returning data.
-  - `GET /chat/room/{roomId}/messages` now clamps message history requests to at most 50 rows per page. The clients load 20 messages initially and request older history only when the user asks for it.
-  - Chat file-message previews, file-not-found responses, blank room-title validation, leave system messages, and AI-reply failure fallbacks now use Korean UTF-8 copy instead of mojibake text.
-  - Docker/nginx client IP resolution now uses the shared `ClientIpResolver` for anonymous queue identity, visitor tracking, banner event analytics, and admin level-adjustment audit context. The resolver handles `CF-Connecting-IP`, `X-Forwarded-For`, `X-Real-IP`, and RFC `Forwarded` headers, skipping `unknown` values and falling back to the servlet remote address.
-  - `POST /api/optimizer/optimize` now returns the standard `{status, code, message}` error body for insufficient address input or insufficient valid geocoded addresses, allowing clients to show Korean validation copy instead of a blank 400 response.
-  - Optimizer APIs are available at the proxy-normalized `/optimizer/**` backend path while legacy direct `/api/optimizer/**` remains compatible, so browser `/api/optimizer/**` requests work consistently through Vite and nginx rewrites.
-  - `GET /admin/members/{member-id}` now fetches received board/comment reports through DB author subqueries instead of loading all board/comment ids into the JVM, avoiding large per-member heap and Oracle IN-clause work in the admin console.
-  - `GET /admin/sanctions?status=ACTIVE` now fetches only currently valid, latest-per-member sanctions through a paged DB query instead of loading every ACTIVE sanction into the JVM for de-duplication.
-  - Admin role changes now count active `ROLE_ADMIN` / `ROLE_MASTER` holders with a DB count query instead of loading every member and eager role collection into the JVM.
-  - `GET /admin/audits?type=ALL` now caps each source feed prefetch window to at most 300 rows before JVM merge/sort, keeping large manual `size` requests from pulling thousands of audit rows per table.
-  - Admin anomaly incidents, reports, sanctions, sanction release requests, moderation lists, role lists/audits, and banner lists now clamp requested page size to 50 rows, preventing oversized operator or manual requests from amplifying DB/page payload load.
-  - Member list and ranking endpoints now clamp requested page size to 100 rows, and member level-history requests clamp to 50 rows, preventing oversized client requests from producing large ranking/history payloads under concurrent traffic.
-  - `GET /admin/anomalies/kpi?days={days}` now uses DB aggregate queries for status counts and actor recurrence, and reads only resolve-window timestamps for average resolution time instead of loading every recent anomaly incident entity into the JVM.
-  - `GET /admin/anomalies/report?days={days}` now fetches at most the latest 5,000 anomaly incidents for CSV export, preventing one report download from loading an unbounded incident set into the JVM.
-  - `GET /admin/anomalies/incidents/{incident-id}` now returns the latest 100 action logs for the detail timeline, keeping a heavily handled incident from loading an unbounded log history into the admin screen.
-  - Common API/auth error responses now prefer Korean messages and UTF-8 JSON, and framework/DB exception handlers avoid exposing raw parser, media-type, method, or data-integrity messages by default.
-  - Signup email-verification, sanction release-request, admin report/anomaly not-found, and facility CSV/import operator-facing messages now use Korean-first text so UI surfaces do not fall back to English provider or exception wording.
-- 2026-06-01 queue and CORS hardening:
-  - Queue waiting rank is returned as a user-facing 1-based value while server-side expected-time calculation still uses the zero-based Redis rank.
-  - Queue responses now include `poll_interval_seconds` so clients can back off polling under load.
-  - Queue APIs are available at the proxy-normalized `/queue/**` backend path while legacy direct `/api/queue/**` remains compatible, so browser `/api/queue/**` requests work consistently through Vite and nginx rewrites.
-  - CORS no longer uses wildcard origins by default. Runtime origins are controlled by `app.cors.allowed-origin-patterns`, with `ctfmon.shop`, `www.ctfmon.shop`, and localhost/127.0.0.1 dev origins included in the default.
-  - Scheduled jobs are enabled by default through `app.scheduling.enabled=true`; the test profile disables them to keep queue integration tests deterministic.
-  - `/auth/reissue` accepts both POST and the legacy GET path, and reads the refresh token from either `Refresh` or `Authorization: Bearer ...` so deployed clients do not split on header naming. Missing or malformed refresh tokens now return the standard Korean auth error body instead of falling through to an unhandled exception.
-  - The test profile H2 datasource includes `DB_CLOSE_ON_EXIT=FALSE` so Hibernate schema cleanup does not emit database-closed noise during integration-test shutdown.
-  - Board list endpoints keep the existing array response body and add `X-Total-Count`, `X-Total-Pages`, `X-Page-Number`, and `X-Page-Size` headers for stable client pagination.
-  - Board list and member-board endpoints now clamp requested page size to 50 rows, and board ranking requests clamp to 20 rows, preventing oversized manual list requests under concurrent traffic.
-  - Board `searchType=ALL` now searches title, contents, and creator in the repository query instead of falling back to an unfiltered list.
-  - `GET /boards/{board-id}` accepts `trackView=false` for internal UI refreshes that should not increment the public view count.
-  - Board attachments now store MinIO/S3 objects under `boards/{boardId}/{uuid}/{safeFileName}` to avoid same-filename overwrites under concurrent uploads. `UploadDto.fileName` and file download headers still expose only the safe display filename, so clients should continue using `file_id` for file actions.
-  - Board attachments are limited to 5 files per board and 20MB per file at the server boundary. The global multipart limit remains high for streaming uploads, so board-specific validation protects community posts without reducing video upload capacity.
-  - `GET /file/{file-id}` still allows public downloads for visible board attachments, but hidden-board attachments now return the standard upload-file-not-found error before MinIO/S3 access. This keeps moderation visibility and direct file URLs aligned.
-  - Public comment reads now require both the comment and its parent board to be visible. `GET /comments?boardId={id}` filters out hidden-board comments, and `GET /comments/{comment-id}` returns not-found when the parent board is hidden.
-  - `POST /comments` now accepts the documented `board_id` request field while retaining `boardId` as a legacy alias, trims comment text before persistence, and rejects comments longer than 2,000 characters before the database column limit is reached.
-  - `POST /boards/{board-id}/Like` and `POST /comments/{comment-id}/Like` now lock the visible target row before toggling status, count, and author points. This keeps rapid duplicate clicks or concurrent requests from losing like-count updates; comment likes now run inside the same transaction so `like_count` is persisted with the toggle.
-  - `POST /reports` now accepts documented `target_type`/`target_id` fields while retaining legacy camelCase aliases, trims report text, and returns standard Korean error bodies for duplicate OPEN reports, invalid target id/type/status values, blank reasons, and missing reports instead of raw `IllegalArgumentException` or null-pointer failures.
-  - `DELETE /boards/{board-id}` now removes existing board attachment objects from MinIO/S3 before deleting the board row, while keeping the same no-content API response. This prevents orphaned storage when users delete posts with attachments.
-  - Board create/update now sanitizes HTML content at the server boundary with jsoup `Safelist`, removing scripts, event handlers, unsafe links, and embed-style tags before persistence. The web client still runs its own render-time sanitizer as a second layer.
-  - Editor image upload validation messages now use Korean copy for invalid file type and 5MB size failures.
-- Catan, Blokus, Mahe, and Dalmuti room-flow foundation is now available:
-  - Shared backend APIs are under `/game/{catan|blokus|mahe|dalmuti}` and require `ROLE_USER`.
-  - Variant metadata: `GET /game/{game-code}/variants`, including Korean `featureTags` for rule-picker highlights; room summaries also include `variantFeatureTags` for waiting-room cards and selected-room headers.
-  - Variant metadata tests now pin not only Catan base/5-6 expansion but also Blokus base/Duo/player-count/team choices, Mahe 2-7 player base rules, and Dalmuti stripped-deck/first-deal-revolution optional rules.
-  - Room APIs: `POST/GET /rooms`, `GET /rooms/me`, `POST /rooms/join-by-code`, `POST /rooms/{roomId}/ready`, `POST /rooms/{roomId}/start`, `PATCH /rooms/{roomId}/settings`, `POST /rooms/{roomId}/leave`, `GET /rooms/{roomId}/state`.
-  - Waiting-room list APIs return the existing array shape but fetch only the latest 50 waiting rooms per game to keep lobby loads bounded under concurrent traffic.
-  - Shared tables are managed by Flyway migration `V21__tabletop_game_room_tables.sql`.
-  - Per-game action state is persisted in `GAME_STATE_JSON` via Flyway migration `V22__tabletop_game_state_json.sql`.
-  - Room lifecycle cleanup is managed by Flyway migration `V23__game_room_last_activity.sql`: tabletop rooms, Las Vegas rooms, and No Thanks rooms store `LAST_ACTIVITY_AT`, and a scheduled cleanup removes `WAITING`/`PLAYING`/`FINISHED` rooms whose last real activity is older than 1 day.
-  - Waiting-room seats are normalized after a player leaves, and new joins fill the lowest open seat so game-engine seats stay contiguous from 1 to the current player count.
-  - Waiting-room variant changes are guarded by service tests: the host can switch to a higher-minimum expansion while waiting for more players, but cannot switch to a variant whose maximum is below the current joined player count.
-  - Catan room start is covered by service tests: ready guests create a server-authoritative `SETUP` state, any unready guest blocks start, and the 5-6 player extension rejects 4-player starts while creating paired Catanian turn markers for both 5-player and 6-player rooms.
-  - Blokus and Dalmuti selected-variant room starts are covered by service tests: Blokus Duo starts with the 14x14 central-start board, Dalmuti First Deal Revolution starts with first-hand taxation canceled, and Dalmuti Stripped Deck starts with the expected removed-rank set.
-  - Room state snapshots require room membership, matching action authorization and keeping per-game private state behind participant access.
-  - Finished tabletop game actions mark the shared room as `FINISHED` and clear ready flags, so the existing rematch/leave room flow stays available after the last move.
-  - Blokus now exposes `POST /game/blokus/rooms/{roomId}/actions` for `PLACE` and `PASS`, with server-side placement validation, official Duo 14x14 central-start board, 2-player/3-player/team color ownership, variant player-count validation, team-score aggregation, score calculation, and finished-state winner flags including tied top scores.
-  - Blokus placement/pass rejection coverage now pins that invalid first/second placements and illegal passes while legal moves remain do not mutate the board, active color/seat, remaining pieces, or move history.
-  - Mahe now exposes `POST /game/mahe/rooms/{roomId}/actions` for `ROLL_DIE`, `STOP_ROLLING`, and `CHOOSE_DICE_COUNT`, with server-side variant/player-count validation, dice, bust, stack movement, top-turtle egg-card scoring for carried stacks, top-turtle dice-count decisions, final 7-egg reward after the deck is exhausted, and final tied-score resolution by egg-card count.
-  - Mahe carried-stack coverage now also rejects normal roll/stop actions while the top turtle is choosing the carried turtle's dice count, keeping the forced-choice phase single-purpose.
-  - Mahe forced-choice coverage now also rejects out-of-range dice-count choices without rolling dice, moving the stack, advancing the turn, or appending history.
-  - Mahe wrong-player roll coverage now pins that off-turn dice actions leave the active seat, decision seat, dice pool, and history untouched.
-  - Dalmuti now exposes `POST /game/dalmuti/rooms/{roomId}/actions` for `DECLARE_REVOLUTION`, `SKIP_REVOLUTION`, `RETURN_TAX`, `PLAY`, and `PASS`, with server-side role/tax/revolution/climbing validation, joker-only lowest-rank lead behavior, duplicate card-id rejection, official pass-to-clear timing when the last lead has already gone out, official 4-5 player stripped-deck and first-deal-revolution variant support, hidden-hand and tax-return event filtering, per-hand and cumulative scoring, and next-hand role/turn-order carryover when the same room is started again after a rematch.
-  - Dalmuti rejection coverage now pins that passing before any current trick exists does not advance the active seat or append events, and that lower-rank play attempts preserve the active hand, trick, pile, pass list, and event log.
-- Catan now exposes `POST /game/catan/rooms/{roomId}/actions` for `SETUP_BUILD`, `ROLL_DICE`, `DISCARD_RESOURCES`, `DISCARD_PROGRESS_CARD`, `CHOOSE_GOLD_RESOURCE`, `CHOOSE_AQUEDUCT_RESOURCE`, `MOVE_ROBBER`, `MOVE_PIRATE`, `BUILD_ROAD`, `BUILD_BRIDGE`, `BUILD_SHIP`, `MOVE_SHIP`, `BUILD_SETTLER`, `LOAD_SETTLER`, `BUILD_CREW`, `UNLOAD_CREW_TO_PIRATE_LAIR`, `ROLL_FISH_HAUL`, `CATCH_FISH`, `COLLECT_SPICE`, `SELL_RESOURCE_FOR_GOLD`, `CHASE_AWAY_PIRATE`, `TRANSFER_CARGO`, `DELIVER_CARGO`, `FOUND_SETTLEMENT_FROM_SHIP`, `SPEND_FISH_MOVE_ROBBER`, `SPEND_FISH_STEAL_RESOURCE`, `SPEND_FISH_TAKE_RESOURCE`, `SPEND_FISH_BUILD_ROAD`, `SPEND_FISH_DRAW_DEVELOPMENT`, `GIVE_OLD_BOOT`, `SPEND_GOLD_FOR_RESOURCE`, `BID_CAMEL`, `PLACE_CAMEL`, `RECRUIT_BARBARIAN_KNIGHT`, `EXPEL_BARBARIANS`, `BUILD_KNIGHT`, `ACTIVATE_KNIGHT`, `PROMOTE_KNIGHT`, `MOVE_KNIGHT`, `MOVE_DISPLACED_KNIGHT`, `CHASE_ROBBER_WITH_KNIGHT`, `BUILD_CITY_IMPROVEMENT`, `BUILD_CITY_WALL`, `PLAY_PROGRESS_CARD`, `REMOVE_DESERTER_KNIGHT`, `PLACE_DESERTER_KNIGHT`, `MOVE_INTRIGUE_KNIGHT`, `RESPOND_COMMERCIAL_HARBOR`, `CHOOSE_MASTER_MERCHANT_CARDS`, `CHOOSE_SPY_PROGRESS_CARD`, `CHOOSE_DEFENDER_PROGRESS_CARD`, `RESPOND_WEDDING_CARDS`, `BUILD_SETTLEMENT`, `BUILD_HARBOR_SETTLEMENT`, `BUILD_CITY`, `MARITIME_TRADE`, `PROPOSE_TRADE`, `ACCEPT_TRADE`, `REJECT_TRADE`, `CANCEL_TRADE`, `BUY_DEVELOPMENT_CARD`, `PLAY_DEVELOPMENT_CARD`, and `END_TURN`, with server-side setup order, distance rule, dice production, 7 discard/robber/pirate steal, harbor ratios, player-to-player resource trade, development cards, longest road, largest army, 5-6 player paired-turn flow, Seafarers New Shores/Four Islands/Fog Islands/Through the Desert/Forgotten Tribe/Catan for Cloth sea/ship/pirate/gold-field/foreign-island/discovery/gift-island/cloth-village rules, Traders & Barbarians Harbormaster scoring including the 5-6 player paired-turn variant, Friendly Robber protection, Fishermen fish-token/old-boot market actions, Rivers gold/bridge/richest-poor-settler effects, Caravans oasis/camel-bid/merchant-train scoring effects, and Barbarian Attack coastal-conquest/defensive-knight/captured-barbarian scoring effects, Explorers & Pirates harbor-settlement/gold/no-development-card/no-robber 7-pirate flow/starting-island sea pirate restriction/hidden exploration/discovery rewards/settler-crew cargo/pirate-lair capture/spice-village advantages/fish-spice cargo/large-small cargo capacity/council-delivery/4-point plus Swift Voyage ship path movement rules, Cities & Knights commodity/city-improvement/knight/Fortress-gated mighty-knight promotion/barbarian/event-die/active-knight movement and displacement/active-knight robber chase/first-barbarian-attack robber lock/tied weakest-player city pillage/metropolis pillage immunity/tied defender progress-card choice/progress-card/city-wall/metropolis/Aqueduct/progress-card hand-limit/Alchemist/Commercial Harbor/Deserter/Intrigue/Inventor/Master Merchant/Merchant Fleet/Saboteur/Spy/Wedding rules, hidden resource/card state filtering, and variant win checks.
-  - Catan base-game board generation now keeps 6/8 number tokens separated, and Longest Road is cleared when the former holder is no longer among tied leaders; tests now also cover opponent-building road interruption, own-building continuation, and road-build blocking through opponent buildings.
-  - Catan 5-6 player board generation now uses the official extension-scale terrain count: 30 land hexes, 2 deserts, 28 number tokens, and a 7-hex sea frame, while keeping pirate markers out of non-Seafarers 5-6 rooms and rejecting free-road placement on pure sea edges.
-  - Catan 5-6 player coverage now also pins that the paired-turn extension keeps the base game's player-to-player resource trade and development-card purchase actions available.
-  - Catan base setup/production coverage now includes full snake-order setup completion into seat 1's roll phase and city double-production on dice rolls.
-  - Catan base production now respects the 19-card resource supply; if a rolled resource cannot pay every award, that resource is skipped for the roll and logged as a supply-shortage event. Bank trades and Year of Plenty also reject resource gains the bank cannot supply.
-  - Catan gold-field and Cities & Knights Aqueduct resource choices now use the same 19-card bank-supply validation, leaving pending choices untouched when the bank cannot supply the selected resource.
-  - Sanitized Catan state now exposes public `resourceBank` counts for the five base resources, calculated from all players' resource counts without revealing opponent hands.
-  - Catan robber coverage now includes 7-discard half-rounded-down validation for odd hands, rejecting the current robber hex, rejecting non-adjacent victim seats, and requiring a victim choice when multiple adjacent players have stealable cards.
-  - Catan Largest Army now applies the same tied-leader holder rule, clearing the bonus when the previous holder is no longer tied for the top knight count.
-  - Catan base trade coverage now pins generated harbor ratios at 4:1, generic-port 3:1, and matching-resource-port 2:1. Pending player trades can no longer be overwritten by a second proposal, wrong responders cannot accept/reject them, accept revalidates both hands, and reject/cancel clear only the pending offer without moving resources.
-  - Catan base development-card coverage now includes pre-roll play timing, Knight, Road Building, Year of Plenty, Monopoly, and non-playable Victory Point cards. Rejected purchases with an empty deck or insufficient resources preserve resources and the deck, same-turn play preserves the bought card, and Road Building pre-validates the selected road chain so rejected actions do not place a partial road, discard the card, or append events.
-  - Catan normal road building now has regression coverage for rejecting disconnected or occupied edges without spending brick/lumber or road pieces.
-  - Catan setup placement now pre-validates route/building piece availability and pirate-blocked ship edges before mutating the board, so rejected Seafarers setup ships leave the vertex, edge, and piece counts unchanged.
-  - Catan normal settlement building now has regression coverage for rejecting disconnected sites and adjacent occupied vertices without spending resources or settlement pieces.
-  - Catan city upgrades now have regression coverage for rejecting opponent settlements and already-upgraded cities without spending grain/ore or city pieces.
-  - Catan base build-flow coverage now includes settlement cost/point updates, city upgrade piece return/cost updates, and end-turn cleanup into the next player's roll phase.
-  - Catan sanitized state keeps development-card victory points private: opponents receive public victory points only, while the owning viewer receives total points and the hidden development-card point count.
-  - Catan expansion-specific mechanics such as exact Seafarers scenario maps/victory goals, Cities & Knights scenario edge cases, remaining Traders modules, and Explorers exact scenario-edge/timing rules still need deeper implementation; see `docs/TABLETOP_GAMES_IMPLEMENTATION.md`.
-- Las Vegas realtime board game MVP is now available:
-  - REST room APIs under `POST/GET /game/las-vegas/rooms`, room controls (`join/leave/ready/start/settings`), and state snapshot `GET /game/las-vegas/rooms/{roomId}/state`.
-  - Room-code join API is available at `POST /game/las-vegas/rooms/join-by-code`.
-  - Active-participant room restore API: `GET /game/las-vegas/rooms/me`.
-  - STOMP action channel: `/pub/game/las-vegas/{roomId}/action`
-  - STOMP broadcast channel: `/sub/game/las-vegas/room/{roomId}`
-  - New frontend route: `/app/games/las-vegas`
-  - Room host can set `round_count` and `turn_time_seconds` before start, and timeout auto-actions now handle auto-roll / auto-bet.
-  - Room host can also force-finish an in-progress game with `POST /game/las-vegas/rooms/{roomId}/force-finish`, which discards the current run and returns the same room to `WAITING`.
-  - Finished rooms stay open for their current members, and the host can reopen the same room with `POST /game/las-vegas/rooms/{roomId}/rematch`.
-  - Money card distribution was updated to the official base-game profile (`10~50 x6, 60 x4, 70 x3, 80 x2, 90 x1` in 10k units).
-  - 2026-03-10 rule update: each Las Vegas casino now draws cards until its total reaches at least `70,000`, and leftover money cards stay unused for that round to prevent front-number bias.
-  - 2026-03-10 payout rule update: if exactly one player bet on a casino, that solo bettor collects all money cards there; otherwise payout keeps the original rank-based distribution.
-  - 2026-03-10 message fix: auto-roll / auto-bet timeout toasts are now sent only on the actual timeout-triggered events, not on later manual actions.
-  - 2026-03-10 UX update: Las Vegas roll and bet buttons now play short action sound effects on the client.
-  - 2026-03-10 lifecycle fix: when the last member leaves a Las Vegas room, the room record is deleted so refresh restore cannot resurrect an empty room.
-  - 2026-05-31 realtime UX update: Las Vegas broadcasts `lastPlacedMemberId`, `lastPlacedCasinoNo`, `lastPlacedDiceCount`, and `lastPlacedAt` so clients can keep the previous betting location visible after the short animation ends.
-  - 2026-03-10 realtime fix: waiting-room websocket payloads now include each player's `ready` flag so prepare-state badges update immediately for other members.
-  - 2026-03-10 ready reset fix: when a game ends normally or is force-finished, all members' ready flags are cleared before the room returns to post-game state.
-  - In-game room chat panel now reuses the existing chat channel, and page refresh auto-recovers the last joined room.
-  - Board screen UI was redesigned to a table-style layout with visual casino panels, image-style dice faces, and gradient money cards (`client/api-client-ui/src/common/LasVegasVisuals.jsx`).
-  - Added gameplay feedback motions: changed-casino highlight pulse, <=5s turn-time warning pulse, and winner chip-burst celebration effect.
-  - 2026-03-11 UI update: the Las Vegas footer help block was replaced with a Korean rule-summary section that explains card placement, dice placement, tie elimination, solo-bettor full collection, and final total-money win conditions.
-- No Thanks realtime board game MVP is now available:
-  - REST room APIs under `POST/GET /game/no-thanks/rooms`, room controls (`join/leave/ready/start/settings`), room-code join, force-finish, rematch, and state snapshot `GET /game/no-thanks/rooms/{roomId}/state`.
-  - Waiting-room list uses the same latest-50 cap as other game lobbies, and server-sent room/system messages are Korean-first.
-  - STOMP action channel: `/pub/game/no-thanks/{roomId}/action`
-  - STOMP broadcast channel: `/sub/game/no-thanks/room/{roomId}`
-  - New frontend route: `/app/games/no-thanks`
-  - Host options are `start_chip_count` and `turn_time_seconds`, while waiting-room, room-code restore, rematch, ready reset, and host force-finish follow the Las Vegas lifecycle.
-  - No Thanks timeout auto-progress uses server rules: if the active player still has chips, timeout auto-runs `PASS`; otherwise timeout auto-runs `TAKE`.
-  - 2026-03-11 UI update: the No Thanks page copy, buttons, lobby labels, and rule summary are localized to Korean to match the Las Vegas game screen style.
-  - 2026-03-11 chat sync fix: No Thanks room chat now uses the same websocket payload shape as Las Vegas and marks the game-room chat as read automatically while the waiting room/game screen is open.
-  - 2026-03-11 turn UX update: No Thanks now shows the current player's nickname, highlights the active player and the local player's turn in blue, and renders the pot chips as stacked chip tokens on the current card panel.
-  - 2026-03-11 motion update: when a chip is added to the No Thanks pot, the newest chip token now plays a short bounce-in animation on the current card panel.
-  - 2026-03-11 audio update: No Thanks action buttons now use browser-generated feedback sounds with no external assets; `TAKE` reuses the Las Vegas bet-style tone and `PASS` uses a shorter chip-click style tone.
-  - 2026-03-11 status-panel fix: restored the No Thanks player list/status panel so waiting-room ready badges and in-game chip/card/score summaries are visible again.
-  - 2026-03-11 layout update: in No Thanks fullscreen play, the room chat now sits under the main game panel and the player-status panel is shown in the right column, matching the Las Vegas screen layout.
-  - 2026-03-11 recovery note: after a broken frontend working-copy edit corrupted No Thanks Korean strings and UI handlers, `NoThanksGame.jsx` was restored to the last committed stable version so text and interaction wiring returned to a known-good state.
-- Deploy/startup note:
-  - 2026-03-11 AWS startup optimization: disabled Spring Cloud AWS instance-profile and region auto-detection in `application.yml` because this compose environment uses explicit MinIO/S3 credentials and endpoint, not EC2 metadata.
-- Test-stability note:
-  - `application.yml` now sets `invest.kis.enabled` and `invest.kis.mock` default to `false` to prevent Spring test-context bind failures when env vars are unset.
-- Invest assistant backend MVP is available at `GET /invest/analysis?market=KR|US&symbol=...`.
-- Local Ollama-backed AI assistant is now integrated into chat.
-  - Chat route: `/app/chat`
-  - AI room bootstrap API: `POST /chat/ai/room`
-  - Backend still proxies Ollama `POST {OLLAMA_BASE_URL}/v1/chat/completions` with `stream=false` only.
-  - The server ignores client-requested `model` values and always chooses the configured default chat/vision model.
-  - AI conversation history is persisted in the existing chat tables (`chat_rooms`, `chat_messages`) through a dedicated `AI` room type and assistant sender account.
-  - Runtime env:
-    - `OLLAMA_ENABLED=true`
-    - `OLLAMA_BASE_URL=http://localhost:11434`
-    - `OLLAMA_CHAT_MODEL=gemma4:e2b-it-q4_K_M`
-    - `OLLAMA_VISION_MODEL=gemma4:e2b-it-q4_K_M`
-  - If the backend runs inside docker compose and Ollama runs on the Windows host, use `OLLAMA_BASE_URL=http://host.docker.internal:11434`.
-- Korea (`market=KR`) now uses DART annual financial statements via `DART_API_KEY` to build a finance-based opinion summary.
-- Korea (`market=KR`) now also enriches the invest response with DART-based 핵심 재무 지표(매출/영업이익/순이익/수익성/안정성) and dividend data such as DPS, payout ratio, three-year dividend history, and a KIS-current-price dividend yield.
-- Korea (`market=KR`) basic opinion now also reflects dividend interpretation in Korean, and the invest screen renders a three-year DART financial trend card for revenue, operating income, and net income.
-- Korea (`market=KR`) v3 now also includes `kr_quarterly_earnings` from recent DART quarter reports so the invest screen can show the latest four quarterly revenue, operating income, net income, and margin snapshots in Korean.
-- Frontend invest chart now renders volume bars below KR/US candlesticks, and the hover panel shows OHLC prices, per-price change rates, and volume in an HTS-style layout.
-- Korea (`market=KR`) quarterly earnings cards now also expose quarter-over-quarter growth rates for revenue, operating income, and net income.
-- Frontend invest chart now overlays `SMA 5` and `SMA 20` lines on the KR/US candlestick chart and shows the latest moving-average values in the hover panel.
-- Frontend invest chart now also calculates and renders Bollinger Bands, RSI(14), and MACD(12,26,9) directly from the loaded candle series for both KR and US symbols.
-- Frontend invest chart now exposes on/off toggles for moving averages, Bollinger Bands, RSI, and MACD so users can declutter the chart without changing the loaded data.
-- The base opinion card now also shows Korean helper commentary derived from the latest RSI, MACD, and Bollinger Band state when chart data is available.
-- Frontend invest chart now persists indicator toggle choices in browser local storage, so the user's preferred overlay visibility survives refreshes.
-- The displayed opinion score now blends the backend base score with a frontend technical-indicator score derived from RSI thresholds, MACD 0-line/signal-cross logic, and Bollinger band position.
-- Invest chart backend now returns extra hidden lookback candles beyond the visible window so moving averages, Bollinger Bands, RSI, and MACD are already stabilized from the first displayed candle.
-- Frontend technical-score badges now expose threshold-aware tooltip detail so users can see how RSI bands, MACD zero-line/signal logic, and Bollinger position contributed to the score.
-- Frontend invest chart now computes indicators from the full server-supplied candle series but renders only the latest visible window, so early visible candles no longer lose SMA/Bollinger/RSI/MACD overlays.
-- Invest chart backend now widens the raw KIS daily-history fetch window for weekly and monthly tabs before server aggregation, so week/month indicators are not starved by too-short source history.
-- Weekly charts now render the latest 1.5 years and monthly charts the latest 3 years, while the backend still fetches extra prior history for indicator warm-up and safely falls back to shorter histories when the listing age is limited.
-- Invest charts now prefer direct KIS weekly/monthly candles for KR and US, and only fall back to server-side daily aggregation when the upstream period response is unavailable or clearly not aggregated.
-- Basic opinion scoring now uses weighted sub-scores for profitability, growth, stability, and dividend/value factors instead of a saturating additive model, so healthy large caps are less likely to all clamp to 100.
-- Korea (`market=KR`) invest UI now separates 강점 / 주의 포인트 from the base opinion, shows ratio trends alongside the three-year financial history, and the KR/US candlestick hover panel now includes OHLC prices plus change rates versus the reference close like an HTS-style tooltip.
-- Invest opinion/recommendation summaries from `InvestOpinionEngine` are now localized to Korean for both KR and US stock analysis responses.
-- US symbol suggest now falls back to a direct ticker candidate for inputs like `AAPL` when the KIS overseas master directory does not have a better company-name match yet.
-- US symbol suggest now normalizes formatted inputs such as `HRZN (HRZN)` back to the ticker for KIS-based fallback lookup, and the frontend suggest dropdown keeps showing full-name style labels.
-- US suggest display labels now prefer the full asset name with ticker formatting like `NEOS NASDAQ-100(R)(QQQI)`, while the frontend still extracts the raw ticker for analysis/chart requests.
-- Invest symbol suggest labels are now normalized to the same `회사명(종목코드)` pattern across KR and US markets, and the frontend dropdown/input keeps that exact display form after selection.
-- US symbol suggest no longer calls Alpha Vantage `SYMBOL_SEARCH`; it now uses the official KIS overseas master files as the primary directory so ticker-only inputs like `HRZN` can still resolve to full company or ETF names.
-- KR symbol suggest now also uses the official KIS domestic master files (`kospi_code`, `kosdaq_code`, `konex_code`) as the primary directory instead of the DART corp directory, so listed company names resolve from the market symbol master.
-- KR annual and quarterly DART financial lookups now try consolidated statements (`CFS`) first and automatically fall back to separate statements (`OFS`) when a listed company does not publish consolidated reports.
-- KR `invest/analysis` and `invest/analysis/v2` now keep the DART-based analysis response alive even when the KIS quote lookup fails for a symbol, and surface the quote issue in `limitations` instead of turning the whole request into HTTP 500.
-- KR listed ETFs/ETNs such as `480020` now fall back to KIS symbol-directory metadata plus KIS quote data when DART corporate fundamentals are unavailable, so `invest/analysis`, `v2`, and `v3` no longer return 404 for those symbols.
-- AI and invest API validation, upstream-provider errors, chart limitations, and invest `limitations` messages now prefer Korean user-facing copy while keeping operational provider names such as KIS, DART, SEC EDGAR, and Ollama intact.
-- KR domestic symbol classification now treats common ETF/ETN brand prefixes such as `ACE`, `KODEX`, `TIGER`, `RISE`, `KBSTAR`, `HANARO`, `ARIRANG`, `PLUS`, and `SOL` as ETF assets even when the name does not literally contain `ETF`/`ETN`, so symbols like `480030` can enter the ETF fallback path.
-- Invest opinion scoring now tolerates partially missing financial sub-scores by using null-safe weighted score buckets, so KR symbols with sparse DART fields no longer fail inside `buildOpinion`.
-- Korea (`market=KR`) can also use Korea Investment Open API price snapshots when `KIS_ENABLED=true` with `KIS_APP_KEY` / `KIS_APP_SECRET`.
-- US (`market=US`) now uses Alpha Vantage fundamentals/news and can override `price_snapshot` with Korea Investment Open API when KIS credentials are configured.
-- Invest assistant v2 contract is available at `GET /invest/analysis/v2?market=KR|US&symbol=...`; design notes live in `docs/INVEST_ASSISTANT_V2.md`.
-- Invest assistant v3 contract is available at `GET /invest/analysis/v3?market=KR|US&symbol=...` and adds `available_sections`, `valuation`, `sentiment_snapshot`, `etf_profile`, and weighted `recommendation` fields.
-- Invest chart contract is available at `GET /invest/chart?market=KR|US&symbol=...&interval=DAY|WEEK|MONTH` and returns server-shaped candle points for the invest screen chart tabs.
-- US and KR charts now both use KIS daily history as the primary source and rely on the same server-side weekly/monthly aggregation path; US falls back to a single KIS snapshot candle when daily history is empty.
-- Invest assistant v3 keeps KR on DART + Naver + optional KIS, while US combines Alpha Vantage fundamentals/news/technicals with optional KIS quotes.
-- US v2 currently includes news/issues, server-calculated technical indicators, and compare cards.
-- KR v2 now includes Naver-news issue cards plus DART-based comparison cards, while live KR price/technical data is still reported as a provider gap in `limitations`.
-- V3 recommendation percentages are server-side heuristic outputs, not broker advice, and confidence drops automatically when provider-backed sections are missing.
-- Frontend invest screen at `client/api-client-ui/src/pages/InvestAssistant.jsx` now uses `/invest/analysis/v3` together with v1/v2 and its Korean UI copy was restored from broken mojibake.
-- Frontend invest screen now also renders current-price charts with `일봉 / 주봉 / 월봉` tabs after symbol search.
-- Frontend invest chart now renders candlesticks and exposes `시가 / 고가 / 저가 / 종가` on candle hover.
-- Frontend invest chart now also shows plain-language RSI, MACD, and Bollinger interpretation text for KR chart summary cards instead of only raw numbers.
-- Frontend invest chart MACD fallback text now prefers state-oriented wording such as rebound attempt / pullback / direction search instead of exposing only histogram magnitude.
-- Frontend invest chart now keeps US chart cards visible with a snapshot-based fallback candle when upstream history is temporarily unavailable.
-- Frontend `src/pages` is now grouped by domain folders such as `auth`, `boards`, `games`, `facilities`, `home`, and `productivity`, and the related route imports were updated accordingly.
-- Docker/runtime env for KIS should include `KIS_ENABLED`, `KIS_MOCK`, `KIS_APP_KEY`, and `KIS_APP_SECRET`.
-- `C:/compose/docker-compose.yml` now keeps a top-level `x-timezone-env` anchor so both blue/green backend containers share `TZ=Asia/Seoul` and `JAVA_TOOL_OPTIONS=-Duser.timezone=Asia/Seoul`.
-- Frontend invest workspace is available at `/app/invest`; the screen separates KR vs US analysis and leaves KR price/indicator slots visibly reserved for the upcoming Korea Investment API wiring.
-- Invest search input now supports `/invest/symbols/suggest` autocomplete so users can type company names or ETF names and select the matched symbol/code before running analysis.
-- Frontend invest screen no longer exposes the unfinished compare-symbol input; the current UI requests single-symbol analysis only.
-- KR autocomplete now also matches common Korean aliases for listed companies, so inputs like `네이버` can resolve to `NAVER (035420)`.
-- Docker runtime also needs `DART_API_KEY` in `C:/compose/.env`, and `C:/compose/docker-compose.yml` should forward it to both backend containers.
-- Facility CSV(`parking/restroom/library/bunker/medical`) startup auto-import is disabled; use admin manual import endpoints.
-- Facility nearby search controllers now validate coordinates at the API boundary (`latitude=-90..90`, `longitude=-180..180`) and keep existing radius/limit caps before bounding-box queries run.
-- Facility nearby search now uses a shared finite bounding-box helper for parking/restroom/library/bunker/medical radius queries, keeping pole/edge coordinate inputs from producing invalid longitude ranges while preserving the existing API contract.
-- Parking nearby search now uses the readable `유료` fee label for the `paid_only=true` filter, restoring the server-side paid parking filter used by the facility client adapter.
-- Medical facility dataset support now uses `C:/compose/minio-data/csv_data/Medical_Dataset.csv` with `GET /medical/lots` and `POST /admin/medical/import`.
-- Medical import now also joins `Medical_Location_Dataset.csv` by encrypted institution code and prioritizes road-address geocoding for hospital-level map coordinates.
-- Medical import now short-circuits repeated Naver place-search fallback calls after the first `401 unauthorized`, and `MEDICAL_GEOCODE_MAX_API_CALLS_PER_IMPORT` is tuned to `1000` in `C:/compose/.env` to avoid long-running import stalls before equipment-row commit.
-- Medical CSV re-import failures observed from UI were traced to long-running requests ending as nginx `499` (client disconnected before response); import now reuses existing hospital coordinates by `institution_code`, disables SQL statement logging, and enables Hibernate batch insert (`batch_size=1000`) to reduce import duration.
-- Medical CSV coordinate reuse now reads only `institution_code`, `latitude`, and `longitude` instead of loading full `MedicalLot` entities before import geocoding, reducing heap pressure during large re-imports.
-- Medical admin import is now asynchronous: `POST /admin/medical/import` starts the job immediately and `GET /admin/medical/import/status` reports `RUNNING/SUCCEEDED/FAILED`, preventing Cloudflare/browser timeout failures on long CSV loads.
-- Medical async import now auto-repeats in one job run until no further joinable-coordinate gain is detected or all `Medical_Location_Dataset.csv`-joinable hospitals have coordinates (`medical.csv.auto-repeat.max-rounds`, default `30`, safety cap).
-- Medical import now commits in chunks (`medical.csv.batch.lot-commit-size`, `medical.csv.batch.equipment-commit-size`) so lot/equipment rows become visible during long runs instead of only at final commit.
-- `GET /admin/medical/import/status` now includes live phase/progress fields (`phase`, `progress_total_lots`, `progress_processed_lots`, `progress_saved_lots`, `progress_total_equipment_rows`, `progress_saved_equipment_rows`, `geocode_api_call_count`) while `RUNNING`.
-- Medical equipment chunk save now falls back to row-by-row insert when a chunk fails, so a few bad rows are skipped instead of failing the whole import; `FAILED` status now preserves last known round/progress/counts and includes a root-cause message for faster SQL error triage.
-- Medical round-2+ geocode backfill now splits `findAllById` lot lookups into Oracle-safe chunks (<=900 ids) to avoid `ORA-01795` (`IN` list > 1000) during long queue processing.
-- Medical import keying now normalizes institution code (whitespace/Unicode normalization) and falls back to a deterministic name-hash key when code is missing, reducing duplicate hospital rows and unnecessary geocode retries across CSV variants.
-- Medical geocoding now retries with floor/unit-stripped road-address normalization (e.g., `n층`, `Bn층`, `n호` removed) before region fallback to improve coordinate hit rate for detailed address strings.
-- Medical async import now performs full CSV reload only on round 1; round 2+ runs coordinate-only backfill on `LATITUDE/LONGITUDE`-missing lots to avoid repeated full-table clear/reinsert.
-- Medical geocode queue is persisted in `MEDICAL_GEOCODE_QUEUE_TB` (migration `V16`): each full CSV reload resets queue rows and reseeds missing-coordinate lots, then round 2+ processes only `PENDING` queue rows (table is retained, rows are refreshed).
-- Medical geocode queue seeding now scans missing-coordinate lots by `medical_lot_id` cursor batches instead of loading the full joinable missing-coordinate lot list and queue rows into JVM memory before saving.
-- Medical address geocode cache is persisted in `MEDICAL_GEOCODE_CACHE_TB` (migration `V17`): normalized-address hash hits reuse stored coordinates across imports and failed hashes skip repeated API calls until source address/logic changes.
-- Medical queue backfill now defers rows as `PENDING` (not `FAILED`) when round API cap is reached, and supports bounded retry (`medical.geocode.max-attempts-per-lot`, default `3`) for previously failed queue rows.
-- Medical admin card in `MedicalFinder` now restores import status on page load and disables the CSV reload button while status is `RUNNING`, so duplicate clicks are prevented during long imports.
-- Medical import-status polling interval in `MedicalFinder.jsx` is now 10 seconds (from 5 seconds) to reduce repeated status API traffic during long-running jobs.
-- Restroom CSV import now triggers coordinate backfill after transaction commit (after-commit hook), preventing cases where backfill started before imported rows became visible and finished with `apiCalls=0`.
-- Parking, restroom, library, and bunker coordinate backfills now fetch missing-coordinate ids in cursor-based batches instead of loading the full missing-id list into memory before geocoding.
-- Medical detail contract is available at `GET /medical/lots/{medical_lot_id}` and returns the selected hospital info plus full owned-equipment rows.
-- Medical finder detail UI now removes the `명` unit from total equipment count and shows per-category equipment fields (`장비대분류코드`, `장비세분류명`, `장비세분류코드`, `모델명`, `장비허가번호`) so hospital-owned model inventory is visible on both desktop and mobile popups.
-- Facility finder now includes a medical tab in `client/api-client-ui/src/pages/FacilityFinder.jsx`, and `MedicalFinder.jsx` follows the same map marker/info-window/mobile detail interaction pattern used by parking finder.
-- Facility CSV host path is managed in `C:/compose/.env` via `CSV_DATA_HOST_PATH`, and docker compose mounts it to `/data/csv_data` for both blue/green backends.
-- `application.yml` now uses no CSV fallback defaults, so docker compose must inject `PARKING_CSV_PATH`, `RESTROOM_CSV_PATH`, `LIBRARY_CSV_PATH`, `BUNKER_CSV_PATH`, and `MEDICAL_CSV_PATH` from `C:/compose/.env`.
-- Address suggest now skips IME composition-state requests and same-keyword duplicate requests.
-- Address suggest now returns up to 5 relevance-ranked candidates with place-search fallback.
-- Address suggest fallback chain includes OpenAPI local search when NCP place-search is unauthorized.
-- OpenAPI local-search can use dedicated credentials via `NAVER_OPENAPI_CLIENT_ID` / `NAVER_OPENAPI_CLIENT_SECRET`.
-- News API (`naver_open`) and OpenAPI local-search now share `NAVER_OPENAPI_CLIENT_ID` / `NAVER_OPENAPI_CLIENT_SECRET`.
-- Naver news client now reads `naver.openapi.client-id/client-secret` directly.
-- NCP map/geocode key now reads `NAVER_MAP_CLIENT_ID` / `NAVER_MAP_CLIENT_SECRET` from env.
-- Real Naver optimizer tests no longer store credentials in source; enable them only with `RUN_REAL_API_TESTS=true`, `NAVER_MAP_CLIENT_ID`, and `NAVER_MAP_CLIENT_SECRET`.
-- Naver news provider failures now return the standard upstream error response with Korean user-facing copy instead of a raw runtime exception.
-- Naver-backed news, common address search/geocoding, and meeting optimizer clients now use bounded `RestTemplate` connect/read timeouts so slow providers cannot hold servlet threads indefinitely under concurrent traffic.
-- KIS, DART, and SEC EDGAR investment provider clients now use the same bounded external API `RestTemplate` factory so slow price/financial-data providers cannot hold request threads indefinitely.
-- API key config is now unified in `server/src/main/resources/application.yml` (no separate `application-api-key.yml`).
-- `docs/API_CHANGE_CHECKLIST.md` Korean text encoding was restored to readable UTF-8.
-- Bunker facility dataset support now uses `C:/compose/minio-data/csv_data/Bunker_Dataset.csv` with `/bunkers/lots` and `/admin/bunker/import`.
-- Bunker admin import UI now defaults to `/data/csv_data/Bunker_Dataset.csv`, and backend import also falls back from `C:/compose/minio-data/csv_data/...` to container path when needed.
-- Local signup now requires `GET /members/check-email` followed by `POST /members/email-verification/send` and `POST /members/email-verification/confirm` before `POST /members`.
-- SMTP is configured from `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_AUTH`, and `SMTP_STARTTLS_ENABLE`.
-- Copy `.env.example` to `.env` and fill `MAIL_ADDRESS_MASTER`, SMTP values, and `SIGNUP_EMAIL_VERIFICATION_EXPIRE_MINUTES` before using signup email verification.
-- Docker runtime also needs the same values in `C:/compose/.env`, because `C:/compose/docker-compose.yml` now forwards them to both backend containers.
-- Host-specific docker compose paths are now configurable in `C:/compose/.env` through `BACKEND_BLUE_JAR_PATH`, `BACKEND_GREEN_JAR_PATH`, `CSV_DATA_HOST_PATH`, `ORACLE_DATA_HOST_PATH`, and `STREAMING_HOST_PATH`.
-- Email verification request limits default to `60s cooldown`, `5 requests per email per hour`, and `20 requests per IP per hour`, and can be overridden with `SIGNUP_EMAIL_VERIFICATION_REQUEST_COOLDOWN_SECONDS`, `SIGNUP_EMAIL_VERIFICATION_REQUEST_MAX_PER_EMAIL_PER_HOUR`, and `SIGNUP_EMAIL_VERIFICATION_REQUEST_MAX_PER_IP_PER_HOUR`.
-- Email verification confirm attempts are limited to `5` by default and can be overridden with `SIGNUP_EMAIL_VERIFICATION_CONFIRM_MAX_FAILURES`.
-- Register UI now shows resend countdown and remaining verification attempts to match the server-side email verification limits.
-- Security review and remediation guidance for the current codebase is documented in `docs/SECURITY_REVIEW_2026-02-28.md`.
-- Todo calendar is now available at `/app/todos` with weekly default view, monthly/day switching, quick date buttons, and immediate create/update/delete actions.
-- Todo backend uses `community.todo` with `V11__todo_item_table.sql`, authenticated `/todos` CRUD, and range query params `from_date` / `to_date`.
-- Todo create/update request DTOs now explicitly bind `due_date` while retaining `dueDate` aliases, trim titles at the service boundary, and return standard validation errors for blank titles or missing dates.
-- Todo range queries now reject windows longer than 93 days with the standard `{status, code, message}` error body, keeping accidental oversized calendar requests bounded.
-- Todo frontend labels in `TodoCalendar.jsx` were localized to Korean only; behavior, API wiring, and interaction logic were kept unchanged.
-- Weekly todo view now lays out the full Sunday-to-Saturday week horizontally on large screens and highlights today with a distinct border/ring while keeping the existing todo interactions unchanged.
-- Weekly todo cards were further compacted for readability: date headers now avoid awkward wrapping, and week-mode todo rows use denser text/action spacing while preserving the same CRUD interactions.
-- Todo now has a persistent header entry point: on desktop it appears left of the user profile control, and on mobile it is exposed as a top-right icon for faster access.
-- Todo was removed from the Home quick-service grid so the primary entry path is the persistent header shortcut across desktop and mobile.
-- Chat now supports general file attachments in addition to images: uploaded file metadata is stored with chat messages, images render inline through `/api/chat/file/view`, and non-image attachments are downloaded through `/api/chat/file/download`.
-- Chat attachment UX was improved on both full chat and floating chat: image uploads appear inline immediately with filename context, while non-image files render as download cards with a download icon, filename, and file size.
-- Chat attachment uploads now expose client-side progress via `uploadFiles(..., config)`; both chat UIs show an upload progress badge while sending and keep file-type labels on downloadable attachments.
-- WebSocket chat message saves now require a valid room/member pair and room membership, trim TALK messages, cap TALK at 2,000 characters, require FILE metadata, and return standard Korean error bodies for missing rooms or invalid payloads.
-- STOMP CONNECT frames on `/ws/chat` now require a valid `Authorization: Bearer {accessToken}` header for chat and board-game realtime traffic. The server sets the WebSocket principal from JWT claims, ignores client-supplied sender identity for persisted chat messages, rejects logged-out tokens, and uses the same configured CORS origin patterns for `/ws/chat` as the HTTP API.
-- STOMP subscriptions to `/sub/chat/room/{chatRoomId}`, `/sub/game/las-vegas/room/{roomId}`, `/sub/game/no-thanks/room/{roomId}`, and tabletop game room topics now require the JWT member to belong to that room, preventing authenticated users from listening to unrelated realtime rooms.
-- Las Vegas and No Thanks STOMP action handlers now also use the JWT principal as the acting member; client-supplied `member_id` is ignored for `/pub/game/las-vegas/{roomId}/action` and `/pub/game/no-thanks/{roomId}/action`.
-- HLS-based video streaming is now available through `community.streaming` with admin upload APIs at `/admin/streaming/videos` and user playback APIs at `/streaming/videos`.
-- Streaming uploads are admin-only, allow `mp4`, `mov`, `mkv`, `webm`, and enforce a `3GB` limit with async processing states `UPLOADING/PROCESSING/READY/FAILED`.
-- Admin streaming studio now supports batch upload through `/admin/streaming/videos/batch`; when multiple files are selected, each file is registered in one request and defaults its title to the original filename.
-- Nginx upload proxy limit for streaming is now `3G` with request buffering disabled on `/api/` so large video uploads can reach the backend instead of stopping at the old `10M` proxy ceiling.
-- Admin streaming studio now shows staged upload feedback: `파일 업로드 중 -> 서버 처리 중 -> 변환 중`, and it polls the video list while ffmpeg conversion is still running.
-- Streaming assets are mounted to `/data/streaming` inside docker runtime, and the host path is controlled by `STREAMING_HOST_PATH` in `C:/compose/.env` (default `./minio-data/streaming` relative to the compose file). The same `.env` file also controls backend jar paths, CSV data mount, and Oracle data mount for machine migration.
-- Backend runtime now uses prebuilt image `ffmpeg-runtime:latest`, and `server/scripts/export-runtime-image.ps1` builds/exports it to `C:/compose/backend/ffmpeg-runtime.tar` for machine migration. Additional operator notes are documented in `C:/compose/backend/ffmpeg 설명서.md`.
-- `docs/CHANGELOG.md` historical mojibake block was re-encoded on 2026-03-03 to improve readability of legacy entries.
-- Frontend streaming entry points are `/app/streaming` for users and `/app/admin/streaming` for admins. Streaming thumbnails and playlist URLs are served through `/api/streaming/videos/**` so nginx forwards them correctly, and non-Safari browsers use `hls.js` for HLS playback.
-- Streaming list thumbnails in both user and admin views now use contain-fit styling so the full generated thumbnail is visible without cropping inside the card frame.
-- The HLS player now consumes `/api/streaming/videos/{id}/hls/index.m3u8` so relative segment requests resolve to `/hls/segment_*.ts` instead of the wrong playlist root path.
-- The user streaming page now opens with a board-style card list that shows thumbnail, title, description, and duration, then transitions into a separate detail playback view when a card is selected.
-- The admin streaming studio now supports an `inbox` intake flow. Operators can place large videos in `C:/compose/minio-data/streaming/inbox`, scan the folder from the admin UI, and import selected stable files into the normal raw -> HLS -> thumbnail pipeline without going through Cloudflare upload limits.
-- `server/src/main/resources/application.yml` datasource is now env-first (`SPRING_DATASOURCE_URL/USERNAME/PASSWORD`) with existing local defaults preserved for compose override readability.
-- Medical finder detail popup (`client/api-client-ui/src/pages/MedicalFinder.jsx`) now shows per-category model-count chips (e.g., `모델명: N개`) on both desktop and mobile detail views.
-- Medical finder model-count chips now sum `equipment_count` per row (not row count), so popup model totals align with lot `total_equipment_count`.
-- `C:/compose/docker-compose.yml` backend env now includes MinIO endpoint switch lines (`# remote S3_ENDPOINT` + active local `S3_ENDPOINT`) for easy PC-to-PC comment toggling.
-- `C:/compose/docker-compose.yml` backend env now includes Redis switch lines (`# remote SPRING_DATA_REDIS_HOST` + active local `SPRING_DATA_REDIS_HOST/PORT`), and `application.yml` redis is env-first with local defaults.
-- Medical CSV async import job state/lock is now Redis-backed (`medical:import:job:status`, `medical:import:job:lock`) so multi-node deployments share one running status and prevent duplicate concurrent imports across instances.
-- Medical CSV import now runs as `full import (single start-lock)` then `distributed backfill` across nodes: workers claim queue chunks with Oracle `FOR UPDATE SKIP LOCKED`, lease metadata (`LEASED_BY`, `LEASED_UNTIL`, migration `V18`) prevents duplicate chunk processing in multi-instance deployments.
+- 프로젝트 규칙: `AGENTS.md`
+- 변경 이력: `docs/CHANGELOG.md`
+- 보안 리뷰: `docs/SECURITY_REVIEW_2026-02-28.md`
+- 테이블탑 게임 구현 메모: `docs/TABLETOP_GAMES_IMPLEMENTATION.md`
+- 백엔드 루트: `server`
+- 프론트엔드 루트: `C:/Users/honeybadger/Desktop/ctfmon_project/client`
+- 프론트 앱 루트: `C:/Users/honeybadger/Desktop/ctfmon_project/client/api-client-ui`
+- Docker Compose 운영 루트: `C:/compose`
+- 운영 도메인: `https://ctfmon.shop`
 
-- 2026-03-11 deploy fix: backend-blue/backend-green now publish host ports 18081/18082 again so deploy.ps1 readiness checks can reach swagger on localhost.
+## 실행과 검증
 
-- 2026-03-11 UX tweak: No Thanks no longer shows websocket payload toasts for in-game action updates, so TAKE/PASS clicks do not block the board view.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` succeeded during the chat search/action wiring pass; no additional server code changes were required in this pass.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` succeeded during the floating chat search/status recheck; no additional server code changes were required in this pass.
-- 2026-06-01 verify: `.\gradlew.bat test` succeeded after allowing the Gradle wrapper to download its distribution; the first sandboxed attempt failed at the network download step only.
-- 2026-06-01 scalability: admin member detail now caps sanctions, made reports, and received reports to recent 10-item windows using Pageable queries; unused unbounded report/sanction repository helpers were removed, and targeted admin member/report tests plus full `.\gradlew.bat test` passed.
-- 2026-06-01 scalability: `GET /stats/dashboard` now returns the existing summary and visitor-compare payloads together for home/statistics first paint. The split `/stats/summary` and `/stats/visitors/compare` endpoints remain compatible, and the service shares today's Redis visitor lookup when both cached values are stale.
-- 2026-06-01 reliability: stats visitor Redis count lookup failures no longer fail the whole `/stats/summary`, `/stats/visitors/compare`, `/stats/dashboard`, or `/stats/trend` response. The affected visitor count falls back to `0` while member/board/comment summary data remains available.
-- 2026-06-01 verify: `.\gradlew.bat test --tests "community.stats.service.StatsServiceTest"` passed after adding the Redis visitor-count failure regression case, and `.\gradlew.bat compileJava` passed. The first sandboxed test attempt only failed while downloading the Gradle wrapper distribution.
-- 2026-06-01 ops: `C:/compose/nginx/backend-upstream.inc` now includes both `spring-backend-blue:8080` and `spring-backend-green:8080`. The compose stack already had both backend containers running with matching jar timestamps, but nginx was only routing to green, which left homepage/API traffic on one backend instance.
-- 2026-06-01 verify: `docker exec nginx nginx -t` passed and `docker exec nginx nginx -s reload` applied the blue/green upstream change. The include file was saved as UTF-8 without BOM after an initial `nginx -t` caught the Windows PowerShell BOM.
-- 2026-06-01 ops: `.\gradlew.bat bootJar` now copies the built `app.jar` only to `C:/compose/backend/app.jar` as the deploy candidate artifact. Blue/green mounted jars must be replaced through `C:/compose/deploy/deploy.ps1`, which stops the inactive slot before copying the jar and then switches nginx after readiness passes.
-- 2026-06-01 verify: this avoids mutating a running JVM's bind-mounted jar during shutdown. Direct blue/green jar replacement should use the deploy script rather than a plain `bootJar` plus manual restart sequence.
-- 2026-06-01 ops: `C:/compose/nginx/nginx.conf` backend proxy locations now set `proxy_connect_timeout 3s`, `proxy_next_upstream error timeout http_502 http_503 http_504`, and `proxy_next_upstream_tries 2` so nginx can retry the other blue/green backend during a restart or transient upstream failure.
-- 2026-06-01 verify: `docker exec nginx nginx -t` and reload passed after adding backend upstream retry settings. During a `spring-backend-blue` restart, 20 consecutive nginx `/api/stats/dashboard` requests all returned 200, then blue direct `:18081` returned 200 after startup.
-- 2026-06-01 ops: `CommunityApplication` now sets `com.amazonaws.sdk.disableEc2Metadata=true` by default before Spring Boot starts. Docker uses explicit MinIO/S3 credentials and endpoint, so startup no longer probes EC2 metadata and avoids the previous connection-refused stack trace during blue/green restarts. Explicit JVM overrides for the same property are preserved.
-- 2026-06-01 verify: `.\gradlew.bat test --tests "community.CommunityApplicationTest" --tests "community.stats.service.StatsServiceTest" --tests "community.stats.filter.VisitorTrackingFilterTest"` passed. After `.\gradlew.bat bootJar`, both `spring-backend-blue` and `spring-backend-green` restarted with direct `/stats/dashboard` 200 responses and `metadata-log-hits=0` since restart.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` and `.\gradlew.bat test --tests "community.stats.service.StatsServiceTest" --tests "community.stats.filter.VisitorTrackingFilterTest"` passed during the homepage link accessibility pass. No server API, DB, or configuration change was required in that pass.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` succeeded during the homepage background-retry content-preservation client pass; no server API, DB, or configuration change was required.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` succeeded during the home AdSense consent client pass; no server API, DB, or configuration change was required in that pass. The client now also defers AdSense banner `IMPRESSION` events until consent exists, so banner analytics do not count an unrendered ad placeholder.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` succeeded during the home AdSense consent settings-change client pass; no server API, DB, or configuration change was required. The client lets users clear the saved AdSense personalization choice and choose again without changing banner API contracts.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` succeeded during the home latest-board relative-time client pass; no server API, DB, or configuration change was required. The client uses the existing latest-board `created_at` value through its adapter and only changes presentation.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` succeeded during the home banner auto-rotation accessibility client pass; no server API, DB, or configuration change was required. The client adds pause/resume and reduced-motion behavior without changing banner response or event contracts.
-- 2026-06-01 scalability: `/banners/events` keeps the existing request/response contract, but repeated `IMPRESSION` requests for the same banner/placement/client are suppressed for 30 seconds per backend instance before banner lookup and event write. `CLICK` events remain unsuppressed so explicit user actions are still recorded. The client also skips same-tab duplicate impression sends in the same short window.
-- 2026-06-01 verify: `.\gradlew.bat test --tests "community.admin.banner.service.AdminBannerServiceTest"` and `.\gradlew.bat compileJava` passed after the banner impression duplicate-read/write suppression change. The first sandboxed test attempt only failed while downloading the Gradle wrapper distribution.
-- 2026-06-01 scalability: public banner cache responses now store immutable item snapshots so cached `/banners` results cannot be mutated inside the backend process before their short TTL expires. `.\gradlew.bat test --tests "community.admin.banner.service.AdminBannerServiceTest"` and `.\gradlew.bat compileJava` passed.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` and `.\gradlew.bat test --tests "community.admin.banner.service.AdminBannerServiceTest"` passed during the homepage stats partial-failure client pass; no server API, DB, or configuration change was required. The client now shows a stats-delay notice and retry action instead of rendering zero counters when only stats requests fail.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` passed during the homepage latest-posts partial-failure client pass; no server API, DB, or configuration change was required. The client now distinguishes latest-post read failures from a real empty list and offers a retry action.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` passed during the homepage banner partial-failure client pass; no server API, DB, or configuration change was required. The client now keeps fallback banner content visible while showing a banner-delay notice and retry action when `/banners` fails.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` passed during the homepage background-retry client pass; no server API, DB, or configuration change was required. The client now retries partial home failures without replacing the rendered page with a full loading screen.
-- 2026-06-01 client note: the same-tab banner impression dedup reservation is released when `/banners/events` fails, so transient network or server errors do not block the next retry attempt.
-- 2026-06-01 client note: `/banners/events` is now sent as a background analytics request from the homepage, so impression/click logging does not trigger the global loading indicator or interrupt visible content interactions.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` passed during the homepage banner background-event client pass; no server API, DB, or configuration change was required.
-- 2026-06-01 client note: homepage banner `CLICK` events now prefer `navigator.sendBeacon`, then `fetch keepalive`, before falling back to the existing background axios request, improving analytics delivery when a CTA immediately navigates away.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` passed during the homepage banner click beacon/keepalive client pass; no server API, DB, or configuration change was required.
-- 2026-06-01 client note: homepage internal banner CTA links now use React Router navigation instead of a full document reload, keeping the existing `/banners/events` contract while reducing app shell reload cost.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` passed during the homepage internal banner CTA navigation client pass; no server API, DB, or configuration change was required.
-- 2026-06-01 client note: homepage banner CTAs now render as semantic links (`Link` for internal routes, `a` for external targets) while preserving the existing background click analytics contract.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` passed during the homepage banner semantic-CTA client pass; no server API, DB, or configuration change was required.
-- 2026-06-01 client note: homepage image-banner backgrounds now attach only to the current and adjacent carousel slides, reducing first-paint image requests when many banners are configured without changing the banner API contract.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` passed during the homepage lazy banner media client pass; no server API, DB, or configuration change was required.
-- 2026-06-01 client note: homepage banner CTA and image URLs are normalized in the client adapter so only http(s) external targets and `/` internal paths without quote/backslash/control characters become clickable links or background images; invalid schemes and CSS-string-breaking characters are ignored without changing the banner API contract.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` passed during the homepage banner CTA/image URL-normalization client pass; no server API, DB, or configuration change was required.
-- 2026-06-01 client note: homepage banner carousel now exposes previous/next buttons, an accessible carousel label, current-dot state, and removes inactive slide CTAs from tab navigation. Infinite-loop clone transitions keep only the visible slide active without changing the banner API or event contract.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` passed during the homepage banner carousel control client pass; no server API, DB, or configuration change was required.
-- 2026-06-01 client note: the homepage now passes an `AbortController` signal through stats, latest-board, and banner adapter requests. This keeps route/auth transitions from applying stale first-paint responses without changing any server API, DB, or docker compose setting.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` passed during the homepage request-cancellation client pass; no server API, DB, or configuration change was required.
-- 2026-06-01 verify: `.\gradlew.bat test --tests "community.board.service.BoardServiceRankingCacheTest" --tests "community.admin.pagination.AdminListPageSizeTest"` and `.\gradlew.bat compileJava` passed after adding the `/boards/latest` short cache and board read-cache invalidation. The first sandboxed test attempt only failed while downloading the Gradle wrapper distribution.
-- 2026-06-01 scalability: `/boards/latest` cache now keeps a bounded 100-key window and clears the short-lived cache if arbitrary page/sort requests exceed that limit, preventing unbounded in-process cache growth while preserving the existing API contract.
-- 2026-06-01 verify: `.\gradlew.bat compileJava`, `.\gradlew.bat test --tests "community.board.service.BoardServiceRankingCacheTest"`, `npm.cmd run build`, and `npm.cmd run smoke:home-ui` passed after the latest-board cache key-space bound. The first sandboxed test attempt only failed while downloading the Gradle wrapper distribution.
-- 2026-06-01 ops: `C:\compose\nginx\nginx.conf` now serves `/assets/` with a `^~` location and immutable one-year Cache-Control so hashed Vite JS/CSS bundles bypass the generic `.js` no-cache rule. `docker exec nginx nginx -t`, `docker exec nginx nginx -s reload`, and a localhost asset `HEAD` check passed.
-- 2026-06-01 ops: `C:\compose\nginx\nginx.conf` now enables gzip for text assets and JSON responses. A localhost `/assets/index-*.js` check with `Accept-Encoding: gzip` returned `Content-Encoding: gzip` and `Vary: Accept-Encoding` after `docker exec nginx nginx -t` and reload passed.
-- 2026-06-01 ops: `C:\compose\nginx\nginx.conf` now keeps streaming upload/playback paths on streaming-friendly proxy buffering while restoring buffered upstream handling for general `/api/` JSON requests. `/api/streaming/videos` has an exact location so the public list endpoint is not redirected to a trailing slash.
-- 2026-06-01 verify: security authentication/authorization error handlers now return Korean UTF-8 JSON instead of Spring default English messages. `.\gradlew.bat compileJava` and `.\gradlew.bat test --tests "community.auth.utils.ErrorResponderTest" --tests "community.auth.handler.MemberSecurityErrorHandlerTest"` passed; the first sandboxed test attempt only failed while downloading the Gradle wrapper distribution.
-- 2026-06-01 scalability: `/banners/events` now canonicalizes known placement values before impression de-duplication/storage and bounds client IP, member email, and user-agent strings to the banner event column limits. This keeps existing request compatibility while reducing analytics cardinality and preventing oversized header values from breaking event writes.
-- 2026-06-01 verify: `.\gradlew.bat test --tests "community.admin.banner.service.AdminBannerServiceTest"` and `.\gradlew.bat compileJava` passed after the banner event normalization pass. The first sandboxed test attempt only failed while downloading the Gradle wrapper distribution.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` passed during the client home in-flight section fan-out pass; no server API, DB, or configuration change was required.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` passed during the client home banner authenticated-click analytics pass; the existing `/banners/events` contract was unchanged.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` passed during the client home banner authenticated CTA analytics refinement; logged-in CTA clicks keep the existing `/banners/events` contract while preserving the client `Authorization` path, with no server API, DB, or configuration change required.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` passed during the client home banner impression auth-bucket dedupe refinement; the existing `/banners/events` request contract and server-side principal-aware dedupe behavior were unchanged.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` passed during the client home AdSense push dedupe refinement; no server API, DB, or configuration change was required.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` passed during the client App shell UTF-8 BOM cleanup pass; no server API, DB, or configuration change was required.
-- 2026-06-01 scalability: `/stats/dashboard` dashboard summary/visitor compare cache now uses a lock separate from `/stats/trend` cache refreshes. Slow trend calculations no longer hold the same in-instance cache lock needed by the homepage summary response.
-- 2026-06-01 verify: `.\gradlew.bat test --tests "community.stats.service.StatsServiceTest"` and `.\gradlew.bat compileJava` passed after splitting stats dashboard/trend cache locks. The first sandboxed test attempt only failed while downloading the Gradle wrapper distribution.
-- 2026-06-01 scalability: `VisitorTrackingFilter` now skips Swagger, actuator, webjars, favicon, and static asset paths so operational/documentation traffic does not pollute homepage visitor metrics or trigger unnecessary Redis visitor writes.
-- 2026-06-01 verify: `.\gradlew.bat test --tests "community.stats.filter.VisitorTrackingFilterTest"` and `.\gradlew.bat compileJava` passed after excluding non-user-facing paths from visitor tracking. The first sandboxed test attempt only failed while downloading the Gradle wrapper distribution.
-- 2026-06-01 scalability: `VisitorTrackingFilter` also skips `/banners/events` because homepage banner impressions/clicks are tracked by the banner analytics pipeline and should not add visitor Redis writes or pollute `todayVisitors`.
-- 2026-06-01 verify: `.\gradlew.bat test --tests "community.stats.filter.VisitorTrackingFilterTest"` and `.\gradlew.bat compileJava` passed after excluding banner analytics events from visitor tracking. The first sandboxed test attempt only failed while downloading the Gradle wrapper distribution.
-- 2026-06-01 scalability: `ClientIpResolver` now removes control characters from proxy IP header tokens and bounds the resolved token to 80 characters. This keeps visitor Redis keys, queue anonymous identifiers, signup rate-limit keys, and banner event `clientIp` values from growing with malformed `X-Forwarded-For` or `Forwarded` headers.
-- 2026-06-01 verify: `.\gradlew.bat test --tests "community.common.web.ClientIpResolverTest" --tests "community.stats.filter.VisitorTrackingFilterTest"` and `.\gradlew.bat compileJava` passed after bounding resolved client IP tokens. The first sandboxed test attempt only failed while downloading the Gradle wrapper distribution.
-- 2026-06-01 scalability: `VisitorTrackingFilter` now reserves the same visitor key in the local suppression map before calling Redis. Parallel homepage API fan-out from one visitor therefore produces at most one Redis visitor `SADD` per instance within the suppression window, even while the first Redis write is still in flight.
-- 2026-06-01 verify: `.\gradlew.bat test --tests "community.stats.filter.VisitorTrackingFilterTest"` and `.\gradlew.bat compileJava` passed after moving visitor duplicate suppression before the Redis write. One intermediate test run failed to compile because the new executor lambda needed checked-exception handling; the test was corrected and rerun successfully. The first sandboxed test attempt only failed while downloading the Gradle wrapper distribution.
-- 2026-06-01 reliability: If the first visitor Redis `SADD` fails after local reservation, `VisitorTrackingFilter` now releases that local reservation so the next request from the same visitor can retry instead of being suppressed for the full 5-minute window.
-- 2026-06-01 verify: `.\gradlew.bat test --tests "community.stats.filter.VisitorTrackingFilterTest"` passed after adding a Redis-failure retry regression case, and `.\gradlew.bat compileJava` passed. The first sandboxed test attempt only failed while downloading the Gradle wrapper distribution.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` passed during the client home runtime-smoke pass; no server API, DB, or configuration change was required. The client runtime smoke verified nginx-served `/app` against real `/api/stats/dashboard`, `/api/boards/latest`, and `/api/banners` responses while using a synthetic `/api/members` response only to enter the protected route.
-- 2026-06-01 verify: the client `smoke:home-api-load` check exercises nginx-served `/api/stats/dashboard`, `/api/boards/latest`, and `/api/banners` with 100 concurrent home fan-out clients. The verified run returned 100/100 HTTP 200 per endpoint with p95 under 0.9s, and `.\gradlew.bat compileJava` passed afterward.
-- 2026-06-01 verify: the client `smoke:home-assets` check verifies nginx-served `/app` is not immutable-cached while hashed Vite CSS/JS assets return immutable one-year cache headers, gzip, `Vary: Accept-Encoding`, and `X-Content-Type-Options: nosniff`. This keeps repeat homepage visits from re-downloading unchanged bundles while allowing HTML to pick up new deployments.
-- 2026-06-01 verify: the client `smoke:home-performance` check opens nginx-served `/app` in headless Chrome and enforces first-screen readiness, DOMContentLoaded/load, and local JS/CSS transfer budgets against the built assets. `.\gradlew.bat compileJava` passed after adding this client-side runtime guard; no server API contract changed.
-- 2026-06-01 client note: `smoke:navigation-routes` statically checks that `/app` links exposed by the app shell and pages are covered by `src/App.jsx` route patterns, reducing the chance of shipped dead navigation links. The verified run covered 70 static app links across 33 route patterns without changing server API contracts.
-- 2026-06-01 client note: mobile homepage chat/help floating actions were reduced to compact 48px-class buttons and split above the bottom navigation corners so they no longer dominate the mobile viewport. This is a client-only UX change; `smoke:home-ui` verifies the mobile utility button size and bottom-nav clearance, and `.\gradlew.bat compileJava` passed afterward.
-- 2026-06-01 client note: mobile homepage chat/help floating actions now subscribe to the client bottom-navigation visibility state, so they disappear when the bottom nav hides on scroll and return with it. The page guide data is also split out of the initial client bundle and loaded only when the help button opens; no server API, DB, or configuration change is required.
-- 2026-06-01 OAuth2 fix: Google OAuth2 authorization requests now use an HttpOnly `SameSite=Lax` cookie-backed repository instead of the default HTTP session repository. This keeps the JWT/stateless backend policy and blue/green compose routing while preserving the provider `state` across account selection, and the OAuth2 user service no longer writes an unused `HttpSession` user object after token login. Failed callbacks clear the cookie and redirect to `/login?error=oauth2`. Verified with `.\gradlew.bat test --tests "community.auth.oauth2.CookieOAuth2AuthorizationRequestRepositoryTest"`, `.\gradlew.bat compileJava`, `.\gradlew.bat bootJar`, rolling `docker compose restart backend-blue/backend-green`, and a live `https://ctfmon.shop/api/oauth2/authorization/google` 302 check that returned `oauth2_auth_request` with `Secure`, `HttpOnly`, and `SameSite=Lax`.
-- 2026-06-01 ops: Spring Cloud AWS auto-configurations for EC2 instance data, credentials, region, stack/resource loader, mail, cache, messaging, RDS, and CloudWatch are now explicitly excluded in `application.yml`. The app already builds its MinIO/S3 client through `AWSConfig`, so the exclusions remove unnecessary EC2 metadata environment probes while preserving the existing S3 endpoint/credential wiring.
-- 2026-06-01 verify: `.\gradlew.bat compileJava`, `.\gradlew.bat test --tests "community.CommunityApplicationTest"`, and `.\gradlew.bat bootJar` passed after the AWS auto-config exclusion. Both `spring-backend-blue` and `spring-backend-green` were restarted and returned direct `/stats/dashboard` 200 responses; `docker compose logs --since=5m backend-blue backend-green` produced `metadata-log-hits=0` for `EC2MetadataUtils`, `AwsCloudEnvironmentCheckUtils`, `169.254.169.254`, and EC2 metadata-service patterns.
-- 2026-06-01 ops: `bootJar` no longer writes to `C:/compose/backend/blue/app.jar` or `C:/compose/backend/green/app.jar` while those files may be mounted by running containers. Replacing those live bind-mounted jars before container stop matched the repeated shutdown-time `GracefulShutdownCallback` class-load warnings seen during manual blue/green restarts.
-- 2026-06-01 verify: after the `bootJar` copy target change, `.\gradlew.bat compileJava`, `.\gradlew.bat test --tests "community.CommunityApplicationTest"`, and `.\gradlew.bat bootJar` passed. `bootJar` updated only `C:/compose/backend/app.jar`; `C:/compose/backend/blue/app.jar` and `C:/compose/backend/green/app.jar` timestamps stayed unchanged. Sequential `docker compose restart backend-blue/backend-green` completed with direct `/stats/dashboard` 200 responses and zero `GracefulShutdownCallback`/`NoClassDefFoundError`/AWS metadata log hits since the restart window.
-- 2026-06-01 ops: Redis repository auto-scanning is disabled with `spring.data.redis.repositories.enabled=false`. The application uses Redis through `RedisTemplate` services, not `RedisRepository`/`@RedisHash`, so this removes repeated startup logs that tried to classify every JPA repository as a possible Redis repository.
-- 2026-06-01 verify: `.\gradlew.bat compileJava`, `.\gradlew.bat test --tests "community.CommunityApplicationTest"`, and `.\gradlew.bat bootJar` passed after disabling Redis repository scanning. The new jar was rolled out by stopping each backend slot before copying to its mounted `app.jar`; both direct `/stats/dashboard` checks returned 200, nginx `/api/stats/dashboard` returned 200, and logs since the rollout had zero Redis repository-scan, shutdown class-load, or AWS metadata hits.
-- 2026-06-01 client note: game realtime audit found the remaining stale-room reconnect risk in the Las Vegas and No Thanks clients; tabletop games share the already-hardened client path. The server STOMP action/broadcast endpoints and room membership checks did not require API, DB, or configuration changes for this pass.
-- 2026-06-01 verify: `.\gradlew.bat compileJava` passed during the game realtime cross-check; no server code, API, DB, or configuration change was required.
+### 백엔드
+
+```powershell
+cd C:\Users\honeybadger\Desktop\ctfmon_project\CommunityServer\server
+.\gradlew.bat compileJava
+.\gradlew.bat test
+```
+
+권장 검증 방식:
+
+- 변경한 기능의 targeted test를 먼저 실행한다.
+- 공통 계약, JPA index metadata, 보안, WebSocket, Redis, 외부 API 변경은 관련 회귀 테스트를 함께 실행한다.
+- schema 변경은 Flyway SQL과 엔티티 `@Table(indexes=...)` metadata가 서로 맞는지 테스트로 확인한다.
+
+### 프론트엔드
+
+```powershell
+cd C:\Users\honeybadger\Desktop\ctfmon_project\client\api-client-ui
+npm.cmd run build
+```
+
+주요 smoke:
+
+- 전체 한글/텍스트 품질: `npm.cmd run smoke:text-quality`
+- API 에러 메시지: `npm.cmd run smoke:api-errors`
+- 홈/배너: `npm.cmd run smoke:home-ui`
+- 게시판: `npm.cmd run smoke:boards-ui`
+- 채팅: `npm.cmd run smoke:chat-ui`
+- 게임: `npm.cmd run smoke:tabletop-ui`, `npm.cmd run smoke:las-vegas-ui`, `npm.cmd run smoke:no-thanks-ui`, `npm.cmd run smoke:plinko-ui`
+- 시설: `npm.cmd run smoke:facility-ui`, `npm.cmd run smoke:optimizer-ui`
+- 관리자: `npm.cmd run smoke:admin-operations-ui`, `npm.cmd run smoke:admin-anomalies-ui`
+- 투자/뉴스/통계/대기열: `npm.cmd run smoke:invest-ui`, `npm.cmd run smoke:news-ui`, `npm.cmd run smoke:stats-ui`, `npm.cmd run smoke:queue-ui`
+
+## 운영 기준
+
+- API 계약은 기존 응답 shape를 유지하는 것을 우선한다.
+- JSON 필드는 백엔드 `SNAKE_CASE` 설정을 기준으로 snake_case를 기본으로 한다.
+- DB는 Docker Compose Oracle 환경을 기준으로 한다.
+- Redis hot path는 반복 round trip을 피하고 pipeline 또는 batch 처리를 우선한다.
+- 외부 API는 connect/read timeout과 response size cap을 둔다.
+- 클라이언트는 adapter 계층에서 API shape를 흡수하고 page component가 raw response를 직접 해석하지 않게 한다.
+- 한글 UI/에러 문구는 UTF-8을 유지하고, 영어/기술 메시지가 사용자 화면에 새지 않게 한다.
+- Docker Compose 빌드/재기동은 명시 요청이 있을 때만 진행한다.
+
+## 기능별 현황
+
+### 인증/회원/레벨
+
+- OAuth2 로그인 복귀 흐름과 인증 에러 응답은 한국어 사용자 메시지를 우선한다.
+- refresh token 재발급/삭제는 헤더 처리와 실패 응답을 강화했다.
+- 회원 목록, 기부 랭킹, 레벨 랭킹, 레벨 이력은 page size cap과 서버 승인 sort guard를 적용했다.
+- 레벨 경험치 ledger는 `createdAt DESC, ledgerId DESC` 기준 안정 정렬과 Flyway read index를 갖는다.
+- 공개 랭킹은 `MEMBER(tree_count, member_id)`, `LEVEL_TB(total_exp, level_value, level_id)` 계열 index로 고트래픽 정렬을 지원한다.
+
+### 홈/배너/대기열/통계
+
+- 홈 데이터는 최신 게시글, 통계, 배너 요청을 캐시/경량화해 초기 화면 부담을 낮춘다.
+- 공개/관리자 배너는 priority, created-at, banner-id tie-breaker로 안정 정렬한다.
+- queue join/status/promote/cleanup 경로는 Redis pipeline과 browser-scoped anonymous id를 사용한다.
+- active session cleanup은 batch 단위로 제한한다.
+- `/stats/trend`는 일별 visitor Redis 조회를 pipeline으로 묶고, board/comment trend는 DB aggregate를 사용한다.
+
+### 게시판/댓글/좋아요/신고/파일
+
+- 게시판 목록, 최신글, 랭킹, 내 글은 page size cap, sort guard, stable tie-breaker를 적용했다.
+- 게시판 목록 응답은 thumbnail/summary 중심으로 줄여 list rendering과 JSON payload를 경량화했다.
+- 게시글 본문은 서버 create/update boundary에서 jsoup sanitizer를 통과한다.
+- 첨부파일은 UUID 기반 object key를 사용하며, 게시글당 5개, 파일당 20MB 제한을 둔다.
+- 숨김 게시글의 첨부 직접 다운로드와 댓글 노출을 차단한다.
+- 게시글 삭제 시 MinIO/S3 object cleanup을 수행한다.
+- 댓글 목록은 page size cap과 comment-id tie-breaker를 적용하고, 필요한 member association fetch graph를 사용한다.
+- 좋아요 토글은 target row lock으로 포인트 보상/회수 경쟁을 줄인다.
+- 신고/관리자 신고 조회는 reporter fetch graph, report-id tie-breaker, status/target/admin summary index를 갖는다.
+
+### 채팅/AI/실시간
+
+- `/chat/rooms`는 최신 참여 방 기준 최대 100개를 반환하고, 새 메시지 저장 시 참여자 room activity timestamp를 갱신한다.
+- 채팅 메시지는 server id, temp id, deterministic fingerprint 기반 key와 chronology comparator를 사용한다.
+- AI 채팅 응답은 transaction commit 이후 bounded executor에서 실행하며, room-level lock으로 중복 응답을 막는다.
+- STOMP는 JWT 인증과 room member subscription guard를 적용한다.
+- STOMP ERROR frame은 `SafeStompErrorHandler`를 통해 기술 메시지를 한국어 안내로 정제한다.
+- WebSocket inbound/outbound channel은 explicit executor와 bounded queue를 사용하고, message size/send buffer/send time 제한을 둔다.
+- 모바일 floating chat은 bottom navigation과 겹치지 않도록 위치/노출을 조정했고, long-press timer cleanup을 적용했다.
+
+### 게임
+
+- Tabletop, Las Vegas, No Thanks는 방 목록/내 활성 방 조회에 page cap, primary-key tie-breaker, matching read index를 적용했다.
+- inactive room cleanup은 서비스별 최대 100개 batch로 제한한다.
+- Las Vegas와 No Thanks STOMP action은 client `member_id` 대신 JWT principal 기준으로 행위자를 판정한다.
+- game/chat subscription은 room member만 허용한다.
+- 게임 채팅 UI는 normalized deterministic key를 사용해 같은 시각 메시지 append/sort 중 remount를 줄인다.
+- 게임 허브 목록은 최소 참여 인원 오름차순, 같으면 최대 참여 인원이 적은 순으로 정렬한다.
+- Lucky Plinko는 per-member Redis action lock으로 중복 roll/reroll/play 요청의 이중 처리 위험을 줄인다.
+
+### 시설/지도/CSV
+
+- 주차장, 화장실, 도서관, 대피소, 의료기관 검색은 bounding-box candidate window로 DB 후보를 제한한 뒤 실제 거리로 정렬한다.
+- 검색 radius와 limit는 서버/클라이언트 모두에서 clamp한다.
+- 공공데이터 CSV는 UTF-8 실패 시 MS949 fallback을 사용한다.
+- 좌표 보강은 missing-id cursor batch로 처리해 전체 row scan을 피한다.
+- 의료기관 import는 기존 좌표 재사용을 현재 import bundle의 institution code로 제한하고 Oracle-safe chunk 조회를 사용한다.
+- 의료기관 import worker는 bounded queue/start lock/status message를 갖는다.
+- 의료기관 상세 장비 목록은 top-100 detail query와 별도 DB count를 사용하고, UI에서 일부 표시 안내를 제공한다.
+- Naver geocode/reverse-geocode/directions/place-search 응답은 bounded UTF-8 reader로 크기를 제한한다.
+
+### 만남 장소 최적화
+
+- `/optimizer/optimize`는 참여 주소를 normalize/deduplicate한다.
+- 참여자는 최대 8명, 주소는 120자, hub keyword 결과는 최대 5개, 후보 지점은 최대 8개로 제한한다.
+- 한 요청의 route-time lookup 상한을 둬 외부 API 폭주와 request thread 장기 점유를 줄인다.
+- validation/type mismatch 오류는 한국어 사용자 메시지로 반환한다.
+
+### 투자/뉴스/AI 분석
+
+- KIS, DART, SEC EDGAR, Naver news 외부 API는 timeout과 response size cap을 적용했다.
+- SEC EDGAR 미국 회사 profile lookup은 10분/128-symbol cache와 per-symbol load lock을 사용한다.
+- DART corp-code XML/ZIP/JSON은 압축/본문 크기 제한과 secure XML parser setting을 사용한다.
+- 투자 UI는 BUY/SELL/HOLD 같은 provider raw code를 한국어 label로 보여준다.
+- 뉴스 source fallback, chart empty state, limitation copy는 한국어로 정리했다.
+
+### 관리자 운영
+
+- admin anomaly/report/sanction/moderation/role/banner 목록은 page size cap과 stable ordering을 적용했다.
+- admin audit `ALL` feed는 source별 merge 후 timestamp 동률 tie-breaker를 사용한다.
+- anomaly KPI는 status/actor count를 DB aggregate로 계산하고, 평균 처리 시간은 최신 5,000 resolved window만 표본으로 읽는다.
+- anomaly CSV export는 row cap을 둔다.
+- admin notification/sanction/role/moderation/action log 계열은 최신순 index와 id tie-breaker를 갖는다.
+- 제재/알림/해제/권한/감사 UI의 주요 copy는 한국어 기준으로 정리했다.
+
+### 스트리밍
+
+- 공개/관리자 streaming video list는 `createdAt DESC, videoId DESC` 안정 정렬과 read index를 사용한다.
+- batch upload/inbox import는 batch size를 제한한다.
+- per-file full inbox rescan 대신 direct metadata lookup을 사용한다.
+- ready video list는 cache와 page cap을 사용한다.
+
+### Todo
+
+- `/todos` range는 최대 93일 조회, 최대 500개 반환으로 제한한다.
+- 정렬은 DB에서 `dueDate ASC`, 미완료 우선, `createdAt ASC`, `todoId ASC` 기준으로 맞춘다.
+- due-date binding은 snake_case와 camel alias 호환을 유지한다.
+- 클라이언트는 optimistic update와 action-pending guard로 중복 클릭을 줄인다.
+
+### 프론트엔드 UX/품질
+
+- 주요 API 호출은 adapter 계층을 통해 normalize한다.
+- loading, empty, error, forbidden 상태를 화면별 smoke에서 확인한다.
+- 모바일 bottom navigation, floating chat, help icon은 화면 겹침을 줄이도록 조정했다.
+- React list key는 random/index fallback을 줄이고 deterministic key를 우선한다.
+- 홈은 progressive section rendering, cached return UX, offscreen/hidden-tab banner pause, route prefetch를 적용했다.
+- `smoke:text-quality`로 깨진 한글, 기술 메시지, provider raw code 노출을 지속 점검한다.
+
+## DB와 마이그레이션
+
+최근 Flyway read/index 계열은 다음 영역을 포함한다.
+
+- 채팅 메시지/채팅방 멤버
+- 게시판/댓글/첨부파일/신고
+- 관리자 알림/제재/감사/이상징후
+- 스트리밍 비디오
+- 게임 방/방 멤버
+- 레벨 경험치 ledger와 공개 랭킹
+- Todo range
+- 의료 장비 상세 조회
+- 공개/관리자 배너
+
+원칙:
+
+- schema 변경은 `server/src/main/resources/db/migration/V{버전}__{설명}.sql`로 관리한다.
+- 엔티티 index metadata와 Flyway SQL column list를 함께 맞춘다.
+- Oracle 기준으로 `IN` 절은 900개 이하 chunk를 우선한다.
+- 정렬 기준이 있는 pageable query는 tie-breaker와 matching index를 함께 검토한다.
+
+## 최근 검증 요약
+
+최근 반복적으로 통과한 검증 범위:
+
+- 백엔드: `.\gradlew.bat compileJava`
+- 백엔드 targeted tests: chat, game, admin, board, comment, member/rank, queue, stats, facility, invest, streaming, todo
+- 프론트 build: `npm.cmd run build`
+- 프론트 smoke: `smoke:text-quality`, `smoke:api-errors`, `smoke:chat-ui`, `smoke:boards-ui`, `smoke:facility-ui`, `smoke:admin-operations-ui`, `smoke:admin-anomalies-ui`, `smoke:las-vegas-ui`, `smoke:no-thanks-ui`, `smoke:tabletop-ui`
+
+주의:
+
+- sandbox 안에서는 Gradle wrapper distribution 다운로드가 막혀 첫 실행이 실패하는 경우가 있었다.
+- wrapper 다운로드 실패는 코드 실패가 아니며, elevated retry가 가능했던 경우 targeted test와 compile은 통과했다.
+- 문서만 수정한 경우에는 build/test 대신 UTF-8 표시와 markdown 구조를 확인한다.
+
+## 변경 시 보고 형식
+
+완료 보고에는 아래 항목을 포함한다.
+
+- 변경 파일
+- 사용자가 체감하는 영향
+- 실행한 검증 명령
+- API 영향: 있음/없음
+- DB 영향: 있음/없음
+- 설정 영향: 있음/없음
+- 배포 영향: 있음/없음
+- 문서 영향: 있음/없음
+
+## 현재 작업 메모
+
+- 2026-06-02: README를 날짜순 로그 중심에서 기능별 한글 운영 요약으로 재구성했다.
+- 2026-06-02: `.\gradlew.bat bootJar`로 서버 jar를 빌드했고, `C:\compose\deploy\deploy.ps1 -JarPath C:\compose\backend\app.jar`로 Docker Compose blue/green backend를 재기동/전환했다. active backend는 `blue`, nginx upstream은 `spring-backend-blue:8080`, readiness는 `http://localhost:18081/swagger-ui/index.html`와 `http://localhost/swagger-ui/index.html` 모두 HTTP 200이다.
+- 세부 기능 개선은 계속 `docs/CHANGELOG.md`, 테스트명, 관련 smoke script, 코드 diff를 기준으로 확인한다.

@@ -14,7 +14,7 @@ import java.util.Optional;
 public interface TabletopGameRoomRepository extends JpaRepository<TabletopGameRoom, Long> {
     Optional<TabletopGameRoom> findByGameCodeAndRoomCode(TabletopGameCode gameCode, String roomCode);
 
-    List<TabletopGameRoom> findByGameCodeAndRoomStatusOrderByCreatedAtDesc(
+    List<TabletopGameRoom> findByGameCodeAndRoomStatusOrderByCreatedAtDescTabletopGameRoomIdDesc(
             TabletopGameCode gameCode,
             TabletopGameRoom.RoomStatus roomStatus,
             Pageable pageable
@@ -26,6 +26,7 @@ public interface TabletopGameRoomRepository extends JpaRepository<TabletopGameRo
             "or (room.lastActivityAt is null and room.modifiedAt < :cutoff))")
     List<TabletopGameRoom> findInactiveRooms(
             @Param("cutoff") LocalDateTime cutoff,
-            @Param("statuses") List<TabletopGameRoom.RoomStatus> statuses
+            @Param("statuses") List<TabletopGameRoom.RoomStatus> statuses,
+            Pageable pageable
     );
 }

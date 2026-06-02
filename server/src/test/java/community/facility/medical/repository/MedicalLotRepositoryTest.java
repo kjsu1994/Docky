@@ -19,18 +19,31 @@ class MedicalLotRepositoryTest {
     private MedicalLotRepository medicalLotRepository;
 
     @Test
-    void findExistingCoordinatesByInstitutionCodeReturnsOnlyReusableCoordinateColumns() {
+    void findExistingCoordinatesByInstitutionCodeInReturnsOnlyRequestedReusableCoordinateColumns() {
         medicalLotRepository.save(lot("A001", "좌표 있음", 37.51d, 127.01d));
         medicalLotRepository.save(lot("A002", "좌표 없음", null, null));
         medicalLotRepository.flush();
 
         List<MedicalLotRepository.InstitutionCoordinateProjection> rows =
-                medicalLotRepository.findExistingCoordinatesByInstitutionCode();
+                medicalLotRepository.findExistingCoordinatesByInstitutionCodeIn(List.of("A001", "A002"));
 
         assertThat(rows).hasSize(1);
         assertThat(rows.get(0).getInstitutionCode()).isEqualTo("A001");
         assertThat(rows.get(0).getLatitude()).isEqualTo(37.51d);
         assertThat(rows.get(0).getLongitude()).isEqualTo(127.01d);
+    }
+
+    @Test
+    void findExistingCoordinatesByInstitutionCodeInDoesNotScanUnrequestedCodes() {
+        medicalLotRepository.save(lot("C001", "requested", 37.51d, 127.01d));
+        medicalLotRepository.save(lot("C002", "unrequested", 37.52d, 127.02d));
+        medicalLotRepository.flush();
+
+        List<MedicalLotRepository.InstitutionCoordinateProjection> rows =
+                medicalLotRepository.findExistingCoordinatesByInstitutionCodeIn(List.of("C001"));
+
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).getInstitutionCode()).isEqualTo("C001");
     }
 
     @Test

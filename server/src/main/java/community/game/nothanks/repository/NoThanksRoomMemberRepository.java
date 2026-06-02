@@ -2,6 +2,7 @@ package community.game.nothanks.repository;
 
 import community.game.nothanks.entity.NoThanksRoom;
 import community.game.nothanks.entity.NoThanksRoomMember;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
@@ -16,8 +17,9 @@ public interface NoThanksRoomMemberRepository extends JpaRepository<NoThanksRoom
 
     boolean existsByRoomNoThanksRoomIdAndMemberMemberId(Long roomId, Long memberId);
 
-    List<NoThanksRoomMember> findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDesc(
+    List<NoThanksRoomMember> findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDescNoThanksRoomMemberIdDesc(
             Long memberId,
-            List<NoThanksRoom.RoomStatus> roomStatuses
+            List<NoThanksRoom.RoomStatus> roomStatuses,
+            Pageable pageable
     );
 }

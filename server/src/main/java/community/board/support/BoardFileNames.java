@@ -6,6 +6,7 @@ public final class BoardFileNames {
     private static final String BOARD_ATTACHMENT_PREFIX = "boards/";
     private static final int MAX_SAFE_NAME_LENGTH = 120;
     private static final int MAX_EXTENSION_LENGTH = 20;
+    private static final int MAX_OBJECT_KEY_LENGTH = 512;
 
     private BoardFileNames() {
     }
@@ -26,6 +27,20 @@ public final class BoardFileNames {
             }
         }
         return storedFileName;
+    }
+
+    public static boolean isValidBoardObjectKey(Long boardId, String storedFileName) {
+        if (boardId == null || boardId <= 0 || storedFileName == null || storedFileName.isBlank()) {
+            return false;
+        }
+        String expectedPrefix = BOARD_ATTACHMENT_PREFIX + boardId + "/";
+        return storedFileName.length() <= MAX_OBJECT_KEY_LENGTH
+                && storedFileName.startsWith(expectedPrefix)
+                && !storedFileName.contains("..")
+                && !storedFileName.contains("\\")
+                && !storedFileName.contains("?")
+                && !storedFileName.contains("#")
+                && storedFileName.chars().noneMatch(Character::isWhitespace);
     }
 
     private static String sanitizeOriginalName(String originalName) {

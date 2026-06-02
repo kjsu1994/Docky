@@ -33,6 +33,7 @@ import community.stats.repository.AnomalyRuleRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.redis.core.RedisTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,21 +49,27 @@ class AdminListPageSizeTest {
     @Test
     void moderationListsClampManualPageSizes() {
         BoardRepository boardRepository = mock(BoardRepository.class);
+        CommentRepository commentRepository = mock(CommentRepository.class);
         AdminModerationService service = new AdminModerationService(
                 boardRepository,
-                mock(CommentRepository.class),
+                commentRepository,
                 mock(MemberRepository.class),
                 mock(AdminModerationActionRepository.class),
                 mock(AdminNotificationService.class),
                 mock(BoardService.class)
         );
-        when(boardRepository.findAllByOrderByCreatedAtDesc(any(Pageable.class))).thenReturn(Page.empty());
+        when(boardRepository.findAllByOrderByCreatedAtDescBoardIdDesc(any(Pageable.class))).thenReturn(Page.empty());
+        when(commentRepository.findAllByOrderByCreatedAtDescCommentIdDesc(any(Pageable.class))).thenReturn(Page.empty());
 
-        AdminModerationDto.PageResponse<?> response = service.getBoards(null, -5, 500);
+        AdminModerationDto.PageResponse<?> boardResponse = service.getBoards(null, -5, 500);
+        AdminModerationDto.PageResponse<?> commentResponse = service.getComments(null, -5, 500);
 
-        verify(boardRepository).findAllByOrderByCreatedAtDesc(argThat(AdminListPageSizeTest::firstPageOfFifty));
-        assertThat(response.getPage()).isEqualTo(1);
-        assertThat(response.getSize()).isEqualTo(50);
+        verify(boardRepository).findAllByOrderByCreatedAtDescBoardIdDesc(argThat(AdminListPageSizeTest::firstPageOfFifty));
+        verify(commentRepository).findAllByOrderByCreatedAtDescCommentIdDesc(argThat(AdminListPageSizeTest::firstPageOfFifty));
+        assertThat(boardResponse.getPage()).isEqualTo(1);
+        assertThat(boardResponse.getSize()).isEqualTo(50);
+        assertThat(commentResponse.getPage()).isEqualTo(1);
+        assertThat(commentResponse.getSize()).isEqualTo(50);
     }
 
     @Test
@@ -75,11 +82,11 @@ class AdminListPageSizeTest {
                 mock(community.comment.service.CommentService.class),
                 mock(AdminNotificationService.class)
         );
-        when(reportRepository.findAllByOrderByCreatedAtDesc(any(Pageable.class))).thenReturn(Page.empty());
+        when(reportRepository.findAllByOrderByCreatedAtDescReportIdDesc(any(Pageable.class))).thenReturn(Page.empty());
 
         ReportDto.PageResponse response = service.getAdminReports(null, -5, 500);
 
-        verify(reportRepository).findAllByOrderByCreatedAtDesc(argThat(AdminListPageSizeTest::firstPageOfFifty));
+        verify(reportRepository).findAllByOrderByCreatedAtDescReportIdDesc(argThat(AdminListPageSizeTest::firstPageOfFifty));
         assertThat(response.getPage()).isEqualTo(1);
         assertThat(response.getSize()).isEqualTo(50);
     }
@@ -94,11 +101,11 @@ class AdminListPageSizeTest {
                 mock(AdminNotificationRepository.class),
                 new ObjectMapper()
         );
-        when(sanctionRepository.findAllByOrderByCreatedAtDesc(any(Pageable.class))).thenReturn(Page.empty());
+        when(sanctionRepository.findAllByOrderByCreatedAtDescSanctionIdDesc(any(Pageable.class))).thenReturn(Page.empty());
 
         AdminSanctionDto.PageResponse response = service.getSanctions(null, -5, 500);
 
-        verify(sanctionRepository).findAllByOrderByCreatedAtDesc(argThat(AdminListPageSizeTest::firstPageOfFifty));
+        verify(sanctionRepository).findAllByOrderByCreatedAtDescSanctionIdDesc(argThat(AdminListPageSizeTest::firstPageOfFifty));
         assertThat(response.getPage()).isEqualTo(1);
         assertThat(response.getSize()).isEqualTo(50);
     }
@@ -116,7 +123,7 @@ class AdminListPageSizeTest {
 
         AdminRoleDto.RoleMemberPageResponse response = service.getRoleMembers(null, -5, 500);
 
-        verify(memberRepository).findAll(org.mockito.ArgumentMatchers.<Pageable>argThat(AdminListPageSizeTest::firstPageOfFifty));
+        verify(memberRepository).findAll(org.mockito.ArgumentMatchers.<Pageable>argThat(AdminListPageSizeTest::firstPageOfFiftyWithMemberIdSort));
         assertThat(response.getPage()).isEqualTo(1);
         assertThat(response.getSize()).isEqualTo(50);
     }
@@ -148,16 +155,38 @@ class AdminListPageSizeTest {
                 mock(RedisTemplate.class),
                 mock(AdminNotificationService.class)
         );
-        when(incidentRepository.findAllByOrderByCreatedAtDesc(any(Pageable.class))).thenReturn(Page.empty());
+        when(incidentRepository.findAllByOrderByCreatedAtDescIncidentIdDesc(any(Pageable.class))).thenReturn(Page.empty());
 
         AdminAnomalyDto.IncidentListResponse response = service.getIncidents(null, -5, 500);
 
-        verify(incidentRepository).findAllByOrderByCreatedAtDesc(argThat(AdminListPageSizeTest::firstPageOfFifty));
+        verify(incidentRepository).findAllByOrderByCreatedAtDescIncidentIdDesc(argThat(AdminListPageSizeTest::firstPageOfFifty));
+        assertThat(response.getPage()).isEqualTo(1);
+        assertThat(response.getSize()).isEqualTo(50);
+    }
+
+    @Test
+    void notificationListsClampManualPageSizes() {
+        AdminNotificationRepository notificationRepository = mock(AdminNotificationRepository.class);
+        AdminNotificationService service = new AdminNotificationService(notificationRepository);
+        when(notificationRepository.findAllByOrderByCreatedAtDescNotificationIdDesc(any(Pageable.class))).thenReturn(Page.empty());
+        when(notificationRepository.countByReadYn(false)).thenReturn(0L);
+
+        community.admin.notification.dto.AdminNotificationDto.PageResponse response =
+                service.getNotifications(null, -5, 500);
+
+        verify(notificationRepository).findAllByOrderByCreatedAtDescNotificationIdDesc(argThat(AdminListPageSizeTest::firstPageOfFifty));
         assertThat(response.getPage()).isEqualTo(1);
         assertThat(response.getSize()).isEqualTo(50);
     }
 
     private static boolean firstPageOfFifty(Pageable pageable) {
         return pageable != null && pageable.getPageNumber() == 0 && pageable.getPageSize() == 50;
+    }
+
+    private static boolean firstPageOfFiftyWithMemberIdSort(Pageable pageable) {
+        Sort.Order memberIdOrder = pageable == null ? null : pageable.getSort().getOrderFor("memberId");
+        return firstPageOfFifty(pageable)
+                && memberIdOrder != null
+                && memberIdOrder.getDirection() == Sort.Direction.DESC;
     }
 }

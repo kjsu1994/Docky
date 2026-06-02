@@ -13,6 +13,7 @@ import javax.persistence.FetchType;
 import javax.persistence.GeneratedValue;
 import javax.persistence.GenerationType;
 import javax.persistence.Id;
+import javax.persistence.Index;
 import javax.persistence.JoinColumn;
 import javax.persistence.ManyToOne;
 import javax.persistence.SequenceGenerator;
@@ -28,6 +29,16 @@ import javax.persistence.UniqueConstraint;
                 @UniqueConstraint(
                         name = "UK_NT_ROOM_MEMBER",
                         columnNames = {"NO_THANKS_ROOM_ID", "MEMBER_ID"}
+                )
+        },
+        indexes = {
+                @Index(
+                        name = "idx_nt_room_member_room_seat",
+                        columnList = "NO_THANKS_ROOM_ID, SEAT_NO"
+                ),
+                @Index(
+                        name = "idx_nt_room_member_member_modified",
+                        columnList = "MEMBER_ID, modifiedAt, NO_THANKS_ROOM_MEMBER_ID"
                 )
         }
 )

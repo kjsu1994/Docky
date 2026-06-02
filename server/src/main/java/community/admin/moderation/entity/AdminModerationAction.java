@@ -11,7 +11,9 @@ import javax.persistence.*;
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "ADMIN_MODERATION_ACTION_TB")
+@Table(name = "ADMIN_MODERATION_ACTION_TB", indexes = {
+        @Index(name = "idx_admin_mod_action_created_id", columnList = "createdAt, moderation_action_id")
+})
 public class AdminModerationAction extends AuditingFields {
 
     @Id

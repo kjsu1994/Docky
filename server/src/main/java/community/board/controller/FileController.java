@@ -49,6 +49,9 @@ public class FileController {
         }
 
         String fileName = uploadFile.getFileName();
+        if (!BoardFileNames.isValidBoardObjectKey(uploadFile.getBoard().getBoardId(), fileName)) {
+            throw new BusinessLogicException(ExceptionCode.UPLOAD_FILE_NOT_FOUND);
+        }
 
         try {
             // 2. MinIO(S3)에서 파일 스트림 가져오기
@@ -57,9 +60,6 @@ public class FileController {
 
             // 3. Content-Type 결정 (없으면 기본값 octet-stream)
             String contentType = s3Object.getObjectMetadata().getContentType();
-            if (contentType == null || contentType.isBlank()) {
-                contentType = MediaType.APPLICATION_OCTET_STREAM_VALUE;
-            }
 
             // 4. 한글 파일명 인코딩 처리 (RFC 5987)
             String encodedFileName = URLEncoder.encode(BoardFileNames.toDisplayName(fileName), StandardCharsets.UTF_8)
@@ -70,12 +70,24 @@ public class FileController {
                             "attachment; filename*=UTF-8''" + encodedFileName)
                     .header(HttpHeaders.CONTENT_LENGTH,
                             String.valueOf(s3Object.getObjectMetadata().getContentLength()))
-                    .contentType(MediaType.parseMediaType(contentType))
+                    .header("X-Content-Type-Options", "nosniff")
+                    .contentType(parseMediaType(contentType))
                     .body(new InputStreamResource(s3InputStream));
 
         } catch (Exception e) {
             // MinIO에서 파일을 가져오지 못한 경우
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
+    private MediaType parseMediaType(String contentType) {
+        if (contentType == null || contentType.isBlank()) {
+            return MediaType.APPLICATION_OCTET_STREAM;
+        }
+        try {
+            return MediaType.parseMediaType(contentType);
+        } catch (Exception ignored) {
+            return MediaType.APPLICATION_OCTET_STREAM;
         }
     }
 }

@@ -3,16 +3,21 @@ package community.stats.service;
 import community.board.repository.BoardRepository;
 import community.comment.repository.CommentRepository;
 import community.common.projection.DailyCountProjection;
+import community.exception.BusinessLogicException;
+import community.exception.ExceptionCode;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
 import community.stats.dto.StatsDto;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.SetOperations;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -20,9 +25,11 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -158,6 +165,77 @@ class StatsServiceTest {
         assertThat(first.getItems()).extracting(StatsDto.DailyTrend::getNewComments).containsExactly(4L, 2L);
         verify(boardRepository, times(1)).countDailyCreatedAtBetween(any(LocalDateTime.class), any(LocalDateTime.class));
         verify(commentRepository, times(1)).countDailyCreatedAtBetween(any(LocalDateTime.class), any(LocalDateTime.class));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void trendPipelinesVisitorCountsForRequestedDates() {
+        MemberRepository memberRepository = mock(MemberRepository.class);
+        BoardRepository boardRepository = mock(BoardRepository.class);
+        CommentRepository commentRepository = mock(CommentRepository.class);
+        RedisTemplate<String, String> redisTemplate = mock(RedisTemplate.class);
+        SetOperations<String, String> setOperations = mock(SetOperations.class);
+        StatsService statsService = new StatsService(memberRepository, boardRepository, commentRepository, redisTemplate);
+
+        when(redisTemplate.opsForSet()).thenReturn(setOperations);
+        when(redisTemplate.executePipelined(any(RedisCallback.class))).thenReturn(List.of(7L, 8L, 9L));
+        when(boardRepository.countDailyCreatedAtBetween(any(LocalDateTime.class), any(LocalDateTime.class)))
+                .thenReturn(List.of());
+        when(commentRepository.countDailyCreatedAtBetween(any(LocalDateTime.class), any(LocalDateTime.class)))
+                .thenReturn(List.of());
+
+        StatsDto.TrendResponse response = statsService.getTrend(3);
+
+        assertThat(response.getItems()).extracting(StatsDto.DailyTrend::getVisitors).containsExactly(7L, 8L, 9L);
+        verify(redisTemplate).executePipelined(any(RedisCallback.class));
+        verify(setOperations, never()).size(anyString());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void trendCacheResetsWhenKeySpaceExceedsSafetyLimit() {
+        MemberRepository memberRepository = mock(MemberRepository.class);
+        BoardRepository boardRepository = mock(BoardRepository.class);
+        CommentRepository commentRepository = mock(CommentRepository.class);
+        RedisTemplate<String, String> redisTemplate = mockRedisTemplate();
+        StatsService statsService = new StatsService(memberRepository, boardRepository, commentRepository, redisTemplate);
+
+        when(boardRepository.countDailyCreatedAtBetween(any(LocalDateTime.class), any(LocalDateTime.class)))
+                .thenReturn(List.of());
+        when(commentRepository.countDailyCreatedAtBetween(any(LocalDateTime.class), any(LocalDateTime.class)))
+                .thenReturn(List.of());
+
+        for (int days = 1; days <= 64; days++) {
+            statsService.getTrend(days);
+        }
+
+        Map<Integer, ?> trendCache = (Map<Integer, ?>) ReflectionTestUtils.getField(statsService, "trendCache");
+        assertThat(trendCache).isNotNull();
+        assertThat(trendCache).hasSize(64);
+
+        statsService.getTrend(65);
+
+        assertThat(trendCache).hasSize(1);
+        assertThat(trendCache).containsKey(65);
+    }
+
+    @Test
+    void trendRejectsOutOfRangeDaysBeforeRepositoryLookup() {
+        MemberRepository memberRepository = mock(MemberRepository.class);
+        BoardRepository boardRepository = mock(BoardRepository.class);
+        CommentRepository commentRepository = mock(CommentRepository.class);
+        RedisTemplate<String, String> redisTemplate = mockRedisTemplate();
+        StatsService statsService = new StatsService(memberRepository, boardRepository, commentRepository, redisTemplate);
+
+        assertThatThrownBy(() -> statsService.getTrend(0))
+                .isInstanceOfSatisfying(BusinessLogicException.class, exception ->
+                        assertThat(exception.getExceptionCode()).isEqualTo(ExceptionCode.INVALID_INPUT_VALUE));
+        assertThatThrownBy(() -> statsService.getTrend(366))
+                .isInstanceOfSatisfying(BusinessLogicException.class, exception ->
+                        assertThat(exception.getExceptionCode()).isEqualTo(ExceptionCode.INVALID_INPUT_VALUE));
+
+        verify(boardRepository, times(0)).countDailyCreatedAtBetween(any(LocalDateTime.class), any(LocalDateTime.class));
+        verify(commentRepository, times(0)).countDailyCreatedAtBetween(any(LocalDateTime.class), any(LocalDateTime.class));
     }
 
     @Test

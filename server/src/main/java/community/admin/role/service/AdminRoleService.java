@@ -13,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +30,7 @@ public class AdminRoleService {
     private static final String ROLE_MASTER = "ROLE_MASTER";
     private static final int PAGE_SIZE_MAX = 50;
     private static final Set<String> ALLOWED_ROLES = Set.of(ROLE_USER, ROLE_ADMIN, ROLE_MASTER);
+    private static final Sort ROLE_MEMBER_SORT = Sort.by(Sort.Direction.DESC, "memberId");
 
     private final MemberRepository memberRepository;
     private final MemberService memberService;
@@ -37,9 +39,10 @@ public class AdminRoleService {
 
     @Transactional(readOnly = true)
     public AdminRoleDto.RoleMemberPageResponse getRoleMembers(String keyword, int page, int size) {
-        Pageable pageable = pageRequest(page, size);
-        Page<Member> result = (keyword != null && !keyword.trim().isEmpty())
-                ? memberRepository.findByNameContainingOrEmailContaining(keyword.trim(), keyword.trim(), pageable)
+        Pageable pageable = roleMemberPageRequest(page, size);
+        String normalizedKeyword = MemberService.normalizeSearchKeyword(keyword);
+        Page<Member> result = normalizedKeyword != null
+                ? memberRepository.findByNameContainingOrEmailContaining(normalizedKeyword, normalizedKeyword, pageable)
                 : memberRepository.findAll(pageable);
 
         List<AdminRoleDto.RoleMemberResponse> items = result.getContent().stream()
@@ -124,7 +127,7 @@ public class AdminRoleService {
     @Transactional(readOnly = true)
     public AdminRoleDto.RoleAuditPageResponse getRoleAudits(int page, int size) {
         Pageable pageable = pageRequest(page, size);
-        Page<AdminRoleAudit> result = adminRoleAuditRepository.findAllByOrderByCreatedAtDesc(pageable);
+        Page<AdminRoleAudit> result = adminRoleAuditRepository.findAllByOrderByCreatedAtDescRoleAuditIdDesc(pageable);
 
         List<AdminRoleDto.RoleAuditResponse> items = result.getContent().stream()
                 .map(audit -> new AdminRoleDto.RoleAuditResponse(
@@ -199,6 +202,12 @@ public class AdminRoleService {
         int safePage = Math.max(1, page);
         int safeSize = Math.min(Math.max(1, size), PAGE_SIZE_MAX);
         return PageRequest.of(safePage - 1, safeSize);
+    }
+
+    private Pageable roleMemberPageRequest(int page, int size) {
+        int safePage = Math.max(1, page);
+        int safeSize = Math.min(Math.max(1, size), PAGE_SIZE_MAX);
+        return PageRequest.of(safePage - 1, safeSize, ROLE_MEMBER_SORT);
     }
 
     private int responsePage(Pageable pageable) {

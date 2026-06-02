@@ -1,6 +1,7 @@
 package community.facility.parking.service;
 
 import community.common.csv.CsvValueParser;
+import community.common.location.GeoSearchCandidateWindow;
 import community.common.location.GeoSearchBounds;
 import community.facility.parking.dto.ParkingDto;
 import community.facility.parking.entity.ParkingLot;
@@ -11,6 +12,7 @@ import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -34,6 +36,8 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class ParkingService {
+    static final int LOT_KEYWORD_MAX_LENGTH = 60;
+
     private final ParkingLotRepository parkingLotRepository;
     private final ParkingCoordinateBackfillService parkingCoordinateBackfillService;
 
@@ -158,14 +162,18 @@ public class ParkingService {
                                                 String sort,
                                                 int limit) {
         GeoSearchBounds bounds = GeoSearchBounds.from(latitude, longitude, radiusKm);
+        int responseLimit = GeoSearchCandidateWindow.responseLimit(limit);
 
         List<ParkingLot> candidates = parkingLotRepository.searchInRadius(
                 normalizeKeyword(keyword),
                 paidOnly,
+                latitude,
+                longitude,
                 bounds.getMinLatitude(),
                 bounds.getMaxLatitude(),
                 bounds.getMinLongitude(),
-                bounds.getMaxLongitude()
+                bounds.getMaxLongitude(),
+                PageRequest.of(0, GeoSearchCandidateWindow.candidateLimit(responseLimit))
         );
 
         Comparator<ParkingDto.LotResponse> comparator;
@@ -183,7 +191,7 @@ public class ParkingService {
                 .map(lot -> toResponse(lot, latitude, longitude))
                 .filter(item -> item.getDistanceKm() != null && item.getDistanceKm() <= radiusKm)
                 .sorted(comparator)
-                .limit(Math.max(1, Math.min(limit, 200)))
+                .limit(responseLimit)
                 .collect(Collectors.toList());
 
         return ParkingDto.SearchResponse.builder()
@@ -226,11 +234,15 @@ public class ParkingService {
                 .build();
     }
 
-    private String normalizeKeyword(String keyword) {
+    static String normalizeKeyword(String keyword) {
         if (!StringUtils.hasText(keyword)) {
             return null;
         }
-        return keyword.trim().toLowerCase(Locale.ROOT);
+        String normalized = keyword.trim().replaceAll("\\s+", " ");
+        if (normalized.length() > LOT_KEYWORD_MAX_LENGTH) {
+            normalized = normalized.substring(0, LOT_KEYWORD_MAX_LENGTH);
+        }
+        return normalized.toLowerCase(Locale.ROOT);
     }
 
     private String getString(CSVRecord row, String column) {

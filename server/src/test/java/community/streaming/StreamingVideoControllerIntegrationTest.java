@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.data.domain.PageRequest;
@@ -25,6 +26,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.hamcrest.Matchers.hasSize;
@@ -57,6 +60,9 @@ class StreamingVideoControllerIntegrationTest {
 
     @Autowired
     private StreamingStorageService streamingStorageService;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @MockBean
     private StreamingProcessingService streamingProcessingService;
@@ -141,10 +147,38 @@ class StreamingVideoControllerIntegrationTest {
                 .andExpect(jsonPath("$.data.items[1].title").value("beta"))
                 .andExpect(jsonPath("$.data.items[1].source_extension").value("webm"));
 
-        List<StreamingVideo> savedVideos = streamingVideoRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(0, 10)).getContent();
+        List<StreamingVideo> savedVideos = streamingVideoRepository.findAllByOrderByCreatedAtDescVideoIdDesc(PageRequest.of(0, 10)).getContent();
         org.assertj.core.api.Assertions.assertThat(savedVideos).hasSize(2);
         verify(streamingProcessingService).processVideoAsync(savedVideos.get(0).getVideoId());
         verify(streamingProcessingService).processVideoAsync(savedVideos.get(1).getVideoId());
+    }
+
+    @Test
+    @DisplayName("streaming lists use video id as a stable tie breaker")
+    void streamingListsUseVideoIdTieBreaker() throws Exception {
+        String ownerEmail = uniqueEmail("stream-stable-order");
+        createMember(ownerEmail, "ROLE_ADMIN");
+        StreamingVideo first = createReadyVideo(ownerEmail);
+        StreamingVideo second = createReadyVideo(ownerEmail);
+        LocalDateTime sameCreatedAt = LocalDateTime.of(2026, 6, 2, 12, 0);
+        jdbcTemplate.update(
+                "update streaming_video set created_at = ? where video_id in (?, ?)",
+                Timestamp.valueOf(sameCreatedAt),
+                first.getVideoId(),
+                second.getVideoId()
+        );
+
+        mockMvc.perform(get("/streaming/videos")
+                        .with(user("viewer@test.com").roles("USER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].video_id").value(second.getVideoId()))
+                .andExpect(jsonPath("$.data.items[1].video_id").value(first.getVideoId()));
+
+        mockMvc.perform(get("/admin/streaming/videos")
+                        .with(user(ownerEmail).roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].video_id").value(second.getVideoId()))
+                .andExpect(jsonPath("$.data.items[1].video_id").value(first.getVideoId()));
     }
 
     @Test
@@ -173,9 +207,43 @@ class StreamingVideoControllerIntegrationTest {
                 .andExpect(content().contentType("application/vnd.apple.mpegurl"))
                 .andExpect(content().string(startsWith("#EXTM3U")));
 
+        mockMvc.perform(get("/streaming/videos/{video-id}/hls/segment_00000.ts", readyVideo.getVideoId()))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("video/mp2t"));
+
         mockMvc.perform(get("/streaming/videos/{video-id}/thumbnail", readyVideo.getVideoId()))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.IMAGE_JPEG));
+    }
+
+    @Test
+    @DisplayName("HLS asset endpoint rejects files outside generated segment naming")
+    void hlsAssetEndpointRejectsUnexpectedFileNames() throws Exception {
+        String ownerEmail = uniqueEmail("stream-hls-boundary");
+        createMember(ownerEmail, "ROLE_ADMIN");
+        StreamingVideo readyVideo = createReadyVideo(ownerEmail);
+        Path playlistDir = streamingStorageService.prepareHlsDirectory(readyVideo.getVideoId());
+        Files.write(playlistDir.resolve("debug.txt"), "debug".getBytes(StandardCharsets.UTF_8));
+
+        mockMvc.perform(get("/streaming/videos/{video-id}/hls/debug.txt", readyVideo.getVideoId()))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("streaming asset endpoints require a ready video record")
+    void streamingAssetEndpointsRequireReadyVideoRecord() throws Exception {
+        String ownerEmail = uniqueEmail("stream-asset-state");
+        createMember(ownerEmail, "ROLE_ADMIN");
+        StreamingVideo processingVideo = createProcessingVideoWithFiles(ownerEmail);
+
+        mockMvc.perform(get("/streaming/videos/{video-id}/playlist.m3u8", processingVideo.getVideoId()))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(get("/streaming/videos/{video-id}/hls/segment_00000.ts", processingVideo.getVideoId()))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(get("/streaming/videos/{video-id}/thumbnail", processingVideo.getVideoId()))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -220,6 +288,32 @@ class StreamingVideoControllerIntegrationTest {
                 .andExpect(jsonPath("$.data.items[?(@.file_name=='movie.mp4')].ready").value(org.hamcrest.Matchers.contains(true)))
                 .andExpect(jsonPath("$.data.items[?(@.file_name=='legacy.avi')].ready").value(org.hamcrest.Matchers.contains(false)))
                 .andExpect(jsonPath("$.data.items[?(@.file_name=='copying.webm')].ready").value(org.hamcrest.Matchers.contains(false)));
+    }
+
+    @Test
+    @DisplayName("admin inbox scan returns only the latest 100 files")
+    void adminInboxScanIsLimitedToLatestFiles() throws Exception {
+        String adminEmail = uniqueEmail("stream-inbox-limit");
+        createMember(adminEmail, "ROLE_ADMIN");
+
+        Path inboxDir = streamingStorageService.resolveInboxDirectory();
+        Files.createDirectories(inboxDir);
+
+        Instant baseTime = Instant.now().minusSeconds(300);
+        for (int index = 0; index < 105; index++) {
+            String fileName = String.format("video-%03d.mp4", index);
+            Path file = inboxDir.resolve(fileName);
+            Files.write(file, ("video-" + index).getBytes(StandardCharsets.UTF_8));
+            Files.setLastModifiedTime(file, FileTime.from(baseTime.plusSeconds(index)));
+        }
+
+        mockMvc.perform(get("/admin/streaming/videos/inbox")
+                        .with(user(adminEmail).roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items", hasSize(100)))
+                .andExpect(jsonPath("$.data.items[0].file_name").value("video-104.mp4"))
+                .andExpect(jsonPath("$.data.items[99].file_name").value("video-005.mp4"))
+                .andExpect(jsonPath("$.data.items[?(@.file_name=='video-004.mp4')]", hasSize(0)));
     }
 
     @Test
@@ -294,6 +388,31 @@ class StreamingVideoControllerIntegrationTest {
                 "thumb/" + saved.getVideoId() + "/thumbnail.jpg",
                 5L
         );
+        return streamingVideoRepository.save(saved);
+    }
+
+    private StreamingVideo createProcessingVideoWithFiles(String ownerEmail) throws Exception {
+        Member owner = memberRepository.findByEmail(ownerEmail).orElseThrow();
+        StreamingVideo video = new StreamingVideo();
+        video.setCreatedBy(owner);
+        video.setTitle("Processing video");
+        video.setDescription("processing");
+        video.setStatus(StreamingVideo.Status.PROCESSING);
+        video.setSourceExtension("mp4");
+        video.setContentType("video/mp4");
+        video.setFileSize(128L);
+        video.setSourcePath("raw/pending/source.mp4");
+        StreamingVideo saved = streamingVideoRepository.save(video);
+
+        Path playlistDir = streamingStorageService.prepareHlsDirectory(saved.getVideoId());
+        Files.writeString(playlistDir.resolve("index.m3u8"), "#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:5,\nsegment_00000.ts\n");
+        Files.write(playlistDir.resolve("segment_00000.ts"), "segment".getBytes(StandardCharsets.UTF_8));
+
+        Path thumbnailPath = streamingStorageService.prepareThumbnailPath(saved.getVideoId());
+        Files.write(thumbnailPath, "jpeg".getBytes(StandardCharsets.UTF_8));
+
+        saved.setPlaylistPath("hls/" + saved.getVideoId() + "/index.m3u8");
+        saved.setThumbnailPath("thumb/" + saved.getVideoId() + "/thumbnail.jpg");
         return streamingVideoRepository.save(saved);
     }
 

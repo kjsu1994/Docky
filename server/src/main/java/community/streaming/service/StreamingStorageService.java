@@ -23,6 +23,8 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
+import java.util.PriorityQueue;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -32,6 +34,7 @@ public class StreamingStorageService {
 
     private static final long INBOX_STABLE_SECONDS = 10L;
     private static final List<String> SUPPORTED_EXTENSIONS = List.of("mp4", "mov", "mkv", "webm");
+    private static final Pattern HLS_SEGMENT_FILE_NAME = Pattern.compile("segment_\\d{5,}\\.ts");
 
     private final StreamingProperties streamingProperties;
 
@@ -78,13 +81,33 @@ public class StreamingStorageService {
         return resolveRoot().resolve("inbox");
     }
 
-    public List<InboxFileItem> scanInboxFiles() {
+    public List<InboxFileItem> scanInboxFiles(int limit) {
         ensureRoot();
+        int safeLimit = Math.max(0, limit);
+        if (safeLimit == 0) {
+            return List.of();
+        }
+        PriorityQueue<InboxFileCandidate> latestFiles = new PriorityQueue<>(
+                Comparator.comparing(InboxFileCandidate::getModifiedAt)
+        );
         try (Stream<Path> stream = Files.list(resolveInboxDirectory())) {
-            return stream
+            stream
                     .filter(Files::isRegularFile)
-                    .map(this::toInboxFileItem)
-                    .sorted(Comparator.comparing(InboxFileItem::getModifiedAt).reversed())
+                    .map(this::toInboxFileCandidate)
+                    .forEach(item -> {
+                        if (latestFiles.size() < safeLimit) {
+                            latestFiles.offer(item);
+                            return;
+                        }
+                        InboxFileCandidate oldestKept = latestFiles.peek();
+                        if (oldestKept != null && item.getModifiedAt().isAfter(oldestKept.getModifiedAt())) {
+                            latestFiles.poll();
+                            latestFiles.offer(item);
+                        }
+                    });
+            return latestFiles.stream()
+                    .sorted(Comparator.comparing(InboxFileCandidate::getModifiedAt).reversed())
+                    .map(candidate -> toInboxFileItem(candidate.getPath(), candidate.getModifiedAt()))
                     .collect(Collectors.toList());
         } catch (IOException e) {
             throw new BusinessLogicException(ExceptionCode.INTERNAL_SERVER_ERROR, "inbox 파일 목록을 불러오지 못했습니다.");
@@ -171,8 +194,9 @@ public class StreamingStorageService {
     }
 
     public Path resolveHlsAssetPath(Long videoId, String fileName) {
+        String safeFileName = requireHlsSegmentFileName(fileName);
         Path baseDir = resolveRoot().resolve("hls").resolve(String.valueOf(videoId)).normalize().toAbsolutePath();
-        Path resolved = baseDir.resolve(fileName).normalize().toAbsolutePath();
+        Path resolved = baseDir.resolve(safeFileName).normalize().toAbsolutePath();
         if (!resolved.startsWith(baseDir)) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "잘못된 스트리밍 파일 경로입니다.");
         }
@@ -218,12 +242,30 @@ public class StreamingStorageService {
 
     private InboxFileItem toInboxFileItem(Path path) {
         String fileName = path.getFileName().toString();
+        try {
+            FileTime lastModifiedTime = Files.getLastModifiedTime(path);
+            LocalDateTime modifiedAt = LocalDateTime.ofInstant(Instant.ofEpochMilli(lastModifiedTime.toMillis()), ZoneId.systemDefault());
+            return toInboxFileItem(path, modifiedAt);
+        } catch (IOException e) {
+            throw new BusinessLogicException(ExceptionCode.INTERNAL_SERVER_ERROR, "inbox 파일 정보를 읽지 못했습니다.");
+        }
+    }
+
+    private InboxFileCandidate toInboxFileCandidate(Path path) {
+        try {
+            FileTime lastModifiedTime = Files.getLastModifiedTime(path);
+            LocalDateTime modifiedAt = LocalDateTime.ofInstant(Instant.ofEpochMilli(lastModifiedTime.toMillis()), ZoneId.systemDefault());
+            return new InboxFileCandidate(path, modifiedAt);
+        } catch (IOException e) {
+            throw new BusinessLogicException(ExceptionCode.INTERNAL_SERVER_ERROR, "inbox 파일 정보를 읽지 못했습니다.");
+        }
+    }
+
+    private InboxFileItem toInboxFileItem(Path path, LocalDateTime modifiedAt) {
+        String fileName = path.getFileName().toString();
         long fileSize;
-        LocalDateTime modifiedAt;
         try {
             fileSize = Files.size(path);
-            FileTime lastModifiedTime = Files.getLastModifiedTime(path);
-            modifiedAt = LocalDateTime.ofInstant(Instant.ofEpochMilli(lastModifiedTime.toMillis()), ZoneId.systemDefault());
         } catch (IOException e) {
             throw new BusinessLogicException(ExceptionCode.INTERNAL_SERVER_ERROR, "inbox 파일 정보를 읽지 못했습니다.");
         }
@@ -270,6 +312,23 @@ public class StreamingStorageService {
         return trimmed;
     }
 
+    private String requireHlsSegmentFileName(String fileName) {
+        if (!StringUtils.hasText(fileName)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "스트리밍 파일명을 확인할 수 없습니다.");
+        }
+        String trimmed = fileName.trim();
+        if (!trimmed.equals(fileName)
+                || trimmed.contains("/")
+                || trimmed.contains("\\")
+                || trimmed.contains("?")
+                || trimmed.contains("#")
+                || trimmed.contains("..")
+                || !HLS_SEGMENT_FILE_NAME.matcher(trimmed).matches()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "잘못된 스트리밍 파일 경로입니다.");
+        }
+        return trimmed;
+    }
+
     private String deriveTitleFromFilename(String originalFilename) {
         if (!StringUtils.hasText(originalFilename)) {
             return "titleless-video";
@@ -280,6 +339,13 @@ public class StreamingStorageService {
             return trimmed;
         }
         return trimmed.substring(0, extensionIndex);
+    }
+
+    @Getter
+    @RequiredArgsConstructor
+    private static class InboxFileCandidate {
+        private final Path path;
+        private final LocalDateTime modifiedAt;
     }
 
     @Getter

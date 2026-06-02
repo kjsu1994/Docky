@@ -44,8 +44,8 @@ public class AdminModerationService {
     public AdminModerationDto.PageResponse<AdminModerationDto.BoardItemResponse> getBoards(Boolean hiddenYn, int page, int size) {
         Pageable pageable = pageRequest(page, size);
         Page<Board> boards = hiddenYn == null
-                ? boardRepository.findAllByOrderByCreatedAtDesc(pageable)
-                : boardRepository.findByHiddenYnOrderByCreatedAtDesc(hiddenYn, pageable);
+                ? boardRepository.findAllByOrderByCreatedAtDescBoardIdDesc(pageable)
+                : boardRepository.findByHiddenYnOrderByCreatedAtDescBoardIdDesc(hiddenYn, pageable);
 
         List<AdminModerationDto.BoardItemResponse> items = boards.getContent().stream()
                 .map(board -> new AdminModerationDto.BoardItemResponse(
@@ -66,8 +66,8 @@ public class AdminModerationService {
     public AdminModerationDto.PageResponse<AdminModerationDto.CommentItemResponse> getComments(Boolean hiddenYn, int page, int size) {
         Pageable pageable = pageRequest(page, size);
         Page<Comment> comments = hiddenYn == null
-                ? commentRepository.findAllByOrderByCreatedAtDesc(pageable)
-                : commentRepository.findByHiddenYnOrderByCreatedAtDesc(hiddenYn, pageable);
+                ? commentRepository.findAllByOrderByCreatedAtDescCommentIdDesc(pageable)
+                : commentRepository.findByHiddenYnOrderByCreatedAtDescCommentIdDesc(hiddenYn, pageable);
 
         List<AdminModerationDto.CommentItemResponse> items = comments.getContent().stream()
                 .map(comment -> new AdminModerationDto.CommentItemResponse(

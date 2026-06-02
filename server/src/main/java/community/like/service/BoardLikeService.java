@@ -39,7 +39,7 @@ public class BoardLikeService {
         }
 
         Board board = boardService.findVisibleBoardForUpdate(boardId);
-        Member boardMember = memberService.findMember(board.getMember().getMemberId());
+        Member boardMember = memberService.findVerifiedMemberForUpdate(board.getMember().getMemberId());
         BoardLike boardLike = boardLikeRepository.findByMemberAndBoard(member, board);
 
         if (boardLike == null) {
@@ -60,7 +60,6 @@ public class BoardLikeService {
         }
 
         boardLikeRepository.save(boardLike);
-        memberRepository.save(member);
         memberRepository.save(boardMember);
         boardService.clearBoardReadCaches();
 

@@ -13,12 +13,12 @@ public interface LevelExperienceLedgerRepository extends JpaRepository<LevelExpe
     boolean existsByMemberMemberIdAndEventKey(long memberId, String eventKey);
     long countByMemberMemberId(long memberId);
 
-    Optional<LevelExperienceLedger> findFirstByMemberMemberIdAndEventTypeOrderByCreatedAtDesc(
+    Optional<LevelExperienceLedger> findFirstByMemberMemberIdAndEventTypeOrderByCreatedAtDescLedgerIdDesc(
             long memberId,
             LevelExperienceLedger.ExperienceEventType eventType
     );
 
-    Page<LevelExperienceLedger> findByMemberMemberIdOrderByCreatedAtDesc(long memberId, Pageable pageable);
+    Page<LevelExperienceLedger> findByMemberMemberIdOrderByCreatedAtDescLedgerIdDesc(long memberId, Pageable pageable);
 
     @Query("SELECT COALESCE(SUM(l.grantedExp), 0) FROM LevelExperienceLedger l WHERE l.member.memberId = :memberId")
     int sumGrantedExpByMemberId(@Param("memberId") long memberId);

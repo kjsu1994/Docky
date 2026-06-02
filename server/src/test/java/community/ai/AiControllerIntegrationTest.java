@@ -17,6 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -85,5 +86,22 @@ class AiControllerIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("AI 채팅 메시지는 한 번에 20개까지만 받는다")
+    @WithMockUser(username = "user@test.com", roles = "USER")
+    void oversizedMessageListIsRejectedBeforeServiceCall() throws Exception {
+        List<AiChatDto.Message> messages = java.util.stream.IntStream.rangeClosed(0, AiChatDto.CHAT_MESSAGE_COUNT_MAX)
+                .mapToObj(index -> new AiChatDto.Message("user", "메시지 " + index, null))
+                .collect(java.util.stream.Collectors.toList());
+        AiChatDto.ChatRequest request = new AiChatDto.ChatRequest(null, messages, null, false, 0.7);
+
+        mockMvc.perform(post("/ai/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(ollamaChatService);
     }
 }

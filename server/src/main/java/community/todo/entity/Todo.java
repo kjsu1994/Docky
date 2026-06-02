@@ -14,6 +14,7 @@ import javax.persistence.FetchType;
 import javax.persistence.GeneratedValue;
 import javax.persistence.GenerationType;
 import javax.persistence.Id;
+import javax.persistence.Index;
 import javax.persistence.JoinColumn;
 import javax.persistence.ManyToOne;
 import javax.persistence.SequenceGenerator;
@@ -24,7 +25,15 @@ import java.time.LocalDate;
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "todo_item")
+@Table(
+        name = "todo_item",
+        indexes = {
+                @Index(
+                        name = "idx_todo_item_member_due_state",
+                        columnList = "member_id, due_date, status, createdAt, todo_id"
+                )
+        }
+)
 @SequenceGenerator(
         name = "todo_item_seq_gen",
         sequenceName = "TODO_ITEM_SEQ",

@@ -1,0 +1,46 @@
+package community.admin.sanction.entity;
+
+import org.junit.jupiter.api.Test;
+
+import javax.persistence.Index;
+import javax.persistence.Table;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class AdminSanctionSchemaIndexTest {
+
+    @Test
+    void adminSanctionReadIndexesStayAlignedWithFlywayMigration() throws Exception {
+        Table table = AdminSanction.class.getAnnotation(Table.class);
+
+        assertThat(table).isNotNull();
+        assertThat(Arrays.stream(table.indexes()).map(Index::name))
+                .contains(
+                        "idx_admin_sanction_created_id",
+                        "idx_admin_sanction_status_created_id",
+                        "idx_admin_sanction_target_created_id",
+                        "idx_admin_sanction_active_member"
+                );
+        assertThat(Arrays.stream(table.indexes()).map(Index::columnList))
+                .contains(
+                        "createdAt, sanction_id",
+                        "sanction_status, createdAt, sanction_id",
+                        "target_member_id, createdAt, sanction_id",
+                        "target_member_id, sanction_status, starts_at, ends_at"
+                );
+
+        String migration = Files.readString(Path.of("src/main/resources/db/migration/V30__admin_sanction_read_indexes.sql"));
+        assertThat(migration)
+                .contains("IDX_ADMIN_SANCTION_CREATED_ID")
+                .contains("ON ADMIN_SANCTION_TB (created_at, sanction_id)")
+                .contains("IDX_ADMIN_SANCTION_STATUS_CREATED_ID")
+                .contains("ON ADMIN_SANCTION_TB (sanction_status, created_at, sanction_id)")
+                .contains("IDX_ADMIN_SANCTION_TARGET_CREATED_ID")
+                .contains("ON ADMIN_SANCTION_TB (target_member_id, created_at, sanction_id)")
+                .contains("IDX_ADMIN_SANCTION_ACTIVE_MEMBER")
+                .contains("ON ADMIN_SANCTION_TB (target_member_id, sanction_status, starts_at, ends_at)");
+    }
+}

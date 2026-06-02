@@ -49,20 +49,21 @@ class AdminMemberServiceTest {
         member.setName("관리 대상");
         member.setRoles(List.of("ROLE_USER"));
 
-        ContentReport boardReport = report(101L, ContentReport.ReportTargetType.BOARD, 501L, LocalDateTime.now().minusHours(2));
-        ContentReport commentReport = report(102L, ContentReport.ReportTargetType.COMMENT, 601L, LocalDateTime.now());
+        LocalDateTime sameCreatedAt = LocalDateTime.now();
+        ContentReport boardReport = report(101L, ContentReport.ReportTargetType.BOARD, 501L, sameCreatedAt);
+        ContentReport commentReport = report(102L, ContentReport.ReportTargetType.COMMENT, 601L, sameCreatedAt);
 
         when(memberRepository.findById(7L)).thenReturn(Optional.of(member));
-        when(boardRepository.findTop10ByMemberOrderByCreatedAtDesc(member)).thenReturn(List.of());
-        when(commentRepository.findTop10ByMemberOrderByCreatedAtDesc(member)).thenReturn(List.of());
-        when(adminSanctionRepository.findByTargetMemberOrderByCreatedAtDesc(eq(member), any(Pageable.class))).thenReturn(List.of());
-        when(contentReportRepository.findByReporterMemberIdOrderByCreatedAtDesc(eq(7L), any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
-        when(contentReportRepository.findByTargetTypeAndBoardAuthorMemberIdOrderByCreatedAtDesc(
+        when(boardRepository.findTop10ByMemberOrderByCreatedAtDescBoardIdDesc(member)).thenReturn(List.of());
+        when(commentRepository.findTop10ByMemberOrderByCreatedAtDescCommentIdDesc(member)).thenReturn(List.of());
+        when(adminSanctionRepository.findByTargetMemberOrderByCreatedAtDescSanctionIdDesc(eq(member), any(Pageable.class))).thenReturn(List.of());
+        when(contentReportRepository.findByReporterMemberIdOrderByCreatedAtDescReportIdDesc(eq(7L), any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
+        when(contentReportRepository.findByTargetTypeAndBoardAuthorMemberIdOrderByCreatedAtDescReportIdDesc(
                 ContentReport.ReportTargetType.BOARD,
                 7L,
                 Pageable.ofSize(10)
         )).thenReturn(List.of(boardReport));
-        when(contentReportRepository.findByTargetTypeAndCommentAuthorMemberIdOrderByCreatedAtDesc(
+        when(contentReportRepository.findByTargetTypeAndCommentAuthorMemberIdOrderByCreatedAtDescReportIdDesc(
                 ContentReport.ReportTargetType.COMMENT,
                 7L,
                 Pageable.ofSize(10)
@@ -73,12 +74,12 @@ class AdminMemberServiceTest {
         assertThat(response.getReceivedReports())
                 .extracting(AdminMemberDto.ReportSummary::getReportId)
                 .containsExactly(102L, 101L);
-        verify(contentReportRepository).findByTargetTypeAndBoardAuthorMemberIdOrderByCreatedAtDesc(
+        verify(contentReportRepository).findByTargetTypeAndBoardAuthorMemberIdOrderByCreatedAtDescReportIdDesc(
                 ContentReport.ReportTargetType.BOARD,
                 7L,
                 Pageable.ofSize(10)
         );
-        verify(contentReportRepository).findByTargetTypeAndCommentAuthorMemberIdOrderByCreatedAtDesc(
+        verify(contentReportRepository).findByTargetTypeAndCommentAuthorMemberIdOrderByCreatedAtDescReportIdDesc(
                 ContentReport.ReportTargetType.COMMENT,
                 7L,
                 Pageable.ofSize(10)

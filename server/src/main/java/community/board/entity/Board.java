@@ -19,6 +19,28 @@ import java.util.List;
 import java.util.Objects;
 
 @Entity
+@Table(indexes = {
+        @Index(
+                name = "idx_board_kind_hid_created",
+                columnList = "kindOfBoard, hiddenYn, createdAt, board_id"
+        ),
+        @Index(
+                name = "idx_board_kind_hid_rank",
+                columnList = "kindOfBoard, hiddenYn, likeCount, viewCount, createdAt, board_id"
+        ),
+        @Index(
+                name = "idx_board_member_hid_created",
+                columnList = "member_id, hiddenYn, createdAt, board_id"
+        ),
+        @Index(
+                name = "idx_board_created_id",
+                columnList = "createdAt, board_id"
+        ),
+        @Index(
+                name = "idx_board_hid_created_id",
+                columnList = "hiddenYn, createdAt, board_id"
+        )
+})
 @Getter @Setter
 @RequiredArgsConstructor
 @ToString(callSuper = true)

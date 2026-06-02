@@ -1,6 +1,7 @@
 package community.facility.library.service;
 
 import community.common.csv.CsvValueParser;
+import community.common.location.GeoSearchCandidateWindow;
 import community.common.location.GeoSearchBounds;
 import community.facility.library.dto.LibraryDto;
 import community.facility.library.entity.LibraryLot;
@@ -11,6 +12,7 @@ import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -153,12 +155,16 @@ public class LibraryService {
                                                 double radiusKm,
                                                 int limit) {
         GeoSearchBounds bounds = GeoSearchBounds.from(latitude, longitude, radiusKm);
+        int responseLimit = GeoSearchCandidateWindow.responseLimit(limit);
 
         List<LibraryLot> candidates = libraryLotRepository.searchInRadius(
+                latitude,
+                longitude,
                 bounds.getMinLatitude(),
                 bounds.getMaxLatitude(),
                 bounds.getMinLongitude(),
-                bounds.getMaxLongitude()
+                bounds.getMaxLongitude(),
+                PageRequest.of(0, GeoSearchCandidateWindow.candidateLimit(responseLimit))
         );
 
         Comparator<LibraryDto.LotResponse> comparator = Comparator.comparing(
@@ -168,7 +174,7 @@ public class LibraryService {
                 .map(lot -> toResponse(lot, latitude, longitude))
                 .filter(item -> item.getDistanceKm() != null && item.getDistanceKm() <= radiusKm)
                 .sorted(comparator)
-                .limit(Math.max(1, Math.min(limit, 200)))
+                .limit(responseLimit)
                 .collect(Collectors.toList());
 
         return LibraryDto.SearchResponse.builder()

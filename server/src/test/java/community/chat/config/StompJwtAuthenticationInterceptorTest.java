@@ -90,7 +90,8 @@ class StompJwtAuthenticationInterceptorTest {
     @Test
     void connectRejectsMissingBearerToken() {
         assertThatThrownBy(() -> interceptor.preSend(connectMessage(null), null))
-                .isInstanceOf(AccessDeniedException.class);
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessage("채팅 연결 인증이 필요합니다.");
     }
 
     @Test
@@ -124,7 +125,17 @@ class StompJwtAuthenticationInterceptorTest {
         assertThatThrownBy(() -> interceptor.preSend(
                 subscribeMessage("/sub/chat/room/10", "chat-user@test.com"),
                 null
-        )).isInstanceOf(AccessDeniedException.class);
+        )).isInstanceOf(AccessDeniedException.class)
+                .hasMessage("이 방의 실시간 구독 권한이 없습니다.");
+    }
+
+    @Test
+    void subscribeRejectsMissingDestinationWithKoreanMessage() {
+        assertThatThrownBy(() -> interceptor.preSend(
+                subscribeMessage(null, "chat-user@test.com"),
+                null
+        )).isInstanceOf(AccessDeniedException.class)
+                .hasMessage("실시간 구독 대상이 필요합니다.");
     }
 
     @Test
@@ -141,7 +152,8 @@ class StompJwtAuthenticationInterceptorTest {
         assertThatThrownBy(() -> interceptor.preSend(
                 subscribeMessage("/sub/game/las-vegas/room/99", "player@test.com"),
                 null
-        )).isInstanceOf(AccessDeniedException.class);
+        )).isInstanceOf(AccessDeniedException.class)
+                .hasMessage("이 방의 실시간 구독 권한이 없습니다.");
     }
 
     private Message<byte[]> connectMessage(String authorization) {

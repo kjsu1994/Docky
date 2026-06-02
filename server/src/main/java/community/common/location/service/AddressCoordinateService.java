@@ -30,7 +30,7 @@ public class AddressCoordinateService {
         } catch (BusinessLogicException e) {
             // 주소 미존재/외부 API 오류는 row-level failure로 처리하고 배치를 계속 진행한다.
             // Keep batch resilient: treat geocode failure as a row miss, not a whole-job failure.
-            log.debug("Address geocode skipped. address={}", chosenAddress, e);
+            log.debug("Address geocode skipped. addressLength={}", chosenAddress.length(), e);
             return null;
         }
     }

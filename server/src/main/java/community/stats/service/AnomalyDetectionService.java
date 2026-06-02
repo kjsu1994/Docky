@@ -27,6 +27,11 @@ public class AnomalyDetectionService {
     private static final String EVENT_PREFIX = "anomaly:event:";
 
     private static final double EWMA_ALPHA = 0.2;
+    private static final int RECENT_EVENT_LIMIT_MIN = 1;
+    private static final int RECENT_EVENT_LIMIT_MAX = 200;
+    private static final long EVENT_RETENTION_DAYS = 7L;
+    private static final long EVENT_RETENTION_MILLIS = TimeUnit.DAYS.toMillis(EVENT_RETENTION_DAYS);
+    private static final long EVENT_INDEX_MAX_SIZE = 1_000L;
 
     private final RedisTemplate<String, Object> redisTemplate;
     private final AdminAnomalyService adminAnomalyService;
@@ -68,7 +73,8 @@ public class AnomalyDetectionService {
     }
 
     public List<AnomalyEvent> getRecentEvents(int limit) {
-        Set<Object> ids = redisTemplate.opsForZSet().reverseRange(EVENT_INDEX_KEY, 0, Math.max(0, limit - 1));
+        int safeLimit = normalizeRecentEventLimit(limit);
+        Set<Object> ids = redisTemplate.opsForZSet().reverseRange(EVENT_INDEX_KEY, 0, safeLimit - 1L);
         List<AnomalyEvent> events = new ArrayList<>();
         if (ids == null) {
             return events;
@@ -78,6 +84,7 @@ public class AnomalyDetectionService {
             String id = String.valueOf(idObj);
             Map<Object, Object> row = redisTemplate.opsForHash().entries(EVENT_PREFIX + id);
             if (row == null || row.isEmpty()) {
+                redisTemplate.opsForZSet().remove(EVENT_INDEX_KEY, id);
                 continue;
             }
             events.add(new AnomalyEvent(
@@ -113,10 +120,25 @@ public class AnomalyDetectionService {
         redisTemplate.opsForHash().put(eventKey, "limitExceeded", limitExceeded);
         redisTemplate.opsForHash().put(eventKey, "zScoreExceeded", zScoreExceeded);
         redisTemplate.opsForHash().put(eventKey, "detectedAt", LocalDateTime.now().toString());
-        redisTemplate.expire(eventKey, 7, TimeUnit.DAYS);
+        redisTemplate.expire(eventKey, EVENT_RETENTION_DAYS, TimeUnit.DAYS);
 
         redisTemplate.opsForZSet().add(EVENT_INDEX_KEY, eventId, now);
-        redisTemplate.expire(EVENT_INDEX_KEY, 7, TimeUnit.DAYS);
+        trimEventIndex(now);
+        redisTemplate.expire(EVENT_INDEX_KEY, EVENT_RETENTION_DAYS, TimeUnit.DAYS);
+    }
+
+    private int normalizeRecentEventLimit(int limit) {
+        return Math.min(Math.max(limit, RECENT_EVENT_LIMIT_MIN), RECENT_EVENT_LIMIT_MAX);
+    }
+
+    private void trimEventIndex(long now) {
+        long oldestScore = Math.max(0L, now - EVENT_RETENTION_MILLIS);
+        redisTemplate.opsForZSet().removeRangeByScore(EVENT_INDEX_KEY, 0, oldestScore);
+
+        Long indexSize = redisTemplate.opsForZSet().zCard(EVENT_INDEX_KEY);
+        if (indexSize != null && indexSize > EVENT_INDEX_MAX_SIZE) {
+            redisTemplate.opsForZSet().removeRange(EVENT_INDEX_KEY, 0, indexSize - EVENT_INDEX_MAX_SIZE - 1);
+        }
     }
 
     private double readDouble(String key, double defaultValue) {

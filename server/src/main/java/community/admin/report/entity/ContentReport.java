@@ -13,7 +13,32 @@ import java.time.LocalDateTime;
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "CONTENT_REPORT_TB")
+@Table(name = "CONTENT_REPORT_TB", indexes = {
+        @Index(
+                name = "idx_report_reporter_created_id",
+                columnList = "reporter_member_id, createdAt, report_id"
+        ),
+        @Index(
+                name = "idx_report_status_created_id",
+                columnList = "report_status, createdAt, report_id"
+        ),
+        @Index(
+                name = "idx_report_created_id",
+                columnList = "createdAt, report_id"
+        ),
+        @Index(
+                name = "idx_report_handled_id",
+                columnList = "handled_at, report_id"
+        ),
+        @Index(
+                name = "idx_report_duplicate_open",
+                columnList = "reporter_member_id, target_type, target_id, report_status"
+        ),
+        @Index(
+                name = "idx_report_target_created_id",
+                columnList = "target_type, target_id, createdAt, report_id"
+        )
+})
 public class ContentReport extends AuditingFields {
 
     @Id

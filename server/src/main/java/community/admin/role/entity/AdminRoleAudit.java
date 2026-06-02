@@ -11,7 +11,9 @@ import javax.persistence.*;
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "ADMIN_ROLE_AUDIT_TB")
+@Table(name = "ADMIN_ROLE_AUDIT_TB", indexes = {
+        @Index(name = "idx_admin_role_audit_created_id", columnList = "createdAt, role_audit_id")
+})
 public class AdminRoleAudit extends AuditingFields {
 
     @Id

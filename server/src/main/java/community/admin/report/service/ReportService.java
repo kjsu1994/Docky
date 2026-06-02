@@ -78,7 +78,7 @@ public class ReportService {
     public ReportDto.PageResponse getMyReports(int page, int size) {
         Member reporter = memberService.loginMemberFindByToken();
         Pageable pageable = pageRequest(page, size);
-        Page<ContentReport> reports = contentReportRepository.findByReporterMemberIdOrderByCreatedAtDesc(reporter.getMemberId(), pageable);
+        Page<ContentReport> reports = contentReportRepository.findByReporterMemberIdOrderByCreatedAtDescReportIdDesc(reporter.getMemberId(), pageable);
         return toPageResponse(reports, pageable);
     }
 
@@ -88,10 +88,10 @@ public class ReportService {
         Page<ContentReport> reports;
 
         if (status == null || status.isBlank() || "ALL".equalsIgnoreCase(status)) {
-            reports = contentReportRepository.findAllByOrderByCreatedAtDesc(pageable);
+            reports = contentReportRepository.findAllByOrderByCreatedAtDescReportIdDesc(pageable);
         } else {
             ContentReport.ReportStatus reportStatus = parseReportStatus(status);
-            reports = contentReportRepository.findByReportStatusOrderByCreatedAtDesc(reportStatus, pageable);
+            reports = contentReportRepository.findByReportStatusOrderByCreatedAtDescReportIdDesc(reportStatus, pageable);
         }
 
         return toPageResponse(reports, pageable);
@@ -138,7 +138,7 @@ public class ReportService {
     }
 
     private ContentReport getReportOrThrow(long reportId) {
-        return contentReportRepository.findById(reportId)
+        return contentReportRepository.findByReportId(reportId)
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.CONTENT_REPORT_NOT_FOUND));
     }
 

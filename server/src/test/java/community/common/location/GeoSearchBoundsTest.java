@@ -37,4 +37,15 @@ class GeoSearchBoundsTest {
         assertThat(bounds.getMinLongitude()).isEqualTo(127.0d);
         assertThat(bounds.getMaxLongitude()).isEqualTo(127.0d);
     }
+
+    @Test
+    void candidateWindowExpandsResponseLimitButKeepsHardUpperBound() {
+        assertThat(GeoSearchCandidateWindow.responseLimit(0)).isEqualTo(50);
+        assertThat(GeoSearchCandidateWindow.responseLimit(500)).isEqualTo(200);
+
+        assertThat(GeoSearchCandidateWindow.candidateLimit(1)).isEqualTo(200);
+        assertThat(GeoSearchCandidateWindow.candidateLimit(50)).isEqualTo(250);
+        assertThat(GeoSearchCandidateWindow.candidateLimit(200)).isEqualTo(1000);
+        assertThat(GeoSearchCandidateWindow.candidateLimit(500)).isEqualTo(1000);
+    }
 }

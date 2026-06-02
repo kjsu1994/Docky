@@ -53,6 +53,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -65,6 +66,11 @@ public class ChatRoomController {
     private static final DateTimeFormatter CHAT_TIME_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
     private static final int MESSAGE_PAGE_SIZE_MAX = 50;
     private static final int ROOM_LIST_SIZE_MAX = 100;
+    private static final int ROOM_TITLE_LENGTH_MAX = 120;
+    private static final int MEMBER_ID_LIST_SIZE_MAX = 50;
+    private static final int ROOM_MEMBER_TOTAL_MAX = 100;
+    private static final int CHAT_OBJECT_KEY_MAX_LENGTH = 512;
+    private static final String CHAT_OBJECT_PREFIX = "chat/";
 
     private final ChatRoomRepository chatRoomRepository;
     private final ChatRoomMemberRepository chatRoomMemberRepository;
@@ -91,7 +97,7 @@ public class ChatRoomController {
         S3Service.ChatAttachmentInfo attachment = s3Service.uploadChatAttachment(file);
         String encodedPath = URLEncoder.encode(attachment.getObjectKey(), StandardCharsets.UTF_8);
         String encodedName = URLEncoder.encode(attachment.getOriginalFileName(), StandardCharsets.UTF_8);
-        boolean imageFile = isImageAttachment(attachment.getContentType(), attachment.getOriginalFileName());
+        boolean imageFile = isRasterImageAttachment(attachment.getContentType(), attachment.getOriginalFileName());
 
         String viewUrl = "/api/chat/file/view?path=" + encodedPath;
         String downloadUrl = "/api/chat/file/download?path=" + encodedPath + "&name=" + encodedName;
@@ -115,14 +121,24 @@ public class ChatRoomController {
     @GetMapping("/file/view")
     public ResponseEntity<?> viewChatFile(@RequestParam("path") String path) {
         String objectKey = decodeObjectKey(path);
+        if (!isValidChatObjectKey(objectKey)) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "잘못된 채팅 첨부파일 경로입니다."));
+        }
 
         try {
             S3Object s3Object = amazonS3Client.getObject(s3Bucket, objectKey);
+            String contentType = resolveRasterImageContentType(s3Object.getObjectMetadata().getContentType(), objectKey);
+            if (contentType == null) {
+                s3Object.close();
+                return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
+                        .body(Map.of("message", "미리보기는 JPG, PNG, GIF, WebP, BMP 이미지만 지원합니다."));
+            }
             S3ObjectInputStream inputStream = s3Object.getObjectContent();
-            String contentType = s3Object.getObjectMetadata().getContentType();
 
             return ResponseEntity.ok()
-                    .contentType(parseMediaType(contentType))
+                    .header("X-Content-Type-Options", "nosniff")
+                    .contentType(MediaType.parseMediaType(contentType))
                     .body(new InputStreamResource(inputStream));
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
@@ -137,6 +153,10 @@ public class ChatRoomController {
     public ResponseEntity<?> downloadChatFile(@RequestParam("path") String path,
                                               @RequestParam(value = "name", required = false) String name) {
         String objectKey = decodeObjectKey(path);
+        if (!isValidChatObjectKey(objectKey)) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "잘못된 채팅 첨부파일 경로입니다."));
+        }
 
         try {
             S3Object s3Object = amazonS3Client.getObject(s3Bucket, objectKey);
@@ -152,6 +172,7 @@ public class ChatRoomController {
                     .contentType(parseMediaType(contentType))
                     .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename*=UTF-8''" + encodedFileName)
                     .header(HttpHeaders.CONTENT_LENGTH, String.valueOf(s3Object.getObjectMetadata().getContentLength()))
+                    .header("X-Content-Type-Options", "nosniff")
                     .body(new InputStreamResource(inputStream));
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
@@ -193,13 +214,15 @@ public class ChatRoomController {
     @PostMapping("/room")
     public ResponseEntity<?> createRoom(@RequestBody ChatRoomDto.Post post) {
         Member loginMember = memberService.loginMemberFindByToken();
-        if (post.getTitle() == null || post.getTitle().isBlank()) {
-            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "채팅방 제목을 입력해주세요.");
-        }
+        String title = normalizeRoomTitle(post == null ? null : post.getTitle());
+        List<Long> memberIds = normalizeMemberIds(post == null ? null : post.getMemberIds(), loginMember.getMemberId());
+        ChatRoom.ChatRoomType roomType = post == null || post.getType() == null
+                ? ChatRoom.ChatRoomType.GROUP
+                : post.getType();
 
         ChatRoom room = ChatRoom.builder()
-                .title(post.getTitle().trim())
-                .type(post.getType() == null ? ChatRoom.ChatRoomType.GROUP : post.getType())
+                .title(title)
+                .type(roomType)
                 .build();
         ChatRoom savedRoom = chatRoomRepository.save(room);
 
@@ -209,24 +232,29 @@ public class ChatRoomController {
                 .build();
         chatRoomMemberRepository.save(creatorMember);
 
-        if (post.getMemberIds() != null) {
-            for (Long memberId : post.getMemberIds()) {
-                if (memberId == null || memberId.equals(loginMember.getMemberId())) {
-                    continue;
-                }
-
-                Member member = memberService.findVerifiedMember(memberId);
-                ChatRoomMember roomMember = ChatRoomMember.builder()
-                        .chatRoom(savedRoom)
-                        .member(member)
-                        .build();
-                chatRoomMemberRepository.save(roomMember);
-            }
+        for (Long memberId : memberIds) {
+            Member member = memberService.findVerifiedMember(memberId);
+            ChatRoomMember roomMember = ChatRoomMember.builder()
+                    .chatRoom(savedRoom)
+                    .member(member)
+                    .build();
+            chatRoomMemberRepository.save(roomMember);
         }
 
         chatService.enterChatRoom(savedRoom.getChatRoomId());
 
         return new ResponseEntity<>(savedRoom.getChatRoomId(), HttpStatus.CREATED);
+    }
+
+    private String normalizeRoomTitle(String title) {
+        if (title == null || title.isBlank()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "채팅방 제목을 입력해주세요.");
+        }
+        String trimmed = title.trim();
+        if (trimmed.length() > ROOM_TITLE_LENGTH_MAX) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "채팅방 제목은 120자 이하로 입력해주세요.");
+        }
+        return trimmed;
     }
 
     /**
@@ -237,13 +265,23 @@ public class ChatRoomController {
     public ResponseEntity<?> inviteMember(@PathVariable Long roomId, @RequestBody List<Long> memberIds) {
         Member loginMember = memberService.loginMemberFindByToken();
         findCurrentRoomMember(roomId, loginMember);
+        List<Long> normalizedMemberIds = normalizeMemberIds(memberIds, loginMember.getMemberId());
 
-        ChatRoom room = chatRoomRepository.findById(roomId)
+        ChatRoom room = chatRoomRepository.findByIdForUpdate(roomId)
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.CHAT_ROOM_NOT_FOUND));
+        long existingMemberCount = chatRoomMemberRepository.countByChatRoomChatRoomId(roomId);
+        long remainingSlots = ROOM_MEMBER_TOTAL_MAX - existingMemberCount;
+        int newMemberCount = 0;
 
-        for (Long memberId : memberIds) {
-            if (memberId == null || chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(roomId, memberId).isPresent()) {
+        for (Long memberId : normalizedMemberIds) {
+            if (chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(roomId, memberId).isPresent()) {
                 continue;
+            }
+            if (newMemberCount >= remainingSlots) {
+                throw new BusinessLogicException(
+                        ExceptionCode.INVALID_INPUT_VALUE,
+                        "채팅방은 최대 " + ROOM_MEMBER_TOTAL_MAX + "명까지 참여할 수 있습니다."
+                );
             }
 
             Member member = memberService.findVerifiedMember(memberId);
@@ -252,9 +290,30 @@ public class ChatRoomController {
                     .member(member)
                     .build();
             chatRoomMemberRepository.save(roomMember);
+            newMemberCount += 1;
         }
 
         return ResponseEntity.ok().build();
+    }
+
+    private List<Long> normalizeMemberIds(List<Long> rawMemberIds, Long excludedMemberId) {
+        if (rawMemberIds == null || rawMemberIds.isEmpty()) {
+            return List.of();
+        }
+        if (rawMemberIds.size() > MEMBER_ID_LIST_SIZE_MAX) {
+            throw new BusinessLogicException(
+                    ExceptionCode.INVALID_INPUT_VALUE,
+                    "초대 대상은 한 번에 50명까지 선택할 수 있습니다."
+            );
+        }
+        LinkedHashSet<Long> normalized = new LinkedHashSet<>();
+        for (Long memberId : rawMemberIds) {
+            if (memberId == null || memberId.equals(excludedMemberId)) {
+                continue;
+            }
+            normalized.add(memberId);
+        }
+        return List.copyOf(normalized);
     }
 
     /**
@@ -304,10 +363,8 @@ public class ChatRoomController {
     private Pageable normalizeMessagePageable(Pageable pageable) {
         int page = Math.max(0, pageable.getPageNumber());
         int size = Math.min(Math.max(1, pageable.getPageSize()), MESSAGE_PAGE_SIZE_MAX);
-        Sort sort = pageable.getSort().isSorted()
-                ? pageable.getSort()
-                : Sort.by(Sort.Direction.DESC, "createdAt");
-        return PageRequest.of(page, size, sort);
+        // 채팅 내역은 Repository의 최신순(createdAt/messageId) 정렬로 고정해 임의 sort 쿼리를 받지 않는다.
+        return PageRequest.of(page, size);
     }
 
     /**
@@ -334,7 +391,7 @@ public class ChatRoomController {
                 latestByRoomId.merge(
                         message.getChatRoom().getChatRoomId(),
                         message,
-                        (left, right) -> right.getCreatedAt().isAfter(left.getCreatedAt()) ? right : left
+                        (left, right) -> isLaterChatMessage(right, left) ? right : left
                 );
             }
         }
@@ -355,6 +412,31 @@ public class ChatRoomController {
                 .collect(Collectors.toList());
 
         return new ResponseEntity<>(responses, HttpStatus.OK);
+    }
+
+    private boolean isLaterChatMessage(ChatMessage candidate, ChatMessage current) {
+        if (current == null) {
+            return true;
+        }
+        if (candidate == null) {
+            return false;
+        }
+        LocalDateTime candidateCreatedAt = candidate.getCreatedAt();
+        LocalDateTime currentCreatedAt = current.getCreatedAt();
+        if (candidateCreatedAt != null && currentCreatedAt != null) {
+            if (!candidateCreatedAt.equals(currentCreatedAt)) {
+                return candidateCreatedAt.isAfter(currentCreatedAt);
+            }
+        } else if (candidateCreatedAt != null) {
+            return true;
+        } else if (currentCreatedAt != null) {
+            return false;
+        }
+
+        Long candidateMessageId = candidate.getMessageId();
+        Long currentMessageId = current.getMessageId();
+        return candidateMessageId != null
+                && (currentMessageId == null || candidateMessageId > currentMessageId);
     }
 
     private ChatRoomMember findCurrentRoomMember(Long roomId, Member loginMember) {
@@ -391,19 +473,16 @@ public class ChatRoomController {
         }
     }
 
-    private boolean isImageAttachment(String contentType, String fileName) {
-        if (contentType != null && contentType.startsWith("image/")) {
-            return true;
-        }
-        if (fileName == null) {
-            return false;
-        }
+    private boolean isRasterImageAttachment(String contentType, String fileName) {
+        return S3Service.isAllowedRasterImageContentType(contentType)
+                || S3Service.isAllowedRasterImageFileName(fileName);
+    }
 
-        String lower = fileName.toLowerCase();
-        return lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
-                lower.endsWith(".png") || lower.endsWith(".gif") ||
-                lower.endsWith(".webp") || lower.endsWith(".bmp") ||
-                lower.endsWith(".svg");
+    private String resolveRasterImageContentType(String storedContentType, String objectKey) {
+        if (S3Service.isAllowedRasterImageContentType(storedContentType)) {
+            return storedContentType;
+        }
+        return S3Service.inferRasterImageContentType(objectKey);
     }
 
     private String decodeObjectKey(String rawPath) {
@@ -422,5 +501,15 @@ public class ChatRoomController {
         } catch (Exception ignored) {
             return rawPath;
         }
+    }
+
+    private boolean isValidChatObjectKey(String objectKey) {
+        return objectKey != null
+                && !objectKey.isBlank()
+                && objectKey.length() <= CHAT_OBJECT_KEY_MAX_LENGTH
+                && objectKey.startsWith(CHAT_OBJECT_PREFIX)
+                && !objectKey.contains("..")
+                && !objectKey.contains("\\")
+                && !objectKey.startsWith("/");
     }
 }

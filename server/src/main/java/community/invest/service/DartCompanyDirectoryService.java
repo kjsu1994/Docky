@@ -1,5 +1,6 @@
 package community.invest.service;
 
+import community.common.http.ExternalApiResponseReader;
 import community.common.http.ExternalApiRestTemplateFactory;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
@@ -15,7 +16,9 @@ import org.springframework.web.util.UriComponentsBuilder;
 import org.w3c.dom.Document;
 import org.w3c.dom.NodeList;
 
+import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -46,6 +49,8 @@ public class DartCompanyDirectoryService {
     );
     private static final int CONNECT_TIMEOUT_MS = 2_000;
     private static final int READ_TIMEOUT_MS = 10_000;
+    static final int MAX_CORP_CODE_ZIP_BYTES = 8 * 1024 * 1024;
+    static final int MAX_CORP_CODE_XML_BYTES = 20 * 1024 * 1024;
 
     private final InvestProperties investProperties;
     private final RestTemplate restTemplate = ExternalApiRestTemplateFactory.create(CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
@@ -112,7 +117,7 @@ public class DartCompanyDirectoryService {
                 .build()
                 .toUriString();
 
-        byte[] responseBytes = restTemplate.getForObject(uri, byte[].class);
+        byte[] responseBytes = ExternalApiResponseReader.getForBytes(restTemplate, uri, null, MAX_CORP_CODE_ZIP_BYTES);
         if (responseBytes == null || responseBytes.length == 0) {
             throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR, "DART 기업 고유번호 목록을 불러오지 못했습니다.");
         }
@@ -139,8 +144,13 @@ public class DartCompanyDirectoryService {
             }
 
             byte[] buffer = new byte[4096];
+            int totalBytes = 0;
             int read;
             while ((read = zipInputStream.read(buffer)) != -1) {
+                totalBytes += read;
+                if (totalBytes > MAX_CORP_CODE_XML_BYTES) {
+                    throw new IOException("DART corp-code XML exceeds allowed size");
+                }
                 outputStream.write(buffer, 0, read);
             }
             return outputStream.toByteArray();
@@ -148,7 +158,7 @@ public class DartCompanyDirectoryService {
     }
 
     private void parseDirectory(byte[] xmlBytes) throws Exception {
-        Document document = DocumentBuilderFactory.newInstance()
+        Document document = secureDocumentBuilderFactory()
                 .newDocumentBuilder()
                 .parse(new ByteArrayInputStream(xmlBytes));
 
@@ -177,6 +187,19 @@ public class DartCompanyDirectoryService {
                 stockCodeCache.put(stockCode, new DartCompany(corpCode, corpName, stockCode));
             }
         }
+    }
+
+    private DocumentBuilderFactory secureDocumentBuilderFactory() throws ParserConfigurationException {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+        factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+        factory.setXIncludeAware(false);
+        factory.setExpandEntityReferences(false);
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+        return factory;
     }
 
     private String trim(String value) {

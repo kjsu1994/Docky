@@ -2,15 +2,13 @@ package community.facility.optimizer.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import community.common.http.ExternalApiResponseReader;
 import community.common.http.ExternalApiRestTemplateFactory;
 import community.facility.optimizer.dto.LocationDto;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
-import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -34,6 +32,8 @@ public class NaverMapClient {
     private static final String PLACE_URL = "https://naveropenapi.apigw.ntruss.com/map-place/v1/search";
     private static final int CONNECT_TIMEOUT_MS = 2_000;
     private static final int READ_TIMEOUT_MS = 8_000;
+    private static final int NAVER_JSON_MAX_BYTES = 4 * 1024 * 1024;
+    private static final int PLACE_SEARCH_DISPLAY_LIMIT = 5;
 
     @Value("${naver.client.id}")
     private String clientId;
@@ -67,8 +67,7 @@ public class NaverMapClient {
                 .build().encode().toUri();
 
         try {
-            ResponseEntity<String> response = restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<>(headers), String.class);
-            JsonNode root = objectMapper.readTree(response.getBody());
+            JsonNode root = readNaverJson(uri, headers);
             JsonNode addresses = root.path("addresses");
 
             if (addresses.isMissingNode() || addresses.isEmpty()) {
@@ -82,7 +81,7 @@ public class NaverMapClient {
                     .latitude(addressNode.path("y").asDouble())
                     .build();
         } catch (Exception e) {
-            log.error("Geocoding API error: {}", e.getMessage());
+            log.error("Geocoding API failed. queryLength={}, errorType={}", safeLength(query), e.getClass().getSimpleName(), e);
             return null;
         }
     }
@@ -163,10 +162,9 @@ public class NaverMapClient {
                 .build().encode().toUri();
 
         try {
-            ResponseEntity<String> response = restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<>(headers), String.class);
-            String body = response.getBody();
+            String body = readNaverBody(uri, headers);
             if (body == null || body.isEmpty()) {
-                log.info("Directions response body is empty. uri={}", uri);
+                log.info("Directions response body is empty. provider={}", directionsProvider(baseUrl));
                 return null;
             }
 
@@ -174,16 +172,20 @@ public class NaverMapClient {
             JsonNode route = root.path("code").asInt() != 0 ? null : root.path("route").path("traoptimal");
 
             if (route == null || route.isMissingNode() || route.isEmpty()) {
-                log.info("Directions route not found. code={}, uri={}", root.path("code").asText(), uri);
+                log.info("Directions route not found. code={}, provider={}", root.path("code").asText(), directionsProvider(baseUrl));
                 return null;
             }
 
             long durationMs = route.get(0).path("summary").path("duration").asLong(0);
             return (int) (durationMs / 1000 / 60);
         } catch (Exception e) {
-            log.info("Directions API call failed. uri={}, error={}", uri, e.getMessage());
+            log.info("Directions API call failed. provider={}, errorType={}", directionsProvider(baseUrl), e.getClass().getSimpleName());
             return null;
         }
+    }
+
+    private String directionsProvider(String baseUrl) {
+        return DIRECTIONS_15_URL.equals(baseUrl) ? "NAVER_DIRECTIONS_15" : "NAVER_DIRECTIONS_5";
     }
 
     /**
@@ -198,8 +200,7 @@ public class NaverMapClient {
                 .build().encode().toUri();
 
         try {
-            ResponseEntity<String> response = restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<>(headers), String.class);
-            JsonNode root = objectMapper.readTree(response.getBody());
+            JsonNode root = readNaverJson(uri, headers);
             JsonNode results = root.path("results");
 
             if (results.isMissingNode() || results.isEmpty()) {
@@ -214,7 +215,7 @@ public class NaverMapClient {
             }
             return buildDetailedAddress(results.get(0));
         } catch (Exception e) {
-            log.error("Reverse geocoding API error: {}", e.getMessage());
+            log.error("Reverse geocoding API failed. provider=NAVER_REVERSE_GEOCODE, errorType={}", e.getClass().getSimpleName(), e);
             return "주소 변환에 실패했습니다.";
         }
     }
@@ -268,11 +269,11 @@ public class NaverMapClient {
         URI uri = UriComponentsBuilder.fromHttpUrl(PLACE_URL)
                 .queryParam("query", keyword)
                 .queryParam("coordinate", lon + "," + lat)
+                .queryParam("display", PLACE_SEARCH_DISPLAY_LIMIT)
                 .build().encode().toUri();
 
         try {
-            ResponseEntity<String> response = restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<>(headers), String.class);
-            JsonNode root = objectMapper.readTree(response.getBody());
+            JsonNode root = readNaverJson(uri, headers);
             JsonNode items = root.path("items");
 
             List<LocationDto> hubs = new ArrayList<>();
@@ -287,12 +288,27 @@ public class NaverMapClient {
                     preciseLoc.setAddress(address);
                     hubs.add(preciseLoc);
                 }
+                if (hubs.size() >= PLACE_SEARCH_DISPLAY_LIMIT) {
+                    break;
+                }
             }
             return hubs;
         } catch (Exception e) {
-            log.error("Local search API error: {}", e.getMessage());
+            log.error("Local search API failed. keywordLength={}, errorType={}", safeLength(keyword), e.getClass().getSimpleName(), e);
             return Collections.emptyList();
         }
+    }
+
+    private int safeLength(String value) {
+        return value == null ? 0 : value.length();
+    }
+
+    private JsonNode readNaverJson(URI uri, HttpHeaders headers) throws java.io.IOException {
+        return objectMapper.readTree(readNaverBody(uri, headers));
+    }
+
+    private String readNaverBody(URI uri, HttpHeaders headers) {
+        return ExternalApiResponseReader.getForUtf8(restTemplate, uri, headers, NAVER_JSON_MAX_BYTES);
     }
 
     private HttpHeaders getHeaders() {

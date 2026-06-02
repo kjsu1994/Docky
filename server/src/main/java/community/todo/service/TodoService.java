@@ -8,6 +8,7 @@ import community.todo.dto.TodoDto;
 import community.todo.entity.Todo;
 import community.todo.repository.TodoRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +25,7 @@ import java.util.stream.Collectors;
 public class TodoService {
 
     private static final long MAX_RANGE_DAYS = 93L;
+    private static final int MAX_RANGE_ITEMS = 500;
 
     private final TodoRepository todoRepository;
     private final MemberService memberService;
@@ -46,12 +48,22 @@ public class TodoService {
         Member member = memberService.loginMemberFindByToken();
         verifyRange(fromDate, toDate);
 
-        List<TodoDto.Response> items = todoRepository.findRangeByMemberId(member.getMemberId(), fromDate, toDate).stream()
+        List<Todo> fetchedTodos = todoRepository.findRangeByMemberId(
+                member.getMemberId(),
+                fromDate,
+                toDate,
+                Todo.Status.TODO,
+                PageRequest.of(0, MAX_RANGE_ITEMS + 1)
+        );
+        boolean truncated = fetchedTodos.size() > MAX_RANGE_ITEMS;
+
+        List<TodoDto.Response> items = fetchedTodos.stream()
                 .sorted(todoListComparator())
+                .limit(MAX_RANGE_ITEMS)
                 .map(this::toResponse)
                 .collect(Collectors.toList());
 
-        return new TodoDto.RangeResponse(fromDate, toDate, items);
+        return new TodoDto.RangeResponse(fromDate, toDate, items, truncated, MAX_RANGE_ITEMS);
     }
 
     public TodoDto.Response updateTodo(Long todoId, TodoDto.Patch requestBody) {
@@ -127,7 +139,8 @@ public class TodoService {
     private Comparator<Todo> todoListComparator() {
         return Comparator.comparing(Todo::getDueDate)
                 .thenComparing(todo -> todo.getStatus() == Todo.Status.DONE)
-                .thenComparing(Todo::getCreatedAt);
+                .thenComparing(Todo::getCreatedAt)
+                .thenComparing(Todo::getTodoId);
     }
 
     private TodoDto.Response toResponse(Todo todo) {

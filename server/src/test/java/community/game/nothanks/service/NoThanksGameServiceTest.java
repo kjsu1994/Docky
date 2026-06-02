@@ -8,22 +8,26 @@ import community.exception.ExceptionCode;
 import community.game.nothanks.dto.NoThanksGameWsDto;
 import community.game.nothanks.dto.NoThanksRoomDto;
 import community.game.nothanks.entity.NoThanksRoom;
+import community.game.nothanks.entity.NoThanksRoomMember;
 import community.game.nothanks.repository.NoThanksRoomMemberRepository;
 import community.game.nothanks.repository.NoThanksRoomRepository;
 import community.member.entity.Member;
 import community.member.service.MemberService;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import java.lang.reflect.Field;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -33,13 +37,15 @@ class NoThanksGameServiceTest {
     private final NoThanksRoomRepository roomRepository = mock(NoThanksRoomRepository.class);
     private final NoThanksRoomMemberRepository roomMemberRepository = mock(NoThanksRoomMemberRepository.class);
     private final MemberService memberService = mock(MemberService.class);
+    private final ChatRoomMemberRepository chatRoomMemberRepository = mock(ChatRoomMemberRepository.class);
+    private final ChatService chatService = mock(ChatService.class);
     private final NoThanksGameService service = new NoThanksGameService(
             roomRepository,
             roomMemberRepository,
             memberService,
             mock(ChatRoomRepository.class),
-            mock(ChatRoomMemberRepository.class),
-            mock(ChatService.class),
+            chatRoomMemberRepository,
+            chatService,
             mock(SimpMessagingTemplate.class)
     );
 
@@ -58,14 +64,54 @@ class NoThanksGameServiceTest {
                 .build();
         setRoomIdUnchecked(room, 10L);
         PageRequest firstFifty = PageRequest.of(0, 50);
-        when(roomRepository.findByRoomStatusOrderByCreatedAtDesc(NoThanksRoom.RoomStatus.WAITING, firstFifty))
+        when(roomRepository.findByRoomStatusOrderByCreatedAtDescNoThanksRoomIdDesc(NoThanksRoom.RoomStatus.WAITING, firstFifty))
                 .thenReturn(List.of(room));
         when(roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of());
 
         List<NoThanksRoomDto.RoomSummary> rooms = service.listWaitingRooms();
 
         assertThat(rooms).hasSize(1);
-        verify(roomRepository).findByRoomStatusOrderByCreatedAtDesc(NoThanksRoom.RoomStatus.WAITING, firstFifty);
+        verify(roomRepository).findByRoomStatusOrderByCreatedAtDescNoThanksRoomIdDesc(NoThanksRoom.RoomStatus.WAITING, firstFifty);
+    }
+
+    @Test
+    void listMyActiveRoomsUsesBoundedRecentMembershipQuery() {
+        Member member = new Member();
+        member.setMemberId(100L);
+        member.setName("host");
+        NoThanksRoom room = NoThanksRoom.builder()
+                .roomCode("ROOMCODE")
+                .title("노땡스 테스트 방")
+                .hostMemberId(100L)
+                .chatRoomId(1L)
+                .minPlayers(3)
+                .maxPlayers(6)
+                .startChipCount(11)
+                .turnTimeSeconds(30)
+                .roomStatus(NoThanksRoom.RoomStatus.FINISHED)
+                .build();
+        setRoomIdUnchecked(room, 10L);
+        NoThanksRoomMember membership = NoThanksRoomMember.builder()
+                .room(room)
+                .member(member)
+                .seatNo(1)
+                .ready(false)
+                .build();
+        List<NoThanksRoom.RoomStatus> statuses = List.of(
+                NoThanksRoom.RoomStatus.WAITING,
+                NoThanksRoom.RoomStatus.PLAYING,
+                NoThanksRoom.RoomStatus.FINISHED
+        );
+        PageRequest firstTwenty = PageRequest.of(0, 20);
+        when(memberService.loginMemberFindByToken()).thenReturn(member);
+        when(roomMemberRepository.findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDescNoThanksRoomMemberIdDesc(100L, statuses, firstTwenty))
+                .thenReturn(List.of(membership));
+        when(roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of(membership));
+
+        List<NoThanksRoomDto.RoomSummary> rooms = service.listMyActiveRooms();
+
+        assertThat(rooms).hasSize(1);
+        verify(roomMemberRepository).findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDescNoThanksRoomMemberIdDesc(100L, statuses, firstTwenty);
     }
 
     @Test
@@ -88,13 +134,54 @@ class NoThanksGameServiceTest {
                 NoThanksRoom.RoomStatus.PLAYING,
                 NoThanksRoom.RoomStatus.FINISHED
         );
-        when(roomRepository.findInactiveRooms(eq(cutoff), eq(statuses))).thenReturn(List.of(room));
+        PageRequest cleanupBatch = PageRequest.of(0, 100);
+        when(roomRepository.findInactiveRooms(eq(cutoff), eq(statuses), eq(cleanupBatch))).thenReturn(List.of(room));
 
         int deletedCount = service.cleanupInactiveRooms(cutoff);
 
         assertThat(deletedCount).isEqualTo(1);
-        verify(roomMemberRepository).deleteByRoomNoThanksRoomId(10L);
-        verify(roomRepository).deleteAll(List.of(room));
+        InOrder inOrder = inOrder(roomMemberRepository, chatRoomMemberRepository, chatService, roomRepository);
+        inOrder.verify(roomRepository).findInactiveRooms(cutoff, statuses, cleanupBatch);
+        inOrder.verify(roomMemberRepository).deleteByRoomNoThanksRoomId(10L);
+        inOrder.verify(chatRoomMemberRepository).deleteByChatRoomChatRoomId(1L);
+        inOrder.verify(chatService).releaseTopicIfRoomUnused(1L);
+        inOrder.verify(roomRepository).deleteAll(List.of(room));
+    }
+
+    @Test
+    void leaveLastMemberClearsRuntimeLockBeforeDeletingRoom() {
+        Member host = new Member();
+        host.setMemberId(100L);
+        host.setName("host");
+        NoThanksRoom room = NoThanksRoom.builder()
+                .roomCode("ROOMCODE")
+                .title("No Thanks")
+                .hostMemberId(100L)
+                .chatRoomId(1L)
+                .minPlayers(3)
+                .maxPlayers(6)
+                .startChipCount(11)
+                .turnTimeSeconds(30)
+                .roomStatus(NoThanksRoom.RoomStatus.WAITING)
+                .build();
+        setRoomIdUnchecked(room, 10L);
+        NoThanksRoomMember membership = NoThanksRoomMember.builder()
+                .room(room)
+                .member(host)
+                .seatNo(1)
+                .ready(false)
+                .build();
+        lockByRoom().put(10L, new Object());
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomNoThanksRoomIdAndMemberMemberId(10L, 100L)).thenReturn(Optional.of(membership));
+        when(roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of());
+
+        service.leaveRoom(10L);
+
+        assertThat(lockByRoom()).doesNotContainKey(10L);
+        verify(chatService).releaseTopicIfRoomUnused(1L);
+        verify(roomRepository).delete(room);
     }
 
     @Test
@@ -129,6 +216,17 @@ class NoThanksGameServiceTest {
             Field field = NoThanksRoom.class.getDeclaredField("noThanksRoomId");
             field.setAccessible(true);
             field.set(room, roomId);
+        } catch (Exception exception) {
+            throw new AssertionError(exception);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<Long, Object> lockByRoom() {
+        try {
+            Field field = NoThanksGameService.class.getDeclaredField("lockByRoom");
+            field.setAccessible(true);
+            return (Map<Long, Object>) field.get(service);
         } catch (Exception exception) {
             throw new AssertionError(exception);
         }

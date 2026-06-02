@@ -54,6 +54,8 @@ public class NoThanksGameService {
     private static final int DEFAULT_START_CHIPS = 11;
     private static final int DEFAULT_TURN_SECONDS = 15;
     private static final int WAITING_ROOM_LIST_LIMIT = 50;
+    private static final int MY_ACTIVE_ROOM_LIST_LIMIT = 20;
+    private static final int INACTIVE_ROOM_CLEANUP_BATCH_SIZE = 100;
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
 
@@ -114,7 +116,7 @@ public class NoThanksGameService {
 
     @Transactional(readOnly = true)
     public List<NoThanksRoomDto.RoomSummary> listWaitingRooms() {
-        return roomRepository.findByRoomStatusOrderByCreatedAtDesc(
+        return roomRepository.findByRoomStatusOrderByCreatedAtDescNoThanksRoomIdDesc(
                         NoThanksRoom.RoomStatus.WAITING,
                         PageRequest.of(0, WAITING_ROOM_LIST_LIMIT)
                 )
@@ -131,7 +133,12 @@ public class NoThanksGameService {
                 NoThanksRoom.RoomStatus.PLAYING,
                 NoThanksRoom.RoomStatus.FINISHED
         );
-        return roomMemberRepository.findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDesc(me.getMemberId(), statuses)
+        return roomMemberRepository
+                .findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDescNoThanksRoomMemberIdDesc(
+                        me.getMemberId(),
+                        statuses,
+                        PageRequest.of(0, MY_ACTIVE_ROOM_LIST_LIMIT)
+                )
                 .stream()
                 .map(NoThanksRoomMember::getRoom)
                 .distinct()
@@ -193,6 +200,8 @@ public class NoThanksGameService {
             room.markCancelled();
             cancelTimeout(roomId);
             runtimeByRoom.remove(roomId);
+            lockByRoom.remove(roomId);
+            chatService.releaseTopicIfRoomUnused(room.getChatRoomId());
             roomRepository.delete(room);
             return summary(room);
         }
@@ -546,7 +555,8 @@ public class NoThanksGameService {
                         NoThanksRoom.RoomStatus.WAITING,
                         NoThanksRoom.RoomStatus.PLAYING,
                         NoThanksRoom.RoomStatus.FINISHED
-                )
+                ),
+                PageRequest.of(0, INACTIVE_ROOM_CLEANUP_BATCH_SIZE)
         );
         rooms.forEach(room -> {
             Long roomId = room.getNoThanksRoomId();
@@ -554,6 +564,8 @@ public class NoThanksGameService {
             runtimeByRoom.remove(roomId);
             lockByRoom.remove(roomId);
             roomMemberRepository.deleteByRoomNoThanksRoomId(roomId);
+            chatRoomMemberRepository.deleteByChatRoomChatRoomId(room.getChatRoomId());
+            chatService.releaseTopicIfRoomUnused(room.getChatRoomId());
         });
         roomRepository.deleteAll(rooms);
         return rooms.size();

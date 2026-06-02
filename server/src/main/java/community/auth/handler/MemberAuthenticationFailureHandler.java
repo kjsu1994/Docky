@@ -34,9 +34,8 @@ public class MemberAuthenticationFailureHandler implements AuthenticationFailure
     public void onAuthenticationFailure(HttpServletRequest request,
                                         HttpServletResponse response,
                                         AuthenticationException exception) throws IOException, ServletException {
-        log.error("# Authentication failed: {}", exception.getMessage());
-
         ExceptionCode code = resolveExceptionCode(exception);
+        log.warn("Authentication failed. code={}, errorType={}", code.name(), exception.getClass().getSimpleName());
         if (code == ExceptionCode.ACCOUNT_LOCKED || isAccountLockedCause(exception)) {
             String email = request.getParameter("email");
             Optional<AdminSanctionDto.ActiveInfoResponse> sanctionInfo = adminSanctionService.getActiveSanctionInfoByEmail(email);

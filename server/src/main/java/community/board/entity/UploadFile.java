@@ -9,9 +9,13 @@ import javax.persistence.*;
 @NoArgsConstructor
 @Setter @Getter
 @Entity
+@Table(name = "upload_file", indexes = {
+        @Index(name = "idx_upload_file_board_file", columnList = "board_id, file_id")
+})
 public class UploadFile{
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "file_id")
     private Long fileId;
     private String fileName;
     private String imagePath;

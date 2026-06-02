@@ -112,7 +112,7 @@ public class LevelService {
 
     public Page<LevelDto.HistoryResponse> getMyHistory(long memberId, Pageable pageable) {
         Page<LevelExperienceLedger> page = levelExperienceLedgerRepository
-                .findByMemberMemberIdOrderByCreatedAtDesc(memberId, pageable);
+                .findByMemberMemberIdOrderByCreatedAtDescLedgerIdDesc(memberId, pageable);
         return page.map(this::toHistoryDto);
     }
 
@@ -174,7 +174,7 @@ public class LevelService {
 
     private int calculateRateLimitPenalty(long memberId, LevelExperienceLedger.ExperienceEventType eventType, int baseExp) {
         Optional<LevelExperienceLedger> latest = levelExperienceLedgerRepository
-                .findFirstByMemberMemberIdAndEventTypeOrderByCreatedAtDesc(memberId, eventType);
+                .findFirstByMemberMemberIdAndEventTypeOrderByCreatedAtDescLedgerIdDesc(memberId, eventType);
         if (latest.isEmpty() || latest.get().getCreatedAt() == null) {
             return 0;
         }

@@ -63,5 +63,7 @@ public class TodoDto {
         private LocalDate fromDate;
         private LocalDate toDate;
         private List<Response> items;
+        private boolean truncated;
+        private int itemLimit;
     }
 }

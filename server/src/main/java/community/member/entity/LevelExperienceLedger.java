@@ -11,7 +11,14 @@ import javax.persistence.*;
 @Getter
 @Setter
 @Entity
-@Table(name = "LEVEL_XP_LEDGER_TB")
+@Table(
+        name = "LEVEL_XP_LEDGER_TB",
+        indexes = {
+                @Index(name = "idx_level_xp_member_created_id", columnList = "member_id, createdAt, ledger_id"),
+                @Index(name = "idx_level_xp_member_event_created_id", columnList = "member_id, event_type, createdAt, ledger_id"),
+                @Index(name = "idx_level_xp_member_event_key", columnList = "member_id, event_key")
+        }
+)
 public class LevelExperienceLedger extends AuditingFields {
 
     public enum ExperienceEventType {
@@ -22,6 +29,7 @@ public class LevelExperienceLedger extends AuditingFields {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "ledger_id")
     private Long ledgerId;
 
     @Enumerated(EnumType.STRING)

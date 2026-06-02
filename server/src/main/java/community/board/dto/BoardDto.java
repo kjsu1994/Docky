@@ -15,15 +15,18 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 public class BoardDto {
+    public static final int TITLE_MAX_LENGTH = 100;
+    public static final int CONTENTS_MAX_LENGTH = 100_000;
+
     @Getter @Setter //@ModelAttribute 사용하기위함
     @NoArgsConstructor //@ModelAttribute 사용하기위함
     @ToString
     public static class Post {
         @NotBlank(message = "제목을 작성해주세요")
-        @Size(max = 100, message = "100자 이내로 작성해 주세요.")
+        @Size(max = TITLE_MAX_LENGTH, message = "100자 이내로 작성해 주세요.")
         private String title;
         //        @NotBlank(message = "내용은 공백이 아니어야 합니다.")
-        @Size(max = 100000, message = "100,000자 이내로 작성해주세요.")
+        @Size(max = CONTENTS_MAX_LENGTH, message = "100,000자 이내로 작성해주세요.")
         private String contents;
         public Post(String title, String contents) {
             this.title = title;
@@ -37,9 +40,10 @@ public class BoardDto {
     public static class Patch {
         private Long questionId;
         @NotBlank(message = "제목을 작성해주세요")
+        @Size(max = TITLE_MAX_LENGTH, message = "100자 이내로 작성해 주세요.")
         private String title;
 
-        @Size(max = 100000, message = "100,000자 이내로 작성해주세요.")
+        @Size(max = CONTENTS_MAX_LENGTH, message = "100,000자 이내로 작성해주세요.")
         @NotBlank(message = "내용은 공백이 아니어야 합니다.")
         private String contents;
     }

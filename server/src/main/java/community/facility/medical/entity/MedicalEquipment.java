@@ -11,7 +11,15 @@ import javax.persistence.*;
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "MEDICAL_EQUIPMENT_TB")
+@Table(
+        name = "MEDICAL_EQUIPMENT_TB",
+        indexes = {
+                @Index(
+                        name = "idx_med_equip_lot_detail",
+                        columnList = "MEDICAL_LOT_ID, EQUIPMENT_CATEGORY_NAME, EQUIPMENT_TYPE_NAME, MODEL_NAME, MEDICAL_EQUIPMENT_ID"
+                )
+        }
+)
 @SequenceGenerator(
         name = "medical_equipment_seq_gen",
         sequenceName = "MEDICAL_EQUIPMENT_SEQ",

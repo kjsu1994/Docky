@@ -4,7 +4,9 @@ import community.queue.dto.QueueResponseDto;
 import community.stats.service.AnomalyDetectionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.RedisOperations;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.SessionCallback;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -35,6 +37,7 @@ public class QueueService {
     private static final long STARVATION_WAIT_SEC = 120;
     private static final long STARVATION_BONUS_MS = 30_000;
     private static final int MAX_ACTIVE_USERS = 200;
+    private static final long ACTIVE_CLEANUP_BATCH_SIZE = 200L;
     private static final long MIN_POLL_INTERVAL_SEC = 2;
     private static final long MAX_POLL_INTERVAL_SEC = 8;
 
@@ -44,6 +47,7 @@ public class QueueService {
 
         // 운영자가 차단한 사용자는 큐에 진입시키지 않는다.
         if (isQueueBlocked(userId)) {
+            evictBlockedUser(userId);
             return QueueResponseDto.builder()
                     .userId(userId)
                     .rank(-1L)
@@ -81,19 +85,21 @@ public class QueueService {
         redisTemplate.opsForZSet().add(WAITING_KEY, userId, joinScore);
         saveResumeScore(userId, joinScore);
 
-        log.info("[QUEUE] user={} joined waiting queue score={}", userId, joinScore);
+        log.info("[QUEUE] joined waiting queue. actorType={}, actorHash={}", queueActorType(userId), queueActorHash(userId));
         return getQueueStatus(userId);
     }
 
     public QueueResponseDto getQueueStatus(String userId) {
         cleanupExpiredActiveUsers();
         detectAndLogAnomaly("queue.status", userId, 120);
+        QueueStatusSnapshot snapshot = readQueueStatusSnapshot(userId);
 
-        if (isQueueBlocked(userId)) {
+        if (snapshot.queueBlocked) {
+            evictBlockedUser(userId);
             return QueueResponseDto.builder()
                     .userId(userId)
                     .rank(-1L)
-                    .totalWaiting(redisTemplate.opsForZSet().zCard(WAITING_KEY))
+                    .totalWaiting(snapshot.totalWaiting)
                     .expectedTime(0L)
                     .waitedSeconds(0L)
                     .priority("BLOCKED")
@@ -103,46 +109,89 @@ public class QueueService {
                     .build();
         }
 
-        if (Boolean.TRUE.equals(redisTemplate.opsForSet().isMember(ACTIVE_KEY, userId))) {
+        if (snapshot.active) {
             return QueueResponseDto.builder()
                     .userId(userId)
                     .rank(-1L)
-                    .totalWaiting(redisTemplate.opsForZSet().zCard(WAITING_KEY))
+                    .totalWaiting(snapshot.totalWaiting)
                     .expectedTime(0L)
                     .waitedSeconds(0L)
                     .priority("NORMAL")
-                    .rejoinGraceSeconds(resolveGraceSeconds(userId))
+                    .rejoinGraceSeconds(snapshot.rejoinGraceSeconds)
                     .pollIntervalSeconds(0L)
                     .status("ALLOWED")
                     .build();
         }
 
-        Long zeroBasedRank = redisTemplate.opsForZSet().rank(WAITING_KEY, userId);
-        Long total = redisTemplate.opsForZSet().zCard(WAITING_KEY);
-
-        if (zeroBasedRank == null) {
+        if (snapshot.zeroBasedRank == null) {
             return joinQueue(userId);
         }
 
-        long displayRank = zeroBasedRank + 1;
-        long waitedSeconds = resolveWaitedSeconds(userId);
-        long expectedTime = zeroBasedRank * AVG_PROCESS_TIME_SEC;
+        long displayRank = snapshot.zeroBasedRank + 1;
+        long waitedSeconds = resolveWaitedSeconds(snapshot.waitingScore);
+        long expectedTime = snapshot.zeroBasedRank * AVG_PROCESS_TIME_SEC;
         String priority = waitedSeconds >= STARVATION_WAIT_SEC ? "STARVING" : "NORMAL";
 
         return QueueResponseDto.builder()
                 .userId(userId)
                 .rank(displayRank)
-                .totalWaiting(total)
+                .totalWaiting(snapshot.totalWaiting)
                 .expectedTime(expectedTime)
                 .waitedSeconds(waitedSeconds)
                 .priority(priority)
-                .rejoinGraceSeconds(resolveGraceSeconds(userId))
-                .pollIntervalSeconds(resolvePollIntervalSeconds(displayRank, total))
+                .rejoinGraceSeconds(snapshot.rejoinGraceSeconds)
+                .pollIntervalSeconds(resolvePollIntervalSeconds(displayRank, snapshot.totalWaiting))
                 .status("WAITING")
                 .build();
     }
 
+    private QueueStatusSnapshot readQueueStatusSnapshot(String userId) {
+        List<Object> values = redisTemplate.executePipelined(new SessionCallback<Object>() {
+            @Override
+            @SuppressWarnings({"rawtypes", "unchecked"})
+            public <K, V> Object execute(RedisOperations<K, V> operations) {
+                RedisOperations rawOperations = operations;
+                rawOperations.hasKey(QUEUE_BLOCK_PREFIX + userId);
+                rawOperations.opsForSet().isMember(ACTIVE_KEY, userId);
+                rawOperations.opsForZSet().rank(WAITING_KEY, userId);
+                rawOperations.opsForZSet().zCard(WAITING_KEY);
+                rawOperations.opsForZSet().score(WAITING_KEY, userId);
+                rawOperations.getExpire(RESUME_SCORE_PREFIX + userId, TimeUnit.SECONDS);
+                return null;
+            }
+        });
+
+        if (values == null || values.size() < 6) {
+            return readQueueStatusSnapshotIndividually(userId);
+        }
+
+        return new QueueStatusSnapshot(
+                toBoolean(values.get(0)),
+                toBoolean(values.get(1)),
+                toLongObject(values.get(2)),
+                toLong(values.get(3)),
+                toDoubleObject(values.get(4)),
+                toGraceSeconds(values.get(5))
+        );
+    }
+
+    private QueueStatusSnapshot readQueueStatusSnapshotIndividually(String userId) {
+        Double waitingScore = redisTemplate.opsForZSet().score(WAITING_KEY, userId);
+        return new QueueStatusSnapshot(
+                isQueueBlocked(userId),
+                Boolean.TRUE.equals(redisTemplate.opsForSet().isMember(ACTIVE_KEY, userId)),
+                redisTemplate.opsForZSet().rank(WAITING_KEY, userId),
+                redisTemplate.opsForZSet().zCard(WAITING_KEY),
+                waitingScore,
+                resolveGraceSeconds(userId)
+        );
+    }
+
     public void allowEntry(int count) {
+        if (count <= 0) {
+            return;
+        }
+
         cleanupExpiredActiveUsers();
 
         Long activeCount = redisTemplate.opsForSet().size(ACTIVE_KEY);
@@ -164,18 +213,42 @@ public class QueueService {
         List<String> selected = new ArrayList<>(candidates.stream()
                 .map(String.class::cast)
                 .filter(Objects::nonNull)
-                .filter(userId -> !isQueueBlocked(userId))
+                .filter(userId -> {
+                    if (isQueueBlocked(userId)) {
+                        evictBlockedUser(userId);
+                        return false;
+                    }
+                    return true;
+                })
                 .sorted(Comparator.comparingDouble(userId -> effectiveQueueScore(userId, now)))
                 .limit(permitCount)
                 .collect(Collectors.toList()));
 
+        promoteSelectedUsers(selected, now);
         for (String userId : selected) {
-            redisTemplate.opsForSet().add(ACTIVE_KEY, userId);
-            redisTemplate.opsForZSet().remove(WAITING_KEY, userId);
-            redisTemplate.opsForZSet().add(ACTIVE_EXPIRES_KEY, userId, now + (ACTIVE_TTL_SEC * 1000.0));
-            redisTemplate.delete(RESUME_SCORE_PREFIX + userId);
-            log.info("[QUEUE] user={} allowed entry", userId);
+            log.info("[QUEUE] allowed entry. actorType={}, actorHash={}", queueActorType(userId), queueActorHash(userId));
         }
+    }
+
+    private void promoteSelectedUsers(List<String> selected, long now) {
+        if (selected.isEmpty()) {
+            return;
+        }
+
+        redisTemplate.executePipelined(new SessionCallback<Object>() {
+            @Override
+            @SuppressWarnings({"rawtypes", "unchecked"})
+            public <K, V> Object execute(RedisOperations<K, V> operations) {
+                RedisOperations rawOperations = operations;
+                for (String userId : selected) {
+                    rawOperations.opsForSet().add(ACTIVE_KEY, userId);
+                    rawOperations.opsForZSet().remove(WAITING_KEY, userId);
+                    rawOperations.opsForZSet().add(ACTIVE_EXPIRES_KEY, userId, now + (ACTIVE_TTL_SEC * 1000.0));
+                    rawOperations.delete(RESUME_SCORE_PREFIX + userId);
+                }
+                return null;
+            }
+        });
     }
 
     public void leaveQueue(String userId) {
@@ -183,35 +256,57 @@ public class QueueService {
         redisTemplate.opsForZSet().remove(WAITING_KEY, userId);
         redisTemplate.opsForZSet().remove(ACTIVE_EXPIRES_KEY, userId);
         redisTemplate.delete(RESUME_SCORE_PREFIX + userId);
-        log.info("[QUEUE] user={} left queue", userId);
+        log.info("[QUEUE] left queue. actorType={}, actorHash={}", queueActorType(userId), queueActorHash(userId));
     }
 
     private void cleanupExpiredActiveUsers() {
         long now = System.currentTimeMillis();
-        Set<Object> expired = redisTemplate.opsForZSet().rangeByScore(ACTIVE_EXPIRES_KEY, 0, now);
+        Set<Object> expired = redisTemplate.opsForZSet()
+                .rangeByScore(ACTIVE_EXPIRES_KEY, 0, now, 0, ACTIVE_CLEANUP_BATCH_SIZE);
         if (expired == null || expired.isEmpty()) {
             return;
         }
 
-        for (Object value : expired) {
-            String userId = String.valueOf(value);
-            redisTemplate.opsForSet().remove(ACTIVE_KEY, userId);
-            redisTemplate.opsForZSet().remove(ACTIVE_EXPIRES_KEY, userId);
-            log.info("[QUEUE] user={} active session expired", userId);
+        List<String> expiredUserIds = expired.stream()
+                .map(String::valueOf)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList());
+        removeExpiredActiveUsers(expiredUserIds);
+        for (String userId : expiredUserIds) {
+            log.info("[QUEUE] active session expired. actorType={}, actorHash={}", queueActorType(userId), queueActorHash(userId));
         }
+    }
+
+    private void removeExpiredActiveUsers(List<String> expiredUserIds) {
+        if (expiredUserIds.isEmpty()) {
+            return;
+        }
+
+        redisTemplate.executePipelined(new SessionCallback<Object>() {
+            @Override
+            @SuppressWarnings({"rawtypes", "unchecked"})
+            public <K, V> Object execute(RedisOperations<K, V> operations) {
+                RedisOperations rawOperations = operations;
+                for (String userId : expiredUserIds) {
+                    rawOperations.opsForSet().remove(ACTIVE_KEY, userId);
+                    rawOperations.opsForZSet().remove(ACTIVE_EXPIRES_KEY, userId);
+                }
+                return null;
+            }
+        });
     }
 
     private long resolveJoinScore(String userId) {
         Object resumeValue = redisTemplate.opsForValue().get(RESUME_SCORE_PREFIX + userId);
         if (resumeValue instanceof Number) {
             long restored = ((Number) resumeValue).longValue();
-            log.info("[QUEUE] user={} restored queue score={}", userId, restored);
+            log.info("[QUEUE] restored queue score. actorType={}, actorHash={}", queueActorType(userId), queueActorHash(userId));
             return restored;
         }
         if (resumeValue instanceof String) {
             try {
                 long restored = Long.parseLong((String) resumeValue);
-                log.info("[QUEUE] user={} restored queue score={}", userId, restored);
+                log.info("[QUEUE] restored queue score. actorType={}, actorHash={}", queueActorType(userId), queueActorHash(userId));
                 return restored;
             } catch (NumberFormatException ignored) {
             }
@@ -242,8 +337,7 @@ public class QueueService {
         return 3L;
     }
 
-    private long resolveWaitedSeconds(String userId) {
-        Double score = redisTemplate.opsForZSet().score(WAITING_KEY, userId);
+    private long resolveWaitedSeconds(Double score) {
         if (score == null) {
             return 0L;
         }
@@ -269,9 +363,10 @@ public class QueueService {
         AnomalyDetectionService.DetectionResult result =
                 anomalyDetectionService.evaluate(metric, userId, hardLimitPerMinute);
         if (result.isSuspicious()) {
-            log.warn("[QUEUE-ANOMALY] metric={}, user={}, count={}, zScore={}, limitExceeded={}, zScoreExceeded={}",
+            log.warn("[QUEUE-ANOMALY] metric={}, actorType={}, actorHash={}, count={}, zScore={}, limitExceeded={}, zScoreExceeded={}",
                     result.getMetric(),
-                    result.getActorId(),
+                    queueActorType(result.getActorId()),
+                    queueActorHash(result.getActorId()),
                     result.getCount(),
                     result.getZScore(),
                     result.isLimitExceeded(),
@@ -281,5 +376,64 @@ public class QueueService {
 
     private boolean isQueueBlocked(String userId) {
         return Boolean.TRUE.equals(redisTemplate.hasKey(QUEUE_BLOCK_PREFIX + userId));
+    }
+
+    private boolean toBoolean(Object value) {
+        return value instanceof Boolean && (Boolean) value;
+    }
+
+    private long toLong(Object value) {
+        return value instanceof Number ? ((Number) value).longValue() : 0L;
+    }
+
+    private Long toLongObject(Object value) {
+        return value instanceof Number ? ((Number) value).longValue() : null;
+    }
+
+    private Double toDoubleObject(Object value) {
+        return value instanceof Number ? ((Number) value).doubleValue() : null;
+    }
+
+    private long toGraceSeconds(Object value) {
+        long ttl = toLong(value);
+        return ttl < 0L ? 0L : ttl;
+    }
+
+    private void evictBlockedUser(String userId) {
+        redisTemplate.opsForSet().remove(ACTIVE_KEY, userId);
+        redisTemplate.opsForZSet().remove(WAITING_KEY, userId);
+        redisTemplate.opsForZSet().remove(ACTIVE_EXPIRES_KEY, userId);
+        redisTemplate.delete(RESUME_SCORE_PREFIX + userId);
+    }
+
+    private String queueActorType(String userId) {
+        return userId != null && userId.startsWith("ANON:") ? "anonymous" : "member";
+    }
+
+    private String queueActorHash(String userId) {
+        return Integer.toHexString(Objects.hashCode(userId));
+    }
+
+    private static class QueueStatusSnapshot {
+        private final boolean queueBlocked;
+        private final boolean active;
+        private final Long zeroBasedRank;
+        private final long totalWaiting;
+        private final Double waitingScore;
+        private final long rejoinGraceSeconds;
+
+        private QueueStatusSnapshot(boolean queueBlocked,
+                                    boolean active,
+                                    Long zeroBasedRank,
+                                    long totalWaiting,
+                                    Double waitingScore,
+                                    long rejoinGraceSeconds) {
+            this.queueBlocked = queueBlocked;
+            this.active = active;
+            this.zeroBasedRank = zeroBasedRank;
+            this.totalWaiting = totalWaiting;
+            this.waitingScore = waitingScore;
+            this.rejoinGraceSeconds = rejoinGraceSeconds;
+        }
     }
 }

@@ -17,6 +17,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class OptimizationServiceTest {
@@ -86,5 +89,55 @@ class OptimizationServiceTest {
                 .hasMessageContaining("유효한 주소")
                 .satisfies(exception -> assertThat(((BusinessLogicException) exception).getExceptionCode())
                         .isEqualTo(ExceptionCode.INVALID_INPUT_VALUE));
+    }
+
+    @Test
+    @DisplayName("optimize should reject more than 8 participants before external calls")
+    void optimizeRejectsTooManyParticipantsBeforeExternalCalls() {
+        NaverMapClient client = mock(NaverMapClient.class);
+        OptimizationService service = new OptimizationService(client);
+
+        assertThatThrownBy(() -> service.optimize(List.of("A", "B", "C", "D", "E", "F", "G", "H", "I")))
+                .isInstanceOf(BusinessLogicException.class)
+                .hasMessageContaining("최대 8개");
+
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    @DisplayName("optimize should bound candidate travel-time calls for 8 participants")
+    void optimizeBoundsCandidateTravelTimeCalls() {
+        NaverMapClient client = mock(NaverMapClient.class);
+        OptimizationService service = new OptimizationService(client);
+        List<String> addresses = List.of("A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8");
+
+        when(client.getCoordinates(anyString())).thenAnswer(invocation -> {
+            String address = invocation.getArgument(0, String.class);
+            int index = Integer.parseInt(address.substring(1));
+            return LocationDto.builder()
+                    .address(address)
+                    .latitude(37.50 + (index * 0.001))
+                    .longitude(127.00 + (index * 0.001))
+                    .build();
+        });
+        when(client.reverseGeocode(anyDouble(), anyDouble())).thenReturn("중심 주소");
+        when(client.searchNearbyHubs(anyDouble(), anyDouble(), anyString())).thenReturn(List.of(
+                hub(1), hub(2), hub(3), hub(4), hub(5), hub(6), hub(7), hub(8), hub(9), hub(10)
+        ));
+        when(client.getTravelTimeMinutes(anyDouble(), anyDouble(), anyDouble(), anyDouble())).thenReturn(20);
+
+        OptimizationResponseDto result = service.optimize(addresses);
+
+        assertThat(result.getCandidates()).hasSize(3);
+        verify(client, times(64)).getTravelTimeMinutes(anyDouble(), anyDouble(), anyDouble(), anyDouble());
+    }
+
+    private LocationDto hub(int index) {
+        return LocationDto.builder()
+                .name("후보" + index)
+                .address("후보 주소 " + index)
+                .latitude(37.60 + (index * 0.001))
+                .longitude(127.10 + (index * 0.001))
+                .build();
     }
 }

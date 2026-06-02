@@ -47,12 +47,12 @@ class ContentReportRepositoryTest {
         ContentReport commentReport = contentReportRepository.save(report(reporter, ContentReport.ReportTargetType.COMMENT, authorComment.getCommentId()));
         contentReportRepository.save(report(reporter, ContentReport.ReportTargetType.BOARD, otherBoard.getBoardId()));
 
-        List<ContentReport> boardReports = contentReportRepository.findByTargetTypeAndBoardAuthorMemberIdOrderByCreatedAtDesc(
+        List<ContentReport> boardReports = contentReportRepository.findByTargetTypeAndBoardAuthorMemberIdOrderByCreatedAtDescReportIdDesc(
                 ContentReport.ReportTargetType.BOARD,
                 author.getMemberId(),
                 PageRequest.of(0, 10)
         );
-        List<ContentReport> commentReports = contentReportRepository.findByTargetTypeAndCommentAuthorMemberIdOrderByCreatedAtDesc(
+        List<ContentReport> commentReports = contentReportRepository.findByTargetTypeAndCommentAuthorMemberIdOrderByCreatedAtDescReportIdDesc(
                 ContentReport.ReportTargetType.COMMENT,
                 author.getMemberId(),
                 PageRequest.of(0, 10)

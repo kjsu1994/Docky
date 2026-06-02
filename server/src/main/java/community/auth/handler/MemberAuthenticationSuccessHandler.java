@@ -43,7 +43,10 @@ public class MemberAuthenticationSuccessHandler implements AuthenticationSuccess
 
         response.getWriter().write(responseBody);
 
-        log.info("# Authenticated successfully");
-        log.info("name:{}, email: {}, role: {}", member.getName(), member.getEmail(), member.getRoles() );
+        log.info(
+                "Login succeeded. memberId={}, roleCount={}",
+                member.getMemberId(),
+                member.getRoles() == null ? 0 : member.getRoles().size()
+        );
     }
 }

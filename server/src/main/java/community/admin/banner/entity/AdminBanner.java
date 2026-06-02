@@ -12,7 +12,16 @@ import java.time.LocalDateTime;
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "ADMIN_BANNER_TB")
+@Table(name = "ADMIN_BANNER_TB", indexes = {
+        @Index(
+                name = "idx_admin_banner_admin_read",
+                columnList = "placement, banner_type, active_yn, priority, createdAt, banner_id"
+        ),
+        @Index(
+                name = "idx_admin_banner_public_read",
+                columnList = "active_yn, placement, target_audience, priority, createdAt, banner_id"
+        )
+})
 public class AdminBanner extends AuditingFields {
 
     public enum BannerType {

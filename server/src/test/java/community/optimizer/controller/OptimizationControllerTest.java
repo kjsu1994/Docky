@@ -42,9 +42,25 @@ class OptimizationControllerTest {
 
         mockMvc.perform(post("/api/optimizer/optimize")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("[\"?쒖슱?밸퀎??媛뺣궓援??뚰뿤?濡?521\"]"))
+                        .content("[\"서울특별시 강남구 테헤란로 521\"]"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT_VALUE"));
+
+        verifyNoInteractions(optimizationService);
+    }
+
+    @Test
+    @DisplayName("optimize should reject more than 8 addresses before service call")
+    void optimizeRejectsTooManyAddressesBeforeServiceCall() throws Exception {
+        OptimizationService optimizationService = mock(OptimizationService.class);
+        MockMvc mockMvc = mockMvc(optimizationService);
+
+        mockMvc.perform(post("/optimizer/optimize")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("[\"A\",\"B\",\"C\",\"D\",\"E\",\"F\",\"G\",\"H\",\"I\"]"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT_VALUE"))
+                .andExpect(jsonPath("$.message").value("주소는 최대 8개까지 입력할 수 있습니다."));
 
         verifyNoInteractions(optimizationService);
     }

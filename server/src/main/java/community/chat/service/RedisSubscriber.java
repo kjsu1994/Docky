@@ -28,12 +28,20 @@ public class RedisSubscriber implements MessageListener {
             ChatMessageDto roomMessage = (ChatMessageDto) redisTemplate.getValueSerializer().deserialize(message.getBody());
 
             if (roomMessage != null) {
-                log.info("Redis Subscribe: room={}, msg={}", roomMessage.getRoomId(), roomMessage.getMessage());
+                if (log.isDebugEnabled()) {
+                    log.debug(
+                            "Redis chat message forwarded. room={}, type={}, messageLength={}, hasFile={}",
+                            roomMessage.getRoomId(),
+                            roomMessage.getType(),
+                            roomMessage.getMessage() == null ? 0 : roomMessage.getMessage().length(),
+                            roomMessage.getFileUrl() != null
+                    );
+                }
                 // Websocket 구독자들에게 메시지 Send
                 messagingTemplate.convertAndSend("/sub/chat/room/" + roomMessage.getRoomId(), roomMessage);
             }
         } catch (Exception e) {
-            log.error("Redis 메시지 수신 에러: {}", e.getMessage());
+            log.error("Redis chat message receive failed. errorType={}", e.getClass().getSimpleName(), e);
         }
     }
 }

@@ -1,5 +1,6 @@
 package community.chat.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import community.chat.entity.ChatRoom.ChatRoomType;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -18,6 +19,7 @@ public class ChatRoomDto {
     public static class Post {
         private String title;
         private ChatRoomType type;
+        @JsonAlias({"memberIds", "member_ids"})
         private List<Long> memberIds;
     }
 

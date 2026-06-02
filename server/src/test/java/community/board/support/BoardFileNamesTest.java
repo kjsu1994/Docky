@@ -20,4 +20,13 @@ class BoardFileNamesTest {
     void displayNameKeepsLegacyFileNameUnchanged() {
         assertThat(BoardFileNames.toDisplayName("legacy report.pdf")).isEqualTo("legacy report.pdf");
     }
+
+    @Test
+    void boardObjectKeyValidationRequiresMatchingBoardPrefix() {
+        assertThat(BoardFileNames.isValidBoardObjectKey(42L, "boards/42/uuid/report.pdf")).isTrue();
+        assertThat(BoardFileNames.isValidBoardObjectKey(42L, "boards/41/uuid/report.pdf")).isFalse();
+        assertThat(BoardFileNames.isValidBoardObjectKey(42L, "chat/uuid/report.pdf")).isFalse();
+        assertThat(BoardFileNames.isValidBoardObjectKey(42L, "boards/42/../secret.pdf")).isFalse();
+        assertThat(BoardFileNames.isValidBoardObjectKey(42L, "boards/42/uuid/report?.pdf")).isFalse();
+    }
 }

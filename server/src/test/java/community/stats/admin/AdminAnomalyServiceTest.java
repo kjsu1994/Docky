@@ -1,6 +1,8 @@
 package community.stats.admin;
 
 import community.admin.notification.service.AdminNotificationService;
+import community.exception.BusinessLogicException;
+import community.exception.ExceptionCode;
 import community.stats.entity.AnomalyActionLog;
 import community.stats.entity.AnomalyIncident;
 import community.stats.repository.AnomalyActionLogRepository;
@@ -17,17 +19,19 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @SuppressWarnings("unchecked")
 class AdminAnomalyServiceTest {
 
     @Test
-    void kpiUsesAggregatedRepositoryQueriesInsteadOfLoadingAllIncidents() {
+    void kpiUsesAggregatedAndBoundedRepositoryQueriesInsteadOfLoadingAllIncidents() {
         AnomalyIncidentRepository incidentRepository = mock(AnomalyIncidentRepository.class);
         AdminAnomalyService service = new AdminAnomalyService(
                 incidentRepository,
@@ -43,13 +47,11 @@ class AdminAnomalyServiceTest {
                 new Object[]{AnomalyIncident.IncidentStatus.REVIEWING, 1L},
                 new Object[]{AnomalyIncident.IncidentStatus.RESOLVED, 1L}
         ));
-        when(incidentRepository.findResolveWindowsSince(any(LocalDateTime.class))).thenReturn(List.<Object[]>of(
+        when(incidentRepository.findResolveWindowsSince(any(LocalDateTime.class), any(Pageable.class))).thenReturn(List.<Object[]>of(
                 new Object[]{created, created.plusMinutes(20)}
         ));
-        when(incidentRepository.countByActorSince(any(LocalDateTime.class))).thenReturn(List.<Object[]>of(
-                new Object[]{"member-1", 2L},
-                new Object[]{"member-2", 1L}
-        ));
+        when(incidentRepository.countDistinctActorsSince(any(LocalDateTime.class))).thenReturn(2L);
+        when(incidentRepository.countRepeatedActorsSince(any(LocalDateTime.class))).thenReturn(1L);
 
         AdminAnomalyDto.KpiResponse response = service.getKpi(7);
 
@@ -60,7 +62,31 @@ class AdminAnomalyServiceTest {
         assertThat(response.getFalsePositiveCount()).isZero();
         assertThat(response.getAvgResolveMinutes()).isEqualTo(20.0);
         assertThat(response.getRecurrenceRate()).isEqualTo(50.0);
-        verify(incidentRepository, never()).findByCreatedAtAfterOrderByCreatedAtDesc(any(LocalDateTime.class), any(Pageable.class));
+        ArgumentCaptor<Pageable> resolvePageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+        verify(incidentRepository).findResolveWindowsSince(any(LocalDateTime.class), resolvePageableCaptor.capture());
+        assertThat(resolvePageableCaptor.getValue().getPageNumber()).isZero();
+        assertThat(resolvePageableCaptor.getValue().getPageSize()).isEqualTo(5000);
+        verify(incidentRepository, never()).findByCreatedAtAfterOrderByCreatedAtDescIncidentIdDesc(any(LocalDateTime.class), any(Pageable.class));
+    }
+
+    @Test
+    void kpiReturnsZeroRecurrenceRateWhenNoActorsWereDetected() {
+        AnomalyIncidentRepository incidentRepository = mock(AnomalyIncidentRepository.class);
+        AdminAnomalyService service = new AdminAnomalyService(
+                incidentRepository,
+                mock(AnomalyRuleRepository.class),
+                mock(AnomalyActionLogRepository.class),
+                mock(RedisTemplate.class),
+                mock(AdminNotificationService.class)
+        );
+        when(incidentRepository.countByStatusSince(any(LocalDateTime.class))).thenReturn(List.of());
+        when(incidentRepository.findResolveWindowsSince(any(LocalDateTime.class), any(Pageable.class))).thenReturn(List.of());
+        when(incidentRepository.countDistinctActorsSince(any(LocalDateTime.class))).thenReturn(0L);
+
+        AdminAnomalyDto.KpiResponse response = service.getKpi(7);
+
+        assertThat(response.getRecurrenceRate()).isZero();
+        verify(incidentRepository, never()).countRepeatedActorsSince(any(LocalDateTime.class));
     }
 
     @Test
@@ -73,7 +99,7 @@ class AdminAnomalyServiceTest {
                 mock(RedisTemplate.class),
                 mock(AdminNotificationService.class)
         );
-        when(incidentRepository.findByCreatedAtAfterOrderByCreatedAtDesc(any(LocalDateTime.class), any(Pageable.class)))
+        when(incidentRepository.findByCreatedAtAfterOrderByCreatedAtDescIncidentIdDesc(any(LocalDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(
                         incident("login.attempt", "member-1", AnomalyIncident.IncidentStatus.NEW, null),
                         incident("queue.wait", "member-2", AnomalyIncident.IncidentStatus.RESOLVED, LocalDateTime.now())
@@ -85,9 +111,45 @@ class AdminAnomalyServiceTest {
         assertThat(csv).contains("\"login.attempt\"");
         assertThat(csv).contains("\"queue.wait\"");
         ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
-        verify(incidentRepository).findByCreatedAtAfterOrderByCreatedAtDesc(any(LocalDateTime.class), pageableCaptor.capture());
+        verify(incidentRepository).findByCreatedAtAfterOrderByCreatedAtDescIncidentIdDesc(any(LocalDateTime.class), pageableCaptor.capture());
         assertThat(pageableCaptor.getValue().getPageNumber()).isZero();
         assertThat(pageableCaptor.getValue().getPageSize()).isEqualTo(5001);
+    }
+
+    @Test
+    void kpiRejectsOutOfRangeDaysBeforeRepositoryLookup() {
+        AnomalyIncidentRepository incidentRepository = mock(AnomalyIncidentRepository.class);
+        AdminAnomalyService service = new AdminAnomalyService(
+                incidentRepository,
+                mock(AnomalyRuleRepository.class),
+                mock(AnomalyActionLogRepository.class),
+                mock(RedisTemplate.class),
+                mock(AdminNotificationService.class)
+        );
+
+        assertThatThrownBy(() -> service.getKpi(366))
+                .isInstanceOf(BusinessLogicException.class)
+                .extracting("exceptionCode")
+                .isEqualTo(ExceptionCode.INVALID_INPUT_VALUE);
+        verifyNoInteractions(incidentRepository);
+    }
+
+    @Test
+    void exportCsvRejectsOutOfRangeDaysBeforeRepositoryLookup() {
+        AnomalyIncidentRepository incidentRepository = mock(AnomalyIncidentRepository.class);
+        AdminAnomalyService service = new AdminAnomalyService(
+                incidentRepository,
+                mock(AnomalyRuleRepository.class),
+                mock(AnomalyActionLogRepository.class),
+                mock(RedisTemplate.class),
+                mock(AdminNotificationService.class)
+        );
+
+        assertThatThrownBy(() -> service.exportCsv(0))
+                .isInstanceOf(BusinessLogicException.class)
+                .extracting("exceptionCode")
+                .isEqualTo(ExceptionCode.INVALID_INPUT_VALUE);
+        verifyNoInteractions(incidentRepository);
     }
 
     @Test
@@ -105,7 +167,7 @@ class AdminAnomalyServiceTest {
         incident.setIncidentId(77L);
         AnomalyActionLog actionLog = actionLog(501L, incident, "WARN_MEMBER", LocalDateTime.now());
         when(incidentRepository.findById(77L)).thenReturn(Optional.of(incident));
-        when(actionLogRepository.findByIncidentIncidentIdOrderByCreatedAtDesc(any(Long.class), any(Pageable.class)))
+        when(actionLogRepository.findByIncidentIncidentIdOrderByCreatedAtDescActionLogIdDesc(any(Long.class), any(Pageable.class)))
                 .thenReturn(List.of(actionLog));
 
         AdminAnomalyDto.IncidentDetailResponse response = service.getIncidentDetail(77L);
@@ -113,7 +175,7 @@ class AdminAnomalyServiceTest {
         assertThat(response.getActions()).extracting(AdminAnomalyDto.ActionLogResponse::getActionLogId)
                 .containsExactly(501L);
         ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
-        verify(actionLogRepository).findByIncidentIncidentIdOrderByCreatedAtDesc(any(Long.class), pageableCaptor.capture());
+        verify(actionLogRepository).findByIncidentIncidentIdOrderByCreatedAtDescActionLogIdDesc(any(Long.class), pageableCaptor.capture());
         assertThat(pageableCaptor.getValue().getPageNumber()).isZero();
         assertThat(pageableCaptor.getValue().getPageSize()).isEqualTo(100);
     }

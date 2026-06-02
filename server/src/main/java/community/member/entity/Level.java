@@ -12,6 +12,7 @@ import javax.persistence.FetchType;
 import javax.persistence.GeneratedValue;
 import javax.persistence.GenerationType;
 import javax.persistence.Id;
+import javax.persistence.Index;
 import javax.persistence.JoinColumn;
 import javax.persistence.OneToOne;
 import javax.persistence.Table;
@@ -19,10 +20,16 @@ import javax.persistence.Table;
 @Getter
 @Setter
 @Entity
-@Table(name = "LEVEL_TB")
+@Table(
+        name = "LEVEL_TB",
+        indexes = {
+                @Index(name = "idx_level_total_rank", columnList = "totalExp, LEVEL_VALUE, level_id")
+        }
+)
 public class Level {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "level_id")
     private Long levelId;
 
     @Column(name = "LEVEL_VALUE", columnDefinition = "integer default 1", nullable = false)

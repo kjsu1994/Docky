@@ -51,6 +51,8 @@ public class LasVegasGameService {
     private static final int CASINO_COUNT = 6;
     private static final int CASINO_MIN_TOTAL = 7;
     private static final int WAITING_ROOM_LIST_LIMIT = 50;
+    private static final int MY_ACTIVE_ROOM_LIST_LIMIT = 20;
+    private static final int INACTIVE_ROOM_CLEANUP_BATCH_SIZE = 100;
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
     // Las Vegas(기본판) money card distribution in 10k units.
@@ -114,7 +116,7 @@ public class LasVegasGameService {
 
     @Transactional(readOnly = true)
     public List<LasVegasRoomDto.RoomSummary> listWaitingRooms() {
-        return roomRepository.findByRoomStatusOrderByCreatedAtDesc(
+        return roomRepository.findByRoomStatusOrderByCreatedAtDescLasVegasRoomIdDesc(
                         LasVegasRoom.RoomStatus.WAITING,
                         PageRequest.of(0, WAITING_ROOM_LIST_LIMIT)
                 )
@@ -130,7 +132,11 @@ public class LasVegasGameService {
                 LasVegasRoom.RoomStatus.FINISHED
         );
         return roomMemberRepository
-                .findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDesc(me.getMemberId(), statuses)
+                .findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDescLasVegasRoomMemberIdDesc(
+                        me.getMemberId(),
+                        statuses,
+                        PageRequest.of(0, MY_ACTIVE_ROOM_LIST_LIMIT)
+                )
                 .stream()
                 .map(LasVegasRoomMember::getRoom)
                 .distinct()
@@ -187,6 +193,8 @@ public class LasVegasGameService {
             room.markCancelled();
             cancelTimeout(roomId);
             runtimeByRoom.remove(roomId);
+            lockByRoom.remove(roomId);
+            chatService.releaseTopicIfRoomUnused(room.getChatRoomId());
             roomRepository.delete(room);
             return summary(room);
         }
@@ -560,7 +568,8 @@ public class LasVegasGameService {
                         LasVegasRoom.RoomStatus.WAITING,
                         LasVegasRoom.RoomStatus.PLAYING,
                         LasVegasRoom.RoomStatus.FINISHED
-                )
+                ),
+                PageRequest.of(0, INACTIVE_ROOM_CLEANUP_BATCH_SIZE)
         );
         rooms.forEach(room -> {
             Long roomId = room.getLasVegasRoomId();
@@ -568,6 +577,8 @@ public class LasVegasGameService {
             runtimeByRoom.remove(roomId);
             lockByRoom.remove(roomId);
             roomMemberRepository.deleteByRoomLasVegasRoomId(roomId);
+            chatRoomMemberRepository.deleteByChatRoomChatRoomId(room.getChatRoomId());
+            chatService.releaseTopicIfRoomUnused(room.getChatRoomId());
         });
         roomRepository.deleteAll(rooms);
         return rooms.size();

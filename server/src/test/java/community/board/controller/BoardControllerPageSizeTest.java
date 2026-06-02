@@ -12,6 +12,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 import java.util.List;
 
@@ -33,11 +34,34 @@ class BoardControllerPageSizeTest {
                 .thenReturn(new PageImpl<>(List.of()));
         when(boardMapper.boardToBoardListResponse(List.of())).thenReturn(List.of());
 
-        controller.searchFreeBoards(Board.KindOfBoard.FREE_BOARD, null, null, PageRequest.of(0, 1000));
+        controller.searchFreeBoards(Board.KindOfBoard.FREE_BOARD, null, null, PageRequest.of(0, 1000, Sort.by("title").ascending()));
 
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
         verify(boardService).findBoards(eq(Board.KindOfBoard.FREE_BOARD), eq(SearchType.ALL), eq(null), captor.capture());
         assertThat(captor.getValue().getPageSize()).isEqualTo(50);
+        assertDescendingSort(captor.getValue(), "createdAt", "boardId");
+    }
+
+    @Test
+    void boardListNormalizesSearchValueBeforeRepositorySearch() throws Exception {
+        BoardService boardService = mock(BoardService.class);
+        BoardMapper boardMapper = mock(BoardMapper.class);
+        BoardController controller = controller(boardService, boardMapper);
+        when(boardService.findBoards(eq(Board.KindOfBoard.FREE_BOARD), eq(SearchType.ALL), any(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+        when(boardMapper.boardToBoardListResponse(List.of())).thenReturn(List.of());
+
+        controller.searchFreeBoards(
+                Board.KindOfBoard.FREE_BOARD,
+                "ALL",
+                "   " + "검색어 ".repeat(40) + "   ",
+                PageRequest.of(0, 10)
+        );
+
+        ArgumentCaptor<String> searchValueCaptor = ArgumentCaptor.forClass(String.class);
+        verify(boardService).findBoards(eq(Board.KindOfBoard.FREE_BOARD), eq(SearchType.ALL), searchValueCaptor.capture(), any(Pageable.class));
+        assertThat(searchValueCaptor.getValue()).hasSizeLessThanOrEqualTo(BoardController.BOARD_SEARCH_VALUE_MAX_LENGTH);
+        assertThat(searchValueCaptor.getValue()).doesNotContain("  ");
     }
 
     @Test
@@ -49,11 +73,12 @@ class BoardControllerPageSizeTest {
                 .thenReturn(new PageImpl<>(List.of()));
         when(boardMapper.boardToBoardRankListResponse(List.of())).thenReturn(List.of());
 
-        controller.rankBoards(Board.KindOfBoard.FREE_BOARD, PageRequest.of(0, 200));
+        controller.rankBoards(Board.KindOfBoard.FREE_BOARD, PageRequest.of(0, 200, Sort.by("title").ascending()));
 
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
         verify(boardService).rankBoards(eq(Board.KindOfBoard.FREE_BOARD), captor.capture());
         assertThat(captor.getValue().getPageSize()).isEqualTo(20);
+        assertDescendingSort(captor.getValue(), "likeCount", "viewCount", "createdAt", "boardId");
     }
 
     @Test
@@ -66,11 +91,12 @@ class BoardControllerPageSizeTest {
                 .thenReturn(new PageImpl<>(List.of()));
         when(boardMapper.boardToBoardListResponse(List.of())).thenReturn(List.of());
 
-        controller.latestBoards(kinds, PageRequest.of(0, 200));
+        controller.latestBoards(kinds, PageRequest.of(0, 200, Sort.by("title").ascending()));
 
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
         verify(boardService).findLatestBoards(eq(kinds), captor.capture());
         assertThat(captor.getValue().getPageSize()).isEqualTo(20);
+        assertDescendingSort(captor.getValue(), "createdAt", "boardId");
     }
 
     @Test
@@ -82,11 +108,12 @@ class BoardControllerPageSizeTest {
                 .thenReturn(new PageImpl<>(List.of()));
         when(boardMapper.boardToBoardListResponse(List.of())).thenReturn(List.of());
 
-        controller.memberBoards(PageRequest.of(0, 200));
+        controller.memberBoards(PageRequest.of(0, 200, Sort.by("title").ascending()));
 
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
         verify(boardService).findMemberBoards(captor.capture());
         assertThat(captor.getValue().getPageSize()).isEqualTo(50);
+        assertDescendingSort(captor.getValue(), "createdAt", "boardId");
     }
 
     private BoardController controller(BoardService boardService, BoardMapper boardMapper) {
@@ -97,5 +124,13 @@ class BoardControllerPageSizeTest {
                 mock(S3Service.class),
                 mock(MemberService.class)
         );
+    }
+
+    private static void assertDescendingSort(Pageable pageable, String... properties) {
+        assertThat(pageable.getSort())
+                .extracting(Sort.Order::getProperty)
+                .containsExactly(properties);
+        assertThat(pageable.getSort())
+                .allSatisfy(order -> assertThat(order.getDirection()).isEqualTo(Sort.Direction.DESC));
     }
 }

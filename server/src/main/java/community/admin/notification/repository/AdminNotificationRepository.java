@@ -8,9 +8,9 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 public interface AdminNotificationRepository extends JpaRepository<AdminNotification, Long> {
-    Page<AdminNotification> findByReadYnOrderByCreatedAtDesc(boolean readYn, Pageable pageable);
-    Page<AdminNotification> findByNotificationTypeAndReadYnOrderByCreatedAtDesc(String notificationType, boolean readYn, Pageable pageable);
-    Page<AdminNotification> findAllByOrderByCreatedAtDesc(Pageable pageable);
+    Page<AdminNotification> findByReadYnOrderByCreatedAtDescNotificationIdDesc(boolean readYn, Pageable pageable);
+    Page<AdminNotification> findByNotificationTypeAndReadYnOrderByCreatedAtDescNotificationIdDesc(String notificationType, boolean readYn, Pageable pageable);
+    Page<AdminNotification> findAllByOrderByCreatedAtDescNotificationIdDesc(Pageable pageable);
     long countByReadYn(boolean readYn);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)

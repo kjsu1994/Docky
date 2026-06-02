@@ -20,6 +20,8 @@ public class MemberAccessDeniedHandler implements AccessDeniedHandler {
                        HttpServletResponse response,
                        AccessDeniedException accessDeniedException) throws IOException, ServletException {
         ErrorResponder.sendErrorResponse(response, ExceptionCode.ACCESS_DENIED);
-        log.warn("Forbidden error happened: {}", accessDeniedException.getMessage());
+        log.warn("Forbidden request rejected. code={}, errorType={}",
+                ExceptionCode.ACCESS_DENIED.name(),
+                accessDeniedException.getClass().getSimpleName());
     }
 }

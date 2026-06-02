@@ -24,7 +24,9 @@ public class MemberAuthenticationEntryPoint implements AuthenticationEntryPoint 
         ExceptionCode exceptionCode = resolveExceptionCode(exception);
 
         ErrorResponder.sendErrorResponse(response, exceptionCode);
-        log.warn("Unauthorized error happened: {}", exception != null ? exception.getMessage() : authException.getMessage());
+        log.warn("Unauthorized request rejected. code={}, errorType={}",
+                exceptionCode.name(),
+                exception == null ? authException.getClass().getSimpleName() : exception.getClass().getSimpleName());
     }
 
     private ExceptionCode resolveExceptionCode(Exception exception) {

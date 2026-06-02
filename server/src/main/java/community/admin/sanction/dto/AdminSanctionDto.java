@@ -25,6 +25,7 @@ public class AdminSanctionDto {
         @Positive
         private Long memberId;
         @NotBlank
+        @Size(max = 500)
         private String reason;
         private Integer days;
     }
@@ -32,6 +33,7 @@ public class AdminSanctionDto {
     @Getter
     @NoArgsConstructor
     public static class ReleaseRequest {
+        @Size(max = 500)
         private String reason;
     }
 

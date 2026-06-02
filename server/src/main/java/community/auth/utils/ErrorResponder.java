@@ -66,9 +66,30 @@ public class ErrorResponder {
         if (httpStatus == HttpStatus.BAD_REQUEST) {
             return ExceptionCode.INVALID_INPUT_VALUE.getMessage();
         }
+        if (httpStatus == HttpStatus.CONFLICT) {
+            return "요청이 현재 상태와 충돌했습니다.";
+        }
+        if (httpStatus == HttpStatus.PAYLOAD_TOO_LARGE) {
+            return "요청한 파일 또는 데이터가 허용 크기를 초과했습니다.";
+        }
+        if (httpStatus == HttpStatus.TOO_MANY_REQUESTS) {
+            return "요청이 너무 많습니다. 잠시 후 다시 시도해주세요.";
+        }
+        if (httpStatus == HttpStatus.METHOD_NOT_ALLOWED) {
+            return ExceptionCode.METHOD_NOT_ALLOWED.getMessage();
+        }
+        if (httpStatus == HttpStatus.UNSUPPORTED_MEDIA_TYPE) {
+            return ExceptionCode.UNSUPPORTED_MEDIA_TYPE.getMessage();
+        }
+        if (httpStatus == HttpStatus.NOT_ACCEPTABLE) {
+            return ExceptionCode.NOT_ACCEPTABLE.getMessage();
+        }
         if (httpStatus.is5xxServerError()) {
             return ExceptionCode.INTERNAL_SERVER_ERROR.getMessage();
         }
-        return httpStatus.getReasonPhrase();
+        if (httpStatus.is4xxClientError()) {
+            return ExceptionCode.INVALID_INPUT_VALUE.getMessage();
+        }
+        return "요청을 처리했습니다.";
     }
 }

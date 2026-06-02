@@ -2,6 +2,7 @@ package community.common.location.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import community.common.http.ExternalApiResponseReader;
 import community.common.http.ExternalApiRestTemplateFactory;
 import community.common.location.dto.LocationSearchDto;
 import community.exception.BusinessLogicException;
@@ -9,10 +10,7 @@ import community.exception.ExceptionCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
-import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.HttpClientErrorException;
@@ -38,6 +36,15 @@ public class LocationSearchService {
     private static final String NAVER_OPENAPI_LOCAL_SEARCH_URL = "https://openapi.naver.com/v1/search/local.json";
     private static final int CONNECT_TIMEOUT_MS = 2_000;
     private static final int READ_TIMEOUT_MS = 5_000;
+    private static final int NAVER_JSON_MAX_BYTES = 4 * 1024 * 1024;
+    static final int MAX_ADDRESS_QUERY_LENGTH = 120;
+    static final int MAX_PLACE_KEYWORD_LENGTH = 60;
+    static final double DEFAULT_NEARBY_RADIUS_KM = 3.0d;
+    static final double MIN_NEARBY_RADIUS_KM = 1.0d;
+    static final double MAX_NEARBY_RADIUS_KM = 30.0d;
+    static final int DEFAULT_NEARBY_LIMIT = 20;
+    static final int MIN_NEARBY_LIMIT = 1;
+    static final int MAX_NEARBY_LIMIT = 50;
 
     @Value("${naver.client.id}")
     private String clientId;
@@ -63,7 +70,7 @@ public class LocationSearchService {
                     .build();
         }
 
-        String keyword = query.trim();
+        String keyword = normalizeExternalQuery(query, "", MAX_ADDRESS_QUERY_LENGTH);
         int cappedLimit = Math.max(1, Math.min(limit, 20));
         Set<String> dedup = new LinkedHashSet<>();
         List<LocationSearchDto.SuggestItem> items = new ArrayList<>();
@@ -117,8 +124,12 @@ public class LocationSearchService {
         if (!StringUtils.hasText(address)) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
+        String normalizedAddress = normalizeExternalQuery(address, "", MAX_ADDRESS_QUERY_LENGTH);
+        if (!StringUtils.hasText(normalizedAddress)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
         try {
-            AddressNode resolved = resolveAddressNodeWithFallback(address.trim());
+            AddressNode resolved = resolveAddressNodeWithFallback(normalizedAddress);
             if (resolved == null) {
                 throw new BusinessLogicException(ExceptionCode.ADDRESS_NOT_FOUND);
             }
@@ -131,20 +142,22 @@ public class LocationSearchService {
                     .longitude(resolved.longitude)
                     .build();
         } catch (ExternalApiException e) {
-            log.error("Geocode upstream error. address={}", address, e);
+            log.error("Geocode upstream error. addressLength={}", safeLength(normalizedAddress), e);
             throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR);
         }
     }
 
     public LocationSearchDto.NearbyResponse nearby(double latitude, double longitude, double radiusKm, String keyword, int limit) {
-        String query = StringUtils.hasText(keyword) ? keyword.trim() : "편의점";
-        int fetchSize = Math.max(limit * 3, limit);
-        List<LocationSearchDto.NearbyItem> candidates = searchNearbyFromNaver(latitude, longitude, query, radiusKm, fetchSize);
+        String query = normalizeExternalQuery(keyword, "편의점", MAX_PLACE_KEYWORD_LENGTH);
+        double cappedRadiusKm = normalizeNearbyRadiusKm(radiusKm);
+        int cappedLimit = normalizeNearbyLimit(limit);
+        int fetchSize = Math.min(MAX_NEARBY_LIMIT, Math.max(cappedLimit * 3, cappedLimit));
+        List<LocationSearchDto.NearbyItem> candidates = searchNearbyFromNaver(latitude, longitude, query, cappedRadiusKm, fetchSize);
 
         List<LocationSearchDto.NearbyItem> filtered = candidates.stream()
-                .filter(item -> item.getDistanceKm() != null && item.getDistanceKm() <= radiusKm)
+                .filter(item -> item.getDistanceKm() != null && item.getDistanceKm() <= cappedRadiusKm)
                 .sorted(Comparator.comparing(LocationSearchDto.NearbyItem::getDistanceKm, Comparator.nullsLast(Comparator.naturalOrder())))
-                .limit(limit)
+                .limit(cappedLimit)
                 .collect(Collectors.toList());
 
         return LocationSearchDto.NearbyResponse.builder()
@@ -157,7 +170,7 @@ public class LocationSearchService {
         try {
             return geocodeQueryStrict(query, limit);
         } catch (ExternalApiException e) {
-            log.error("Address geocode call failed. query={}", query, e);
+            log.error("Address geocode call failed. queryLength={}", safeLength(query), e);
             return List.of();
         }
     }
@@ -171,8 +184,7 @@ public class LocationSearchService {
                 .toUri();
 
         try {
-            ResponseEntity<String> response = restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<>(buildHeaders()), String.class);
-            JsonNode root = objectMapper.readTree(response.getBody());
+            JsonNode root = readNaverJson(uri, buildHeaders());
             JsonNode addresses = root.path("addresses");
             if (addresses.isMissingNode() || addresses.isEmpty()) {
                 return List.of();
@@ -233,8 +245,7 @@ public class LocationSearchService {
                 .toUri();
 
         try {
-            ResponseEntity<String> response = restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<>(buildHeaders()), String.class);
-            JsonNode root = objectMapper.readTree(response.getBody());
+            JsonNode root = readNaverJson(uri, buildHeaders());
             JsonNode items = root.path("items");
             if (items.isMissingNode() || items.isEmpty()) {
                 return List.of();
@@ -264,7 +275,7 @@ public class LocationSearchService {
             }
             return rows;
         } catch (Exception e) {
-            log.error("Nearby place search failed. lat={}, lng={}, query={}", latitude, longitude, query, e);
+            log.error("Nearby place search failed. queryLength={}, display={}", safeLength(query), display, e);
             return List.of();
         }
     }
@@ -284,8 +295,7 @@ public class LocationSearchService {
                 .toUri();
 
         try {
-            ResponseEntity<String> response = restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<>(buildHeaders()), String.class);
-            JsonNode root = objectMapper.readTree(response.getBody());
+            JsonNode root = readNaverJson(uri, buildHeaders());
             JsonNode items = root.path("items");
             if (items.isMissingNode() || items.isEmpty()) {
                 return null;
@@ -301,7 +311,7 @@ public class LocationSearchService {
         } catch (HttpClientErrorException.Unauthorized e) {
             // Skip place fallback when API subscription is unavailable.
             placeSearchUnauthorized.set(true);
-            log.warn("Place-search API unauthorized. fallback skipped. query={}", query);
+            log.warn("Place-search API unauthorized. fallback skipped. queryLength={}", safeLength(query));
             return null;
         } catch (Exception e) {
             throw new ExternalApiException("Place-search upstream call failed", e);
@@ -321,8 +331,7 @@ public class LocationSearchService {
                 .toUri();
 
         try {
-            ResponseEntity<String> response = restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<>(buildHeaders()), String.class);
-            JsonNode root = objectMapper.readTree(response.getBody());
+            JsonNode root = readNaverJson(uri, buildHeaders());
             JsonNode items = root.path("items");
             if (items.isMissingNode() || items.isEmpty()) {
                 return List.of();
@@ -339,10 +348,10 @@ public class LocationSearchService {
             return rows;
         } catch (HttpClientErrorException.Unauthorized e) {
             placeSearchUnauthorized.set(true);
-            log.warn("Place-search API unauthorized. suggest fallback skipped. query={}", query);
+            log.warn("Place-search API unauthorized. suggest fallback skipped. queryLength={}", safeLength(query));
             return List.of();
         } catch (Exception e) {
-            log.error("Place-search suggest fallback failed. query={}", query, e);
+            log.error("Place-search suggest fallback failed. queryLength={}", safeLength(query), e);
             return List.of();
         }
     }
@@ -357,8 +366,7 @@ public class LocationSearchService {
                 .toUri();
 
         try {
-            ResponseEntity<String> response = restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<>(buildOpenApiHeaders()), String.class);
-            JsonNode root = objectMapper.readTree(response.getBody());
+            JsonNode root = readNaverJson(uri, buildOpenApiHeaders());
             JsonNode items = root.path("items");
             if (items.isMissingNode() || items.isEmpty()) {
                 return List.of();
@@ -374,10 +382,10 @@ public class LocationSearchService {
             }
             return rows;
         } catch (HttpClientErrorException.Unauthorized e) {
-            log.warn("OpenAPI local-search unauthorized. suggest fallback skipped. query={}", query);
+            log.warn("OpenAPI local-search unauthorized. suggest fallback skipped. queryLength={}", safeLength(query));
             return List.of();
         } catch (Exception e) {
-            log.error("OpenAPI local-search suggest fallback failed. query={}", query, e);
+            log.error("OpenAPI local-search suggest fallback failed. queryLength={}", safeLength(query), e);
             return List.of();
         }
     }
@@ -460,7 +468,7 @@ public class LocationSearchService {
 
     private LocationSearchDto.GeocodeResponse geocodeSafe(String address) {
         if (!StringUtils.hasText(address)) return null;
-        List<AddressNode> rows = geocodeQuery(address, 1);
+        List<AddressNode> rows = geocodeQuery(normalizeExternalQuery(address, "", MAX_ADDRESS_QUERY_LENGTH), 1);
         if (rows.isEmpty()) return null;
 
         AddressNode row = rows.get(0);
@@ -478,6 +486,11 @@ public class LocationSearchService {
         headers.set("X-NCP-APIGW-API-KEY-ID", clientId);
         headers.set("X-NCP-APIGW-API-KEY", clientSecret);
         return headers;
+    }
+
+    private JsonNode readNaverJson(URI uri, HttpHeaders headers) throws java.io.IOException {
+        String body = ExternalApiResponseReader.getForUtf8(restTemplate, uri, headers, NAVER_JSON_MAX_BYTES);
+        return objectMapper.readTree(body);
     }
 
     private HttpHeaders buildOpenApiHeaders() {
@@ -536,6 +549,32 @@ public class LocationSearchService {
 
     private double round3(double value) {
         return Math.round(value * 1000d) / 1000d;
+    }
+
+    static String normalizeExternalQuery(String value, String fallback, int maxLength) {
+        String normalized = StringUtils.hasText(value) ? value.trim().replaceAll("\\s+", " ") : fallback;
+        if (!StringUtils.hasText(normalized)) {
+            return "";
+        }
+        return normalized.length() > maxLength ? normalized.substring(0, maxLength) : normalized;
+    }
+
+    static double normalizeNearbyRadiusKm(double radiusKm) {
+        if (!Double.isFinite(radiusKm)) {
+            return DEFAULT_NEARBY_RADIUS_KM;
+        }
+        return Math.max(MIN_NEARBY_RADIUS_KM, Math.min(MAX_NEARBY_RADIUS_KM, radiusKm));
+    }
+
+    static int normalizeNearbyLimit(int limit) {
+        if (limit < MIN_NEARBY_LIMIT) {
+            return DEFAULT_NEARBY_LIMIT;
+        }
+        return Math.max(MIN_NEARBY_LIMIT, Math.min(MAX_NEARBY_LIMIT, limit));
+    }
+
+    private static int safeLength(String value) {
+        return value == null ? 0 : value.length();
     }
 
     private static class AddressNode {

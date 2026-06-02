@@ -18,6 +18,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.net.URI;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
@@ -25,6 +26,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
@@ -33,12 +35,18 @@ import java.util.stream.Collectors;
 public class AdminBannerService {
     private static final int ADMIN_BANNER_PAGE_SIZE_MAX = 50;
     private static final long PUBLIC_BANNER_CACHE_TTL_MILLIS = 5_000L;
+    private static final int PUBLIC_BANNER_CACHE_MAX_SIZE = 128;
     private static final long IMPRESSION_DEDUP_TTL_MILLIS = 30_000L;
+    private static final long IMPRESSION_DEDUP_TRIM_INTERVAL_MILLIS = 5_000L;
     private static final int IMPRESSION_DEDUP_CACHE_MAX_SIZE = 50_000;
     private static final int BANNER_EVENT_PLACEMENT_LENGTH_MAX = 40;
     private static final int BANNER_EVENT_CLIENT_IP_LENGTH_MAX = 80;
     private static final int BANNER_EVENT_MEMBER_EMAIL_LENGTH_MAX = 100;
     private static final int BANNER_EVENT_USER_AGENT_LENGTH_MAX = 500;
+    private static final Pattern UNSAFE_BANNER_URL_CHARS = Pattern.compile("[\"'\\\\\\x00-\\x1F\\x7F]");
+    private static final String ADSENSE_PROVIDER = "ADSENSE";
+    private static final Pattern ADSENSE_CLIENT_ID = Pattern.compile("ca-pub-\\d{10,30}");
+    private static final Pattern ADSENSE_SLOT_ID = Pattern.compile("\\d{4,20}");
 
     private final AdminBannerRepository adminBannerRepository;
     private final AdminBannerEventRepository adminBannerEventRepository;
@@ -46,6 +54,7 @@ public class AdminBannerService {
     private final Object publicBannerCacheLock = new Object();
     private final Map<String, CachedValue<AdminBannerDto.PublicListResponse>> publicBannerCache = new ConcurrentHashMap<>();
     private final Map<String, Long> recentImpressionEventKeys = new ConcurrentHashMap<>();
+    private volatile long lastImpressionDedupTrimAtMillis;
 
     @Transactional(readOnly = true)
     public AdminBannerDto.PageResponse getAdminBanners(String placement, String type, Boolean activeYn, int page, int size) {
@@ -112,6 +121,7 @@ public class AdminBannerService {
             if (isFresh(cached, now)) {
                 return cached.value;
             }
+            trimPublicBannerCache(now, cacheKey);
             AdminBannerDto.PublicListResponse response = loadPublicBanners(parsedPlacement, parsedTarget, normalizedLimit);
             publicBannerCache.put(cacheKey, new CachedValue<>(response, now + PUBLIC_BANNER_CACHE_TTL_MILLIS));
             return response;
@@ -132,7 +142,7 @@ public class AdminBannerService {
                         LocalDateTime.now(),
                         pageable
                 ).stream()
-                .map(AdminBannerDto::toResponse)
+                .map(this::toPublicBannerResponse)
                 .collect(Collectors.toList());
         // 캐시 응답은 caller-side mutation으로 오염되지 않도록 immutable snapshot으로 보관한다.
         return new AdminBannerDto.PublicListResponse(List.copyOf(items));
@@ -217,7 +227,12 @@ public class AdminBannerService {
     }
 
     private void trimExpiredImpressionKeys(long now) {
-        if (recentImpressionEventKeys.size() <= IMPRESSION_DEDUP_CACHE_MAX_SIZE) return;
+        boolean overMaxSize = recentImpressionEventKeys.size() > IMPRESSION_DEDUP_CACHE_MAX_SIZE;
+        if (!overMaxSize && now - lastImpressionDedupTrimAtMillis < IMPRESSION_DEDUP_TRIM_INTERVAL_MILLIS) {
+            return;
+        }
+
+        lastImpressionDedupTrimAtMillis = now;
         recentImpressionEventKeys.entrySet().removeIf(entry -> entry.getValue() <= now);
         if (recentImpressionEventKeys.size() > IMPRESSION_DEDUP_CACHE_MAX_SIZE) {
             recentImpressionEventKeys.clear();
@@ -238,8 +253,8 @@ public class AdminBannerService {
         banner.setPlacement(parsePlacement(request.getPlacement(), false));
         banner.setTitle(request.getTitle());
         banner.setDescription(trimToNull(request.getDescription()));
-        banner.setImageUrl(trimToNull(request.getImageUrl()));
-        banner.setLinkUrl(trimToNull(request.getLinkUrl()));
+        banner.setImageUrl(normalizeBannerUrl(request.getImageUrl()));
+        banner.setLinkUrl(normalizeBannerUrl(request.getLinkUrl()));
         banner.setCtaText(trimToNull(request.getCtaText()));
         banner.setRenderMode(parseRenderMode(request.getRenderMode(), false));
         banner.setAdProvider(trimToNull(request.getAdProvider()));
@@ -250,6 +265,7 @@ public class AdminBannerService {
         banner.setEndAt(request.getEndAt());
         banner.setTargetAudience(parseTargetAudience(request.getTargetAudience(), false));
         banner.setActiveYn(request.getActiveYn() == null || request.getActiveYn());
+        normalizeAdvertisingFields(banner);
     }
 
     private void applyUpdateRequest(AdminBanner banner, AdminBannerDto.UpdateRequest request) {
@@ -257,8 +273,8 @@ public class AdminBannerService {
         if (request.getPlacement() != null) banner.setPlacement(parsePlacement(request.getPlacement(), false));
         if (request.getTitle() != null && !request.getTitle().trim().isEmpty()) banner.setTitle(request.getTitle().trim());
         if (request.getDescription() != null) banner.setDescription(trimToNull(request.getDescription()));
-        if (request.getImageUrl() != null) banner.setImageUrl(trimToNull(request.getImageUrl()));
-        if (request.getLinkUrl() != null) banner.setLinkUrl(trimToNull(request.getLinkUrl()));
+        if (request.getImageUrl() != null) banner.setImageUrl(normalizeBannerUrl(request.getImageUrl()));
+        if (request.getLinkUrl() != null) banner.setLinkUrl(normalizeBannerUrl(request.getLinkUrl()));
         if (request.getCtaText() != null) banner.setCtaText(trimToNull(request.getCtaText()));
         if (request.getRenderMode() != null) banner.setRenderMode(parseRenderMode(request.getRenderMode(), false));
         if (request.getAdProvider() != null) banner.setAdProvider(trimToNull(request.getAdProvider()));
@@ -271,6 +287,7 @@ public class AdminBannerService {
         }
         if (request.getTargetAudience() != null) banner.setTargetAudience(parseTargetAudience(request.getTargetAudience(), false));
         if (request.getActiveYn() != null) banner.setActiveYn(request.getActiveYn());
+        normalizeAdvertisingFields(banner);
     }
 
     private void validateSchedule(LocalDateTime startAt, LocalDateTime endAt) {
@@ -339,6 +356,127 @@ public class AdminBannerService {
         return trimmed.substring(0, maxLength);
     }
 
+    private String normalizeBannerUrl(String value) {
+        String trimmed = trimToNull(value);
+        if (trimmed == null) return null;
+        if (UNSAFE_BANNER_URL_CHARS.matcher(trimmed).find()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "배너 URL에 사용할 수 없는 문자가 포함되어 있습니다.");
+        }
+        if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+            return trimmed;
+        }
+        try {
+            URI uri = URI.create(trimmed);
+            String scheme = uri.getScheme();
+            if (scheme != null
+                    && ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                    && uri.getHost() != null
+                    && !uri.getHost().isBlank()) {
+                return trimmed;
+            }
+        } catch (IllegalArgumentException ignored) {
+            // 아래 표준 오류로 통일한다.
+        }
+        throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "배너 URL은 http(s) 또는 /로 시작하는 내부 경로만 사용할 수 있습니다.");
+    }
+
+    private AdminBannerDto.Response toPublicBannerResponse(AdminBanner banner) {
+        AdminBannerDto.Response response = AdminBannerDto.toResponse(banner);
+        String renderMode = response.getRenderMode();
+        String adProvider = trimToNull(response.getAdProvider());
+        String adsenseClient = trimToNull(response.getAdsenseClient());
+        String adsenseSlot = trimToNull(response.getAdsenseSlot());
+        if (AdminBanner.RenderMode.ADSENSE.name().equals(renderMode)) {
+            if (isValidAdsenseProvider(adProvider)
+                    && isValidAdsenseClient(adsenseClient)
+                    && isValidAdsenseSlot(adsenseSlot)) {
+                adProvider = ADSENSE_PROVIDER;
+            } else {
+                renderMode = AdminBanner.RenderMode.CONTENT.name();
+                adProvider = null;
+                adsenseClient = null;
+                adsenseSlot = null;
+            }
+        }
+        return new AdminBannerDto.Response(
+                response.getBannerId(),
+                response.getBannerType(),
+                response.getPlacement(),
+                response.getTitle(),
+                response.getDescription(),
+                safePublicBannerUrl(response.getImageUrl()),
+                safePublicBannerUrl(response.getLinkUrl()),
+                response.getCtaText(),
+                renderMode,
+                adProvider,
+                adsenseClient,
+                adsenseSlot,
+                response.getPriority(),
+                response.getStartAt(),
+                response.getEndAt(),
+                response.getTargetAudience(),
+                response.getActiveYn(),
+                response.getCreatedAt(),
+                response.getModifiedAt()
+        );
+    }
+
+    private String safePublicBannerUrl(String value) {
+        try {
+            return normalizeBannerUrl(value);
+        } catch (BusinessLogicException ignored) {
+            return null;
+        }
+    }
+
+    private void normalizeAdvertisingFields(AdminBanner banner) {
+        if (banner.getRenderMode() == AdminBanner.RenderMode.ADSENSE) {
+            banner.setAdProvider(requireAdsenseProvider(banner.getAdProvider()));
+            banner.setAdsenseClient(requireAdsenseClient(banner.getAdsenseClient()));
+            banner.setAdsenseSlot(requireAdsenseSlot(banner.getAdsenseSlot()));
+            return;
+        }
+        banner.setAdProvider(trimToNull(banner.getAdProvider()));
+        banner.setAdsenseClient(trimToNull(banner.getAdsenseClient()));
+        banner.setAdsenseSlot(trimToNull(banner.getAdsenseSlot()));
+    }
+
+    private String requireAdsenseProvider(String value) {
+        String trimmed = trimToNull(value);
+        if (!isValidAdsenseProvider(trimmed)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "애드센스 배너의 광고 제공자는 ADSENSE여야 합니다.");
+        }
+        return ADSENSE_PROVIDER;
+    }
+
+    private String requireAdsenseClient(String value) {
+        String trimmed = trimToNull(value);
+        if (!isValidAdsenseClient(trimmed)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "애드센스 클라이언트 ID 형식을 확인해주세요.");
+        }
+        return trimmed;
+    }
+
+    private String requireAdsenseSlot(String value) {
+        String trimmed = trimToNull(value);
+        if (!isValidAdsenseSlot(trimmed)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "애드센스 슬롯 ID는 숫자만 사용할 수 있습니다.");
+        }
+        return trimmed;
+    }
+
+    private boolean isValidAdsenseProvider(String value) {
+        return ADSENSE_PROVIDER.equalsIgnoreCase(String.valueOf(value).trim());
+    }
+
+    private boolean isValidAdsenseClient(String value) {
+        return value != null && ADSENSE_CLIENT_ID.matcher(value).matches();
+    }
+
+    private boolean isValidAdsenseSlot(String value) {
+        return value != null && ADSENSE_SLOT_ID.matcher(value).matches();
+    }
+
     private String normalizeEventPlacement(String raw) {
         String trimmed = trimToLength(raw, BANNER_EVENT_PLACEMENT_LENGTH_MAX);
         if (trimmed == null) return null;
@@ -351,6 +489,13 @@ public class AdminBannerService {
 
     private void clearPublicBannerCache() {
         publicBannerCache.clear();
+    }
+
+    private void trimPublicBannerCache(long now, String nextCacheKey) {
+        publicBannerCache.entrySet().removeIf(entry -> !isFresh(entry.getValue(), now));
+        if (publicBannerCache.size() >= PUBLIC_BANNER_CACHE_MAX_SIZE && !publicBannerCache.containsKey(nextCacheKey)) {
+            publicBannerCache.clear();
+        }
     }
 
     private boolean isFresh(CachedValue<?> cached, long now) {

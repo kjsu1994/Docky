@@ -1,6 +1,7 @@
 package community.facility.restroom.service;
 
 import community.common.csv.CsvValueParser;
+import community.common.location.GeoSearchCandidateWindow;
 import community.common.location.GeoSearchBounds;
 import community.facility.restroom.dto.RestroomDto;
 import community.facility.restroom.entity.RestroomLot;
@@ -11,6 +12,7 @@ import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -31,6 +33,8 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class RestroomService {
+    static final int LOT_KEYWORD_MAX_LENGTH = 60;
+
     private static final String RESTROOM_TYPE_PUBLIC = "공중화장실";
     private static final String RESTROOM_TYPE_OPEN = "개방화장실";
 
@@ -161,14 +165,18 @@ public class RestroomService {
                                                  String sort,
                                                  int limit) {
         GeoSearchBounds bounds = GeoSearchBounds.from(latitude, longitude, radiusKm);
+        int responseLimit = GeoSearchCandidateWindow.responseLimit(limit);
 
         List<RestroomLot> candidates = restroomLotRepository.searchInRadius(
                 normalizeKeyword(keyword),
                 normalizeRestroomType(restroomType),
+                latitude,
+                longitude,
                 bounds.getMinLatitude(),
                 bounds.getMaxLatitude(),
                 bounds.getMinLongitude(),
-                bounds.getMaxLongitude()
+                bounds.getMaxLongitude(),
+                PageRequest.of(0, GeoSearchCandidateWindow.candidateLimit(responseLimit))
         );
 
         Comparator<RestroomDto.LotResponse> comparator;
@@ -186,7 +194,7 @@ public class RestroomService {
                 .map(lot -> toResponse(lot, latitude, longitude))
                 .filter(item -> item.getDistanceKm() != null && item.getDistanceKm() <= radiusKm)
                 .sorted(comparator)
-                .limit(Math.max(1, Math.min(limit, 200)))
+                .limit(responseLimit)
                 .collect(Collectors.toList());
 
         return RestroomDto.SearchResponse.builder()
@@ -229,11 +237,15 @@ public class RestroomService {
                 .build();
     }
 
-    private String normalizeKeyword(String keyword) {
+    static String normalizeKeyword(String keyword) {
         if (!StringUtils.hasText(keyword)) {
             return null;
         }
-        return keyword.trim().toLowerCase(Locale.ROOT);
+        String normalized = keyword.trim().replaceAll("\\s+", " ");
+        if (normalized.length() > LOT_KEYWORD_MAX_LENGTH) {
+            normalized = normalized.substring(0, LOT_KEYWORD_MAX_LENGTH);
+        }
+        return normalized.toLowerCase(Locale.ROOT);
     }
 
     private String normalizeRestroomType(String restroomType) {

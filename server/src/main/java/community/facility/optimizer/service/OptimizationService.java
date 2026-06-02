@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -26,17 +27,21 @@ import java.util.stream.Collectors;
 public class OptimizationService {
 
     private static final int CANDIDATE_LIMIT = 3;
+    private static final int CANDIDATE_EVALUATION_LIMIT = 8;
+    private static final int MIN_PARTICIPANT_COUNT = 2;
+    private static final int MAX_PARTICIPANT_COUNT = 8;
+    private static final int ADDRESS_MAX_LENGTH = 120;
     private static final List<String> HUB_KEYWORDS = List.of("역", "시청", "터미널", "환승센터", "광장");
 
     private final NaverMapClient naverMapClient;
 
     public OptimizationResponseDto optimize(List<String> addresses) {
-        if (addresses == null || addresses.size() < 2) {
+        List<String> normalizedAddresses = normalizeAddresses(addresses);
+        if (normalizedAddresses.size() < MIN_PARTICIPANT_COUNT) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "주소는 최소 2개 이상 입력해주세요.");
         }
 
-        List<LocationDto> userLocations = addresses.stream()
-                .filter(address -> address != null && !address.isBlank())
+        List<LocationDto> userLocations = normalizedAddresses.stream()
                 .map(naverMapClient::getCoordinates)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toList());
@@ -69,6 +74,36 @@ public class OptimizationService {
         return buildResponse(topCandidates, best, userLocations);
     }
 
+    private List<String> normalizeAddresses(List<String> addresses) {
+        if (addresses == null || addresses.size() < MIN_PARTICIPANT_COUNT) {
+            return List.of();
+        }
+        if (addresses.size() > MAX_PARTICIPANT_COUNT) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "주소는 최대 8개까지 입력할 수 있습니다.");
+        }
+
+        Map<String, String> dedup = new LinkedHashMap<>();
+        for (String address : addresses) {
+            String normalized = normalizeAddress(address);
+            if (normalized == null) {
+                continue;
+            }
+            if (normalized.length() > ADDRESS_MAX_LENGTH) {
+                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "주소는 120자 이하로 입력해주세요.");
+            }
+            dedup.putIfAbsent(normalized.toLowerCase(Locale.ROOT), normalized);
+        }
+        return new ArrayList<>(dedup.values());
+    }
+
+    private String normalizeAddress(String value) {
+        if (value == null) {
+            return null;
+        }
+        String normalized = value.trim().replaceAll("\\s+", " ");
+        return normalized.isBlank() ? null : normalized;
+    }
+
     private List<LocationDto> buildCandidatePool(List<LocationDto> userLocations, double centerLat, double centerLon) {
         Map<String, LocationDto> dedup = new LinkedHashMap<>();
 
@@ -88,11 +123,11 @@ public class OptimizationService {
                     hub.setName(keyword + " 후보지");
                 }
                 addCandidate(dedup, hub);
-                if (dedup.size() >= 12) {
+                if (dedup.size() >= CANDIDATE_EVALUATION_LIMIT) {
                     break;
                 }
             }
-            if (dedup.size() >= 12) {
+            if (dedup.size() >= CANDIDATE_EVALUATION_LIMIT) {
                 break;
             }
         }
@@ -106,6 +141,9 @@ public class OptimizationService {
                     .latitude(user.getLatitude())
                     .longitude(user.getLongitude())
                     .build());
+            if (dedup.size() >= CANDIDATE_EVALUATION_LIMIT) {
+                break;
+            }
         }
 
         return new ArrayList<>(dedup.values());
@@ -113,6 +151,9 @@ public class OptimizationService {
 
     private void addCandidate(Map<String, LocationDto> dedup, LocationDto candidate) {
         if (candidate == null || candidate.getLatitude() == null || candidate.getLongitude() == null) {
+            return;
+        }
+        if (dedup.size() >= CANDIDATE_EVALUATION_LIMIT) {
             return;
         }
         String key = String.format("%.6f,%.6f", candidate.getLatitude(), candidate.getLongitude());

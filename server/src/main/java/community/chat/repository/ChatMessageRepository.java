@@ -12,17 +12,19 @@ import java.util.List;
 
 public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> {
     @EntityGraph(attributePaths = {"chatRoom", "sender"})
-    Page<ChatMessage> findByChatRoomChatRoomIdOrderByCreatedAtDesc(Long chatRoomId, Pageable pageable);
+    Page<ChatMessage> findByChatRoomChatRoomIdOrderByCreatedAtDescMessageIdDesc(Long chatRoomId, Pageable pageable);
 
-    List<ChatMessage> findTop20ByChatRoomChatRoomIdOrderByCreatedAtDesc(Long chatRoomId);
+    List<ChatMessage> findTop20ByChatRoomChatRoomIdOrderByCreatedAtDescMessageIdDesc(Long chatRoomId);
 
     @Query("select cm from ChatMessage cm " +
             "join fetch cm.chatRoom " +
             "join fetch cm.sender " +
             "where cm.chatRoom.chatRoomId in :roomIds " +
-            "and cm.createdAt = (" +
-            "  select max(cm2.createdAt) from ChatMessage cm2 " +
-            "  where cm2.chatRoom.chatRoomId = cm.chatRoom.chatRoomId" +
+            "and not exists (" +
+            "  select newer.messageId from ChatMessage newer " +
+            "  where newer.chatRoom.chatRoomId = cm.chatRoom.chatRoomId " +
+            "  and (newer.createdAt > cm.createdAt " +
+            "    or (newer.createdAt = cm.createdAt and newer.messageId > cm.messageId))" +
             ")")
     List<ChatMessage> findLatestMessagesByRoomIds(@Param("roomIds") List<Long> roomIds);
 }

@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit;
 @RequiredArgsConstructor
 public class MemberService {
     private static final String WITHDRAW_REAUTH_PREFIX = "withdraw:reauth:";
+    public static final int SEARCH_KEYWORD_MAX_LENGTH = 80;
 
     private final MemberRepository memberRepository;
     private final CustomBeanUtils customBeanUtils;
@@ -143,6 +144,11 @@ public class MemberService {
         return optionalMember.orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));
     }
 
+    public Member findVerifiedMemberForUpdate(long memberId) {
+        Optional<Member> optionalMember = memberRepository.findByIdForUpdate(memberId);
+        return optionalMember.orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));
+    }
+
     public Member findActiveMemberByEmail(String email) {
         Member member = findVerifiedEmail(email);
         verifyActiveMember(member);
@@ -155,10 +161,22 @@ public class MemberService {
     }
 
     public Page<Member> findMembers(String keyword, Pageable pageable) {
-        if (keyword != null && !keyword.isEmpty()) {
-            return memberRepository.findByNameContainingOrEmailContaining(keyword, keyword, pageable);
+        String normalizedKeyword = normalizeSearchKeyword(keyword);
+        if (normalizedKeyword != null) {
+            return memberRepository.findByNameContainingOrEmailContaining(normalizedKeyword, normalizedKeyword, pageable);
         }
         return memberRepository.findAll(pageable);
+    }
+
+    public static String normalizeSearchKeyword(String keyword) {
+        if (keyword == null || keyword.isBlank()) {
+            return null;
+        }
+        String normalized = keyword.trim().replaceAll("\\s+", " ");
+        if (normalized.length() > SEARCH_KEYWORD_MAX_LENGTH) {
+            normalized = normalized.substring(0, SEARCH_KEYWORD_MAX_LENGTH);
+        }
+        return normalized;
     }
 
     private void verifyExistsEmail(String email) {

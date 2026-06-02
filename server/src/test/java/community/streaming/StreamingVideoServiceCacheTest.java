@@ -30,6 +30,7 @@ import java.util.stream.IntStream;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -55,7 +56,7 @@ class StreamingVideoServiceCacheTest {
     void readyVideosUseShortCache() {
         StreamingVideo video = readyVideo(1L);
         StreamingVideoService service = service();
-        when(streamingVideoRepository.findByStatusOrderByCreatedAtDesc(any(StreamingVideo.Status.class), any(Pageable.class)))
+        when(streamingVideoRepository.findByStatusOrderByCreatedAtDescVideoIdDesc(any(StreamingVideo.Status.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(video), PageRequest.of(0, 24), 1));
 
         StreamingVideoDto.ListResponse first = service.getReadyVideos();
@@ -65,14 +66,34 @@ class StreamingVideoServiceCacheTest {
         assertThat(first.getTotalElements()).isEqualTo(1);
         assertThat(first.getTotalPages()).isEqualTo(1);
         assertThat(second.getItems()).hasSize(1);
-        verify(streamingVideoRepository, times(1)).findByStatusOrderByCreatedAtDesc(any(StreamingVideo.Status.class), any(Pageable.class));
+        verify(streamingVideoRepository, times(1)).findByStatusOrderByCreatedAtDescVideoIdDesc(any(StreamingVideo.Status.class), any(Pageable.class));
+    }
+
+    @Test
+    void readyVideoCacheEvictsOldestKeyWhenPageKeysGrow() {
+        StreamingVideo video = readyVideo(4L);
+        StreamingVideoService service = service();
+        when(streamingVideoRepository.findByStatusOrderByCreatedAtDescVideoIdDesc(any(StreamingVideo.Status.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(video), PageRequest.of(0, 24), 2_000));
+
+        for (int page = 1; page <= 65; page++) {
+            service.getReadyVideos(page, 24);
+        }
+        service.getReadyVideos(65, 24);
+        verify(streamingVideoRepository, times(65))
+                .findByStatusOrderByCreatedAtDescVideoIdDesc(any(StreamingVideo.Status.class), any(Pageable.class));
+
+        service.getReadyVideos(1, 24);
+
+        verify(streamingVideoRepository, times(66))
+                .findByStatusOrderByCreatedAtDescVideoIdDesc(any(StreamingVideo.Status.class), any(Pageable.class));
     }
 
     @Test
     void adminVideosUseBoundedPageQuery() {
         StreamingVideo video = readyVideo(3L);
         StreamingVideoService service = service();
-        when(streamingVideoRepository.findAllByOrderByCreatedAtDesc(any(Pageable.class)))
+        when(streamingVideoRepository.findAllByOrderByCreatedAtDescVideoIdDesc(any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(video), PageRequest.of(0, 100), 125));
 
         StreamingVideoDto.ListResponse response = service.getAdminVideos(0, 500);
@@ -82,7 +103,18 @@ class StreamingVideoServiceCacheTest {
         assertThat(response.getSize()).isEqualTo(100);
         assertThat(response.getTotalElements()).isEqualTo(125);
         assertThat(response.getTotalPages()).isEqualTo(2);
-        verify(streamingVideoRepository).findAllByOrderByCreatedAtDesc(PageRequest.of(0, 100));
+        verify(streamingVideoRepository).findAllByOrderByCreatedAtDescVideoIdDesc(PageRequest.of(0, 100));
+    }
+
+    @Test
+    void inboxListUsesBoundedStorageScan() {
+        StreamingVideoService service = service();
+        when(streamingStorageService.scanInboxFiles(anyInt())).thenReturn(List.of());
+
+        StreamingVideoDto.InboxListResponse response = service.getInboxFiles();
+
+        assertThat(response.getItems()).isEmpty();
+        verify(streamingStorageService).scanInboxFiles(100);
     }
 
     @Test
@@ -114,7 +146,7 @@ class StreamingVideoServiceCacheTest {
                 .isInstanceOf(BusinessLogicException.class)
                 .hasMessage("한 번에 최대 8개 영상만 등록할 수 있습니다.");
         verify(memberService, never()).loginMemberFindByToken();
-        verify(streamingStorageService, never()).scanInboxFiles();
+        verify(streamingStorageService, never()).scanInboxFiles(anyInt());
     }
 
     @Test
@@ -154,7 +186,7 @@ class StreamingVideoServiceCacheTest {
         assertThat(response.getItems()).hasSize(1);
         assertThat(response.getItems().get(0).getVideoId()).isEqualTo(77L);
         verify(streamingStorageService).getInboxFileItem("import.mp4");
-        verify(streamingStorageService, never()).scanInboxFiles();
+        verify(streamingStorageService, never()).scanInboxFiles(anyInt());
         verify(streamingProcessingService).processVideoAsync(77L);
     }
 
@@ -162,7 +194,7 @@ class StreamingVideoServiceCacheTest {
     void deleteVideoClearsReadyVideoCache() {
         StreamingVideo video = readyVideo(2L);
         StreamingVideoService service = service();
-        when(streamingVideoRepository.findByStatusOrderByCreatedAtDesc(any(StreamingVideo.Status.class), any(Pageable.class)))
+        when(streamingVideoRepository.findByStatusOrderByCreatedAtDescVideoIdDesc(any(StreamingVideo.Status.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(video), PageRequest.of(0, 24), 1));
         when(streamingVideoRepository.findById(2L)).thenReturn(Optional.of(video));
 
@@ -170,7 +202,7 @@ class StreamingVideoServiceCacheTest {
         service.deleteVideo(2L);
         service.getReadyVideos();
 
-        verify(streamingVideoRepository, times(2)).findByStatusOrderByCreatedAtDesc(any(StreamingVideo.Status.class), any(Pageable.class));
+        verify(streamingVideoRepository, times(2)).findByStatusOrderByCreatedAtDescVideoIdDesc(any(StreamingVideo.Status.class), any(Pageable.class));
         verify(streamingStorageService).deleteVideoFiles(2L);
         verify(streamingVideoRepository).delete(video);
     }

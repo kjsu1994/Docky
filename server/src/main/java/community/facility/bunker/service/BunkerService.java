@@ -1,6 +1,7 @@
 package community.facility.bunker.service;
 
 import community.common.csv.CsvValueParser;
+import community.common.location.GeoSearchCandidateWindow;
 import community.common.location.GeoSearchBounds;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
@@ -13,6 +14,7 @@ import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -188,12 +190,16 @@ public class BunkerService {
                                                double radiusKm,
                                                int limit) {
         GeoSearchBounds bounds = GeoSearchBounds.from(latitude, longitude, radiusKm);
+        int responseLimit = GeoSearchCandidateWindow.responseLimit(limit);
 
         List<BunkerLot> candidates = bunkerLotRepository.searchInRadius(
+                latitude,
+                longitude,
                 bounds.getMinLatitude(),
                 bounds.getMaxLatitude(),
                 bounds.getMinLongitude(),
-                bounds.getMaxLongitude()
+                bounds.getMaxLongitude(),
+                PageRequest.of(0, GeoSearchCandidateWindow.candidateLimit(responseLimit))
         );
 
         Comparator<BunkerDto.LotResponse> comparator = Comparator.comparing(
@@ -203,7 +209,7 @@ public class BunkerService {
                 .map(lot -> toResponse(lot, latitude, longitude))
                 .filter(item -> item.getDistanceKm() != null && item.getDistanceKm() <= radiusKm)
                 .sorted(comparator)
-                .limit(Math.max(1, Math.min(limit, 200)))
+                .limit(responseLimit)
                 .collect(Collectors.toList());
 
         return BunkerDto.SearchResponse.builder()

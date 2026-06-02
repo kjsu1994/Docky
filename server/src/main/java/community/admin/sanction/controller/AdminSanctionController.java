@@ -44,7 +44,7 @@ public class AdminSanctionController {
 
     @PatchMapping("/{sanction-id}/release")
     public ResponseEntity<?> releaseSanction(@PathVariable("sanction-id") long sanctionId,
-                                             @RequestBody AdminSanctionDto.ReleaseRequest request) {
+                                             @Valid @RequestBody AdminSanctionDto.ReleaseRequest request) {
         AdminSanctionDto.Response response = adminSanctionService.releaseSanction(sanctionId, request);
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }

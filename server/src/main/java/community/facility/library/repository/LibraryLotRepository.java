@@ -12,11 +12,16 @@ public interface LibraryLotRepository extends JpaRepository<LibraryLot, Long> {
 
     @Query("select l from LibraryLot l " +
             "where l.latitude between :minLat and :maxLat " +
-            "and l.longitude between :minLng and :maxLng")
-    List<LibraryLot> searchInRadius(@Param("minLat") double minLat,
+            "and l.longitude between :minLng and :maxLng " +
+            "order by ((l.latitude - :latitude) * (l.latitude - :latitude) " +
+            "+ (l.longitude - :longitude) * (l.longitude - :longitude)) asc")
+    List<LibraryLot> searchInRadius(@Param("latitude") double latitude,
+                                    @Param("longitude") double longitude,
+                                    @Param("minLat") double minLat,
                                     @Param("maxLat") double maxLat,
                                     @Param("minLng") double minLng,
-                                    @Param("maxLng") double maxLng);
+                                    @Param("maxLng") double maxLng,
+                                    Pageable pageable);
 
     @Query("select l.libraryLotId from LibraryLot l " +
             "where (l.latitude is null or l.longitude is null) " +

@@ -22,11 +22,15 @@ class AnomalyIncidentRepositoryTest {
     private AnomalyIncidentRepository anomalyIncidentRepository;
 
     @Test
-    void aggregateQueriesReturnStatusActorAndResolveWindows() {
+    void aggregateQueriesReturnStatusActorAndBoundedResolveWindows() {
         LocalDateTime from = LocalDateTime.now().minusDays(1);
+        LocalDateTime now = LocalDateTime.now().withNano(0);
+        LocalDateTime olderResolvedAt = now.minusMinutes(20);
+        LocalDateTime latestResolvedAt = now.minusMinutes(5);
         anomalyIncidentRepository.save(incident("login.attempt", "member-1", AnomalyIncident.IncidentStatus.NEW, null));
         anomalyIncidentRepository.save(incident("login.attempt", "member-1", AnomalyIncident.IncidentStatus.REVIEWING, null));
-        anomalyIncidentRepository.save(incident("queue.wait", "member-2", AnomalyIncident.IncidentStatus.RESOLVED, LocalDateTime.now()));
+        anomalyIncidentRepository.save(incident("queue.wait", "member-2", AnomalyIncident.IncidentStatus.RESOLVED, olderResolvedAt));
+        anomalyIncidentRepository.save(incident("queue.wait", "member-3", AnomalyIncident.IncidentStatus.RESOLVED, latestResolvedAt));
         anomalyIncidentRepository.flush();
 
         Map<AnomalyIncident.IncidentStatus, Long> statusCounts = anomalyIncidentRepository.countByStatusSince(from).stream()
@@ -34,19 +38,17 @@ class AnomalyIncidentRepositoryTest {
                         row -> (AnomalyIncident.IncidentStatus) row[0],
                         row -> ((Number) row[1]).longValue()
                 ));
-        Map<String, Long> actorCounts = anomalyIncidentRepository.countByActorSince(from).stream()
-                .collect(Collectors.toMap(
-                        row -> (String) row[0],
-                        row -> ((Number) row[1]).longValue()
-                ));
-        List<Object[]> resolveWindows = anomalyIncidentRepository.findResolveWindowsSince(from);
+        long actorCount = anomalyIncidentRepository.countDistinctActorsSince(from);
+        long repeatedActorCount = anomalyIncidentRepository.countRepeatedActorsSince(from);
+        List<Object[]> resolveWindows = anomalyIncidentRepository.findResolveWindowsSince(from, PageRequest.of(0, 1));
 
         assertThat(statusCounts).containsEntry(AnomalyIncident.IncidentStatus.NEW, 1L);
         assertThat(statusCounts).containsEntry(AnomalyIncident.IncidentStatus.REVIEWING, 1L);
-        assertThat(statusCounts).containsEntry(AnomalyIncident.IncidentStatus.RESOLVED, 1L);
-        assertThat(actorCounts).containsEntry("member-1", 2L);
-        assertThat(actorCounts).containsEntry("member-2", 1L);
+        assertThat(statusCounts).containsEntry(AnomalyIncident.IncidentStatus.RESOLVED, 2L);
+        assertThat(actorCount).isEqualTo(3L);
+        assertThat(repeatedActorCount).isEqualTo(1L);
         assertThat(resolveWindows).hasSize(1);
+        assertThat(resolveWindows.get(0)[1]).isEqualTo(latestResolvedAt);
     }
 
     @Test
@@ -57,7 +59,7 @@ class AnomalyIncidentRepositoryTest {
         anomalyIncidentRepository.save(incident("boards.write", "member-3", AnomalyIncident.IncidentStatus.RESOLVED, LocalDateTime.now()));
         anomalyIncidentRepository.flush();
 
-        List<AnomalyIncident> rows = anomalyIncidentRepository.findByCreatedAtAfterOrderByCreatedAtDesc(
+        List<AnomalyIncident> rows = anomalyIncidentRepository.findByCreatedAtAfterOrderByCreatedAtDescIncidentIdDesc(
                 from,
                 PageRequest.of(0, 2)
         );

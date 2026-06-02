@@ -6,5 +6,5 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface AdminModerationActionRepository extends JpaRepository<AdminModerationAction, Long> {
-    Page<AdminModerationAction> findAllByOrderByCreatedAtDesc(Pageable pageable);
+    Page<AdminModerationAction> findAllByOrderByCreatedAtDescModerationActionIdDesc(Pageable pageable);
 }

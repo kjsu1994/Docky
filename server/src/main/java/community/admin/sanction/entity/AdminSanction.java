@@ -13,7 +13,12 @@ import java.time.LocalDateTime;
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "ADMIN_SANCTION_TB")
+@Table(name = "ADMIN_SANCTION_TB", indexes = {
+        @Index(name = "idx_admin_sanction_created_id", columnList = "createdAt, sanction_id"),
+        @Index(name = "idx_admin_sanction_status_created_id", columnList = "sanction_status, createdAt, sanction_id"),
+        @Index(name = "idx_admin_sanction_target_created_id", columnList = "target_member_id, createdAt, sanction_id"),
+        @Index(name = "idx_admin_sanction_active_member", columnList = "target_member_id, sanction_status, starts_at, ends_at")
+})
 public class AdminSanction extends AuditingFields {
 
     @Id

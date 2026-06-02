@@ -4,6 +4,7 @@ import com.amazonaws.services.s3.AmazonS3Client;
 import com.amazonaws.services.s3.model.S3Object;
 import community.ai.dto.AiChatDto;
 import community.ai.service.OllamaChatService;
+import community.board.service.S3Service;
 import community.chat.entity.ChatMessage;
 import community.chat.entity.ChatRoom;
 import community.chat.entity.ChatRoomMember;
@@ -29,6 +30,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 @Service
@@ -36,8 +38,10 @@ import java.util.Optional;
 public class AiChatRoomService {
 
     private static final String AI_MEMBER_EMAIL = "ai-assistant@system.local";
-    private static final String AI_MEMBER_NAME = "AI Assistant";
-    private static final String AI_ROOM_TITLE = "AI Assistant";
+    private static final String AI_MEMBER_NAME = "AI 도우미";
+    private static final String AI_ROOM_TITLE = "AI 도우미";
+    private static final String CHAT_OBJECT_PREFIX = "chat/";
+    private static final int CHAT_OBJECT_KEY_MAX_LENGTH = 512;
     private static final String AI_SYSTEM_PROMPT =
             "너는 CommunityServer 안에서 동작하는 유능한 AI 도우미야. " +
             "답변은 간결하고 정확하게 하고, 한국어로 자연스럽게 답변해줘.";
@@ -56,6 +60,7 @@ public class AiChatRoomService {
     @Transactional
     public ChatRoom getOrCreateAiRoom(Member loginMember) {
         return chatRoomRepository.findRoomByMemberIdAndType(loginMember.getMemberId(), ChatRoom.ChatRoomType.AI)
+                .map(this::normalizeAiRoom)
                 .orElseGet(() -> createAiRoom(loginMember));
     }
 
@@ -66,7 +71,8 @@ public class AiChatRoomService {
     @Transactional
     public AiReply generateReply(ChatRoom room) {
         Member aiMember = ensureAiMember();
-        List<ChatMessage> recentMessages = chatMessageRepository.findTop20ByChatRoomChatRoomIdOrderByCreatedAtDesc(room.getChatRoomId());
+        List<ChatMessage> recentMessages = chatMessageRepository
+                .findTop20ByChatRoomChatRoomIdOrderByCreatedAtDescMessageIdDesc(room.getChatRoomId());
         List<ChatMessage> orderedMessages = new ArrayList<>(recentMessages);
         Collections.reverse(orderedMessages);
 
@@ -120,10 +126,21 @@ public class AiChatRoomService {
         return room;
     }
 
+    private ChatRoom normalizeAiRoom(ChatRoom room) {
+        if (room != null && !AI_ROOM_TITLE.equals(room.getTitle())) {
+            room.setTitle(AI_ROOM_TITLE);
+        }
+        return room;
+    }
+
     private Member ensureAiMember() {
         Optional<Member> found = memberRepository.findByEmail(AI_MEMBER_EMAIL);
         if (found.isPresent()) {
-            return found.get();
+            Member member = found.get();
+            if (!AI_MEMBER_NAME.equals(member.getName())) {
+                member.setName(AI_MEMBER_NAME);
+            }
+            return member;
         }
 
         Member member = new Member();
@@ -138,12 +155,12 @@ public class AiChatRoomService {
 
     private boolean isAiSender(ChatMessage chatMessage, Member aiMember) {
         return chatMessage.getSender() != null &&
-                chatMessage.getSender().getMemberId() == aiMember.getMemberId();
+                Objects.equals(chatMessage.getSender().getMemberId(), aiMember.getMemberId());
     }
 
     private String resolveContent(ChatMessage chatMessage) {
         if (chatMessage.getType() == ChatMessage.MessageType.FILE) {
-            if (isImageAttachment(chatMessage)) {
+            if (isRasterImageAttachment(chatMessage)) {
                 return chatMessage.getAttachmentName() != null && !chatMessage.getAttachmentName().isBlank()
                         ? "첨부 이미지: " + chatMessage.getAttachmentName()
                         : "첨부 이미지";
@@ -156,12 +173,12 @@ public class AiChatRoomService {
     }
 
     private List<String> resolveImages(ChatMessage chatMessage) {
-        if (chatMessage.getType() != ChatMessage.MessageType.FILE || !isImageAttachment(chatMessage)) {
+        if (chatMessage.getType() != ChatMessage.MessageType.FILE || !isRasterImageAttachment(chatMessage)) {
             return List.of();
         }
 
         String objectKey = extractObjectKey(chatMessage.getAttachmentUrl());
-        if (objectKey == null || objectKey.isBlank()) {
+        if (!isValidChatObjectKey(objectKey)) {
             return List.of();
         }
 
@@ -181,21 +198,11 @@ public class AiChatRoomService {
         }
     }
 
-    private boolean isImageAttachment(ChatMessage chatMessage) {
+    private boolean isRasterImageAttachment(ChatMessage chatMessage) {
         String contentType = chatMessage.getAttachmentContentType();
-        if (contentType != null && contentType.startsWith("image/")) {
-            return true;
-        }
-
         String fileName = chatMessage.getAttachmentName();
-        if (fileName == null) {
-            return false;
-        }
-        String lower = fileName.toLowerCase();
-        return lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
-                lower.endsWith(".png") || lower.endsWith(".gif") ||
-                lower.endsWith(".webp") || lower.endsWith(".bmp") ||
-                lower.endsWith(".svg");
+        return S3Service.isAllowedRasterImageContentType(contentType)
+                || S3Service.isAllowedRasterImageFileName(fileName);
     }
 
     private String extractObjectKey(String attachmentUrl) {
@@ -219,6 +226,16 @@ public class AiChatRoomService {
         } catch (Exception ex) {
             return null;
         }
+    }
+
+    private boolean isValidChatObjectKey(String objectKey) {
+        return objectKey != null
+                && !objectKey.isBlank()
+                && objectKey.length() <= CHAT_OBJECT_KEY_MAX_LENGTH
+                && objectKey.startsWith(CHAT_OBJECT_PREFIX)
+                && !objectKey.contains("..")
+                && !objectKey.contains("\\")
+                && !objectKey.startsWith("/");
     }
 
     @Getter

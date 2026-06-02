@@ -18,7 +18,27 @@ import java.time.LocalDateTime;
 @Getter @Setter
 @RequiredArgsConstructor
 @Entity
-@Table (name = "BOARD_COMMENT")  //2026.02.10 예약어 방지
+@Table(
+        name = "BOARD_COMMENT",
+        indexes = {
+                @Index(
+                        name = "idx_comment_board_hid_id",
+                        columnList = "board_id, hiddenYn, commentId"
+                ),
+                @Index(
+                        name = "idx_comment_hid_created",
+                        columnList = "hiddenYn, createdAt, commentId"
+                ),
+                @Index(
+                        name = "idx_comment_created_id",
+                        columnList = "createdAt, commentId"
+                ),
+                @Index(
+                        name = "idx_comment_member_created",
+                        columnList = "member_id, createdAt, commentId"
+                )
+        }
+)  //2026.02.10 예약어 방지
 public class Comment extends AuditingFields {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

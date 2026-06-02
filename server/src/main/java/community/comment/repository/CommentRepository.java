@@ -5,6 +5,7 @@ import community.common.projection.DailyCountProjection;
 import community.member.entity.Member;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -23,10 +24,13 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
             "where c.board.boardId = :boardId " +
             "and c.board.hiddenYn = false " +
             "and c.hiddenYn = false")
+    @EntityGraph(attributePaths = "member")
     Page<Comment> findVisibleByBoardId(@Param("boardId") Long boardId, Pageable pageable);
 
-    Page<Comment> findByHiddenYnOrderByCreatedAtDesc(boolean hiddenYn, Pageable pageable);
-    Page<Comment> findAllByOrderByCreatedAtDesc(Pageable pageable);
+    @EntityGraph(attributePaths = {"board", "member"})
+    Page<Comment> findByHiddenYnOrderByCreatedAtDescCommentIdDesc(boolean hiddenYn, Pageable pageable);
+    @EntityGraph(attributePaths = {"board", "member"})
+    Page<Comment> findAllByOrderByCreatedAtDescCommentIdDesc(Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from Comment c " +
@@ -35,7 +39,8 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
             "and c.board.hiddenYn = false")
     Optional<Comment> findVisibleByCommentIdForUpdate(@Param("commentId") Long commentId);
 
-    List<Comment> findTop10ByMemberOrderByCreatedAtDesc(Member member);
+    @EntityGraph(attributePaths = "board")
+    List<Comment> findTop10ByMemberOrderByCreatedAtDescCommentIdDesc(Member member);
 
     // 기간별 신규 댓글 수 집계를 명시적 JPQL로 조회
     @Query("select count(c) " +

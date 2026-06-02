@@ -13,6 +13,7 @@ import javax.persistence.Enumerated;
 import javax.persistence.GeneratedValue;
 import javax.persistence.GenerationType;
 import javax.persistence.Id;
+import javax.persistence.Index;
 import javax.persistence.SequenceGenerator;
 import javax.persistence.Table;
 import java.time.LocalDateTime;
@@ -20,7 +21,19 @@ import java.time.LocalDateTime;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity
-@Table(name = "NO_THANKS_ROOM_TB")
+@Table(
+        name = "NO_THANKS_ROOM_TB",
+        indexes = {
+                @Index(
+                        name = "idx_nt_room_status_created_id",
+                        columnList = "ROOM_STATUS, createdAt, NO_THANKS_ROOM_ID"
+                ),
+                @Index(
+                        name = "idx_nt_room_last_activity",
+                        columnList = "ROOM_STATUS, LAST_ACTIVITY_AT"
+                )
+        }
+)
 public class NoThanksRoom extends AuditingFields {
 
     @Id

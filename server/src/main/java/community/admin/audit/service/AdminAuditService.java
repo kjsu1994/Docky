@@ -31,6 +31,14 @@ public class AdminAuditService {
     private static final int MIN_ALL_AUDIT_POOL_PER_TYPE = 60;
     private static final int MAX_ALL_AUDIT_POOL_PER_TYPE = 300;
     private static final int ALL_AUDIT_POOL_MULTIPLIER = 3;
+    private static final Comparator<String> NULLS_LAST_TEXT = Comparator.nullsLast(Comparator.naturalOrder());
+    private static final Comparator<AdminAuditDto.ItemResponse> AUDIT_ITEM_ORDER =
+            Comparator.comparing(AdminAuditDto.ItemResponse::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder()))
+                    .thenComparing(AdminAuditDto.ItemResponse::getAuditType, NULLS_LAST_TEXT)
+                    .thenComparing(AdminAuditDto.ItemResponse::getActionType, NULLS_LAST_TEXT)
+                    .thenComparing(AdminAuditDto.ItemResponse::getActor, NULLS_LAST_TEXT)
+                    .thenComparing(AdminAuditDto.ItemResponse::getSummary, NULLS_LAST_TEXT)
+                    .thenComparing(AdminAuditDto.ItemResponse::getDetail, NULLS_LAST_TEXT);
 
     private final AdminRoleAuditRepository adminRoleAuditRepository;
     private final AdminModerationActionRepository adminModerationActionRepository;
@@ -51,13 +59,13 @@ public class AdminAuditService {
         int poolSize = Math.min(MAX_ALL_AUDIT_POOL_PER_TYPE, Math.max(MIN_ALL_AUDIT_POOL_PER_TYPE, safeSize * ALL_AUDIT_POOL_MULTIPLIER));
         Pageable poolPageable = PageRequest.of(0, poolSize);
         List<AdminAuditDto.ItemResponse> merged = new ArrayList<>();
-        merged.addAll(mapRoleAudits(adminRoleAuditRepository.findAllByOrderByCreatedAtDesc(poolPageable).getContent()));
-        merged.addAll(mapModeration(adminModerationActionRepository.findAllByOrderByCreatedAtDesc(poolPageable).getContent()));
-        merged.addAll(mapSanctions(adminSanctionRepository.findAllByOrderByCreatedAtDesc(poolPageable).getContent()));
-        merged.addAll(mapReports(contentReportRepository.findByHandledAtIsNotNullOrderByHandledAtDesc(poolPageable).getContent()));
-        merged.addAll(mapAnomaly(anomalyActionLogRepository.findAllByOrderByCreatedAtDesc(poolPageable).getContent()));
+        merged.addAll(mapRoleAudits(adminRoleAuditRepository.findAllByOrderByCreatedAtDescRoleAuditIdDesc(poolPageable).getContent()));
+        merged.addAll(mapModeration(adminModerationActionRepository.findAllByOrderByCreatedAtDescModerationActionIdDesc(poolPageable).getContent()));
+        merged.addAll(mapSanctions(adminSanctionRepository.findAllByOrderByCreatedAtDescSanctionIdDesc(poolPageable).getContent()));
+        merged.addAll(mapReports(contentReportRepository.findByHandledAtIsNotNullOrderByHandledAtDescReportIdDesc(poolPageable).getContent()));
+        merged.addAll(mapAnomaly(anomalyActionLogRepository.findAllByOrderByCreatedAtDescActionLogIdDesc(poolPageable).getContent()));
 
-        merged.sort(Comparator.comparing(AdminAuditDto.ItemResponse::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())));
+        merged.sort(AUDIT_ITEM_ORDER);
         int fromIndex = Math.min((safePage - 1) * safeSize, merged.size());
         int toIndex = Math.min(fromIndex + safeSize, merged.size());
         List<AdminAuditDto.ItemResponse> items = merged.subList(fromIndex, toIndex);
@@ -68,19 +76,19 @@ public class AdminAuditService {
     private AdminAuditDto.PageResponse getSingleTypeAudits(String auditType, Pageable pageable, int page, int size) {
         switch (auditType) {
             case "ROLE":
-                Page<AdminRoleAudit> rolePage = adminRoleAuditRepository.findAllByOrderByCreatedAtDesc(pageable);
+                Page<AdminRoleAudit> rolePage = adminRoleAuditRepository.findAllByOrderByCreatedAtDescRoleAuditIdDesc(pageable);
                 return new AdminAuditDto.PageResponse(mapRoleAudits(rolePage.getContent()), page, size, rolePage.getTotalElements(), rolePage.getTotalPages());
             case "MODERATION":
-                Page<AdminModerationAction> moderationPage = adminModerationActionRepository.findAllByOrderByCreatedAtDesc(pageable);
+                Page<AdminModerationAction> moderationPage = adminModerationActionRepository.findAllByOrderByCreatedAtDescModerationActionIdDesc(pageable);
                 return new AdminAuditDto.PageResponse(mapModeration(moderationPage.getContent()), page, size, moderationPage.getTotalElements(), moderationPage.getTotalPages());
             case "SANCTION":
-                Page<AdminSanction> sanctionPage = adminSanctionRepository.findAllByOrderByCreatedAtDesc(pageable);
+                Page<AdminSanction> sanctionPage = adminSanctionRepository.findAllByOrderByCreatedAtDescSanctionIdDesc(pageable);
                 return new AdminAuditDto.PageResponse(mapSanctions(sanctionPage.getContent()), page, size, sanctionPage.getTotalElements(), sanctionPage.getTotalPages());
             case "REPORT":
-                Page<ContentReport> reportPage = contentReportRepository.findByHandledAtIsNotNullOrderByHandledAtDesc(pageable);
+                Page<ContentReport> reportPage = contentReportRepository.findByHandledAtIsNotNullOrderByHandledAtDescReportIdDesc(pageable);
                 return new AdminAuditDto.PageResponse(mapReports(reportPage.getContent()), page, size, reportPage.getTotalElements(), reportPage.getTotalPages());
             case "ANOMALY":
-                Page<AnomalyActionLog> anomalyPage = anomalyActionLogRepository.findAllByOrderByCreatedAtDesc(pageable);
+                Page<AnomalyActionLog> anomalyPage = anomalyActionLogRepository.findAllByOrderByCreatedAtDescActionLogIdDesc(pageable);
                 return new AdminAuditDto.PageResponse(mapAnomaly(anomalyPage.getContent()), page, size, anomalyPage.getTotalElements(), anomalyPage.getTotalPages());
             default:
                 return new AdminAuditDto.PageResponse(List.of(), page, size, 0, 0);

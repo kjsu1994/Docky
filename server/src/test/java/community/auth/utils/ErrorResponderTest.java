@@ -49,7 +49,7 @@ class ErrorResponderTest {
     }
 
     @Test
-    void sendErrorResponse_withCustomMessage_writesExpectedJsonShape() throws Exception {
+    void sendErrorResponse_withEnglishCustomMessage_fallsBackToKoreanExceptionMessage() throws Exception {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         ErrorResponder.sendErrorResponse(response, ExceptionCode.ACCESS_DENIED, "custom deny message");
@@ -58,7 +58,49 @@ class ErrorResponderTest {
         assertEquals(ExceptionCode.ACCESS_DENIED.getStatus(), response.getStatus());
         assertEquals(ExceptionCode.ACCESS_DENIED.getStatus(), node.path("status").asInt());
         assertEquals(ExceptionCode.ACCESS_DENIED.name(), node.path("code").asText());
-        assertEquals("custom deny message", node.path("message").asText());
+        assertEquals("접근 권한이 없습니다.", node.path("message").asText());
+    }
+
+    @Test
+    void sendErrorResponse_withKoreanCustomMessage_preservesUserFacingMessage() throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        ErrorResponder.sendErrorResponse(response, ExceptionCode.ACCESS_DENIED, "관리자 권한이 필요합니다.");
+
+        JsonNode node = objectMapper.readTree(response.getContentAsString());
+        assertEquals(ExceptionCode.ACCESS_DENIED.getStatus(), response.getStatus());
+        assertEquals(ExceptionCode.ACCESS_DENIED.name(), node.path("code").asText());
+        assertEquals("관리자 권한이 필요합니다.", node.path("message").asText());
+    }
+
+    @Test
+    void sendErrorResponse_withTechnicalCustomMessage_fallsBackToKoreanExceptionMessage() throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        ErrorResponder.sendErrorResponse(response, ExceptionCode.INTERNAL_SERVER_ERROR, "root_cause: java.lang.NullPointerException");
+
+        JsonNode node = objectMapper.readTree(response.getContentAsString());
+        assertEquals(ExceptionCode.INTERNAL_SERVER_ERROR.getStatus(), response.getStatus());
+        assertEquals(ExceptionCode.INTERNAL_SERVER_ERROR.name(), node.path("code").asText());
+        assertEquals("서버 내부 오류가 발생했습니다.", node.path("message").asText());
+    }
+
+    @Test
+    void sendErrorResponse_withDirectHttpStatus_usesKoreanFallbackForCommonStatuses() throws Exception {
+        MockHttpServletResponse conflictResponse = new MockHttpServletResponse();
+        MockHttpServletResponse rateLimitResponse = new MockHttpServletResponse();
+
+        ErrorResponder.sendErrorResponse(conflictResponse, HttpStatus.CONFLICT);
+        ErrorResponder.sendErrorResponse(rateLimitResponse, HttpStatus.TOO_MANY_REQUESTS);
+
+        JsonNode conflictNode = objectMapper.readTree(conflictResponse.getContentAsString());
+        JsonNode rateLimitNode = objectMapper.readTree(rateLimitResponse.getContentAsString());
+        assertEquals(409, conflictResponse.getStatus());
+        assertEquals("CONFLICT", conflictNode.path("code").asText());
+        assertEquals("요청이 현재 상태와 충돌했습니다.", conflictNode.path("message").asText());
+        assertEquals(429, rateLimitResponse.getStatus());
+        assertEquals("TOO_MANY_REQUESTS", rateLimitNode.path("code").asText());
+        assertEquals("요청이 너무 많습니다. 잠시 후 다시 시도해주세요.", rateLimitNode.path("message").asText());
     }
 
     @Test

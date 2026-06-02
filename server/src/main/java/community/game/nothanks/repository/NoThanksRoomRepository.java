@@ -13,7 +13,7 @@ import java.util.Optional;
 public interface NoThanksRoomRepository extends JpaRepository<NoThanksRoom, Long> {
     Optional<NoThanksRoom> findByRoomCode(String roomCode);
 
-    List<NoThanksRoom> findByRoomStatusOrderByCreatedAtDesc(NoThanksRoom.RoomStatus roomStatus, Pageable pageable);
+    List<NoThanksRoom> findByRoomStatusOrderByCreatedAtDescNoThanksRoomIdDesc(NoThanksRoom.RoomStatus roomStatus, Pageable pageable);
 
     @Query("select room from NoThanksRoom room " +
             "where room.roomStatus in :statuses " +
@@ -21,6 +21,7 @@ public interface NoThanksRoomRepository extends JpaRepository<NoThanksRoom, Long
             "or (room.lastActivityAt is null and room.modifiedAt < :cutoff))")
     List<NoThanksRoom> findInactiveRooms(
             @Param("cutoff") LocalDateTime cutoff,
-            @Param("statuses") List<NoThanksRoom.RoomStatus> statuses
+            @Param("statuses") List<NoThanksRoom.RoomStatus> statuses,
+            Pageable pageable
     );
 }

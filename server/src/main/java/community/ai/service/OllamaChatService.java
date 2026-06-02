@@ -4,15 +4,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import community.ai.config.OllamaProperties;
 import community.ai.dto.AiChatDto;
+import community.common.http.ExternalApiResponseReader;
+import community.common.http.ExternalApiRestTemplateFactory;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestTemplate;
@@ -30,9 +29,12 @@ import java.util.Map;
 public class OllamaChatService {
 
     private static final String CHAT_COMPLETIONS_PATH = "/v1/chat/completions";
+    private static final int OLLAMA_RESPONSE_MAX_BYTES = 2 * 1024 * 1024;
 
     private final OllamaProperties ollamaProperties;
     private final ObjectMapper objectMapper;
+    private final Object restTemplateLock = new Object();
+    private volatile RestTemplate restTemplate;
 
     public AiChatDto.ChatResponse chat(AiChatDto.ChatRequest request) {
         if (!ollamaProperties.isEnabled() || !StringUtils.hasText(ollamaProperties.getBaseUrl())) {
@@ -63,14 +65,15 @@ public class OllamaChatService {
 
         long startedAt = System.currentTimeMillis();
         try {
-            RestTemplate restTemplate = buildRestTemplate();
-            ResponseEntity<String> response = restTemplate.postForEntity(
+            String responseBody = ExternalApiResponseReader.postJsonForUtf8(
+                    ollamaRestTemplate(),
                     url,
-                    new HttpEntity<>(payload, headers),
-                    String.class
+                    headers,
+                    objectMapper.writeValueAsString(payload),
+                    OLLAMA_RESPONSE_MAX_BYTES
             );
 
-            JsonNode root = objectMapper.readTree(response.getBody());
+            JsonNode root = objectMapper.readTree(responseBody);
             JsonNode choice = root.path("choices").path(0);
             String reply = choice.path("message").path("content").asText("");
             if (!StringUtils.hasText(reply)) {
@@ -94,13 +97,28 @@ public class OllamaChatService {
         } catch (BusinessLogicException ex) {
             throw ex;
         } catch (Exception ex) {
-            log.warn("Ollama chat request failed. model={}, url={}", model, url, ex);
+            log.warn("Ollama chat request failed. endpoint={}, modelLength={}, errorType={}",
+                    CHAT_COMPLETIONS_PATH, safeLength(model), ex.getClass().getSimpleName(), ex);
             throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
                     "Ollama 채팅 요청에 실패했습니다.");
         }
     }
 
+    private int safeLength(String value) {
+        return value == null ? 0 : value.length();
+    }
+
     private void validateRequest(AiChatDto.ChatRequest request) {
+        if (request == null) {
+            throw new BusinessLogicException(ExceptionCode.AI_INVALID_MESSAGE,
+                    "AI 채팅 요청 본문이 필요합니다.");
+        }
+
+        validateOptionalText(request.getModel(), AiChatDto.MODEL_NAME_LENGTH_MAX,
+                "model은 100자 이하여야 합니다.");
+        validateOptionalText(request.getTemplate(), AiChatDto.TEMPLATE_LENGTH_MAX,
+                "template은 4,000자 이하여야 합니다.");
+
         if (Boolean.TRUE.equals(request.getStream())) {
             throw new BusinessLogicException(ExceptionCode.AI_STREAM_NOT_SUPPORTED,
                     "이 엔드포인트는 아직 스트리밍 응답을 지원하지 않습니다.");
@@ -110,9 +128,24 @@ public class OllamaChatService {
             throw new BusinessLogicException(ExceptionCode.AI_INVALID_MESSAGE,
                     "메시지를 1개 이상 입력해주세요.");
         }
+        if (request.getMessages().size() > AiChatDto.CHAT_MESSAGE_COUNT_MAX) {
+            throw new BusinessLogicException(ExceptionCode.AI_INVALID_MESSAGE,
+                    "메시지는 한 번에 20개까지만 보낼 수 있습니다.");
+        }
 
         int imageCount = 0;
         for (AiChatDto.Message message : request.getMessages()) {
+            if (message == null) {
+                throw new BusinessLogicException(ExceptionCode.AI_INVALID_MESSAGE,
+                        "메시지 항목은 비어 있을 수 없습니다.");
+            }
+            if (!isSupportedRole(message.getRole())) {
+                throw new BusinessLogicException(ExceptionCode.AI_INVALID_MESSAGE,
+                        "role은 system, user, assistant 중 하나여야 합니다.");
+            }
+            validateOptionalText(message.getContent(), AiChatDto.CHAT_MESSAGE_CONTENT_LENGTH_MAX,
+                    "메시지 본문은 8,000자 이하여야 합니다.");
+
             boolean hasContent = StringUtils.hasText(message.getContent());
             boolean hasImages = message.getImages() != null && !message.getImages().isEmpty();
             if (!hasContent && !hasImages) {
@@ -121,6 +154,10 @@ public class OllamaChatService {
             }
 
             if (hasImages) {
+                if (message.getImages().size() > AiChatDto.CHAT_MESSAGE_IMAGE_COUNT_MAX) {
+                    throw new BusinessLogicException(ExceptionCode.AI_INVALID_MESSAGE,
+                            "메시지 하나에는 이미지를 4개까지만 첨부할 수 있습니다.");
+                }
                 imageCount += message.getImages().size();
                 for (String image : message.getImages()) {
                     validateBase64Image(image);
@@ -133,6 +170,16 @@ public class OllamaChatService {
                     "한 번에 첨부할 수 있는 이미지 수를 초과했습니다. max_images_per_request="
                             + ollamaProperties.getMaxImagesPerRequest());
         }
+    }
+
+    private void validateOptionalText(String value, int maxLength, String message) {
+        if (value != null && value.length() > maxLength) {
+            throw new BusinessLogicException(ExceptionCode.AI_INVALID_MESSAGE, message);
+        }
+    }
+
+    private boolean isSupportedRole(String role) {
+        return "system".equals(role) || "user".equals(role) || "assistant".equals(role);
     }
 
     private List<Map<String, Object>> buildMessages(List<AiChatDto.Message> messages) {
@@ -166,6 +213,10 @@ public class OllamaChatService {
         }
 
         String normalized = normalizeBase64Image(imageValue);
+        if (normalized.length() > maxEncodedImageChars()) {
+            throw new BusinessLogicException(ExceptionCode.AI_IMAGE_TOO_LARGE,
+                    "이미지가 허용 바이트 크기를 초과했습니다: " + ollamaProperties.getMaxImageBytes());
+        }
         try {
             byte[] bytes = Base64.getDecoder().decode(normalized.getBytes(StandardCharsets.UTF_8));
             if (bytes.length > ollamaProperties.getMaxImageBytes()) {
@@ -187,11 +238,28 @@ public class OllamaChatService {
         return trimmed;
     }
 
-    private RestTemplate buildRestTemplate() {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(ollamaProperties.getConnectTimeoutMs());
-        factory.setReadTimeout(ollamaProperties.getReadTimeoutMs());
-        return new RestTemplate(factory);
+    private long maxEncodedImageChars() {
+        long maxBytes = Math.max(0L, ollamaProperties.getMaxImageBytes());
+        return ((maxBytes + 2L) / 3L) * 4L + 128L;
+    }
+
+    private RestTemplate ollamaRestTemplate() {
+        RestTemplate current = restTemplate;
+        if (current != null) {
+            return current;
+        }
+
+        synchronized (restTemplateLock) {
+            current = restTemplate;
+            if (current == null) {
+                current = ExternalApiRestTemplateFactory.create(
+                        ollamaProperties.getConnectTimeoutMs(),
+                        ollamaProperties.getReadTimeoutMs()
+                );
+                restTemplate = current;
+            }
+            return current;
+        }
     }
 
     private String trimTrailingSlash(String value) {

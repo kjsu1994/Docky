@@ -15,13 +15,18 @@ public interface ParkingLotRepository extends JpaRepository<ParkingLot, Long> {
             "or lower(p.parkingName) like lower(concat('%', :keyword, '%'))) " +
             "and (:paidOnly = false or p.feeInfo = '유료') " +
             "and p.latitude between :minLat and :maxLat " +
-            "and p.longitude between :minLng and :maxLng")
+            "and p.longitude between :minLng and :maxLng " +
+            "order by ((p.latitude - :latitude) * (p.latitude - :latitude) " +
+            "+ (p.longitude - :longitude) * (p.longitude - :longitude)) asc")
     List<ParkingLot> searchInRadius(@Param("keyword") String keyword,
                                     @Param("paidOnly") boolean paidOnly,
+                                    @Param("latitude") double latitude,
+                                    @Param("longitude") double longitude,
                                     @Param("minLat") double minLat,
                                     @Param("maxLat") double maxLat,
                                     @Param("minLng") double minLng,
-                                    @Param("maxLng") double maxLng);
+                                    @Param("maxLng") double maxLng,
+                                    Pageable pageable);
 
     @Query("select p.parkingLotId from ParkingLot p " +
             "where (p.latitude is null or p.longitude is null) " +

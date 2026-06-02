@@ -40,6 +40,7 @@ public enum ExceptionCode {
     COMMENT_NOT_FOUND(404, "댓글을 찾을 수 없습니다."),
     CHAT_ROOM_NOT_FOUND(404, "채팅방을 찾을 수 없습니다."),
     CONTENT_REPORT_NOT_FOUND(404, "신고를 찾을 수 없습니다."),
+    ADMIN_NOTIFICATION_NOT_FOUND(404, "알림을 찾을 수 없습니다."),
     TODO_NOT_FOUND(404, "할 일을 찾을 수 없습니다."),
     UPLOAD_FILE_NOT_FOUND(404, "첨부파일을 찾을 수 없습니다."),
     TOKEN_NOT_FOUND(404, "토큰을 찾을 수 없습니다."),

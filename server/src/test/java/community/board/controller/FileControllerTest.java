@@ -1,15 +1,24 @@
 package community.board.controller;
 
 import com.amazonaws.services.s3.AmazonS3Client;
+import com.amazonaws.services.s3.model.ObjectMetadata;
+import com.amazonaws.services.s3.model.S3Object;
 import community.board.entity.Board;
 import community.board.entity.UploadFile;
 import community.board.repository.UploadFileRepository;
 import community.exception.BusinessLogicException;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.io.ByteArrayInputStream;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -39,5 +48,82 @@ class FileControllerTest {
                 .isInstanceOf(BusinessLogicException.class)
                 .hasMessage("첨부파일을 찾을 수 없습니다.");
         verify(amazonS3Client, never()).getObject("upload-files", "boards/10/file.txt");
+    }
+
+    @Test
+    void downloadFileRejectsAttachmentOutsideBoardObjectPrefixBeforeS3Lookup() {
+        AmazonS3Client amazonS3Client = mock(AmazonS3Client.class);
+        UploadFileRepository uploadFileRepository = mock(UploadFileRepository.class);
+        FileController controller = new FileController(amazonS3Client, uploadFileRepository);
+        ReflectionTestUtils.setField(controller, "s3Bucket", "upload-files");
+
+        Board board = new Board();
+        board.setBoardId(10L);
+
+        UploadFile uploadFile = new UploadFile();
+        uploadFile.setFileId(2L);
+        uploadFile.setFileName("chat/private.png");
+        uploadFile.setBoard(board);
+        when(uploadFileRepository.findByFileId(2L)).thenReturn(Optional.of(uploadFile));
+
+        assertThatThrownBy(() -> controller.downloadFile(2L))
+                .isInstanceOf(BusinessLogicException.class)
+                .hasMessage("첨부파일을 찾을 수 없습니다.");
+        verify(amazonS3Client, never()).getObject("upload-files", "chat/private.png");
+    }
+
+    @Test
+    void downloadFileRejectsMismatchedBoardObjectPrefixBeforeS3Lookup() {
+        AmazonS3Client amazonS3Client = mock(AmazonS3Client.class);
+        UploadFileRepository uploadFileRepository = mock(UploadFileRepository.class);
+        FileController controller = new FileController(amazonS3Client, uploadFileRepository);
+        ReflectionTestUtils.setField(controller, "s3Bucket", "upload-files");
+
+        Board board = new Board();
+        board.setBoardId(10L);
+
+        UploadFile uploadFile = new UploadFile();
+        uploadFile.setFileId(3L);
+        uploadFile.setFileName("boards/11/file.txt");
+        uploadFile.setBoard(board);
+        when(uploadFileRepository.findByFileId(3L)).thenReturn(Optional.of(uploadFile));
+
+        assertThatThrownBy(() -> controller.downloadFile(3L))
+                .isInstanceOf(BusinessLogicException.class)
+                .hasMessage("첨부파일을 찾을 수 없습니다.");
+        verify(amazonS3Client, never()).getObject("upload-files", "boards/11/file.txt");
+    }
+
+    @Test
+    void downloadFileReturnsAttachmentWithNosniffAndSafeContentType() {
+        AmazonS3Client amazonS3Client = mock(AmazonS3Client.class);
+        UploadFileRepository uploadFileRepository = mock(UploadFileRepository.class);
+        FileController controller = new FileController(amazonS3Client, uploadFileRepository);
+        ReflectionTestUtils.setField(controller, "s3Bucket", "upload-files");
+
+        Board board = new Board();
+        board.setBoardId(10L);
+
+        UploadFile uploadFile = new UploadFile();
+        uploadFile.setFileId(4L);
+        uploadFile.setFileName("boards/10/uuid/report.pdf");
+        uploadFile.setBoard(board);
+        when(uploadFileRepository.findByFileId(4L)).thenReturn(Optional.of(uploadFile));
+
+        S3Object s3Object = new S3Object();
+        ObjectMetadata metadata = new ObjectMetadata();
+        metadata.setContentType("not a media type");
+        metadata.setContentLength(3L);
+        s3Object.setObjectMetadata(metadata);
+        s3Object.setObjectContent(new ByteArrayInputStream(new byte[]{1, 2, 3}));
+        when(amazonS3Client.getObject("upload-files", "boards/10/uuid/report.pdf")).thenReturn(s3Object);
+
+        ResponseEntity<InputStreamResource> response = controller.downloadFile(4L);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION))
+                .isEqualTo("attachment; filename*=UTF-8''report.pdf");
+        assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_OCTET_STREAM);
     }
 }

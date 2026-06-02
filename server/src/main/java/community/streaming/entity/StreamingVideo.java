@@ -14,6 +14,7 @@ import javax.persistence.FetchType;
 import javax.persistence.GeneratedValue;
 import javax.persistence.GenerationType;
 import javax.persistence.Id;
+import javax.persistence.Index;
 import javax.persistence.JoinColumn;
 import javax.persistence.Lob;
 import javax.persistence.ManyToOne;
@@ -24,7 +25,10 @@ import javax.persistence.Table;
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "streaming_video")
+@Table(name = "streaming_video", indexes = {
+        @Index(name = "idx_streaming_video_created_id", columnList = "createdAt, video_id"),
+        @Index(name = "idx_streaming_video_status_created_id", columnList = "status, createdAt, video_id")
+})
 @SequenceGenerator(
         name = "streaming_video_seq_gen",
         sequenceName = "STREAMING_VIDEO_SEQ",

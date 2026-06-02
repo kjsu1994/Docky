@@ -17,7 +17,7 @@ public interface AdminBannerRepository extends JpaRepository<AdminBanner, Long> 
             "WHERE (:placement IS NULL OR b.placement = :placement) " +
             "AND (:type IS NULL OR b.bannerType = :type) " +
             "AND (:activeYn IS NULL OR b.activeYn = :activeYn) " +
-            "ORDER BY b.priority DESC, b.createdAt DESC")
+            "ORDER BY b.priority DESC, b.createdAt DESC, b.bannerId DESC")
     Page<AdminBanner> searchAdminPage(@Param("placement") AdminBanner.Placement placement,
                                       @Param("type") AdminBanner.BannerType type,
                                       @Param("activeYn") Boolean activeYn,
@@ -29,7 +29,7 @@ public interface AdminBannerRepository extends JpaRepository<AdminBanner, Long> 
             "AND (b.startAt IS NULL OR b.startAt <= :now) " +
             "AND (b.endAt IS NULL OR b.endAt >= :now) " +
             "AND b.targetAudience IN :targets " +
-            "ORDER BY b.priority DESC, b.createdAt DESC")
+            "ORDER BY b.priority DESC, b.createdAt DESC, b.bannerId DESC")
     List<AdminBanner> findPublicDisplay(@Param("placement") AdminBanner.Placement placement,
                                         @Param("targets") Collection<AdminBanner.TargetAudience> targets,
                                         @Param("now") LocalDateTime now,

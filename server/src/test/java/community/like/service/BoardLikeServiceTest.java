@@ -39,7 +39,7 @@ class BoardLikeServiceTest {
         when(anomalyDetectionService.evaluate("board.like.toggle", "1", 120))
                 .thenReturn(new AnomalyDetectionService.DetectionResult("board.like.toggle", "1", 1L, 0.0, false, false, false));
         when(boardService.findVisibleBoardForUpdate(10L)).thenReturn(board);
-        when(memberService.findMember(2L)).thenReturn(author);
+        when(memberService.findVerifiedMemberForUpdate(2L)).thenReturn(author);
 
         Board result = service.boardLikeUP(10L);
 
@@ -47,7 +47,8 @@ class BoardLikeServiceTest {
         assertThat(board.getLikeCount()).isEqualTo(4);
         assertThat(author.getPoint()).isEqualTo(150);
         verify(boardService).findVisibleBoardForUpdate(10L);
-        verify(boardService).clearRankBoardsCache();
+        verify(memberService).findVerifiedMemberForUpdate(2L);
+        verify(boardService).clearBoardReadCaches();
     }
 
     @Test
@@ -73,7 +74,7 @@ class BoardLikeServiceTest {
         when(anomalyDetectionService.evaluate("board.like.toggle", "1", 120))
                 .thenReturn(new AnomalyDetectionService.DetectionResult("board.like.toggle", "1", 1L, 0.0, false, false, false));
         when(boardService.findVisibleBoardForUpdate(anyLong())).thenReturn(board);
-        when(memberService.findMember(2L)).thenReturn(author);
+        when(memberService.findVerifiedMemberForUpdate(2L)).thenReturn(author);
         when(boardLikeRepository.findByMemberAndBoard(actor, board)).thenReturn(boardLike);
 
         Board result = service.boardLikeUP(10L);
@@ -82,6 +83,7 @@ class BoardLikeServiceTest {
         assertThat(board.getLikeCount()).isEqualTo(2);
         assertThat(author.getPoint()).isEqualTo(50);
         assertThat(boardLike.getBLikeStatus()).isFalse();
+        verify(memberService).findVerifiedMemberForUpdate(2L);
     }
 
     private Member member(long memberId, int point) {

@@ -18,6 +18,7 @@ import community.game.tabletop.repository.TabletopGameRoomRepository;
 import community.member.entity.Member;
 import community.member.service.MemberService;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
@@ -34,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -66,7 +68,7 @@ class TabletopGameRoomServiceTest {
         TabletopGameRoom room = waitingTabletopRoom(TabletopGameCode.CATAN, TabletopGameVariant.CATAN_BASE);
         setRoomIdUnchecked(room, 10L);
         PageRequest firstFifty = PageRequest.of(0, 50);
-        when(roomRepository.findByGameCodeAndRoomStatusOrderByCreatedAtDesc(
+        when(roomRepository.findByGameCodeAndRoomStatusOrderByCreatedAtDescTabletopGameRoomIdDesc(
                 TabletopGameCode.CATAN,
                 TabletopGameRoom.RoomStatus.WAITING,
                 firstFifty
@@ -76,10 +78,51 @@ class TabletopGameRoomServiceTest {
         List<TabletopGameRoomDto.RoomSummary> rooms = service.listWaitingRooms("catan");
 
         assertThat(rooms).hasSize(1);
-        verify(roomRepository).findByGameCodeAndRoomStatusOrderByCreatedAtDesc(
+        verify(roomRepository).findByGameCodeAndRoomStatusOrderByCreatedAtDescTabletopGameRoomIdDesc(
                 TabletopGameCode.CATAN,
                 TabletopGameRoom.RoomStatus.WAITING,
                 firstFifty
+        );
+    }
+
+    @Test
+    void listMyActiveRoomsUsesBoundedRecentMembershipQueryPerGame() {
+        Member member = memberEntity(100L);
+        TabletopGameRoom room = tabletopRoom(
+                TabletopGameCode.CATAN,
+                TabletopGameVariant.CATAN_BASE,
+                TabletopGameRoom.RoomStatus.FINISHED
+        );
+        setRoomIdUnchecked(room, 10L);
+        TabletopGameRoomMember membership = TabletopGameRoomMember.builder()
+                .room(room)
+                .member(member)
+                .seatNo(1)
+                .ready(false)
+                .build();
+        List<TabletopGameRoom.RoomStatus> statuses = List.of(
+                TabletopGameRoom.RoomStatus.WAITING,
+                TabletopGameRoom.RoomStatus.PLAYING,
+                TabletopGameRoom.RoomStatus.FINISHED
+        );
+        PageRequest firstTwenty = PageRequest.of(0, 20);
+        when(memberService.loginMemberFindByToken()).thenReturn(member);
+        when(roomMemberRepository.findByMemberMemberIdAndRoomGameCodeAndRoomRoomStatusInOrderByModifiedAtDescTabletopGameRoomMemberIdDesc(
+                100L,
+                TabletopGameCode.CATAN,
+                statuses,
+                firstTwenty
+        )).thenReturn(List.of(membership));
+        when(roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of(membership));
+
+        List<TabletopGameRoomDto.RoomSummary> rooms = service.listMyActiveRooms("catan");
+
+        assertThat(rooms).hasSize(1);
+        verify(roomMemberRepository).findByMemberMemberIdAndRoomGameCodeAndRoomRoomStatusInOrderByModifiedAtDescTabletopGameRoomMemberIdDesc(
+                100L,
+                TabletopGameCode.CATAN,
+                statuses,
+                firstTwenty
         );
     }
 
@@ -260,13 +303,36 @@ class TabletopGameRoomServiceTest {
                 TabletopGameRoom.RoomStatus.PLAYING,
                 TabletopGameRoom.RoomStatus.FINISHED
         );
-        when(roomRepository.findInactiveRooms(eq(cutoff), eq(cleanupStatuses))).thenReturn(List.of(room));
+        PageRequest cleanupBatch = PageRequest.of(0, 100);
+        when(roomRepository.findInactiveRooms(eq(cutoff), eq(cleanupStatuses), eq(cleanupBatch))).thenReturn(List.of(room));
 
         int deletedCount = service.cleanupInactiveRooms(cutoff);
 
         assertThat(deletedCount).isEqualTo(1);
-        verify(roomMemberRepository).deleteByRoomTabletopGameRoomId(10L);
-        verify(roomRepository).deleteAll(List.of(room));
+        InOrder inOrder = inOrder(roomMemberRepository, chatRoomMemberRepository, chatService, roomRepository);
+        inOrder.verify(roomRepository).findInactiveRooms(cutoff, cleanupStatuses, cleanupBatch);
+        inOrder.verify(roomMemberRepository).deleteByRoomTabletopGameRoomId(10L);
+        inOrder.verify(chatRoomMemberRepository).deleteByChatRoomChatRoomId(1L);
+        inOrder.verify(chatService).releaseTopicIfRoomUnused(1L);
+        inOrder.verify(roomRepository).deleteAll(List.of(room));
+    }
+
+    @Test
+    void leaveLastMemberReleasesChatTopicBeforeDeletingRoom() {
+        TabletopGameRoom room = waitingTabletopRoom(TabletopGameCode.CATAN, TabletopGameVariant.CATAN_BASE);
+        setRoomIdUnchecked(room, 10L);
+        Member host = memberEntity(100L);
+        TabletopGameRoomMember membership = member(1, 100L, false);
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomTabletopGameRoomIdAndMemberMemberId(10L, 100L))
+                .thenReturn(Optional.of(membership));
+        when(roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of());
+
+        service.leaveRoom("catan", 10L);
+
+        verify(chatService).releaseTopicIfRoomUnused(1L);
+        verify(roomRepository).delete(room);
     }
 
     @Test

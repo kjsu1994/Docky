@@ -6,6 +6,8 @@ import community.queue.service.QueueService;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 
+import java.security.Principal;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -45,5 +47,22 @@ class QueueControllerClientIpTest {
 
         assertThat(response.getUserId()).isEqualTo(expected);
         verify(queueService).getQueueStatus(expected);
+    }
+
+    @Test
+    void authenticatedPrincipalTakesPrecedenceOverAnonymousQueueHeader() {
+        QueueService queueService = mock(QueueService.class);
+        QueueController controller = new QueueController(queueService, mock(ClientIpResolver.class));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Queue-User", "web-browser-id");
+        Principal principal = () -> "member-7";
+
+        when(queueService.joinQueue("member-7"))
+                .thenReturn(QueueResponseDto.builder().userId("member-7").build());
+
+        QueueResponseDto response = controller.joinQueue(principal, request).getBody();
+
+        assertThat(response.getUserId()).isEqualTo("member-7");
+        verify(queueService).joinQueue("member-7");
     }
 }

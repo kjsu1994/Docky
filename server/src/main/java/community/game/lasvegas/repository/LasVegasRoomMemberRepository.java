@@ -2,6 +2,7 @@ package community.game.lasvegas.repository;
 
 import community.game.lasvegas.entity.LasVegasRoomMember;
 import community.game.lasvegas.entity.LasVegasRoom;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
@@ -18,8 +19,9 @@ public interface LasVegasRoomMemberRepository extends JpaRepository<LasVegasRoom
 
     long countByRoomLasVegasRoomId(Long roomId);
 
-    List<LasVegasRoomMember> findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDesc(
+    List<LasVegasRoomMember> findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDescLasVegasRoomMemberIdDesc(
             Long memberId,
-            List<LasVegasRoom.RoomStatus> roomStatuses
+            List<LasVegasRoom.RoomStatus> roomStatuses,
+            Pageable pageable
     );
 }

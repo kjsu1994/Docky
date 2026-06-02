@@ -1,5 +1,7 @@
 package community.naver.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import community.common.http.ExternalApiResponseReader;
 import community.naver.dto.SearchNewsDto;
 import community.common.http.ExternalApiRestTemplateFactory;
 import community.exception.BusinessLogicException;
@@ -7,10 +9,7 @@ import community.exception.ExceptionCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.ParameterizedTypeReference;
-import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
@@ -29,11 +28,15 @@ public class NaverClient {
     private static final String DEFAULT_NEWS_QUERY = "기후위기";
     private static final String DEFAULT_SORT = "sim";
     private static final int DEFAULT_DISPLAY = 20;
+    private static final int MAX_QUERY_LENGTH = 60;
     private static final int MAX_DISPLAY = 50;
     private static final int MAX_START = 1000;
     private static final long NEWS_CACHE_TTL_MILLIS = 60_000L;
+    private static final long NEWS_CACHE_TRIM_INTERVAL_MILLIS = 60_000L;
+    private static final int NEWS_CACHE_MAX_SIZE = 128;
     private static final int CONNECT_TIMEOUT_MS = 2_000;
     private static final int READ_TIMEOUT_MS = 5_000;
+    private static final int NAVER_NEWS_JSON_MAX_BYTES = 1 * 1024 * 1024;
 
     @Value("${naver.openapi.client-id}")
     private String naverClientId;
@@ -44,8 +47,10 @@ public class NaverClient {
     @Value("${naver.url.search.news}")
     private String naverNewSearchUrl;
     private final RestTemplate restTemplate = ExternalApiRestTemplateFactory.create(CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
+    private final ObjectMapper objectMapper = new ObjectMapper();
     private final Object newsCacheLock = new Object();
     private final Map<String, CachedValue<SearchNewsDto.Response>> newsCache = new ConcurrentHashMap<>();
+    private volatile long lastNewsCacheTrimAtMillis;
 
     /**
      * 네이버 개발자 센터 오픈 API 방식 (뉴스 검색)
@@ -66,27 +71,32 @@ public class NaverClient {
         headers.set("X-Naver-Client-Secret", naverClientSecret);
         headers.setContentType(MediaType.APPLICATION_JSON);
 
-        HttpEntity<Void> httpEntity = new HttpEntity<>(headers);
-        ParameterizedTypeReference<SearchNewsDto.Response> responseType = new ParameterizedTypeReference<>(){};
-
         try {
-            log.info("Naver Open API Request URI: {}", uri);
-            var responseEntity = restTemplate.exchange(
+            if (log.isDebugEnabled()) {
+                log.debug(
+                        "Naver news request prepared. queryLength={}, display={}, start={}, sort={}",
+                        post.getQuery() == null ? 0 : post.getQuery().length(),
+                        post.getDisplay(),
+                        post.getStart(),
+                        post.getSort()
+                );
+            }
+            String body = ExternalApiResponseReader.getForUtf8(
+                    restTemplate,
                     uri,
-                    HttpMethod.GET,
-                    httpEntity,
-                    responseType
+                    headers,
+                    NAVER_NEWS_JSON_MAX_BYTES
             );
-            SearchNewsDto.Response response = responseEntity.getBody();
-            if (response == null) {
+            if (body == null || body.trim().isEmpty()) {
                 return new SearchNewsDto.Response(null, 0, post.getStart(), post.getDisplay(), Collections.emptyList());
             }
+            SearchNewsDto.Response response = objectMapper.readValue(body, SearchNewsDto.Response.class);
             if (response.getItems() == null) {
                 response.setItems(Collections.emptyList());
             }
             return response;
         } catch (Exception e) {
-            log.error("Naver Open API 호출 중 에러 발생: {}", e.getMessage());
+            log.error("Naver news request failed. errorType={}", e.getClass().getSimpleName(), e);
             throw new BusinessLogicException(
                     ExceptionCode.UPSTREAM_API_ERROR,
                     "네이버 뉴스 조회에 실패했습니다. 잠시 후 다시 시도해주세요."
@@ -102,17 +112,20 @@ public class NaverClient {
         post.setSort(normalizeSort(sort));
         String cacheKey = post.getQuery() + ":" + post.getStart() + ":" + post.getDisplay() + ":" + post.getSort();
         long now = System.currentTimeMillis();
+        pruneNewsCacheIfNeeded(now);
         CachedValue<SearchNewsDto.Response> cached = newsCache.get(cacheKey);
         if (isFresh(cached, now)) {
             return cached.value;
         }
 
         synchronized (newsCacheLock) {
+            pruneNewsCacheIfNeeded(now);
             cached = newsCache.get(cacheKey);
             if (isFresh(cached, now)) {
                 return cached.value;
             }
             SearchNewsDto.Response response = searchNews(post);
+            ensureNewsCacheCapacity(now);
             newsCache.put(cacheKey, new CachedValue<>(response, now + NEWS_CACHE_TTL_MILLIS));
             return response;
         }
@@ -120,7 +133,10 @@ public class NaverClient {
 
     private String normalizeQuery(String query) {
         String normalized = query == null ? "" : query.trim();
-        return normalized.isEmpty() ? DEFAULT_NEWS_QUERY : normalized;
+        if (normalized.isEmpty()) {
+            return DEFAULT_NEWS_QUERY;
+        }
+        return normalized.length() > MAX_QUERY_LENGTH ? normalized.substring(0, MAX_QUERY_LENGTH) : normalized;
     }
 
     private String normalizeSort(String sort) {
@@ -138,6 +154,26 @@ public class NaverClient {
 
     private boolean isFresh(CachedValue<?> cached, long now) {
         return cached != null && cached.expiresAtMillis > now;
+    }
+
+    private void pruneNewsCacheIfNeeded(long now) {
+        boolean timeToTrim = now - lastNewsCacheTrimAtMillis >= NEWS_CACHE_TRIM_INTERVAL_MILLIS;
+        if (!timeToTrim && newsCache.size() <= NEWS_CACHE_MAX_SIZE) {
+            return;
+        }
+        lastNewsCacheTrimAtMillis = now;
+        newsCache.entrySet().removeIf(entry -> !isFresh(entry.getValue(), now));
+        if (newsCache.size() > NEWS_CACHE_MAX_SIZE) {
+            newsCache.clear();
+        }
+    }
+
+    private void ensureNewsCacheCapacity(long now) {
+        newsCache.entrySet().removeIf(entry -> !isFresh(entry.getValue(), now));
+        if (newsCache.size() >= NEWS_CACHE_MAX_SIZE) {
+            newsCache.clear();
+            lastNewsCacheTrimAtMillis = now;
+        }
     }
 
     private static class CachedValue<T> {

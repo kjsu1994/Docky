@@ -38,7 +38,7 @@ class S3ServiceBoardDeletionTest {
 
         UploadFile stored = uploadFile("boards/10/a/file.txt");
         UploadFile missing = uploadFile("boards/10/b/missing.txt");
-        when(uploadFileRepository.findByBoardBoardId(10L)).thenReturn(List.of(stored, missing));
+        when(uploadFileRepository.findByBoardBoardIdOrderByFileIdAsc(10L)).thenReturn(List.of(stored, missing));
         when(amazonS3Client.doesObjectExist("upload-files", stored.getFileName())).thenReturn(true);
         when(amazonS3Client.doesObjectExist("upload-files", missing.getFileName())).thenReturn(false);
 
@@ -63,7 +63,7 @@ class S3ServiceBoardDeletionTest {
 
         assertThatThrownBy(() -> s3Service.deleteBoardStorageObjects(10L))
                 .isInstanceOf(BusinessLogicException.class);
-        verify(uploadFileRepository, never()).findByBoardBoardId(10L);
+        verify(uploadFileRepository, never()).findByBoardBoardIdOrderByFileIdAsc(10L);
         verifyNoInteractions(amazonS3Client);
     }
 

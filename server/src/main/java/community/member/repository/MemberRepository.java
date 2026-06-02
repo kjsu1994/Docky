@@ -2,17 +2,24 @@ package community.member.repository;
 
 import community.member.entity.Member;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+
+import javax.persistence.LockModeType;
 import java.util.Optional;
 
 // DB에서 email로 사용자 정보 모두 조회
 public interface MemberRepository extends JpaRepository<Member, Long> {
     Optional<Member> findByEmail(String email);
     boolean existsByEmail(String email);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from Member m where m.memberId = :memberId")
+    Optional<Member> findByIdForUpdate(@Param("memberId") long memberId);
 
     // 이름 또는 이메일로 회원 검색 (페이징 지원)
     Page<Member> findByNameContainingOrEmailContaining(String name, String email, Pageable pageable);

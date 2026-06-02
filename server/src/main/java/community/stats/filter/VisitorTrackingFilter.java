@@ -28,6 +28,7 @@ public class VisitorTrackingFilter extends OncePerRequestFilter {
     private static final String ANONYMOUS_VISITOR_PREFIX = "ANON:";
     private static final String MEMBER_VISITOR_PREFIX = "MEMBER:";
     private static final long LOCAL_WRITE_SUPPRESSION_MILLIS = 5 * 60 * 1000L;
+    private static final long LOCAL_WRITE_CACHE_TRIM_INTERVAL_MILLIS = 60 * 1000L;
     private static final int LOCAL_WRITE_CACHE_MAX_ENTRIES = 20_000;
     private static final String[] NON_VISITOR_PATH_PREFIXES = {
             "/actuator",
@@ -43,6 +44,7 @@ public class VisitorTrackingFilter extends OncePerRequestFilter {
     private final RedisTemplate<String, String> redisTemplate;
     private final ClientIpResolver clientIpResolver;
     private final Map<String, Long> recentVisitorWrites = new ConcurrentHashMap<>();
+    private volatile long lastRecentVisitorTrimAtMillis;
 
     public VisitorTrackingFilter(RedisTemplate<String, String> redisTemplate, ClientIpResolver clientIpResolver) {
         this.redisTemplate = redisTemplate;
@@ -57,7 +59,8 @@ public class VisitorTrackingFilter extends OncePerRequestFilter {
                 || "/members/login".equals(uri)
                 || "/members/logout".equals(uri)
                 || "/error".equals(uri)
-                || isNonVisitorPath(uri);
+                || isNonVisitorPath(uri)
+                || isStreamingMediaAssetPath(uri);
     }
 
     @Override
@@ -91,6 +94,7 @@ public class VisitorTrackingFilter extends OncePerRequestFilter {
         String cacheKey = todayKey + ":" + visitorId;
         long expiresAt = now + LOCAL_WRITE_SUPPRESSION_MILLIS;
         if (reserveRecentVisitorWrite(cacheKey, now, expiresAt)) {
+            trimRecentVisitorWrites(now);
             return;
         }
 
@@ -135,10 +139,21 @@ public class VisitorTrackingFilter extends OncePerRequestFilter {
         return false;
     }
 
+    private boolean isStreamingMediaAssetPath(String uri) {
+        if (!StringUtils.hasText(uri) || !uri.startsWith("/streaming/videos/")) {
+            return false;
+        }
+        return uri.endsWith("/playlist.m3u8")
+                || uri.contains("/hls/")
+                || uri.endsWith("/thumbnail");
+    }
+
     private void trimRecentVisitorWrites(long now) {
-        if (recentVisitorWrites.size() <= LOCAL_WRITE_CACHE_MAX_ENTRIES) {
+        boolean overMaxSize = recentVisitorWrites.size() > LOCAL_WRITE_CACHE_MAX_ENTRIES;
+        if (!overMaxSize && now - lastRecentVisitorTrimAtMillis < LOCAL_WRITE_CACHE_TRIM_INTERVAL_MILLIS) {
             return;
         }
+        lastRecentVisitorTrimAtMillis = now;
 
         recentVisitorWrites.entrySet().removeIf(entry -> entry.getValue() <= now);
         if (recentVisitorWrites.size() <= LOCAL_WRITE_CACHE_MAX_ENTRIES) {

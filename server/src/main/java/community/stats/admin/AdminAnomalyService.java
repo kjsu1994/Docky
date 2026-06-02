@@ -1,6 +1,8 @@
 package community.stats.admin;
 
 import community.admin.notification.service.AdminNotificationService;
+import community.exception.BusinessLogicException;
+import community.exception.ExceptionCode;
 import community.stats.entity.AnomalyActionLog;
 import community.stats.entity.AnomalyIncident;
 import community.stats.entity.AnomalyRule;
@@ -34,6 +36,9 @@ public class AdminAnomalyService {
     private static final int INCIDENT_PAGE_SIZE_MAX = 50;
     private static final int DETAIL_ACTION_LOG_LIMIT = 100;
     private static final int EXPORT_ROW_LIMIT = 5000;
+    private static final int KPI_RESOLVE_WINDOW_SAMPLE_LIMIT = 5000;
+    private static final int WINDOW_DAYS_MIN = 1;
+    private static final int WINDOW_DAYS_MAX = 365;
 
     private final AnomalyIncidentRepository anomalyIncidentRepository;
     private final AnomalyRuleRepository anomalyRuleRepository;
@@ -75,10 +80,10 @@ public class AdminAnomalyService {
         Page<AnomalyIncident> incidentPage;
 
         if (status == null || status.isBlank() || "ALL".equalsIgnoreCase(status)) {
-            incidentPage = anomalyIncidentRepository.findAllByOrderByCreatedAtDesc(pageable);
+            incidentPage = anomalyIncidentRepository.findAllByOrderByCreatedAtDescIncidentIdDesc(pageable);
         } else {
             AnomalyIncident.IncidentStatus parsed = AnomalyIncident.IncidentStatus.valueOf(status.toUpperCase());
-            incidentPage = anomalyIncidentRepository.findByIncidentStatusOrderByCreatedAtDesc(parsed, pageable);
+            incidentPage = anomalyIncidentRepository.findByIncidentStatusOrderByCreatedAtDescIncidentIdDesc(parsed, pageable);
         }
 
         List<AdminAnomalyDto.IncidentResponse> items = incidentPage.getContent().stream()
@@ -98,7 +103,7 @@ public class AdminAnomalyService {
     public AdminAnomalyDto.IncidentDetailResponse getIncidentDetail(long incidentId) {
         AnomalyIncident incident = getIncidentOrThrow(incidentId);
         List<AdminAnomalyDto.ActionLogResponse> actions = anomalyActionLogRepository
-                .findByIncidentIncidentIdOrderByCreatedAtDesc(
+                .findByIncidentIncidentIdOrderByCreatedAtDescActionLogIdDesc(
                         incidentId,
                         PageRequest.of(0, DETAIL_ACTION_LOG_LIMIT)
                 )
@@ -179,7 +184,8 @@ public class AdminAnomalyService {
 
     @Transactional(readOnly = true)
     public AdminAnomalyDto.KpiResponse getKpi(int days) {
-        LocalDateTime from = LocalDateTime.now().minusDays(days);
+        int normalizedDays = normalizeWindowDays(days);
+        LocalDateTime from = LocalDateTime.now().minusDays(normalizedDays);
         Map<AnomalyIncident.IncidentStatus, Long> statusCounts = countByStatusSince(from);
 
         long newCount = statusCounts.getOrDefault(AnomalyIncident.IncidentStatus.NEW, 0L);
@@ -199,7 +205,7 @@ public class AdminAnomalyService {
                 falsePositiveCount,
                 round2(avgResolveMinutes),
                 round2(recurrenceRate),
-                days
+                normalizedDays
         );
     }
 
@@ -215,7 +221,10 @@ public class AdminAnomalyService {
     }
 
     private double averageResolveMinutes(LocalDateTime from) {
-        List<Object[]> windows = anomalyIncidentRepository.findResolveWindowsSince(from);
+        List<Object[]> windows = anomalyIncidentRepository.findResolveWindowsSince(
+                from,
+                PageRequest.of(0, KPI_RESOLVE_WINDOW_SAMPLE_LIMIT)
+        );
         if (windows.isEmpty()) {
             return 0.0;
         }
@@ -227,16 +236,12 @@ public class AdminAnomalyService {
     }
 
     private double recurrenceRate(LocalDateTime from) {
-        List<Object[]> actorCounts = anomalyIncidentRepository.countByActorSince(from);
-        if (actorCounts.isEmpty()) {
+        long actorCount = anomalyIncidentRepository.countDistinctActorsSince(from);
+        if (actorCount == 0) {
             return 0.0;
         }
-        long repeatedActorCount = actorCounts.stream()
-                .filter(row -> row != null && row.length >= 2 && row[1] instanceof Number)
-                .map(row -> ((Number) row[1]).longValue())
-                .filter(count -> count >= 2)
-                .count();
-        return repeatedActorCount * 100.0 / actorCounts.size();
+        long repeatedActorCount = anomalyIncidentRepository.countRepeatedActorsSince(from);
+        return repeatedActorCount * 100.0 / actorCount;
     }
 
     @Transactional(readOnly = true)
@@ -262,8 +267,9 @@ public class AdminAnomalyService {
 
     @Transactional(readOnly = true)
     public String exportCsv(int days) {
-        LocalDateTime from = LocalDateTime.now().minusDays(days);
-        List<AnomalyIncident> incidents = anomalyIncidentRepository.findByCreatedAtAfterOrderByCreatedAtDesc(
+        int normalizedDays = normalizeWindowDays(days);
+        LocalDateTime from = LocalDateTime.now().minusDays(normalizedDays);
+        List<AnomalyIncident> incidents = anomalyIncidentRepository.findByCreatedAtAfterOrderByCreatedAtDescIncidentIdDesc(
                 from,
                 PageRequest.of(0, EXPORT_ROW_LIMIT + 1)
         );
@@ -385,6 +391,13 @@ public class AdminAnomalyService {
         int safePage = Math.max(1, page);
         int safeSize = Math.min(Math.max(1, size), INCIDENT_PAGE_SIZE_MAX);
         return PageRequest.of(safePage - 1, safeSize);
+    }
+
+    private int normalizeWindowDays(int days) {
+        if (days < WINDOW_DAYS_MIN || days > WINDOW_DAYS_MAX) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        return days;
     }
 
     @Getter

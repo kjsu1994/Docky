@@ -2,6 +2,8 @@ package community.invest.service;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import community.common.http.ExternalApiResponseReader;
 import community.common.http.ExternalApiRestTemplateFactory;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
@@ -39,10 +41,12 @@ public class DartFinancialStatementService {
     private static final String REPORT_CODE_Q3 = "11014";
     private static final int CONNECT_TIMEOUT_MS = 2_000;
     private static final int READ_TIMEOUT_MS = 10_000;
+    private static final int DART_JSON_MAX_BYTES = 2 * 1024 * 1024;
 
     private final DartCompanyDirectoryService dartCompanyDirectoryService;
     private final InvestProperties investProperties;
     private final RestTemplate restTemplate = ExternalApiRestTemplateFactory.create(CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     public DartAnalysisResult getLatestAnnualSummary(String stockCode) {
         DartCompanyDirectoryService.DartCompany company = dartCompanyDirectoryService.getByStockCode(stockCode);
@@ -126,7 +130,7 @@ public class DartFinancialStatementService {
                 .build()
                 .toUriString();
 
-        DartFinancialResponse response = restTemplate.getForObject(uri, DartFinancialResponse.class);
+        DartFinancialResponse response = readDartResponse(uri, DartFinancialResponse.class);
         if (response == null) {
             throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR, "DART 재무제표 API 응답이 비어 있습니다.");
         }
@@ -135,10 +139,10 @@ public class DartFinancialStatementService {
             if ("013".equals(response.getStatus()) || "014".equals(response.getStatus())) {
                 return null;
             }
-            log.warn("DART financial response error. year={}, corp={}, reportCode={}, fsDiv={}, status={}, message={}",
-                    businessYear, company.getCorpCode(), reportCode, fsDiv, response.getStatus(), response.getMessage());
+            log.warn("DART financial response error. year={}, corp={}, reportCode={}, fsDiv={}, status={}, messageLength={}",
+                    businessYear, company.getCorpCode(), reportCode, fsDiv, response.getStatus(), safeLength(response.getMessage()));
             throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
-                    "DART 재무제표 API 오류가 발생했습니다: " + response.getMessage());
+                    "DART 재무제표 API 오류가 발생했습니다. 잠시 후 다시 시도해주세요.");
         }
 
         if (response.getList() == null || response.getList().isEmpty()) {
@@ -181,7 +185,7 @@ public class DartFinancialStatementService {
                 .build()
                 .toUriString();
 
-        DartDividendResponse response = restTemplate.getForObject(uri, DartDividendResponse.class);
+        DartDividendResponse response = readDartResponse(uri, DartDividendResponse.class);
         if (response == null) {
             throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR, "DART 배당 API 응답이 비어 있습니다.");
         }
@@ -190,10 +194,10 @@ public class DartFinancialStatementService {
             if ("013".equals(response.getStatus()) || "014".equals(response.getStatus())) {
                 return null;
             }
-            log.warn("DART dividend response error. year={}, corp={}, status={}, message={}",
-                    businessYear, company.getCorpCode(), response.getStatus(), response.getMessage());
+            log.warn("DART dividend response error. year={}, corp={}, status={}, messageLength={}",
+                    businessYear, company.getCorpCode(), response.getStatus(), safeLength(response.getMessage()));
             throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
-                    "DART 배당 API 오류가 발생했습니다: " + response.getMessage());
+                    "DART 배당 API 오류가 발생했습니다. 잠시 후 다시 시도해주세요.");
         }
 
         if (response.getList() == null || response.getList().isEmpty()) {
@@ -283,6 +287,21 @@ public class DartFinancialStatementService {
                 summary.getRevenue(),
                 summary.getOperatingIncome(),
                 summary.getNetIncome()));
+    }
+
+    private <T> T readDartResponse(String uri, Class<T> responseType) {
+        try {
+            String body = ExternalApiResponseReader.getForUtf8(restTemplate, uri, null, DART_JSON_MAX_BYTES);
+            if (!StringUtils.hasText(body)) {
+                return null;
+            }
+            return objectMapper.readValue(body, responseType);
+        } catch (BusinessLogicException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
+                    "DART API ?묐떟???댁꽍?섏? 紐삵뻽?듬땲??");
+        }
     }
 
     private InvestAssistantV3Dto.KrQuarterlyEarningsPoint toQuarterlyPoint(
@@ -376,6 +395,10 @@ public class DartFinancialStatementService {
             return null;
         }
         return new BigDecimal(normalized);
+    }
+
+    private static int safeLength(String value) {
+        return value == null ? 0 : value.length();
     }
 
     private static class StatementIndex {

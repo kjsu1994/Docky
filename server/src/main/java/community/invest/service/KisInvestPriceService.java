@@ -2,6 +2,7 @@ package community.invest.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import community.common.http.ExternalApiResponseReader;
 import community.common.http.ExternalApiRestTemplateFactory;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
@@ -10,11 +11,8 @@ import community.invest.dto.InvestAssistantDto;
 import community.invest.dto.InvestChartDto;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestTemplate;
@@ -48,6 +46,8 @@ public class KisInvestPriceService {
     private static final List<String> US_EXCHANGE_CODES = List.of("NAS", "NYS", "AMS");
     private static final int CONNECT_TIMEOUT_MS = 2_000;
     private static final int READ_TIMEOUT_MS = 8_000;
+    private static final int KIS_JSON_MAX_BYTES = 2 * 1024 * 1024;
+    private static final int KIS_TOKEN_MAX_BYTES = 64 * 1024;
 
     private final InvestProperties investProperties;
     private final ObjectMapper objectMapper;
@@ -363,14 +363,13 @@ public class KisInvestPriceService {
     }
 
     private JsonNode exchangeForNode(String uri, String trId) {
-        ResponseEntity<String> response = restTemplate.exchange(
+        String body = ExternalApiResponseReader.getForUtf8(
+                restTemplate,
                 uri,
-                HttpMethod.GET,
-                new HttpEntity<>(buildHeaders(trId)),
-                String.class
+                buildHeaders(trId),
+                KIS_JSON_MAX_BYTES
         );
 
-        String body = response.getBody();
         if (!StringUtils.hasText(body)) {
             throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR, "KIS 응답이 비어 있습니다.");
         }
@@ -425,15 +424,16 @@ public class KisInvestPriceService {
                     investProperties.getKis().getAppSecret()
             );
 
-            ResponseEntity<String> response = restTemplate.exchange(
+            String responseBody = ExternalApiResponseReader.postJsonForUtf8(
+                    restTemplate,
                     uri,
-                    HttpMethod.POST,
-                    new HttpEntity<>(body, headers),
-                    String.class
+                    headers,
+                    body,
+                    KIS_TOKEN_MAX_BYTES
             );
 
             try {
-                JsonNode root = objectMapper.readTree(response.getBody());
+                JsonNode root = objectMapper.readTree(responseBody);
                 String token = text(root, "access_token", null);
                 BigDecimal expiresIn = decimal(root, "expires_in");
                 if (!StringUtils.hasText(token)) {

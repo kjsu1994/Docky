@@ -20,12 +20,15 @@ import org.springframework.web.multipart.MultipartFile;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 
 @RestController
 @RequestMapping("/image")
 @RequiredArgsConstructor
 public class ImageController {
+    private static final int OBJECT_KEY_MAX_LENGTH = 512;
+    private static final List<String> PUBLIC_IMAGE_PREFIXES = List.of("editor/", "profile/");
 
     private final S3Service s3Service;
     private final AmazonS3Client amazonS3Client;
@@ -36,11 +39,11 @@ public class ImageController {
     @PostMapping("/upload")
     public ResponseEntity<?> uploadEditorImage(@RequestParam("file") MultipartFile file) throws Exception {
         String contentType = file.getContentType();
-        if (contentType == null || !contentType.startsWith("image/")) {
-            return ResponseEntity.badRequest().body(Map.of("message", "이미지 파일만 업로드할 수 있습니다."));
+        if (!S3Service.isAllowedRasterImageContentType(contentType)) {
+            return ResponseEntity.badRequest().body(Map.of("message", "이미지는 JPG, PNG, GIF, WebP, BMP 형식만 업로드할 수 있습니다."));
         }
 
-        if (file.getSize() > 5 * 1024 * 1024) {
+        if (file.getSize() > S3Service.INLINE_IMAGE_MAX_SIZE) {
             return ResponseEntity.badRequest().body(Map.of("message", "이미지 크기는 5MB 이하여야 합니다."));
         }
 
@@ -53,19 +56,22 @@ public class ImageController {
 
     @GetMapping("/view")
     public ResponseEntity<InputStreamResource> viewEditorImage(@RequestParam("path") String objectKey) {
-        if (objectKey == null || objectKey.isBlank() || objectKey.contains("..")) {
+        String safeObjectKey = normalizePublicImageObjectKey(objectKey);
+        if (safeObjectKey == null) {
             return ResponseEntity.badRequest().build();
         }
 
         try {
-            S3Object s3Object = amazonS3Client.getObject(s3Bucket, objectKey);
-            S3ObjectInputStream inputStream = s3Object.getObjectContent();
-            String contentType = s3Object.getObjectMetadata().getContentType();
-            if (contentType == null || contentType.isBlank()) {
-                contentType = inferImageContentType(objectKey);
+            S3Object s3Object = amazonS3Client.getObject(s3Bucket, safeObjectKey);
+            String contentType = resolveRasterImageContentType(s3Object.getObjectMetadata().getContentType(), safeObjectKey);
+            if (contentType == null) {
+                s3Object.close();
+                return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).build();
             }
+            S3ObjectInputStream inputStream = s3Object.getObjectContent();
 
             return ResponseEntity.ok()
+                    .header("X-Content-Type-Options", "nosniff")
                     .contentType(MediaType.parseMediaType(contentType))
                     .body(new InputStreamResource(inputStream));
         } catch (Exception e) {
@@ -73,17 +79,31 @@ public class ImageController {
         }
     }
 
-    private String inferImageContentType(String objectKey) {
-        if (objectKey == null) {
-            return MediaType.APPLICATION_OCTET_STREAM_VALUE;
+    private String resolveRasterImageContentType(String storedContentType, String objectKey) {
+        if (S3Service.isAllowedRasterImageContentType(storedContentType)) {
+            return storedContentType;
         }
-        String lower = objectKey.toLowerCase();
-        if (lower.endsWith(".png")) return MediaType.IMAGE_PNG_VALUE;
-        if (lower.endsWith(".gif")) return MediaType.IMAGE_GIF_VALUE;
-        if (lower.endsWith(".webp")) return "image/webp";
-        if (lower.endsWith(".bmp")) return "image/bmp";
-        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return MediaType.IMAGE_JPEG_VALUE;
-        return MediaType.APPLICATION_OCTET_STREAM_VALUE;
+        return S3Service.inferRasterImageContentType(objectKey);
+    }
+
+    private String normalizePublicImageObjectKey(String rawObjectKey) {
+        if (rawObjectKey == null || rawObjectKey.isBlank()) {
+            return null;
+        }
+        String objectKey = extractObjectKey(rawObjectKey.trim());
+        if (objectKey.isBlank()
+                || objectKey.length() > OBJECT_KEY_MAX_LENGTH
+                || objectKey.contains("..")
+                || objectKey.contains("\\")
+                || objectKey.startsWith("/")) {
+            return null;
+        }
+        for (String prefix : PUBLIC_IMAGE_PREFIXES) {
+            if (objectKey.startsWith(prefix)) {
+                return objectKey;
+            }
+        }
+        return null;
     }
 
     private String extractObjectKey(String imageUrl) {

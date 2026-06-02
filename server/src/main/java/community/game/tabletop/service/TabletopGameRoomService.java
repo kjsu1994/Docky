@@ -38,6 +38,8 @@ import java.util.stream.Collectors;
 public class TabletopGameRoomService {
     private static final int DEFAULT_TURN_SECONDS = 30;
     private static final int WAITING_ROOM_LIST_LIMIT = 50;
+    private static final int MY_ACTIVE_ROOM_LIST_LIMIT = 20;
+    private static final int INACTIVE_ROOM_CLEANUP_BATCH_SIZE = 100;
 
     private final TabletopGameRoomRepository roomRepository;
     private final TabletopGameRoomMemberRepository roomMemberRepository;
@@ -95,7 +97,7 @@ public class TabletopGameRoomService {
     public List<TabletopGameRoomDto.RoomSummary> listWaitingRooms(String gamePath) {
         TabletopGameCode gameCode = TabletopGameCode.fromPath(gamePath);
         return roomRepository
-                .findByGameCodeAndRoomStatusOrderByCreatedAtDesc(
+                .findByGameCodeAndRoomStatusOrderByCreatedAtDescTabletopGameRoomIdDesc(
                         gameCode,
                         TabletopGameRoom.RoomStatus.WAITING,
                         PageRequest.of(0, WAITING_ROOM_LIST_LIMIT)
@@ -115,10 +117,14 @@ public class TabletopGameRoomService {
                 TabletopGameRoom.RoomStatus.FINISHED
         );
         return roomMemberRepository
-                .findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDesc(me.getMemberId(), statuses)
+                .findByMemberMemberIdAndRoomGameCodeAndRoomRoomStatusInOrderByModifiedAtDescTabletopGameRoomMemberIdDesc(
+                        me.getMemberId(),
+                        gameCode,
+                        statuses,
+                        PageRequest.of(0, MY_ACTIVE_ROOM_LIST_LIMIT)
+                )
                 .stream()
                 .map(TabletopGameRoomMember::getRoom)
-                .filter(room -> room.getGameCode() == gameCode)
                 .distinct()
                 .map(this::summary)
                 .collect(Collectors.toList());
@@ -176,6 +182,7 @@ public class TabletopGameRoomService {
         List<TabletopGameRoomMember> remains = roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(roomId);
         if (remains.isEmpty()) {
             room.markCancelled();
+            chatService.releaseTopicIfRoomUnused(room.getChatRoomId());
             roomRepository.delete(room);
             return summary(room);
         }
@@ -372,9 +379,14 @@ public class TabletopGameRoomService {
                         TabletopGameRoom.RoomStatus.WAITING,
                         TabletopGameRoom.RoomStatus.PLAYING,
                         TabletopGameRoom.RoomStatus.FINISHED
-                )
+                ),
+                PageRequest.of(0, INACTIVE_ROOM_CLEANUP_BATCH_SIZE)
         );
-        rooms.forEach(room -> roomMemberRepository.deleteByRoomTabletopGameRoomId(room.getTabletopGameRoomId()));
+        rooms.forEach(room -> {
+            roomMemberRepository.deleteByRoomTabletopGameRoomId(room.getTabletopGameRoomId());
+            chatRoomMemberRepository.deleteByChatRoomChatRoomId(room.getChatRoomId());
+            chatService.releaseTopicIfRoomUnused(room.getChatRoomId());
+        });
         roomRepository.deleteAll(rooms);
         return rooms.size();
     }

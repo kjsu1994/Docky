@@ -11,7 +11,20 @@ import javax.persistence.*;
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "ADMIN_NOTIFICATION_TB")
+@Table(name = "ADMIN_NOTIFICATION_TB", indexes = {
+        @Index(
+                name = "idx_admin_notif_created_id",
+                columnList = "createdAt, notification_id"
+        ),
+        @Index(
+                name = "idx_admin_notif_read_created_id",
+                columnList = "read_yn, createdAt, notification_id"
+        ),
+        @Index(
+                name = "idx_admin_notif_type_read_created_id",
+                columnList = "notification_type, read_yn, createdAt, notification_id"
+        )
+})
 public class AdminNotification extends AuditingFields {
 
     @Id

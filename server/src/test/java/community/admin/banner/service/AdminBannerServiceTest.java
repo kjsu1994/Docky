@@ -5,14 +5,17 @@ import community.admin.banner.entity.AdminBanner;
 import community.admin.banner.entity.AdminBannerEvent;
 import community.admin.banner.repository.AdminBannerEventRepository;
 import community.admin.banner.repository.AdminBannerRepository;
+import community.exception.BusinessLogicException;
 import community.member.repository.MemberRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -21,6 +24,7 @@ import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -84,6 +88,144 @@ class AdminBannerServiceTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void expiredPublicBannerCacheEntriesArePrunedBeforeNextMiss() {
+        AdminBannerRepository bannerRepository = mock(AdminBannerRepository.class);
+        AdminBannerService service = new AdminBannerService(
+                bannerRepository,
+                mock(AdminBannerEventRepository.class),
+                mock(MemberRepository.class)
+        );
+        when(bannerRepository.findPublicDisplay(
+                eq(AdminBanner.Placement.HOME_HERO),
+                anyCollection(),
+                any(LocalDateTime.class),
+                any(Pageable.class)
+        )).thenReturn(List.of(banner(1L)));
+
+        service.getPublicBanners("HOME_HERO", "USER", 10);
+        Map<String, Object> cache = (Map<String, Object>) ReflectionTestUtils.getField(service, "publicBannerCache");
+        assertThat(cache).isNotNull();
+        Object cachedValue = cache.get("HOME_HERO:USER:10");
+        assertThat(cachedValue).isNotNull();
+        ReflectionTestUtils.setField(cachedValue, "expiresAtMillis", System.currentTimeMillis() - 1L);
+
+        service.getPublicBanners("HOME_HERO", "ADMIN", 9);
+
+        assertThat(cache).containsOnlyKeys("HOME_HERO:ADMIN:9");
+        verify(bannerRepository, times(2)).findPublicDisplay(
+                eq(AdminBanner.Placement.HOME_HERO),
+                anyCollection(),
+                any(LocalDateTime.class),
+                any(Pageable.class)
+        );
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void publicBannerCacheResetsWhenKeySpaceExceedsSafetyLimit() {
+        AdminBannerRepository bannerRepository = mock(AdminBannerRepository.class);
+        AdminBannerService service = new AdminBannerService(
+                bannerRepository,
+                mock(AdminBannerEventRepository.class),
+                mock(MemberRepository.class)
+        );
+        when(bannerRepository.findPublicDisplay(
+                eq(AdminBanner.Placement.HOME_HERO),
+                anyCollection(),
+                any(LocalDateTime.class),
+                any(Pageable.class)
+        )).thenReturn(List.of(banner(1L)));
+
+        service.getPublicBanners("HOME_HERO", "USER", 10);
+        Map<String, Object> cache = (Map<String, Object>) ReflectionTestUtils.getField(service, "publicBannerCache");
+        assertThat(cache).isNotNull();
+        Object cachedValue = cache.get("HOME_HERO:USER:10");
+        assertThat(cachedValue).isNotNull();
+        for (int index = 0; index < 128; index++) {
+            cache.put("synthetic-key-" + index, cachedValue);
+        }
+
+        service.getPublicBanners("HOME_HERO", "ADMIN", 9);
+
+        assertThat(cache).containsOnlyKeys("HOME_HERO:ADMIN:9");
+        verify(bannerRepository, times(2)).findPublicDisplay(
+                eq(AdminBanner.Placement.HOME_HERO),
+                anyCollection(),
+                any(LocalDateTime.class),
+                any(Pageable.class)
+        );
+    }
+
+    @Test
+    void publicBannersDoNotExposeLegacyUnsafeUrls() {
+        AdminBannerRepository bannerRepository = mock(AdminBannerRepository.class);
+        AdminBannerService service = new AdminBannerService(
+                bannerRepository,
+                mock(AdminBannerEventRepository.class),
+                mock(MemberRepository.class)
+        );
+        AdminBanner legacyUnsafeBanner = banner(1L);
+        legacyUnsafeBanner.setImageUrl("/assets/banner.png\");background-image:url(javascript:alert(1))");
+        legacyUnsafeBanner.setLinkUrl("javascript:alert(1)");
+        AdminBanner safeBanner = banner(2L);
+        safeBanner.setImageUrl("/assets/safe-banner.png");
+        safeBanner.setLinkUrl("https://example.com/campaign");
+        when(bannerRepository.findPublicDisplay(
+                eq(AdminBanner.Placement.HOME_HERO),
+                anyCollection(),
+                any(LocalDateTime.class),
+                any(Pageable.class)
+        )).thenReturn(List.of(legacyUnsafeBanner, safeBanner));
+
+        AdminBannerDto.PublicListResponse response = service.getPublicBanners("HOME_HERO", "USER", 10);
+
+        assertThat(response.getItems()).hasSize(2);
+        assertThat(response.getItems().get(0).getImageUrl()).isNull();
+        assertThat(response.getItems().get(0).getLinkUrl()).isNull();
+        assertThat(response.getItems().get(1).getImageUrl()).isEqualTo("/assets/safe-banner.png");
+        assertThat(response.getItems().get(1).getLinkUrl()).isEqualTo("https://example.com/campaign");
+    }
+
+    @Test
+    void publicBannersDowngradeLegacyInvalidAdsenseMetadata() {
+        AdminBannerRepository bannerRepository = mock(AdminBannerRepository.class);
+        AdminBannerService service = new AdminBannerService(
+                bannerRepository,
+                mock(AdminBannerEventRepository.class),
+                mock(MemberRepository.class)
+        );
+        AdminBanner invalidAdsense = banner(1L);
+        invalidAdsense.setRenderMode(AdminBanner.RenderMode.ADSENSE);
+        invalidAdsense.setAdProvider("ADSENSE");
+        invalidAdsense.setAdsenseClient("ca-pub-invalid");
+        invalidAdsense.setAdsenseSlot("slot-script");
+        AdminBanner validAdsense = banner(2L);
+        validAdsense.setRenderMode(AdminBanner.RenderMode.ADSENSE);
+        validAdsense.setAdProvider("adsense");
+        validAdsense.setAdsenseClient("ca-pub-1234567890123456");
+        validAdsense.setAdsenseSlot("1234567890");
+        when(bannerRepository.findPublicDisplay(
+                eq(AdminBanner.Placement.HOME_HERO),
+                anyCollection(),
+                any(LocalDateTime.class),
+                any(Pageable.class)
+        )).thenReturn(List.of(invalidAdsense, validAdsense));
+
+        AdminBannerDto.PublicListResponse response = service.getPublicBanners("HOME_HERO", "USER", 10);
+
+        assertThat(response.getItems()).hasSize(2);
+        assertThat(response.getItems().get(0).getRenderMode()).isEqualTo("CONTENT");
+        assertThat(response.getItems().get(0).getAdProvider()).isNull();
+        assertThat(response.getItems().get(0).getAdsenseClient()).isNull();
+        assertThat(response.getItems().get(0).getAdsenseSlot()).isNull();
+        assertThat(response.getItems().get(1).getRenderMode()).isEqualTo("ADSENSE");
+        assertThat(response.getItems().get(1).getAdProvider()).isEqualTo("ADSENSE");
+        assertThat(response.getItems().get(1).getAdsenseClient()).isEqualTo("ca-pub-1234567890123456");
+        assertThat(response.getItems().get(1).getAdsenseSlot()).isEqualTo("1234567890");
+    }
+
+    @Test
     void bannerMutationClearsPublicBannerCache() {
         AdminBannerRepository bannerRepository = mock(AdminBannerRepository.class);
         AdminBannerService service = new AdminBannerService(
@@ -117,6 +259,141 @@ class AdminBannerServiceTest {
     }
 
     @Test
+    void createBannerAcceptsOnlySafeHttpOrInternalUrls() {
+        AdminBannerRepository bannerRepository = mock(AdminBannerRepository.class);
+        AdminBannerService service = new AdminBannerService(
+                bannerRepository,
+                mock(AdminBannerEventRepository.class),
+                mock(MemberRepository.class)
+        );
+        when(bannerRepository.save(any(AdminBanner.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        AdminBannerDto.CreateRequest request = createRequest();
+        request.setImageUrl(" /assets/banner.png ");
+        request.setLinkUrl(" https://example.com/campaign?utm=home ");
+
+        service.createBanner(request);
+
+        org.mockito.ArgumentCaptor<AdminBanner> bannerCaptor = forClass(AdminBanner.class);
+        verify(bannerRepository).save(bannerCaptor.capture());
+        AdminBanner saved = bannerCaptor.getValue();
+        assertThat(saved.getImageUrl()).isEqualTo("/assets/banner.png");
+        assertThat(saved.getLinkUrl()).isEqualTo("https://example.com/campaign?utm=home");
+    }
+
+    @Test
+    void createBannerRejectsUnsafeBannerUrls() {
+        AdminBannerRepository bannerRepository = mock(AdminBannerRepository.class);
+        AdminBannerService service = new AdminBannerService(
+                bannerRepository,
+                mock(AdminBannerEventRepository.class),
+                mock(MemberRepository.class)
+        );
+
+        AdminBannerDto.CreateRequest javascriptLink = createRequest();
+        javascriptLink.setLinkUrl("javascript:alert(1)");
+
+        assertThatThrownBy(() -> service.createBanner(javascriptLink))
+                .isInstanceOf(BusinessLogicException.class)
+                .hasMessage("배너 URL은 http(s) 또는 /로 시작하는 내부 경로만 사용할 수 있습니다.");
+
+        AdminBannerDto.CreateRequest cssBreakingImage = createRequest();
+        cssBreakingImage.setImageUrl("/assets/banner.png\");background-image:url(javascript:alert(1))");
+
+        assertThatThrownBy(() -> service.createBanner(cssBreakingImage))
+                .isInstanceOf(BusinessLogicException.class)
+                .hasMessage("배너 URL에 사용할 수 없는 문자가 포함되어 있습니다.");
+        verify(bannerRepository, never()).save(any(AdminBanner.class));
+    }
+
+    @Test
+    void createBannerValidatesAdsenseMetadata() {
+        AdminBannerRepository bannerRepository = mock(AdminBannerRepository.class);
+        AdminBannerService service = new AdminBannerService(
+                bannerRepository,
+                mock(AdminBannerEventRepository.class),
+                mock(MemberRepository.class)
+        );
+        when(bannerRepository.save(any(AdminBanner.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        AdminBannerDto.CreateRequest request = createRequest();
+        request.setRenderMode("ADSENSE");
+        request.setAdProvider("adsense");
+        request.setAdsenseClient("ca-pub-1234567890123456");
+        request.setAdsenseSlot("1234567890");
+
+        service.createBanner(request);
+
+        org.mockito.ArgumentCaptor<AdminBanner> bannerCaptor = forClass(AdminBanner.class);
+        verify(bannerRepository).save(bannerCaptor.capture());
+        AdminBanner saved = bannerCaptor.getValue();
+        assertThat(saved.getRenderMode()).isEqualTo(AdminBanner.RenderMode.ADSENSE);
+        assertThat(saved.getAdProvider()).isEqualTo("ADSENSE");
+        assertThat(saved.getAdsenseClient()).isEqualTo("ca-pub-1234567890123456");
+        assertThat(saved.getAdsenseSlot()).isEqualTo("1234567890");
+    }
+
+    @Test
+    void createBannerRejectsInvalidAdsenseMetadata() {
+        AdminBannerRepository bannerRepository = mock(AdminBannerRepository.class);
+        AdminBannerService service = new AdminBannerService(
+                bannerRepository,
+                mock(AdminBannerEventRepository.class),
+                mock(MemberRepository.class)
+        );
+
+        AdminBannerDto.CreateRequest wrongProvider = createRequest();
+        wrongProvider.setRenderMode("ADSENSE");
+        wrongProvider.setAdProvider("CUSTOM");
+        wrongProvider.setAdsenseClient("ca-pub-1234567890123456");
+        wrongProvider.setAdsenseSlot("1234567890");
+
+        assertThatThrownBy(() -> service.createBanner(wrongProvider))
+                .isInstanceOf(BusinessLogicException.class)
+                .hasMessage("애드센스 배너의 광고 제공자는 ADSENSE여야 합니다.");
+
+        AdminBannerDto.CreateRequest wrongClient = createRequest();
+        wrongClient.setRenderMode("ADSENSE");
+        wrongClient.setAdProvider("ADSENSE");
+        wrongClient.setAdsenseClient("ca-pub-invalid");
+        wrongClient.setAdsenseSlot("1234567890");
+
+        assertThatThrownBy(() -> service.createBanner(wrongClient))
+                .isInstanceOf(BusinessLogicException.class)
+                .hasMessage("애드센스 클라이언트 ID 형식을 확인해주세요.");
+
+        AdminBannerDto.CreateRequest wrongSlot = createRequest();
+        wrongSlot.setRenderMode("ADSENSE");
+        wrongSlot.setAdProvider("ADSENSE");
+        wrongSlot.setAdsenseClient("ca-pub-1234567890123456");
+        wrongSlot.setAdsenseSlot("slot-1");
+
+        assertThatThrownBy(() -> service.createBanner(wrongSlot))
+                .isInstanceOf(BusinessLogicException.class)
+                .hasMessage("애드센스 슬롯 ID는 숫자만 사용할 수 있습니다.");
+        verify(bannerRepository, never()).save(any(AdminBanner.class));
+    }
+
+    @Test
+    void updateBannerRejectsProtocolRelativeBannerUrls() {
+        AdminBannerRepository bannerRepository = mock(AdminBannerRepository.class);
+        AdminBannerService service = new AdminBannerService(
+                bannerRepository,
+                mock(AdminBannerEventRepository.class),
+                mock(MemberRepository.class)
+        );
+        when(bannerRepository.findById(1L)).thenReturn(Optional.of(banner(1L)));
+
+        AdminBannerDto.UpdateRequest request = new AdminBannerDto.UpdateRequest();
+        request.setImageUrl("//example.com/banner.png");
+
+        assertThatThrownBy(() -> service.updateBanner(1L, request))
+                .isInstanceOf(BusinessLogicException.class)
+                .hasMessage("배너 URL은 http(s) 또는 /로 시작하는 내부 경로만 사용할 수 있습니다.");
+        verify(bannerRepository, never()).save(any(AdminBanner.class));
+    }
+
+    @Test
     void duplicateImpressionEventsAreSuppressedInShortWindow() {
         AdminBannerRepository bannerRepository = mock(AdminBannerRepository.class);
         AdminBannerEventRepository eventRepository = mock(AdminBannerEventRepository.class);
@@ -137,6 +414,27 @@ class AdminBannerServiceTest {
 
         verify(bannerRepository, times(1)).findById(1L);
         verify(eventRepository, times(1)).save(any(AdminBannerEvent.class));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void expiredImpressionDedupKeysArePrunedPeriodically() {
+        AdminBannerRepository bannerRepository = mock(AdminBannerRepository.class);
+        AdminBannerEventRepository eventRepository = mock(AdminBannerEventRepository.class);
+        AdminBannerService service = new AdminBannerService(
+                bannerRepository,
+                eventRepository,
+                mock(MemberRepository.class)
+        );
+        when(bannerRepository.findById(1L)).thenReturn(Optional.of(banner(1L)));
+        Map<String, Long> dedupKeys = (Map<String, Long>) ReflectionTestUtils.getField(service, "recentImpressionEventKeys");
+        assertThat(dedupKeys).isNotNull();
+        dedupKeys.put("expired-key", System.currentTimeMillis() - 1L);
+
+        service.createBannerEvent(eventRequest("IMPRESSION", "HOME_HERO"), "127.0.0.1", "smoke-agent");
+
+        assertThat(dedupKeys).doesNotContainKey("expired-key");
+        verify(eventRepository).save(any(AdminBannerEvent.class));
     }
 
     @Test
@@ -211,6 +509,17 @@ class AdminBannerServiceTest {
         request.setBannerId(1L);
         request.setEventType(eventType);
         request.setPlacement(placement);
+        return request;
+    }
+
+    private AdminBannerDto.CreateRequest createRequest() {
+        AdminBannerDto.CreateRequest request = new AdminBannerDto.CreateRequest();
+        request.setBannerType("NOTICE");
+        request.setPlacement("HOME_HERO");
+        request.setTitle("운영 배너");
+        request.setRenderMode("CONTENT");
+        request.setTargetAudience("ALL");
+        request.setPriority(10);
         return request;
     }
 

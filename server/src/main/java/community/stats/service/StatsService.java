@@ -3,14 +3,18 @@ package community.stats.service;
 import community.board.repository.BoardRepository;
 import community.comment.repository.CommentRepository;
 import community.common.projection.DailyCountProjection;
+import community.exception.BusinessLogicException;
+import community.exception.ExceptionCode;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
 import community.stats.dto.StatsDto;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -28,6 +32,9 @@ public class StatsService {
     private static final DateTimeFormatter RESPONSE_DATE_FORMAT = DateTimeFormatter.ISO_LOCAL_DATE;
     private static final String DAILY_VISITOR_KEY_PREFIX = "stats:visitors:";
     private static final long DASHBOARD_CACHE_TTL_MILLIS = 5_000L;
+    private static final int TREND_CACHE_MAX_SIZE = 64;
+    private static final int TREND_DAYS_MIN = 1;
+    private static final int TREND_DAYS_MAX = 365;
 
     private final MemberRepository memberRepository;
     private final BoardRepository boardRepository;
@@ -144,21 +151,30 @@ public class StatsService {
     }
 
     public StatsDto.TrendResponse getTrend(int days) {
+        int normalizedDays = normalizeTrendDays(days);
         long now = System.currentTimeMillis();
-        CachedValue<StatsDto.TrendResponse> cached = trendCache.get(days);
+        CachedValue<StatsDto.TrendResponse> cached = trendCache.get(normalizedDays);
         if (isFresh(cached, now)) {
             return cached.value;
         }
 
         synchronized (trendCacheLock) {
-            cached = trendCache.get(days);
+            cached = trendCache.get(normalizedDays);
             if (isFresh(cached, now)) {
                 return cached.value;
             }
-            StatsDto.TrendResponse response = loadTrend(days);
-            trendCache.put(days, new CachedValue<>(response, now + DASHBOARD_CACHE_TTL_MILLIS));
+            trimTrendCache(now, normalizedDays);
+            StatsDto.TrendResponse response = loadTrend(normalizedDays);
+            trendCache.put(normalizedDays, new CachedValue<>(response, now + DASHBOARD_CACHE_TTL_MILLIS));
             return response;
         }
+    }
+
+    private int normalizeTrendDays(int days) {
+        if (days < TREND_DAYS_MIN || days > TREND_DAYS_MAX) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        return days;
     }
 
     private StatsDto.TrendResponse loadTrend(int days) {
@@ -172,13 +188,17 @@ public class StatsService {
         Map<LocalDate, Long> commentCounts = toDailyCountMap(
                 commentRepository.countDailyCreatedAtBetween(startDateTime, endDateTime)
         );
+        List<LocalDate> trendDates = new ArrayList<>();
+        for (int i = days - 1; i >= 0; i--) {
+            trendDates.add(today.minusDays(i));
+        }
+        Map<LocalDate, Long> visitorCounts = getDailyVisitorCounts(trendDates);
 
         // Oldest to newest ordering for chart rendering
-        for (int i = days - 1; i >= 0; i--) {
-            LocalDate date = today.minusDays(i);
+        for (LocalDate date : trendDates) {
             long newBoards = boardCounts.getOrDefault(date, 0L);
             long newComments = commentCounts.getOrDefault(date, 0L);
-            long visitors = getDailyVisitorCount(date);
+            long visitors = visitorCounts.getOrDefault(date, 0L);
 
             items.add(new StatsDto.DailyTrend(
                     date.format(RESPONSE_DATE_FORMAT),
@@ -204,7 +224,7 @@ public class StatsService {
     }
 
     private long getDailyVisitorCount(LocalDate date) {
-        String key = DAILY_VISITOR_KEY_PREFIX + date.format(REDIS_DATE_KEY_FORMAT);
+        String key = dailyVisitorKey(date);
         try {
             Long visitors = redisTemplate.opsForSet().size(key);
             return visitors == null ? 0L : visitors;
@@ -214,8 +234,56 @@ public class StatsService {
         }
     }
 
+    private Map<LocalDate, Long> getDailyVisitorCounts(List<LocalDate> dates) {
+        Map<LocalDate, Long> counts = new HashMap<>();
+        if (dates.isEmpty()) {
+            return counts;
+        }
+
+        try {
+            List<Object> results = redisTemplate.executePipelined((RedisCallback<Object>) connection -> {
+                for (LocalDate date : dates) {
+                    connection.sCard(rawDailyVisitorKey(date));
+                }
+                return null;
+            });
+            if (results != null && results.size() == dates.size()) {
+                for (int i = 0; i < dates.size(); i++) {
+                    counts.put(dates.get(i), toVisitorCount(results.get(i)));
+                }
+                return counts;
+            }
+        } catch (RuntimeException redisError) {
+            log.warn("Visitor trend Redis pipeline lookup failed. days={}", dates.size(), redisError);
+        }
+
+        for (LocalDate date : dates) {
+            counts.put(date, getDailyVisitorCount(date));
+        }
+        return counts;
+    }
+
+    private String dailyVisitorKey(LocalDate date) {
+        return DAILY_VISITOR_KEY_PREFIX + date.format(REDIS_DATE_KEY_FORMAT);
+    }
+
+    private byte[] rawDailyVisitorKey(LocalDate date) {
+        return dailyVisitorKey(date).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private long toVisitorCount(Object value) {
+        return value instanceof Number ? ((Number) value).longValue() : 0L;
+    }
+
     private boolean isFresh(CachedValue<?> cached, long now) {
         return cached != null && cached.expiresAtMillis > now;
+    }
+
+    private void trimTrendCache(long now, int nextDays) {
+        trendCache.entrySet().removeIf(entry -> !isFresh(entry.getValue(), now));
+        if (trendCache.size() >= TREND_CACHE_MAX_SIZE && !trendCache.containsKey(nextDays)) {
+            trendCache.clear();
+        }
     }
 
     private double calculateChangeRate(long current, long previous) {

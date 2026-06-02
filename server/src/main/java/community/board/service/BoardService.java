@@ -34,6 +34,7 @@ import java.util.stream.Collectors;
 public class BoardService {
     private static final long RANK_CACHE_TTL_MILLIS = 5_000L;
     private static final long LATEST_CACHE_TTL_MILLIS = 5_000L;
+    private static final int RANK_CACHE_MAX_SIZE = 100;
     private static final int LATEST_CACHE_MAX_SIZE = 100;
     private static final int MIN_RANK_CANDIDATE_SIZE = 100;
     private static final int MAX_RANK_CANDIDATE_SIZE = 500;
@@ -98,7 +99,7 @@ public class BoardService {
     @Transactional(readOnly = true)
     public Page<Board> findBoards(Board.KindOfBoard kindOfBoard, SearchType searchType, String searchKeyword, Pageable pageable) {
         if (searchKeyword == null || searchKeyword.isBlank()) {
-            return boardRepository.findAllByKindOfBoardAndHiddenYnFalse(kindOfBoard, pageable);
+            return boardRepository.findVisibleListByKindWithMember(kindOfBoard, pageable);
         }
 
         SearchType resolvedType = searchType == null ? SearchType.ALL : searchType;
@@ -178,13 +179,15 @@ public class BoardService {
                 return cached.value;
             }
 
+            trimRankBoardsCache(nowMillis, cacheKey);
             Pageable candidatePageable = PageRequest.of(
                     0,
                     candidateLimit,
                     Sort.by(
                             Sort.Order.desc("likeCount"),
                             Sort.Order.desc("viewCount"),
-                            Sort.Order.desc("createdAt")
+                            Sort.Order.desc("createdAt"),
+                            Sort.Order.desc("boardId")
                     )
             );
             Page<Board> candidatePage = boardRepository.findAllByKindOfBoardAndHiddenYnFalse(kindOfBoard, candidatePageable);
@@ -195,6 +198,7 @@ public class BoardService {
                             .thenComparing(Board::getLikeCount, Comparator.reverseOrder())
                             .thenComparing(Board::getViewCount, Comparator.reverseOrder())
                             .thenComparing(Board::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder()))
+                            .thenComparing(Board::getBoardId, Comparator.nullsLast(Comparator.reverseOrder()))
             );
 
             RankedBoards rankedBoards = new RankedBoards(List.copyOf(boards), candidatePage.getTotalElements());
@@ -221,7 +225,7 @@ public class BoardService {
     }
 
     public Board findBoardByIdIncludingHidden(long boardId) {
-        Optional<Board> optionalQuestion = boardRepository.findById(boardId);
+        Optional<Board> optionalQuestion = boardRepository.findByBoardId(boardId);
         return optionalQuestion.orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
     }
 
@@ -278,6 +282,13 @@ public class BoardService {
 
     private Page<Board> toLatestBoardsPage(LatestBoards latestBoards, Pageable pageable) {
         return new PageImpl<>(latestBoards.items, pageable, latestBoards.totalElements);
+    }
+
+    private void trimRankBoardsCache(long nowMillis, String nextCacheKey) {
+        rankBoardsCache.entrySet().removeIf(entry -> !isFresh(entry.getValue(), nowMillis));
+        if (rankBoardsCache.size() >= RANK_CACHE_MAX_SIZE && !rankBoardsCache.containsKey(nextCacheKey)) {
+            rankBoardsCache.clear();
+        }
     }
 
     private void trimLatestBoardsCache(long nowMillis) {

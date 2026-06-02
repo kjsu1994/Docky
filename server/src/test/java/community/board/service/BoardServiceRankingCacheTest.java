@@ -8,8 +8,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -138,6 +142,32 @@ class BoardServiceRankingCacheTest {
     }
 
     @Test
+    void rankBoardsCacheResetsWhenDistinctCandidateKeysExceedLimit() {
+        BoardRepository boardRepository = mock(BoardRepository.class);
+        RankingScoreService rankingScoreService = mock(RankingScoreService.class);
+        BoardService boardService = new BoardService(
+                boardRepository,
+                mock(MemberService.class),
+                mock(LevelService.class),
+                rankingScoreService
+        );
+        Board board = board(1L, 10, 50);
+        when(boardRepository.findAllByKindOfBoardAndHiddenYnFalse(any(Board.KindOfBoard.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(board), PageRequest.of(0, 100), 1));
+        when(rankingScoreService.score(eq(board), any())).thenReturn(100.0d);
+
+        List<Pageable> requests = distinctRankCandidateRequests(51);
+        for (Board.KindOfBoard kind : List.of(Board.KindOfBoard.FREE_BOARD, Board.KindOfBoard.QUESTION_ANSWER)) {
+            for (Pageable request : requests) {
+                boardService.rankBoards(kind, request);
+            }
+        }
+        boardService.rankBoards(Board.KindOfBoard.FREE_BOARD, requests.get(0));
+
+        verify(boardRepository, times(103)).findAllByKindOfBoardAndHiddenYnFalse(any(Board.KindOfBoard.class), any(Pageable.class));
+    }
+
+    @Test
     void rankBoardsFetchesBoundedCandidateWindow() {
         BoardRepository boardRepository = mock(BoardRepository.class);
         RankingScoreService rankingScoreService = mock(RankingScoreService.class);
@@ -157,8 +187,38 @@ class BoardServiceRankingCacheTest {
         assertThat(page.getTotalElements()).isEqualTo(125);
         verify(boardRepository).findAllByKindOfBoardAndHiddenYnFalse(
                 eq(Board.KindOfBoard.FREE_BOARD),
-                org.mockito.ArgumentMatchers.argThat(pageable -> pageable.getPageSize() == 100 && pageable.getPageNumber() == 0)
+                org.mockito.ArgumentMatchers.argThat(pageable ->
+                        pageable.getPageSize() == 100
+                                && pageable.getPageNumber() == 0
+                                && hasDescendingSort(pageable, "likeCount", "viewCount", "createdAt", "boardId")
+                )
         );
+    }
+
+    private static boolean hasDescendingSort(Pageable pageable, String... properties) {
+        List<String> actualProperties = new ArrayList<>();
+        for (Sort.Order order : pageable.getSort()) {
+            if (!order.getDirection().isDescending()) {
+                return false;
+            }
+            actualProperties.add(order.getProperty());
+        }
+        return actualProperties.equals(List.of(properties));
+    }
+
+    private List<Pageable> distinctRankCandidateRequests(int count) {
+        List<Pageable> requests = new ArrayList<>();
+        Set<Integer> candidateLimits = new LinkedHashSet<>();
+        for (int page = 0; page < 500 && requests.size() < count; page++) {
+            for (int size = 1; size <= 20 && requests.size() < count; size++) {
+                int candidateLimit = Math.min(500, Math.max(100, ((page * size) + size) * 5));
+                if (candidateLimits.add(candidateLimit)) {
+                    requests.add(PageRequest.of(page, size));
+                }
+            }
+        }
+        assertThat(requests).hasSize(count);
+        return requests;
     }
 
     private Board board(Long id, int likeCount, int viewCount) {

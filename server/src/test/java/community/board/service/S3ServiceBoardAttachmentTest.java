@@ -52,7 +52,8 @@ class S3ServiceBoardAttachmentTest {
             savedFiles.add(uploadFile);
             return uploadFile;
         });
-        when(uploadFileRepository.findByBoardBoardId(10L)).thenAnswer(invocation -> List.copyOf(savedFiles));
+        when(uploadFileRepository.countByBoardBoardId(10L)).thenReturn(0L);
+        when(uploadFileRepository.findByBoardBoardIdOrderByFileIdAsc(10L)).thenAnswer(invocation -> List.copyOf(savedFiles));
         when(boardRepository.findById(10L)).thenReturn(Optional.of(board));
         when(boardRepository.save(board)).thenReturn(board);
         when(amazonS3Client.getUrl(eq("upload-files"), anyString())).thenAnswer(invocation ->

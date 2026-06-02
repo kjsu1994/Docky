@@ -2,6 +2,7 @@ package community.invest.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import community.common.http.ExternalApiResponseReader;
 import community.common.http.ExternalApiRestTemplateFactory;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
@@ -15,11 +16,8 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestTemplate;
@@ -61,16 +59,46 @@ public class SecEdgarInvestService {
     private static final LocalDate TECHNICAL_LOOKBACK_START = LocalDate.now().minusMonths(18);
     private static final int CONNECT_TIMEOUT_MS = 2_000;
     private static final int READ_TIMEOUT_MS = 8_000;
+    private static final long PROFILE_CACHE_TTL_MILLIS = 10 * 60 * 1000L;
+    private static final int PROFILE_CACHE_MAX_SIZE = 128;
+    private static final int SEC_JSON_MAX_BYTES = 24 * 1024 * 1024;
 
     private final InvestProperties investProperties;
     private final ObjectMapper objectMapper;
     private final KisInvestPriceService kisInvestPriceService;
     private final RestTemplate restTemplate = ExternalApiRestTemplateFactory.create(CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
     private final Map<String, TickerRecord> tickerCache = new ConcurrentHashMap<>();
+    private final Map<String, CachedProfile> profileCache = new ConcurrentHashMap<>();
+    private final Map<String, Object> profileLoadLocks = new ConcurrentHashMap<>();
     private volatile boolean tickerLoaded;
 
     public UsProfilePayload getCompanyProfile(String rawSymbol) {
         String symbol = normalizeSymbol(rawSymbol);
+        long nowMillis = System.currentTimeMillis();
+        CachedProfile cached = profileCache.get(symbol);
+        if (isFresh(cached, nowMillis)) {
+            return cached.payload;
+        }
+
+        Object loadLock = profileLoadLocks.computeIfAbsent(symbol, key -> new Object());
+        try {
+            synchronized (loadLock) {
+                nowMillis = System.currentTimeMillis();
+                cached = profileCache.get(symbol);
+                if (isFresh(cached, nowMillis)) {
+                    return cached.payload;
+                }
+
+                UsProfilePayload payload = loadCompanyProfile(symbol);
+                cacheProfile(symbol, payload, System.currentTimeMillis());
+                return payload;
+            }
+        } finally {
+            profileLoadLocks.remove(symbol, loadLock);
+        }
+    }
+
+    private UsProfilePayload loadCompanyProfile(String symbol) {
         TickerRecord tickerRecord = resolveTickerRecord(symbol);
         String cik = padCik(tickerRecord.getCik());
 
@@ -92,6 +120,18 @@ public class SecEdgarInvestService {
                 .dividendSnapshot(dividendSnapshot)
                 .sharesOutstanding(sharesOutstanding)
                 .build();
+    }
+
+    private boolean isFresh(CachedProfile cached, long nowMillis) {
+        return cached != null && cached.expiresAtMillis > nowMillis;
+    }
+
+    private void cacheProfile(String symbol, UsProfilePayload payload, long nowMillis) {
+        profileCache.entrySet().removeIf(entry -> !isFresh(entry.getValue(), nowMillis));
+        if (profileCache.size() >= PROFILE_CACHE_MAX_SIZE && !profileCache.containsKey(symbol)) {
+            profileCache.clear();
+        }
+        profileCache.put(symbol, new CachedProfile(payload, nowMillis + PROFILE_CACHE_TTL_MILLIS));
     }
 
     public InvestAssistantV2Dto.TechnicalIndicators getTechnicalIndicators(String rawSymbol) {
@@ -421,8 +461,7 @@ public class SecEdgarInvestService {
             HttpHeaders headers = new HttpHeaders();
             headers.setAccept(List.of(MediaType.APPLICATION_JSON));
             headers.set(HttpHeaders.USER_AGENT, investProperties.getUs().getSec().getUserAgent());
-            ResponseEntity<String> response = restTemplate.exchange(url, HttpMethod.GET, new HttpEntity<>(headers), String.class);
-            String body = response.getBody();
+            String body = ExternalApiResponseReader.getForUtf8(restTemplate, url, headers, SEC_JSON_MAX_BYTES);
             if (!StringUtils.hasText(body)) {
                 throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
                         "SEC EDGAR 응답이 비어 있습니다.");
@@ -431,10 +470,26 @@ public class SecEdgarInvestService {
         } catch (BusinessLogicException ex) {
             throw ex;
         } catch (Exception ex) {
-            log.warn("SEC EDGAR request failed. url={}, message={}", url, ex.getMessage());
+            log.warn("SEC EDGAR request failed. endpoint={}, errorType={}", secEndpointLabel(url), ex.getClass().getSimpleName());
             throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
                     "SEC EDGAR 요청에 실패했습니다.");
         }
+    }
+
+    private String secEndpointLabel(String url) {
+        if (url == null) {
+            return "unknown";
+        }
+        if (url.contains("/submissions/")) {
+            return "submissions";
+        }
+        if (url.contains("/api/xbrl/companyfacts/")) {
+            return "companyfacts";
+        }
+        if (url.equals(investProperties.getUs().getSec().getTickersUrl())) {
+            return "tickers";
+        }
+        return "sec";
     }
 
     private String normalizeSymbol(String rawSymbol) {
@@ -566,5 +621,11 @@ public class SecEdgarInvestService {
         private Integer businessYear;
         private String filed;
         private BigDecimal value;
+    }
+
+    @AllArgsConstructor
+    private static class CachedProfile {
+        private UsProfilePayload payload;
+        private long expiresAtMillis;
     }
 }
