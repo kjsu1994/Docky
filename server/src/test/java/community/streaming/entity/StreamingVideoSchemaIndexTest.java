@@ -28,11 +28,12 @@ class StreamingVideoSchemaIndexTest {
                         "status, createdAt, video_id"
                 );
 
-        String migration = Files.readString(Path.of("src/main/resources/db/migration/V32__streaming_video_read_indexes.sql"));
+        String migration = Files.readString(Path.of("src/main/resources/db/migration/V1__init_schema.sql"));
         assertThat(migration)
-                .contains("IDX_STREAMING_VIDEO_CREATED_ID")
-                .contains("ON streaming_video (created_at, video_id)")
-                .contains("IDX_STREAMING_VIDEO_STATUS_CREATED_ID")
-                .contains("ON streaming_video (status, created_at, video_id)");
+                .containsIgnoringCase("IDX_STREAMING_VIDEO_CREATED_ID")
+                .containsIgnoringCase("ON streaming_video (created_at, video_id)")
+                .containsIgnoringCase("IDX_STREAMING_VIDEO_STATUS_CREATED_ID")
+                .containsIgnoringCase("ON streaming_video (status, created_at, video_id)");
     }
 }
+

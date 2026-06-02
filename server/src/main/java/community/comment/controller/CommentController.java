@@ -65,7 +65,7 @@ public class CommentController {
     }
 
     @GetMapping("/{comment-id}")
-    public ResponseEntity<?> getComment(@PathVariable("comment-id") long commentId) {
+    public ResponseEntity<?> getComment(@Positive @PathVariable("comment-id") long commentId) {
         Comment comment = commentService.findComment(commentId);
         CommentDto.InfoResponse response = mapper.commentToCommentInfoResponse(comment);
 
@@ -84,13 +84,13 @@ public class CommentController {
     }
 
     @DeleteMapping("/{comment-id}")
-    public ResponseEntity<?> deleteComment(@PathVariable("comment-id") long commentId) {
+    public ResponseEntity<?> deleteComment(@Positive @PathVariable("comment-id") long commentId) {
         commentService.deleteComment(commentId);
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{comment-id}/Like")
-    public ResponseEntity<?> upLikeComment(@PathVariable("comment-id") long commentId) {
+    public ResponseEntity<?> upLikeComment(@Positive @PathVariable("comment-id") long commentId) {
         Comment likeComment = commentLikeService.commentLikeUp(commentId);
         CommentDto.Response response = mapper.commentToCommentResponse(likeComment);
 

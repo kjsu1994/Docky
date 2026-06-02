@@ -2,8 +2,6 @@ package community.game.luckyPlinko.service;
 
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
-import community.member.entity.Member;
-import community.member.service.MemberService;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
@@ -18,7 +16,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class DicePlinkoServiceTest {
@@ -29,40 +26,17 @@ class DicePlinkoServiceTest {
     private static final String LOCK_KEY = "game:lock:" + MEMBER_ID;
 
     @Test
-    void rollDiceDeductsEntryCostAndClearsStaleMarbleState() {
+    void rollDiceClearsStaleMarbleStateAndStoresDice() {
         TestContext context = context();
-        Member member = new Member();
-        member.setPoint(150);
-        when(context.memberService.findVerifiedMemberForUpdate(MEMBER_ID)).thenReturn(member);
         allowGameLock(context);
 
         DicePlinkoService.DiceResult result = context.service.rollDice(MEMBER_ID);
 
-        assertThat(member.getPoint()).isEqualTo(50);
-        assertThat(result.getTotalPoint()).isEqualTo(50);
         assertThat(result.getDice()).hasSize(5);
         assertThat(result.getDice()).allSatisfy(value -> assertThat(value).isBetween(1, 6));
         assertThat(result.isCanReroll()).isTrue();
         verify(context.redisTemplate).delete(MARBLE_KEY);
         verify(context.valueOperations).set(eq(DICE_KEY), eq(result.getDice()), eq(5L), eq(TimeUnit.MINUTES));
-    }
-
-    @Test
-    void rollDiceRejectsInsufficientPointsBeforeOpeningState() {
-        TestContext context = context();
-        Member member = new Member();
-        member.setPoint(99);
-        when(context.memberService.findVerifiedMemberForUpdate(MEMBER_ID)).thenReturn(member);
-
-        BusinessLogicException exception = assertThrows(
-                BusinessLogicException.class,
-                () -> context.service.rollDice(MEMBER_ID)
-        );
-
-        assertThat(exception.getExceptionCode()).isEqualTo(ExceptionCode.INVALID_INPUT_VALUE);
-        assertThat(exception.getMessage()).contains("100포인트");
-        assertThat(member.getPoint()).isEqualTo(99);
-        verifyNoInteractions(context.valueOperations);
     }
 
     @Test
@@ -142,7 +116,7 @@ class DicePlinkoServiceTest {
     }
 
     @Test
-    void playRejectsOversizedStoredMarbleCountBeforeMemberLookup() {
+    void playRejectsOversizedStoredMarbleCount() {
         TestContext context = context();
         allowGameLock(context);
         when(context.valueOperations.get(MARBLE_KEY)).thenReturn(5000);
@@ -154,11 +128,10 @@ class DicePlinkoServiceTest {
         );
 
         assertThat(exception.getExceptionCode()).isEqualTo(ExceptionCode.INVALID_INPUT_VALUE);
-        verifyNoInteractions(context.memberService);
     }
 
     @Test
-    void playRejectsCorruptDiceFallbackBeforeMemberLookup() {
+    void playRejectsCorruptDiceFallback() {
         TestContext context = context();
         allowGameLock(context);
         when(context.valueOperations.get(MARBLE_KEY)).thenReturn(null);
@@ -170,17 +143,13 @@ class DicePlinkoServiceTest {
         );
 
         assertThat(exception.getExceptionCode()).isEqualTo(ExceptionCode.INVALID_INPUT_VALUE);
-        verifyNoInteractions(context.memberService);
     }
 
     @Test
     void playUsesValidStoredMarblesAndClearsState() {
         TestContext context = context();
-        Member member = new Member();
-        member.setPoint(20);
         allowGameLock(context);
         when(context.valueOperations.get(MARBLE_KEY)).thenReturn(1);
-        when(context.memberService.findVerifiedMemberForUpdate(MEMBER_ID)).thenReturn(member);
 
         DicePlinkoService.PlinkoResult result = context.service.playPlinko(MEMBER_ID);
 
@@ -188,14 +157,13 @@ class DicePlinkoServiceTest {
         assertThat(result.getLandingSlots()).hasSize(1);
         assertThat(result.getLandingSlots().get(0)).isBetween(0, 7);
         assertThat(result.getMultipliers()).hasSize(8);
-        assertThat(result.getEarnedPoint()).isIn(1, 5, 10, 30);
-        assertThat(result.getTotalPoint()).isEqualTo(20 + result.getEarnedPoint());
+        assertThat(result.getScore()).isIn(1, 5, 10, 30);
         verify(context.redisTemplate).delete(MARBLE_KEY);
         verify(context.redisTemplate).delete(DICE_KEY);
     }
 
     @Test
-    void playRejectsConcurrentActionBeforeMemberLookup() {
+    void playRejectsConcurrentAction() {
         TestContext context = context();
         when(context.valueOperations.setIfAbsent(eq(LOCK_KEY), eq("LOCKED"), eq(10L), eq(TimeUnit.SECONDS))).thenReturn(false);
 
@@ -206,18 +174,15 @@ class DicePlinkoServiceTest {
 
         assertThat(exception.getExceptionCode()).isEqualTo(ExceptionCode.INVALID_INPUT_VALUE);
         assertThat(exception.getMessage()).contains("처리하는 중");
-        verifyNoInteractions(context.memberService);
     }
 
     @SuppressWarnings("unchecked")
     private TestContext context() {
-        MemberService memberService = mock(MemberService.class);
         RedisTemplate<String, Object> redisTemplate = mock(RedisTemplate.class);
         ValueOperations<String, Object> valueOperations = mock(ValueOperations.class);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         return new TestContext(
-                new DicePlinkoService(memberService, redisTemplate),
-                memberService,
+                new DicePlinkoService(redisTemplate),
                 redisTemplate,
                 valueOperations
         );
@@ -229,16 +194,13 @@ class DicePlinkoServiceTest {
 
     private static class TestContext {
         private final DicePlinkoService service;
-        private final MemberService memberService;
         private final RedisTemplate<String, Object> redisTemplate;
         private final ValueOperations<String, Object> valueOperations;
 
         private TestContext(DicePlinkoService service,
-                            MemberService memberService,
                             RedisTemplate<String, Object> redisTemplate,
                             ValueOperations<String, Object> valueOperations) {
             this.service = service;
-            this.memberService = memberService;
             this.redisTemplate = redisTemplate;
             this.valueOperations = valueOperations;
         }

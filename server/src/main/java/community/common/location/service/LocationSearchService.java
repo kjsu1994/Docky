@@ -45,6 +45,7 @@ public class LocationSearchService {
     static final int DEFAULT_NEARBY_LIMIT = 20;
     static final int MIN_NEARBY_LIMIT = 1;
     static final int MAX_NEARBY_LIMIT = 50;
+    static final int MIN_NEARBY_FETCH_SIZE = 10;
 
     @Value("${naver.client.id}")
     private String clientId;
@@ -151,8 +152,15 @@ public class LocationSearchService {
         String query = normalizeExternalQuery(keyword, "편의점", MAX_PLACE_KEYWORD_LENGTH);
         double cappedRadiusKm = normalizeNearbyRadiusKm(radiusKm);
         int cappedLimit = normalizeNearbyLimit(limit);
-        int fetchSize = Math.min(MAX_NEARBY_LIMIT, Math.max(cappedLimit * 3, cappedLimit));
-        List<LocationSearchDto.NearbyItem> candidates = searchNearbyFromNaver(latitude, longitude, query, cappedRadiusKm, fetchSize);
+        int fetchSize = normalizeNearbyFetchSize(cappedLimit);
+        List<LocationSearchDto.NearbyItem> candidates = searchNearbyFromNaver(
+                latitude,
+                longitude,
+                query,
+                cappedRadiusKm,
+                fetchSize,
+                cappedLimit
+        );
 
         List<LocationSearchDto.NearbyItem> filtered = candidates.stream()
                 .filter(item -> item.getDistanceKm() != null && item.getDistanceKm() <= cappedRadiusKm)
@@ -234,7 +242,14 @@ public class LocationSearchService {
         return fallbackRows.get(0);
     }
 
-    private List<LocationSearchDto.NearbyItem> searchNearbyFromNaver(double latitude, double longitude, String query, double radiusKm, int display) {
+    private List<LocationSearchDto.NearbyItem> searchNearbyFromNaver(
+            double latitude,
+            double longitude,
+            String query,
+            double radiusKm,
+            int display,
+            int targetResultCount
+    ) {
         URI uri = UriComponentsBuilder.fromHttpUrl(NAVER_LOCAL_SEARCH_URL)
                 .queryParam("query", query)
                 .queryParam("coordinate", longitude + "," + latitude)
@@ -263,6 +278,9 @@ public class LocationSearchService {
                 if (geocoded == null || geocoded.getLatitude() == null || geocoded.getLongitude() == null) continue;
 
                 double distance = calculateDistanceKm(latitude, longitude, geocoded.getLatitude(), geocoded.getLongitude());
+                if (distance > radiusKm) {
+                    continue;
+                }
                 rows.add(LocationSearchDto.NearbyItem.builder()
                         .name(name)
                         .category(emptyToNull(category))
@@ -272,6 +290,9 @@ public class LocationSearchService {
                         .longitude(geocoded.getLongitude())
                         .distanceKm(round3(distance))
                         .build());
+                if (rows.size() >= targetResultCount) {
+                    break;
+                }
             }
             return rows;
         } catch (Exception e) {
@@ -571,6 +592,11 @@ public class LocationSearchService {
             return DEFAULT_NEARBY_LIMIT;
         }
         return Math.max(MIN_NEARBY_LIMIT, Math.min(MAX_NEARBY_LIMIT, limit));
+    }
+
+    static int normalizeNearbyFetchSize(int limit) {
+        int cappedLimit = normalizeNearbyLimit(limit);
+        return Math.min(MAX_NEARBY_LIMIT, Math.max(MIN_NEARBY_FETCH_SIZE, cappedLimit * 2));
     }
 
     private static int safeLength(String value) {

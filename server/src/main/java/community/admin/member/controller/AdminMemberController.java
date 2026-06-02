@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.validation.Valid;
+import javax.validation.constraints.Positive;
 
 @RestController
 @RequestMapping("/admin/members")
@@ -28,13 +29,13 @@ public class AdminMemberController {
     private final ClientIpResolver clientIpResolver;
 
     @GetMapping("/{member-id}")
-    public ResponseEntity<?> getMemberDetail(@PathVariable("member-id") long memberId) {
+    public ResponseEntity<?> getMemberDetail(@PathVariable("member-id") @Positive long memberId) {
         AdminMemberDto.DetailResponse response = adminMemberService.getMemberDetail(memberId);
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
 
     @PatchMapping("/{member-id}/level-exp")
-    public ResponseEntity<?> adjustMemberLevelExp(@PathVariable("member-id") long memberId,
+    public ResponseEntity<?> adjustMemberLevelExp(@PathVariable("member-id") @Positive long memberId,
                                                   @Valid @RequestBody AdminMemberDto.LevelAdjustRequest requestBody,
                                                   HttpServletRequest request) {
         String sourceIp = clientIpResolver.resolve(request);

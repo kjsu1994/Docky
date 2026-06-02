@@ -22,9 +22,10 @@ class TodoSchemaIndexTest {
         assertThat(Arrays.stream(table.indexes()).map(Index::columnList))
                 .contains("member_id, due_date, status, createdAt, todo_id");
 
-        String migration = Files.readString(Path.of("src/main/resources/db/migration/V37__todo_range_read_index.sql"));
+        String migration = Files.readString(Path.of("src/main/resources/db/migration/V1__init_schema.sql"));
         assertThat(migration)
-                .contains("IDX_TODO_ITEM_MEMBER_DUE_STATE")
-                .contains("ON todo_item (member_id, due_date, status, created_at, todo_id)");
+                .containsIgnoringCase("IDX_TODO_ITEM_MEMBER_DUE_STATE")
+                .containsIgnoringCase("ON todo_item (member_id, due_date, status, created_at, todo_id)");
     }
 }
+

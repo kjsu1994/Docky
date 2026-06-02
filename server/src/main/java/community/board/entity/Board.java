@@ -67,7 +67,7 @@ public class Board extends AuditingFields {
     private LocalDateTime moderatedAt;
     @Column(length = 500)
     private String moderateReason;
-    @Column(columnDefinition = "integer default 0", nullable = false)
+    @Column(columnDefinition = "number default 0", nullable = false)
     private int viewCount;
     @Enumerated(value = EnumType.STRING) //Enum값이 string Type으로 들어감
     @Column(length = 20)

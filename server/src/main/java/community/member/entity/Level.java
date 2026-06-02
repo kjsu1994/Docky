@@ -32,16 +32,16 @@ public class Level {
     @Column(name = "level_id")
     private Long levelId;
 
-    @Column(name = "LEVEL_VALUE", columnDefinition = "integer default 1", nullable = false)
+    @Column(name = "LEVEL_VALUE", columnDefinition = "number default 1", nullable = false)
     private int level;
 
-    @Column(columnDefinition = "integer default 0", nullable = false)
+    @Column(columnDefinition = "number default 0", nullable = false)
     private int levelExp;
 
-    @Column(columnDefinition = "integer default 0", nullable = false)
+    @Column(columnDefinition = "number default 0", nullable = false)
     private int totalExp;
 
-    @Column(columnDefinition = "integer default 100", nullable = false)
+    @Column(columnDefinition = "number default 100", nullable = false)
     private int requiredExp;
 
     private String userName;

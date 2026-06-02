@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
 @Service
@@ -50,6 +51,7 @@ public class StreamingVideoService {
     private final StreamingProperties streamingProperties;
     private final Object readyVideosCacheLock = new Object();
     private final Map<String, CachedValue<StreamingVideoDto.ListResponse>> readyVideosCache = new ConcurrentHashMap<>();
+    private final AtomicLong readyVideosCacheSequence = new AtomicLong();
 
     public StreamingVideoDto.Response createVideo(String title, String description, MultipartFile file) {
         if (!StringUtils.hasText(title)) {
@@ -152,7 +154,11 @@ public class StreamingVideoService {
             if (readyVideosCache.size() >= READY_VIDEOS_CACHE_MAX_KEYS && !readyVideosCache.containsKey(cacheKey)) {
                 evictOldestReadyVideoCacheEntry();
             }
-            readyVideosCache.put(cacheKey, new CachedValue<>(response, now + READY_VIDEOS_CACHE_TTL_MILLIS));
+            readyVideosCache.put(cacheKey, new CachedValue<>(
+                    response,
+                    now + READY_VIDEOS_CACHE_TTL_MILLIS,
+                    readyVideosCacheSequence.incrementAndGet()
+            ));
             return response;
         }
     }
@@ -365,17 +371,19 @@ public class StreamingVideoService {
 
     private void evictOldestReadyVideoCacheEntry() {
         readyVideosCache.entrySet().stream()
-                .min(Comparator.comparingLong(entry -> entry.getValue().expiresAtMillis))
+                .min(Comparator.comparingLong(entry -> entry.getValue().sequence))
                 .ifPresent(entry -> readyVideosCache.remove(entry.getKey(), entry.getValue()));
     }
 
     private static class CachedValue<T> {
         private final T value;
         private final long expiresAtMillis;
+        private final long sequence;
 
-        private CachedValue(T value, long expiresAtMillis) {
+        private CachedValue(T value, long expiresAtMillis, long sequence) {
             this.value = value;
             this.expiresAtMillis = expiresAtMillis;
+            this.sequence = sequence;
         }
     }
 }

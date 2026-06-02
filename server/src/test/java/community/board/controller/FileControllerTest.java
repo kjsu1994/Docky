@@ -7,6 +7,7 @@ import community.board.entity.Board;
 import community.board.entity.UploadFile;
 import community.board.repository.UploadFileRepository;
 import community.exception.BusinessLogicException;
+import community.exception.ExceptionController;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.HttpHeaders;
@@ -14,6 +15,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
+import org.springframework.validation.beanvalidation.MethodValidationPostProcessor;
 
 import java.io.ByteArrayInputStream;
 import java.util.Optional;
@@ -23,9 +28,28 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class FileControllerTest {
+
+    @Test
+    void downloadFileRejectsNonPositiveFileIdBeforeRepositoryLookup() throws Exception {
+        AmazonS3Client amazonS3Client = mock(AmazonS3Client.class);
+        UploadFileRepository uploadFileRepository = mock(UploadFileRepository.class);
+        FileController controller = new FileController(amazonS3Client, uploadFileRepository);
+        MockMvc mockMvc = MockMvcBuilders
+                .standaloneSetup(methodValidatedController(controller))
+                .setControllerAdvice(new ExceptionController())
+                .build();
+
+        mockMvc.perform(get("/file/0"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(uploadFileRepository, amazonS3Client);
+    }
 
     @Test
     void downloadFileRejectsHiddenBoardAttachmentBeforeS3Lookup() {
@@ -125,5 +149,15 @@ class FileControllerTest {
         assertThat(response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION))
                 .isEqualTo("attachment; filename*=UTF-8''report.pdf");
         assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_OCTET_STREAM);
+    }
+
+    private Object methodValidatedController(FileController controller) {
+        LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
+        validator.afterPropertiesSet();
+        MethodValidationPostProcessor processor = new MethodValidationPostProcessor();
+        processor.setValidator(validator);
+        processor.setProxyTargetClass(true);
+        processor.afterPropertiesSet();
+        return processor.postProcessAfterInitialization(controller, "fileController");
     }
 }

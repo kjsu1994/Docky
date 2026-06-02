@@ -47,7 +47,6 @@ public class AdminMemberService {
                 member.getRoles(),
                 member.getMemberStatus() != null ? member.getMemberStatus().name() : "ACTIVE",
                 member.getPoint(),
-                member.getTreeCount(),
                 member.getBoardCount(),
                 member.getCommentCount(),
                 member.getCreatedAt(),

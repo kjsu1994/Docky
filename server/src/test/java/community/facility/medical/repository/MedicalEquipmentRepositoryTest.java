@@ -71,14 +71,14 @@ class MedicalEquipmentRepositoryTest {
         assertThat(Arrays.stream(table.indexes()).map(Index::columnList))
                 .contains("MEDICAL_LOT_ID, EQUIPMENT_CATEGORY_NAME, EQUIPMENT_TYPE_NAME, MODEL_NAME, MEDICAL_EQUIPMENT_ID");
 
-        String migration = Files.readString(Path.of("src/main/resources/db/migration/V43__medical_equipment_detail_read_index.sql"));
+        String migration = Files.readString(Path.of("src/main/resources/db/migration/V1__init_schema.sql"));
         assertThat(migration)
-                .contains("IDX_MED_EQUIP_LOT_DETAIL")
-                .contains("MEDICAL_LOT_ID")
-                .contains("EQUIPMENT_CATEGORY_NAME")
-                .contains("EQUIPMENT_TYPE_NAME")
-                .contains("MODEL_NAME")
-                .contains("MEDICAL_EQUIPMENT_ID");
+                .containsIgnoringCase("IDX_MED_EQUIP_LOT_DETAIL")
+                .containsIgnoringCase("MEDICAL_LOT_ID")
+                .containsIgnoringCase("EQUIPMENT_CATEGORY_NAME")
+                .containsIgnoringCase("EQUIPMENT_TYPE_NAME")
+                .containsIgnoringCase("MODEL_NAME")
+                .containsIgnoringCase("MEDICAL_EQUIPMENT_ID");
     }
 
     private MedicalLot lot(String institutionCode, String institutionName) {
@@ -103,3 +103,4 @@ class MedicalEquipmentRepositoryTest {
         return equipment;
     }
 }
+

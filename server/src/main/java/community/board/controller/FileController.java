@@ -15,14 +15,17 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
+import javax.validation.constraints.Positive;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
 @RestController
 @RequestMapping("/file")
 @RequiredArgsConstructor
+@Validated
 public class FileController {
 
     private final AmazonS3Client amazonS3Client;
@@ -38,7 +41,7 @@ public class FileController {
      */
     @GetMapping("/{file-id}")
     public ResponseEntity<InputStreamResource> downloadFile(
-            @PathVariable("file-id") Long fileId) {
+            @Positive @PathVariable("file-id") Long fileId) {
 
         // 1. DB에서 파일 정보 조회
         UploadFile uploadFile = uploadFileRepository.findByFileId(fileId)

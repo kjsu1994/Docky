@@ -34,6 +34,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -45,6 +46,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import javax.validation.constraints.Positive;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
@@ -61,6 +63,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @RestController
 @RequestMapping("/chat")
+@Validated
 public class ChatRoomController {
     private static final ZoneId CHAT_ZONE_ID = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter CHAT_TIME_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
@@ -89,7 +92,7 @@ public class ChatRoomController {
      * Chat attachment upload + metadata response for websocket payload construction.
      */
     @PostMapping("/room/{roomId}/file")
-    public ResponseEntity<?> uploadChatFile(@PathVariable Long roomId,
+    public ResponseEntity<?> uploadChatFile(@Positive @PathVariable("roomId") Long roomId,
                                             @RequestParam("file") MultipartFile file) throws Exception {
         Member loginMember = memberService.loginMemberFindByToken();
         findCurrentRoomMember(roomId, loginMember);
@@ -185,7 +188,7 @@ public class ChatRoomController {
      */
     @Transactional
     @PatchMapping("/room/{roomId}/read")
-    public ResponseEntity<?> readRoom(@PathVariable Long roomId) {
+    public ResponseEntity<?> readRoom(@Positive @PathVariable("roomId") Long roomId) {
         Member loginMember = memberService.loginMemberFindByToken();
         ChatRoomMember roomMember = findCurrentRoomMember(roomId, loginMember);
 
@@ -262,7 +265,7 @@ public class ChatRoomController {
      */
     @Transactional
     @PostMapping("/room/{roomId}/invite")
-    public ResponseEntity<?> inviteMember(@PathVariable Long roomId, @RequestBody List<Long> memberIds) {
+    public ResponseEntity<?> inviteMember(@Positive @PathVariable("roomId") Long roomId, @RequestBody List<Long> memberIds) {
         Member loginMember = memberService.loginMemberFindByToken();
         findCurrentRoomMember(roomId, loginMember);
         List<Long> normalizedMemberIds = normalizeMemberIds(memberIds, loginMember.getMemberId());
@@ -320,7 +323,7 @@ public class ChatRoomController {
      * Leave the room and broadcast a leave system message.
      */
     @DeleteMapping("/room/{roomId}/leave")
-    public ResponseEntity<?> leaveRoom(@PathVariable Long roomId) {
+    public ResponseEntity<?> leaveRoom(@Positive @PathVariable("roomId") Long roomId) {
         Member loginMember = memberService.loginMemberFindByToken();
         chatService.leaveChatRoom(roomId, loginMember);
         return ResponseEntity.noContent().build();
@@ -331,7 +334,7 @@ public class ChatRoomController {
      */
     @Transactional(readOnly = true)
     @GetMapping("/room/{roomId}/members")
-    public ResponseEntity<?> getRoomMembers(@PathVariable Long roomId) {
+    public ResponseEntity<?> getRoomMembers(@Positive @PathVariable("roomId") Long roomId) {
         Member loginMember = memberService.loginMemberFindByToken();
         findCurrentRoomMember(roomId, loginMember);
 
@@ -348,7 +351,7 @@ public class ChatRoomController {
      */
     @Transactional(readOnly = true)
     @GetMapping("/room/{roomId}/messages")
-    public ResponseEntity<?> getMessages(@PathVariable Long roomId,
+    public ResponseEntity<?> getMessages(@Positive @PathVariable("roomId") Long roomId,
                                          @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC)
                                          Pageable pageable) {
         Member loginMember = memberService.loginMemberFindByToken();

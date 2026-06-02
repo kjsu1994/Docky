@@ -33,35 +33,35 @@ class GameRoomSchemaIndexTest {
         assertIndex(TabletopGameRoomMember.class, "idx_tg_room_member_room_seat", "TABLETOP_GAME_ROOM_ID, SEAT_NO");
         assertIndex(TabletopGameRoomMember.class, "idx_tg_room_member_member_modified", "MEMBER_ID, modifiedAt, TABLETOP_GAME_ROOM_MEMBER_ID");
 
-        String migration = Files.readString(Path.of("src/main/resources/db/migration/V33__game_room_read_indexes.sql"));
+        String migration = Files.readString(Path.of("src/main/resources/db/migration/V1__init_schema.sql"));
         assertThat(migration)
-                .contains("IDX_LV_ROOM_STATUS_CREATED_ID")
-                .contains("ON LAS_VEGAS_ROOM_TB (ROOM_STATUS, CREATED_AT, LAS_VEGAS_ROOM_ID)")
-                .contains("IDX_LV_ROOM_MEMBER_ROOM_SEAT")
-                .contains("ON LAS_VEGAS_ROOM_MEMBER_TB (LAS_VEGAS_ROOM_ID, SEAT_NO)")
-                .contains("IDX_LV_ROOM_MEMBER_MEMBER_MOD")
-                .contains("ON LAS_VEGAS_ROOM_MEMBER_TB (MEMBER_ID, MODIFIED_AT, LAS_VEGAS_ROOM_MEMBER_ID)")
-                .contains("IDX_NT_ROOM_STATUS_CREATED_ID")
-                .contains("ON NO_THANKS_ROOM_TB (ROOM_STATUS, CREATED_AT, NO_THANKS_ROOM_ID)")
-                .contains("IDX_NT_ROOM_MEMBER_ROOM_SEAT")
-                .contains("ON NO_THANKS_ROOM_MEMBER_TB (NO_THANKS_ROOM_ID, SEAT_NO)")
-                .contains("IDX_NT_ROOM_MEMBER_MEMBER_MOD")
-                .contains("ON NO_THANKS_ROOM_MEMBER_TB (MEMBER_ID, MODIFIED_AT, NO_THANKS_ROOM_MEMBER_ID)")
-                .contains("IDX_TG_ROOM_GAME_STATUS_CREATED_ID")
-                .contains("ON TABLETOP_GAME_ROOM_TB (GAME_CODE, ROOM_STATUS, CREATED_AT, TABLETOP_GAME_ROOM_ID)")
-                .contains("IDX_TG_ROOM_MEMBER_ROOM_SEAT")
-                .contains("ON TABLETOP_GAME_ROOM_MEMBER_TB (TABLETOP_GAME_ROOM_ID, SEAT_NO)")
-                .contains("IDX_TG_ROOM_MEMBER_MEMBER_MOD")
-                .contains("ON TABLETOP_GAME_ROOM_MEMBER_TB (MEMBER_ID, MODIFIED_AT, TABLETOP_GAME_ROOM_MEMBER_ID)");
+                .containsIgnoringCase("IDX_LV_ROOM_STATUS_CREATED_ID")
+                .containsIgnoringCase("ON LAS_VEGAS_ROOM_TB (ROOM_STATUS, CREATED_AT, LAS_VEGAS_ROOM_ID)")
+                .containsIgnoringCase("IDX_LV_ROOM_MEMBER_ROOM_SEAT")
+                .containsIgnoringCase("ON LAS_VEGAS_ROOM_MEMBER_TB (LAS_VEGAS_ROOM_ID, SEAT_NO)")
+                .containsIgnoringCase("IDX_LV_ROOM_MEMBER_MEMBER_MOD")
+                .containsIgnoringCase("ON LAS_VEGAS_ROOM_MEMBER_TB (MEMBER_ID, MODIFIED_AT, LAS_VEGAS_ROOM_MEMBER_ID)")
+                .containsIgnoringCase("IDX_NT_ROOM_STATUS_CREATED_ID")
+                .containsIgnoringCase("ON NO_THANKS_ROOM_TB (ROOM_STATUS, CREATED_AT, NO_THANKS_ROOM_ID)")
+                .containsIgnoringCase("IDX_NT_ROOM_MEMBER_ROOM_SEAT")
+                .containsIgnoringCase("ON NO_THANKS_ROOM_MEMBER_TB (NO_THANKS_ROOM_ID, SEAT_NO)")
+                .containsIgnoringCase("IDX_NT_ROOM_MEMBER_MEMBER_MOD")
+                .containsIgnoringCase("ON NO_THANKS_ROOM_MEMBER_TB (MEMBER_ID, MODIFIED_AT, NO_THANKS_ROOM_MEMBER_ID)")
+                .containsIgnoringCase("IDX_TG_ROOM_GAME_STATUS_CREATED_ID")
+                .containsIgnoringCase("ON TABLETOP_GAME_ROOM_TB (GAME_CODE, ROOM_STATUS, CREATED_AT, TABLETOP_GAME_ROOM_ID)")
+                .containsIgnoringCase("IDX_TG_ROOM_MEMBER_ROOM_SEAT")
+                .containsIgnoringCase("ON TABLETOP_GAME_ROOM_MEMBER_TB (TABLETOP_GAME_ROOM_ID, SEAT_NO)")
+                .containsIgnoringCase("IDX_TG_ROOM_MEMBER_MEMBER_MOD")
+                .containsIgnoringCase("ON TABLETOP_GAME_ROOM_MEMBER_TB (MEMBER_ID, MODIFIED_AT, TABLETOP_GAME_ROOM_MEMBER_ID)");
 
-        String cleanupMigration = Files.readString(Path.of("src/main/resources/db/migration/V23__game_room_last_activity.sql"));
+        String cleanupMigration = migration;
         assertThat(cleanupMigration)
-                .contains("IDX_LV_ROOM_LAST_ACTIVITY")
-                .contains("ON LAS_VEGAS_ROOM_TB (ROOM_STATUS, LAST_ACTIVITY_AT)")
-                .contains("IDX_NT_ROOM_LAST_ACTIVITY")
-                .contains("ON NO_THANKS_ROOM_TB (ROOM_STATUS, LAST_ACTIVITY_AT)")
-                .contains("IDX_TG_ROOM_LAST_ACTIVITY")
-                .contains("ON TABLETOP_GAME_ROOM_TB (ROOM_STATUS, LAST_ACTIVITY_AT)");
+                .containsIgnoringCase("IDX_LV_ROOM_LAST_ACTIVITY")
+                .containsIgnoringCase("ON LAS_VEGAS_ROOM_TB (ROOM_STATUS, LAST_ACTIVITY_AT)")
+                .containsIgnoringCase("IDX_NT_ROOM_LAST_ACTIVITY")
+                .containsIgnoringCase("ON NO_THANKS_ROOM_TB (ROOM_STATUS, LAST_ACTIVITY_AT)")
+                .containsIgnoringCase("IDX_TG_ROOM_LAST_ACTIVITY")
+                .containsIgnoringCase("ON TABLETOP_GAME_ROOM_TB (ROOM_STATUS, LAST_ACTIVITY_AT)");
     }
 
     private static void assertIndex(Class<?> entityType, String name, String columnList) {
@@ -72,3 +72,4 @@ class GameRoomSchemaIndexTest {
         assertThat(Arrays.stream(table.indexes()).map(Index::columnList)).contains(columnList);
     }
 }
+

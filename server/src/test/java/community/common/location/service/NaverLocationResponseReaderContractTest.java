@@ -18,6 +18,8 @@ class NaverLocationResponseReaderContractTest {
         assertThat(source)
                 .contains("ExternalApiResponseReader.getForUtf8")
                 .contains("NAVER_JSON_MAX_BYTES")
+                .contains("normalizeNearbyFetchSize(cappedLimit)")
+                .contains("rows.size() >= targetResultCount")
                 .doesNotContain("ResponseEntity<String>")
                 .doesNotContain("restTemplate.exchange");
     }
@@ -30,6 +32,9 @@ class NaverLocationResponseReaderContractTest {
         assertThat(source)
                 .contains("ExternalApiResponseReader.getForUtf8")
                 .contains("NAVER_JSON_MAX_BYTES")
+                .contains("searchNearbyHubs(Double lat, Double lon, String keyword, int limit)")
+                .contains("queryParam(\"display\", safeLimit)")
+                .contains("hubs.size() >= safeLimit")
                 .doesNotContain("ResponseEntity<String>")
                 .doesNotContain("restTemplate.exchange");
     }

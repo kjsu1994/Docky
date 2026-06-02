@@ -117,7 +117,11 @@ public class OptimizationService {
                 .build());
 
         for (String keyword : HUB_KEYWORDS) {
-            List<LocationDto> hubs = naverMapClient.searchNearbyHubs(centerLat, centerLon, keyword);
+            int remainingCandidateSlots = CANDIDATE_EVALUATION_LIMIT - dedup.size();
+            if (remainingCandidateSlots <= 0) {
+                break;
+            }
+            List<LocationDto> hubs = naverMapClient.searchNearbyHubs(centerLat, centerLon, keyword, remainingCandidateSlots);
             for (LocationDto hub : hubs) {
                 if (hub.getName() == null || hub.getName().isBlank()) {
                     hub.setName(keyword + " 후보지");

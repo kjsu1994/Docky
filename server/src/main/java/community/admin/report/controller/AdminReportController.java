@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 import javax.validation.Valid;
 import javax.validation.constraints.Max;
 import javax.validation.constraints.Min;
+import javax.validation.constraints.Positive;
 
 @RestController
 @RequestMapping("/admin/reports")
@@ -30,13 +31,13 @@ public class AdminReportController {
     }
 
     @GetMapping("/{report-id}")
-    public ResponseEntity<?> getReport(@PathVariable("report-id") long reportId) {
+    public ResponseEntity<?> getReport(@PathVariable("report-id") @Positive long reportId) {
         ReportDto.Response response = reportService.getAdminReportDetail(reportId);
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
 
     @PatchMapping("/{report-id}")
-    public ResponseEntity<?> updateReport(@PathVariable("report-id") long reportId,
+    public ResponseEntity<?> updateReport(@PathVariable("report-id") @Positive long reportId,
                                           @Valid @RequestBody ReportDto.AdminUpdateRequest request) {
         ReportDto.Response response = reportService.updateAdminReport(reportId, request);
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);

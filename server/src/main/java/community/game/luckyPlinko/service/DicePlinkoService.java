@@ -2,8 +2,6 @@ package community.game.luckyPlinko.service;
 
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
-import community.member.entity.Member;
-import community.member.service.MemberService;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -26,12 +24,10 @@ public class DicePlinkoService {
     private static final int DIE_MAX_VALUE = 6;
     private static final int MAX_KEEP_INDICES = DICE_COUNT - 1;
     private static final int MAX_MARBLES = 50;
-    private static final int ENTRY_POINT_COST = 100;
     private static final long GAME_STATE_TTL_MINUTES = 5L;
     private static final long GAME_LOCK_TTL_SECONDS = 10L;
     private static final String GAME_ACTION_IN_PROGRESS_MESSAGE = "이전 게임 요청을 처리하는 중입니다. 잠시 후 다시 시도해주세요.";
 
-    private final MemberService memberService;
     private final RedisTemplate<String, Object> redisTemplate;
     private final Random random = new Random();
 
@@ -48,16 +44,10 @@ public class DicePlinkoService {
      */
     @Transactional
     public DiceResult rollDice(Long memberId) {
-        Member member = memberService.findVerifiedMemberForUpdate(memberId);
-        if (member.getPoint() < ENTRY_POINT_COST) {
-            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "플링코를 시작하려면 100포인트가 필요합니다.");
-        }
         if (!tryAcquireGameLock(memberId)) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, GAME_ACTION_IN_PROGRESS_MESSAGE);
         }
         try {
-            member.setPoint(member.getPoint() - ENTRY_POINT_COST);
-
             List<Integer> dice = new ArrayList<>();
             for (int i = 0; i < DICE_COUNT; i++) dice.add(rollDie());
 
@@ -72,7 +62,6 @@ public class DicePlinkoService {
                     .rankName(getRankName(marbles))
                     .marbles(marbles)
                     .canReroll(true) // 재굴림 가능 상태
-                    .totalPoint(member.getPoint())
                     .build();
         } finally {
             releaseGameLock(memberId);
@@ -146,18 +135,16 @@ public class DicePlinkoService {
                 throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
             }
 
-            Member member = memberService.findVerifiedMemberForUpdate(memberId);
             List<Integer> landingSlots = new ArrayList<>();
-            double totalEarnedPoints = 0;
+            double totalScore = 0;
 
             for (int i = 0; i < marbles; i++) {
                 int slot = simulatePlinkoPath();
                 landingSlots.add(slot);
-                totalEarnedPoints += PLINKO_MULTIPLIERS[slot];
+                totalScore += PLINKO_MULTIPLIERS[slot];
             }
 
-            int finalScore = (int) Math.round(totalEarnedPoints);
-            member.setPoint(member.getPoint() + finalScore);
+            int finalScore = (int) Math.round(totalScore);
 
             redisTemplate.delete(REDIS_MARBLE_KEY + memberId);
             redisTemplate.delete(REDIS_DICE_KEY + memberId);
@@ -166,8 +153,7 @@ public class DicePlinkoService {
                     .marblesUsed(marbles)
                     .landingSlots(landingSlots)
                     .multipliers(Arrays.stream(PLINKO_MULTIPLIERS).boxed().collect(Collectors.toList()))
-                    .earnedPoint(finalScore)
-                    .totalPoint(member.getPoint())
+                    .score(finalScore)
                     .build();
         } finally {
             releaseGameLock(memberId);
@@ -310,7 +296,6 @@ public class DicePlinkoService {
         private String rankName;
         private int marbles;
         private boolean canReroll;
-        private Integer totalPoint;
     }
 
     @Getter @Builder @AllArgsConstructor @NoArgsConstructor
@@ -318,7 +303,6 @@ public class DicePlinkoService {
         private int marblesUsed;
         private List<Integer> landingSlots;
         private List<Double> multipliers;
-        private int earnedPoint;
-        private int totalPoint;
+        private int score;
     }
 }

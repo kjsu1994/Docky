@@ -85,6 +85,7 @@ npm.cmd run build
 ### 홈/배너/대기열/통계
 
 - 홈 데이터는 최신 게시글, 통계, 배너 요청을 캐시/경량화해 초기 화면 부담을 낮춘다.
+- 홈 최신 게시글은 persistent board id가 있는 항목만 렌더링하고, React key도 board id만 사용해 부분 갱신 중 remount 흔들림을 줄인다.
 - 공개/관리자 배너는 priority, created-at, banner-id tie-breaker로 안정 정렬한다.
 - queue join/status/promote/cleanup 경로는 Redis pipeline과 browser-scoped anonymous id를 사용한다.
 - active session cleanup은 batch 단위로 제한한다.
@@ -106,6 +107,8 @@ npm.cmd run build
 
 - `/chat/rooms`는 최신 참여 방 기준 최대 100개를 반환하고, 새 메시지 저장 시 참여자 room activity timestamp를 갱신한다.
 - 채팅 메시지는 server id, temp id, deterministic fingerprint 기반 key와 chronology comparator를 사용한다.
+- 일반 채팅과 floating chat의 메시지 row는 normalized deterministic key만 사용하며, index fallback 회귀는 `smoke:chat-ui`에서 막는다.
+- 일반 채팅과 floating chat은 서버 `messageId`가 있는 메시지는 persistent id로 중복 판정하고, fingerprint dedupe는 id 없는 fallback payload에만 적용한다.
 - AI 채팅 응답은 transaction commit 이후 bounded executor에서 실행하며, room-level lock으로 중복 응답을 막는다.
 - STOMP는 JWT 인증과 room member subscription guard를 적용한다.
 - STOMP ERROR frame은 `SafeStompErrorHandler`를 통해 기술 메시지를 한국어 안내로 정제한다.
@@ -120,6 +123,7 @@ npm.cmd run build
 - game/chat subscription은 room member만 허용한다.
 - 게임 채팅 UI는 normalized deterministic key를 사용해 같은 시각 메시지 append/sort 중 remount를 줄인다.
 - 게임 허브 목록은 최소 참여 인원 오름차순, 같으면 최대 참여 인원이 적은 순으로 정렬한다.
+- `smoke:tabletop-ui`는 게임 허브 DOM의 인원 범위 metadata를 읽어 위 정렬 규칙을 desktop/tablet/mobile에서 검증한다.
 - Lucky Plinko는 per-member Redis action lock으로 중복 roll/reroll/play 요청의 이중 처리 위험을 줄인다.
 
 ### 시설/지도/CSV
@@ -177,6 +181,7 @@ npm.cmd run build
 - loading, empty, error, forbidden 상태를 화면별 smoke에서 확인한다.
 - 모바일 bottom navigation, floating chat, help icon은 화면 겹침을 줄이도록 조정했다.
 - React list key는 random/index fallback을 줄이고 deterministic key를 우선한다.
+- `smoke:home-ui`는 홈 최신 게시글 카드가 index fallback 없이 persistent board id key를 쓰는지 source guard로 확인한다.
 - 홈은 progressive section rendering, cached return UX, offscreen/hidden-tab banner pause, route prefetch를 적용했다.
 - `smoke:text-quality`로 깨진 한글, 기술 메시지, provider raw code 노출을 지속 점검한다.
 
@@ -208,7 +213,7 @@ npm.cmd run build
 - 백엔드: `.\gradlew.bat compileJava`
 - 백엔드 targeted tests: chat, game, admin, board, comment, member/rank, queue, stats, facility, invest, streaming, todo
 - 프론트 build: `npm.cmd run build`
-- 프론트 smoke: `smoke:text-quality`, `smoke:api-errors`, `smoke:chat-ui`, `smoke:boards-ui`, `smoke:facility-ui`, `smoke:admin-operations-ui`, `smoke:admin-anomalies-ui`, `smoke:las-vegas-ui`, `smoke:no-thanks-ui`, `smoke:tabletop-ui`
+- 프론트 smoke: `smoke:text-quality`, `smoke:api-errors`, `smoke:home-ui`, `smoke:chat-ui`, `smoke:boards-ui`, `smoke:facility-ui`, `smoke:admin-operations-ui`, `smoke:admin-anomalies-ui`, `smoke:las-vegas-ui`, `smoke:no-thanks-ui`, `smoke:tabletop-ui`
 
 주의:
 

@@ -264,12 +264,17 @@ public class NaverMapClient {
      * Search nearby hubs around coordinate by keyword.
      */
     public List<LocationDto> searchNearbyHubs(Double lat, Double lon, String keyword) {
+        return searchNearbyHubs(lat, lon, keyword, PLACE_SEARCH_DISPLAY_LIMIT);
+    }
+
+    public List<LocationDto> searchNearbyHubs(Double lat, Double lon, String keyword, int limit) {
+        int safeLimit = Math.min(Math.max(1, limit), PLACE_SEARCH_DISPLAY_LIMIT);
         HttpHeaders headers = getHeaders();
 
         URI uri = UriComponentsBuilder.fromHttpUrl(PLACE_URL)
                 .queryParam("query", keyword)
                 .queryParam("coordinate", lon + "," + lat)
-                .queryParam("display", PLACE_SEARCH_DISPLAY_LIMIT)
+                .queryParam("display", safeLimit)
                 .build().encode().toUri();
 
         try {
@@ -288,7 +293,7 @@ public class NaverMapClient {
                     preciseLoc.setAddress(address);
                     hubs.add(preciseLoc);
                 }
-                if (hubs.size() >= PLACE_SEARCH_DISPLAY_LIMIT) {
+                if (hubs.size() >= safeLimit) {
                     break;
                 }
             }

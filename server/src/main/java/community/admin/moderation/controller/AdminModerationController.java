@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 import javax.validation.Valid;
 import javax.validation.constraints.Max;
 import javax.validation.constraints.Min;
+import javax.validation.constraints.Positive;
 
 @RestController
 @RequestMapping("/admin/moderation")
@@ -31,7 +32,7 @@ public class AdminModerationController {
     }
 
     @PatchMapping("/boards/{board-id}")
-    public ResponseEntity<?> patchBoardHidden(@PathVariable("board-id") long boardId,
+    public ResponseEntity<?> patchBoardHidden(@PathVariable("board-id") @Positive long boardId,
                                               @Valid @RequestBody AdminModerationDto.UpdateHiddenRequest request) {
         AdminModerationDto.BoardItemResponse response = adminModerationService.updateBoardHidden(boardId, request);
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
@@ -53,7 +54,7 @@ public class AdminModerationController {
     }
 
     @PatchMapping("/comments/{comment-id}")
-    public ResponseEntity<?> patchCommentHidden(@PathVariable("comment-id") long commentId,
+    public ResponseEntity<?> patchCommentHidden(@PathVariable("comment-id") @Positive long commentId,
                                                 @Valid @RequestBody AdminModerationDto.UpdateHiddenRequest request) {
         AdminModerationDto.CommentItemResponse response = adminModerationService.updateCommentHidden(commentId, request);
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);

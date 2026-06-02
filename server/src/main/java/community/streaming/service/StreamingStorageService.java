@@ -33,6 +33,7 @@ import java.util.stream.Stream;
 public class StreamingStorageService {
 
     private static final long INBOX_STABLE_SECONDS = 10L;
+    private static final int MAX_INBOX_SCAN_LIMIT = 100;
     private static final List<String> SUPPORTED_EXTENSIONS = List.of("mp4", "mov", "mkv", "webm");
     private static final Pattern HLS_SEGMENT_FILE_NAME = Pattern.compile("segment_\\d{5,}\\.ts");
 
@@ -83,7 +84,7 @@ public class StreamingStorageService {
 
     public List<InboxFileItem> scanInboxFiles(int limit) {
         ensureRoot();
-        int safeLimit = Math.max(0, limit);
+        int safeLimit = Math.min(Math.max(0, limit), MAX_INBOX_SCAN_LIMIT);
         if (safeLimit == 0) {
             return List.of();
         }

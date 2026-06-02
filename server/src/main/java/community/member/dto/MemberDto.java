@@ -68,7 +68,6 @@ public class MemberDto {
         private String phone;
         private String address;
         private String point;
-        private String treeCount;
         private String profileUrl;
         @JsonProperty("member_status")
         private Member.MemberStatus memberStatus;
@@ -79,13 +78,6 @@ public class MemberDto {
         public String getMemberStatus() {
             return memberStatus.getStatus();
         }
-    }
-
-    @AllArgsConstructor
-    @Getter
-    public static class donationRanks {
-        private String name;
-        private String treeCount;
     }
 
     @AllArgsConstructor

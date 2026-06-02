@@ -28,7 +28,6 @@ public interface MemberMapper {
 
     LevelDto levelToLevelResponse(Level level);
     List<LevelDto> levelsToLevelResponseList(List<Level> levels);
-    List<MemberDto.donationRanks> membersToDonationRanks(List<Member> members);
 
     default String normalizeProfileUrl(String profileUrl) {
         if (profileUrl == null || profileUrl.isBlank()) {

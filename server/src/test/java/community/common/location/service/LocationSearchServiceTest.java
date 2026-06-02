@@ -43,4 +43,11 @@ class LocationSearchServiceTest {
         assertThat(LocationSearchService.normalizeNearbyLimit(0)).isEqualTo(20);
         assertThat(LocationSearchService.normalizeNearbyLimit(5000)).isEqualTo(50);
     }
+
+    @Test
+    void normalizeNearbyFetchSizeKeepsGeocodeCandidateWorkBounded() {
+        assertThat(LocationSearchService.normalizeNearbyFetchSize(1)).isEqualTo(10);
+        assertThat(LocationSearchService.normalizeNearbyFetchSize(20)).isEqualTo(40);
+        assertThat(LocationSearchService.normalizeNearbyFetchSize(5000)).isEqualTo(50);
+    }
 }

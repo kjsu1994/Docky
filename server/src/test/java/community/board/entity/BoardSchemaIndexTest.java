@@ -34,21 +34,21 @@ class BoardSchemaIndexTest {
                         "hiddenYn, createdAt, board_id"
                 );
 
-        String migration = Files.readString(Path.of("src/main/resources/db/migration/V25__board_read_indexes.sql"));
+        String migration = Files.readString(Path.of("src/main/resources/db/migration/V1__init_schema.sql"));
         assertThat(migration)
-                .contains("IDX_BOARD_KIND_HID_CREATED")
-                .contains("ON board (kind_of_board, hidden_yn, created_at, board_id)")
-                .contains("IDX_BOARD_KIND_HID_RANK")
-                .contains("ON board (kind_of_board, hidden_yn, like_count, view_count, created_at, board_id)")
-                .contains("IDX_BOARD_MEMBER_HID_CREATED")
-                .contains("ON board (member_id, hidden_yn, created_at, board_id)");
+                .containsIgnoringCase("IDX_BOARD_KIND_HID_CREATED")
+                .containsIgnoringCase("ON board (kind_of_board, hidden_yn, created_at, board_id)")
+                .containsIgnoringCase("IDX_BOARD_KIND_HID_RANK")
+                .containsIgnoringCase("ON board (kind_of_board, hidden_yn, like_count, view_count, created_at, board_id)")
+                .containsIgnoringCase("IDX_BOARD_MEMBER_HID_CREATED")
+                .containsIgnoringCase("ON board (member_id, hidden_yn, created_at, board_id)");
 
-        String adminMigration = Files.readString(Path.of("src/main/resources/db/migration/V27__board_admin_read_indexes.sql"));
+        String adminMigration = migration;
         assertThat(adminMigration)
-                .contains("IDX_BOARD_CREATED_ID")
-                .contains("ON board (created_at, board_id)")
-                .contains("IDX_BOARD_HID_CREATED_ID")
-                .contains("ON board (hidden_yn, created_at, board_id)");
+                .containsIgnoringCase("IDX_BOARD_CREATED_ID")
+                .containsIgnoringCase("ON board (created_at, board_id)")
+                .containsIgnoringCase("IDX_BOARD_HID_CREATED_ID")
+                .containsIgnoringCase("ON board (hidden_yn, created_at, board_id)");
     }
 
     @Test
@@ -61,9 +61,10 @@ class BoardSchemaIndexTest {
         assertThat(Arrays.stream(table.indexes()).map(Index::columnList))
                 .contains("board_id, file_id");
 
-        String migration = Files.readString(Path.of("src/main/resources/db/migration/V40__upload_file_board_read_index.sql"));
+        String migration = Files.readString(Path.of("src/main/resources/db/migration/V1__init_schema.sql"));
         assertThat(migration)
-                .contains("IDX_UPLOAD_FILE_BOARD_FILE")
-                .contains("ON upload_file (board_id, file_id)");
+                .containsIgnoringCase("IDX_UPLOAD_FILE_BOARD_FILE")
+                .containsIgnoringCase("ON upload_file (board_id, file_id)");
     }
 }
+

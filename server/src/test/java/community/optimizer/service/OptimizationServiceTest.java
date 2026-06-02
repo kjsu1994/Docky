@@ -15,7 +15,9 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -39,7 +41,7 @@ class OptimizationServiceTest {
         when(client.getCoordinates("C")).thenReturn(user3);
 
         when(client.reverseGeocode(anyDouble(), anyDouble())).thenReturn("중심 주소");
-        when(client.searchNearbyHubs(anyDouble(), anyDouble(), anyString())).thenAnswer(invocation -> {
+        when(client.searchNearbyHubs(anyDouble(), anyDouble(), anyString(), anyInt())).thenAnswer(invocation -> {
             String keyword = invocation.getArgument(2, String.class);
             if (!"역".equals(keyword)) {
                 return Collections.emptyList();
@@ -121,7 +123,7 @@ class OptimizationServiceTest {
                     .build();
         });
         when(client.reverseGeocode(anyDouble(), anyDouble())).thenReturn("중심 주소");
-        when(client.searchNearbyHubs(anyDouble(), anyDouble(), anyString())).thenReturn(List.of(
+        when(client.searchNearbyHubs(anyDouble(), anyDouble(), anyString(), anyInt())).thenReturn(List.of(
                 hub(1), hub(2), hub(3), hub(4), hub(5), hub(6), hub(7), hub(8), hub(9), hub(10)
         ));
         when(client.getTravelTimeMinutes(anyDouble(), anyDouble(), anyDouble(), anyDouble())).thenReturn(20);
@@ -130,6 +132,7 @@ class OptimizationServiceTest {
 
         assertThat(result.getCandidates()).hasSize(3);
         verify(client, times(64)).getTravelTimeMinutes(anyDouble(), anyDouble(), anyDouble(), anyDouble());
+        verify(client).searchNearbyHubs(anyDouble(), anyDouble(), eq("역"), eq(7));
     }
 
     private LocationDto hub(int index) {

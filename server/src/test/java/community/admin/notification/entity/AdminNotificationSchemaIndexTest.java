@@ -30,13 +30,14 @@ class AdminNotificationSchemaIndexTest {
                         "notification_type, read_yn, createdAt, notification_id"
                 );
 
-        String migration = Files.readString(Path.of("src/main/resources/db/migration/V29__admin_notification_read_indexes.sql"));
+        String migration = Files.readString(Path.of("src/main/resources/db/migration/V1__init_schema.sql"));
         assertThat(migration)
-                .contains("IDX_ADMIN_NOTIF_CREATED_ID")
-                .contains("ON ADMIN_NOTIFICATION_TB (created_at, notification_id)")
-                .contains("IDX_ADMIN_NOTIF_READ_CREATED_ID")
-                .contains("ON ADMIN_NOTIFICATION_TB (read_yn, created_at, notification_id)")
-                .contains("IDX_ADMIN_NOTIF_TYPE_READ_CREATED_ID")
-                .contains("ON ADMIN_NOTIFICATION_TB (notification_type, read_yn, created_at, notification_id)");
+                .containsIgnoringCase("IDX_ADMIN_NOTIF_CREATED_ID")
+                .containsIgnoringCase("ON ADMIN_NOTIFICATION_TB (created_at, notification_id)")
+                .containsIgnoringCase("IDX_ADMIN_NOTIF_READ_CREATED_ID")
+                .containsIgnoringCase("ON ADMIN_NOTIFICATION_TB (read_yn, created_at, notification_id)")
+                .containsIgnoringCase("IDX_ADMIN_NOTIF_TYPE_READ_CREATED_ID")
+                .containsIgnoringCase("ON ADMIN_NOTIFICATION_TB (notification_type, read_yn, created_at, notification_id)");
     }
 }
+

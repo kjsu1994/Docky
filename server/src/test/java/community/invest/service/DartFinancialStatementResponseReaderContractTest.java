@@ -16,8 +16,11 @@ class DartFinancialStatementResponseReaderContractTest {
         assertThat(source)
                 .contains("ExternalApiResponseReader.getForUtf8")
                 .contains("DART_JSON_MAX_BYTES")
+                .contains("DART API 응답을 해석하지 못했습니다.")
                 .contains("objectMapper.readValue")
                 .doesNotContain("restTemplate.getForObject")
-                .doesNotContain("ResponseEntity<String>");
+                .doesNotContain("ResponseEntity<String>")
+                .doesNotContain("?묐떟")
+                .doesNotContain("紐삵뻽");
     }
 }

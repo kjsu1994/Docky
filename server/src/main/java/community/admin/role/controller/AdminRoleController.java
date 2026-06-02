@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 import javax.validation.Valid;
 import javax.validation.constraints.Max;
 import javax.validation.constraints.Min;
+import javax.validation.constraints.Positive;
 
 @RestController
 @RequestMapping("/admin/roles")
@@ -30,7 +31,7 @@ public class AdminRoleController {
     }
 
     @PatchMapping("/members/{member-id}")
-    public ResponseEntity<?> patchMemberRoles(@PathVariable("member-id") long memberId,
+    public ResponseEntity<?> patchMemberRoles(@PathVariable("member-id") @Positive long memberId,
                                               @Valid @RequestBody AdminRoleDto.RoleUpdateRequest request) {
         AdminRoleDto.RoleUpdateResponse response = adminRoleService.updateMemberRoles(memberId, request);
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);

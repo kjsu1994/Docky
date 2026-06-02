@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 import javax.validation.Valid;
 import javax.validation.constraints.Max;
 import javax.validation.constraints.Min;
+import javax.validation.constraints.Positive;
 
 @RestController
 @RequestMapping("/admin/banners")
@@ -38,21 +39,21 @@ public class AdminBannerController {
     }
 
     @PatchMapping("/{banner-id}")
-    public ResponseEntity<?> updateBanner(@PathVariable("banner-id") long bannerId,
+    public ResponseEntity<?> updateBanner(@PathVariable("banner-id") @Positive long bannerId,
                                           @Valid @RequestBody AdminBannerDto.UpdateRequest request) {
         AdminBannerDto.Response response = adminBannerService.updateBanner(bannerId, request);
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
 
     @PatchMapping("/{banner-id}/active")
-    public ResponseEntity<?> updateActive(@PathVariable("banner-id") long bannerId,
+    public ResponseEntity<?> updateActive(@PathVariable("banner-id") @Positive long bannerId,
                                           @RequestBody AdminBannerDto.ActiveRequest request) {
         AdminBannerDto.Response response = adminBannerService.updateActive(bannerId, request);
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
 
     @DeleteMapping("/{banner-id}")
-    public ResponseEntity<?> deleteBanner(@PathVariable("banner-id") long bannerId) {
+    public ResponseEntity<?> deleteBanner(@PathVariable("banner-id") @Positive long bannerId) {
         adminBannerService.deleteBanner(bannerId);
         return new ResponseEntity<>(HttpStatus.NO_CONTENT);
     }

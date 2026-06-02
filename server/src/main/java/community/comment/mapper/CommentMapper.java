@@ -56,7 +56,6 @@ public interface CommentMapper {
                 member.getPhone(),
                 member.getAddress(),
                 String.valueOf(member.getPoint()),
-                String.valueOf(member.getTreeCount()),
                 member.getProfileUrl(),
                 member.getMemberStatus(),
                 member.getAuthProvider(),

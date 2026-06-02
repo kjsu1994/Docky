@@ -300,7 +300,7 @@ public class DartFinancialStatementService {
             throw ex;
         } catch (Exception ex) {
             throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
-                    "DART API ?묐떟???댁꽍?섏? 紐삵뻽?듬땲??");
+                    "DART API 응답을 해석하지 못했습니다.");
         }
     }
 

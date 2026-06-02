@@ -27,19 +27,20 @@ class ContentReportSchemaIndexTest {
                         "idx_report_target_created_id"
                 );
 
-        String migration = Files.readString(Path.of("src/main/resources/db/migration/V28__content_report_read_indexes.sql"));
+        String migration = Files.readString(Path.of("src/main/resources/db/migration/V1__init_schema.sql"));
         assertThat(migration)
-                .contains("IDX_REPORT_REPORTER_CREATED_ID")
-                .contains("ON CONTENT_REPORT_TB (reporter_member_id, created_at, report_id)")
-                .contains("IDX_REPORT_STATUS_CREATED_ID")
-                .contains("ON CONTENT_REPORT_TB (report_status, created_at, report_id)")
-                .contains("IDX_REPORT_CREATED_ID")
-                .contains("ON CONTENT_REPORT_TB (created_at, report_id)")
-                .contains("IDX_REPORT_HANDLED_ID")
-                .contains("ON CONTENT_REPORT_TB (handled_at, report_id)")
-                .contains("IDX_REPORT_DUPLICATE_OPEN")
-                .contains("ON CONTENT_REPORT_TB (reporter_member_id, target_type, target_id, report_status)")
-                .contains("IDX_REPORT_TARGET_CREATED_ID")
-                .contains("ON CONTENT_REPORT_TB (target_type, target_id, created_at, report_id)");
+                .containsIgnoringCase("IDX_REPORT_REPORTER_CREATED_ID")
+                .containsIgnoringCase("ON CONTENT_REPORT_TB (reporter_member_id, created_at, report_id)")
+                .containsIgnoringCase("IDX_REPORT_STATUS_CREATED_ID")
+                .containsIgnoringCase("ON CONTENT_REPORT_TB (report_status, created_at, report_id)")
+                .containsIgnoringCase("IDX_REPORT_CREATED_ID")
+                .containsIgnoringCase("ON CONTENT_REPORT_TB (created_at, report_id)")
+                .containsIgnoringCase("IDX_REPORT_HANDLED_ID")
+                .containsIgnoringCase("ON CONTENT_REPORT_TB (handled_at, report_id)")
+                .containsIgnoringCase("IDX_REPORT_DUPLICATE_OPEN")
+                .containsIgnoringCase("ON CONTENT_REPORT_TB (reporter_member_id, target_type, target_id, report_status)")
+                .containsIgnoringCase("IDX_REPORT_TARGET_CREATED_ID")
+                .containsIgnoringCase("ON CONTENT_REPORT_TB (target_type, target_id, created_at, report_id)");
     }
 }
+

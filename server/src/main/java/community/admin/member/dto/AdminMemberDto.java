@@ -35,7 +35,6 @@ public class AdminMemberDto {
         private List<String> roles;
         private String memberStatus;
         private int point;
-        private int treeCount;
         private int boardCount;
         private int commentCount;
         private LocalDateTime createdAt;

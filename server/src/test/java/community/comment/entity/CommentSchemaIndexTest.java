@@ -25,15 +25,16 @@ class CommentSchemaIndexTest {
                         "idx_comment_member_created"
                 );
 
-        String migration = Files.readString(Path.of("src/main/resources/db/migration/V26__comment_read_indexes.sql"));
+        String migration = Files.readString(Path.of("src/main/resources/db/migration/V1__init_schema.sql"));
         assertThat(migration)
-                .contains("IDX_COMMENT_BOARD_HID_ID")
-                .contains("ON BOARD_COMMENT (board_id, hidden_yn, comment_id)")
-                .contains("IDX_COMMENT_HID_CREATED")
-                .contains("ON BOARD_COMMENT (hidden_yn, created_at, comment_id)")
-                .contains("IDX_COMMENT_CREATED_ID")
-                .contains("ON BOARD_COMMENT (created_at, comment_id)")
-                .contains("IDX_COMMENT_MEMBER_CREATED")
-                .contains("ON BOARD_COMMENT (member_id, created_at, comment_id)");
+                .containsIgnoringCase("IDX_COMMENT_BOARD_HID_ID")
+                .containsIgnoringCase("ON BOARD_COMMENT (board_id, hidden_yn, comment_id)")
+                .containsIgnoringCase("IDX_COMMENT_HID_CREATED")
+                .containsIgnoringCase("ON BOARD_COMMENT (hidden_yn, created_at, comment_id)")
+                .containsIgnoringCase("IDX_COMMENT_CREATED_ID")
+                .containsIgnoringCase("ON BOARD_COMMENT (created_at, comment_id)")
+                .containsIgnoringCase("IDX_COMMENT_MEMBER_CREATED")
+                .containsIgnoringCase("ON BOARD_COMMENT (member_id, created_at, comment_id)");
     }
 }
+

@@ -19,7 +19,6 @@ import javax.persistence.FetchType;
 import javax.persistence.GeneratedValue;
 import javax.persistence.GenerationType;
 import javax.persistence.Id;
-import javax.persistence.Index;
 import javax.persistence.JoinColumn;
 import javax.persistence.OneToMany;
 import javax.persistence.OneToOne;
@@ -31,12 +30,7 @@ import java.util.List;
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(
-        name = "member",
-        indexes = {
-                @Index(name = "idx_member_tree_rank", columnList = "treeCount, member_id")
-        }
-)
+@Table(name = "member")
 @ToString(callSuper = true)
 public class Member extends AuditingFields {
     @Id
@@ -69,16 +63,13 @@ public class Member extends AuditingFields {
     @Column(length = 20, nullable = false)
     private AuthProvider authProvider = AuthProvider.LOCAL;
 
-    @Column(columnDefinition = "integer default 0", nullable = false)
+    @Column(columnDefinition = "number default 0", nullable = false)
     private int point;
 
-    @Column(columnDefinition = "integer default 0", nullable = false)
-    private int treeCount;
-
-    @Column(columnDefinition = "integer default 0", nullable = false)
+    @Column(columnDefinition = "number default 0", nullable = false)
     private int boardCount;
 
-    @Column(columnDefinition = "integer default 0", nullable = false)
+    @Column(columnDefinition = "number default 0", nullable = false)
     private int commentCount;
 
     @OneToMany(mappedBy = "member", cascade = CascadeType.ALL, orphanRemoval = true)

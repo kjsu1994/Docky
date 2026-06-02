@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 import javax.validation.Valid;
 import javax.validation.constraints.Max;
 import javax.validation.constraints.Min;
+import javax.validation.constraints.Positive;
 
 @RestController
 @RequestMapping("/admin/notifications")
@@ -30,8 +31,8 @@ public class AdminNotificationController {
     }
 
     @PatchMapping("/{notification-id}/read")
-    public ResponseEntity<?> markRead(@PathVariable("notification-id") long notificationId,
-                                      @Valid @RequestBody AdminNotificationDto.MarkReadRequest request) {
+    public ResponseEntity<?> markRead(@Positive @PathVariable("notification-id") long notificationId,
+                                       @Valid @RequestBody AdminNotificationDto.MarkReadRequest request) {
         boolean readYn = request.getReadYn() == null || request.getReadYn();
         AdminNotificationDto.Response response = adminNotificationService.markRead(notificationId, readYn);
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);

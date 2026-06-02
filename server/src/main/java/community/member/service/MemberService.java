@@ -103,7 +103,6 @@ public class MemberService {
 
         // 활동 카운트와 포인트는 프로필 수정 요청으로 덮어쓰지 않는다.
         Optional.of(findMember.getBoardCount()).ifPresent(member::setBoardCount);
-        Optional.of(findMember.getTreeCount()).ifPresent(member::setTreeCount);
         Optional.of(findMember.getPoint()).ifPresent(member::setPoint);
         Optional.of(findMember.getCommentCount()).ifPresent(member::setCommentCount);
 
@@ -192,21 +191,6 @@ public class MemberService {
             return true;
         }
         return member.get().getMemberStatus() == Member.MemberStatus.MEMBER_QUIT;
-    }
-
-    public Page<Member> memberPage(Pageable pageable) {
-        return memberRepository.findAll(pageable);
-    }
-
-    public Member donateTree() {
-        Member member = loginMemberFindByToken();
-
-        if (member.getPoint() >= 300) {
-            member.setPoint(member.getPoint() - 300);
-            member.setTreeCount(member.getTreeCount() + 1);
-            memberRepository.save(member);
-        }
-        return member;
     }
 
     public Member loginMemberFindByToken() {

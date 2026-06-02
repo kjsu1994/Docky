@@ -48,10 +48,6 @@ public class MemberController {
     private static final int RANK_PAGE_SIZE_MAX = 100;
     private static final int LEVEL_HISTORY_PAGE_SIZE_MAX = 50;
     private static final Sort MEMBER_LIST_DEFAULT_SORT = Sort.by(Sort.Direction.DESC, "memberId");
-    private static final Sort DONATION_RANK_SORT = Sort.by(
-            Sort.Order.desc("treeCount"),
-            Sort.Order.desc("memberId")
-    );
     private static final Sort LEVEL_RANK_SORT = Sort.by(
             Sort.Order.desc("totalExp"),
             Sort.Order.desc("level"),
@@ -121,15 +117,6 @@ public class MemberController {
         );
     }
 
-    @PostMapping("/donation")
-    public ResponseEntity<?> postDonation() {
-        Member member = memberService.donateTree();
-        Level level = levelService.memberlevel(member);
-        LevelDto levelResponse = levelService.toLevelDto(level);
-        MemberDto.Response response = mapper.memberToMemberResponse(member, levelResponse);
-        return new ResponseEntity<>(response, HttpStatus.OK);
-    }
-
     @PatchMapping("/{member-id}")
     public ResponseEntity<?> patchMember(@PathVariable("member-id") @Positive long memberId,
                                          @Valid @RequestBody MemberDto.Patch requestBody) {
@@ -178,15 +165,6 @@ public class MemberController {
         memberService.grantWithdrawReauth(member.getMemberId());
         return new ResponseEntity<>(new SingleResponseDto<>("OAuth 재인증이 확인되었습니다."), HttpStatus.OK);
 
-    }
-
-    @GetMapping("/donationRanks")
-    public ResponseEntity<?> donationRanks(
-            @PageableDefault(size = 10, sort = {"treeCount", "memberId"}, direction = Sort.Direction.DESC) Pageable pageable
-    ) {
-        Page<Member> memberPage = memberService.memberPage(clampPageable(pageable, RANK_PAGE_SIZE_MAX, DONATION_RANK_SORT));
-        List<MemberDto.donationRanks> response = mapper.membersToDonationRanks(memberPage.getContent());
-        return new ResponseEntity<>(response, HttpStatus.OK);
     }
 
     @GetMapping("/levelRanks")

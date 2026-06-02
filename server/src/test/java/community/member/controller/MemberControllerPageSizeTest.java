@@ -56,29 +56,19 @@ class MemberControllerPageSizeTest {
     }
 
     @Test
-    void rankPagesClampRequestedPageSizeAndUseFixedRankSorts() {
-        MemberService memberService = mock(MemberService.class);
+    void levelRankPageClampsRequestedPageSizeAndUsesFixedRankSort() {
         LevelService levelService = mock(LevelService.class);
         MemberMapper mapper = mock(MemberMapper.class);
-        MemberController controller = controller(memberService, levelService, mapper);
+        MemberController controller = controller(mock(MemberService.class), levelService, mapper);
 
-        when(memberService.memberPage(any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
         when(levelService.levelRanks(any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
-        when(mapper.membersToDonationRanks(List.of())).thenReturn(List.of());
         when(mapper.levelsToLevelResponseList(List.of())).thenReturn(List.of());
 
-        controller.donationRanks(PageRequest.of(0, 1000, Sort.by("email")));
         controller.rankBoards(PageRequest.of(0, 1000, Sort.by("userName")));
 
-        ArgumentCaptor<Pageable> memberCaptor = ArgumentCaptor.forClass(Pageable.class);
         ArgumentCaptor<Pageable> levelCaptor = ArgumentCaptor.forClass(Pageable.class);
-        verify(memberService).memberPage(memberCaptor.capture());
         verify(levelService).levelRanks(levelCaptor.capture());
-        assertThat(memberCaptor.getValue().getPageSize()).isEqualTo(100);
         assertThat(levelCaptor.getValue().getPageSize()).isEqualTo(100);
-        assertThat(memberCaptor.getValue().getSort().getOrderFor("treeCount").getDirection()).isEqualTo(Sort.Direction.DESC);
-        assertThat(memberCaptor.getValue().getSort().getOrderFor("memberId").getDirection()).isEqualTo(Sort.Direction.DESC);
-        assertThat(memberCaptor.getValue().getSort().getOrderFor("email")).isNull();
         assertThat(levelCaptor.getValue().getSort().getOrderFor("totalExp").getDirection()).isEqualTo(Sort.Direction.DESC);
         assertThat(levelCaptor.getValue().getSort().getOrderFor("level").getDirection()).isEqualTo(Sort.Direction.DESC);
         assertThat(levelCaptor.getValue().getSort().getOrderFor("levelId").getDirection()).isEqualTo(Sort.Direction.DESC);

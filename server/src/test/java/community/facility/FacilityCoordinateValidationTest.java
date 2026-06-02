@@ -46,6 +46,13 @@ class FacilityCoordinateValidationTest {
                 91d, 127d, 3d, null, 20);
     }
 
+    @Test
+    void medicalLotDetailRejectsNonPositiveIdBeforeServiceCall() throws Exception {
+        assertInvalid(new MedicalController(null),
+                MedicalController.class.getMethod("getLotDetail", Long.class),
+                0L);
+    }
+
     private void assertInvalid(Object target, Method method, Object... params) {
         Set<ConstraintViolation<Object>> violations = validator.forExecutables()
                 .validateParameters(target, method, params);

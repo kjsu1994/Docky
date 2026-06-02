@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 import javax.validation.Valid;
 import javax.validation.constraints.Max;
 import javax.validation.constraints.Min;
+import javax.validation.constraints.Positive;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -37,24 +38,24 @@ public class AdminAnomalyController {
     }
 
     @GetMapping("/incidents/{incident-id}")
-    public ResponseEntity<?> getIncidentDetail(@PathVariable("incident-id") long incidentId) {
+    public ResponseEntity<?> getIncidentDetail(@Positive @PathVariable("incident-id") long incidentId) {
         AdminAnomalyDto.IncidentDetailResponse response = adminAnomalyService.getIncidentDetail(incidentId);
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
 
     @PatchMapping("/incidents/{incident-id}")
-    public ResponseEntity<?> updateIncident(@PathVariable("incident-id") long incidentId,
-                                            @Valid @RequestBody AdminAnomalyDto.IncidentUpdateRequest request,
-                                            Authentication authentication) {
+    public ResponseEntity<?> updateIncident(@Positive @PathVariable("incident-id") long incidentId,
+                                             @Valid @RequestBody AdminAnomalyDto.IncidentUpdateRequest request,
+                                             Authentication authentication) {
         String adminActor = resolveAdminActor(authentication);
         AdminAnomalyDto.IncidentResponse response = adminAnomalyService.updateIncident(incidentId, request, adminActor);
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
 
     @PostMapping("/incidents/{incident-id}/actions")
-    public ResponseEntity<?> applyAction(@PathVariable("incident-id") long incidentId,
-                                         @Valid @RequestBody AdminAnomalyDto.IncidentActionRequest request,
-                                         Authentication authentication) {
+    public ResponseEntity<?> applyAction(@Positive @PathVariable("incident-id") long incidentId,
+                                          @Valid @RequestBody AdminAnomalyDto.IncidentActionRequest request,
+                                          Authentication authentication) {
         String adminActor = resolveAdminActor(authentication);
         AdminAnomalyDto.IncidentResponse response = adminAnomalyService.applyAction(incidentId, request, adminActor);
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);

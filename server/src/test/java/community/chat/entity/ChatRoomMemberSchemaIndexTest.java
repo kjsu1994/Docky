@@ -28,11 +28,12 @@ class ChatRoomMemberSchemaIndexTest {
                         "chat_room_id, member_id"
                 );
 
-        String migration = Files.readString(Path.of("src/main/resources/db/migration/V35__chat_room_member_read_indexes.sql"));
+        String migration = Files.readString(Path.of("src/main/resources/db/migration/V1__init_schema.sql"));
         assertThat(migration)
-                .contains("IDX_CHAT_RM_MEMBER_MOD")
-                .contains("ON chat_room_members (member_id, modified_at, chat_room_id, chat_room_member_id)")
-                .contains("IDX_CHAT_RM_ROOM_MEMBER")
-                .contains("ON chat_room_members (chat_room_id, member_id)");
+                .containsIgnoringCase("IDX_CHAT_RM_MEMBER_MOD")
+                .containsIgnoringCase("ON chat_room_members (member_id, modified_at, chat_room_id, chat_room_member_id)")
+                .containsIgnoringCase("IDX_CHAT_RM_ROOM_MEMBER")
+                .containsIgnoringCase("ON chat_room_members (chat_room_id, member_id)");
     }
 }
+

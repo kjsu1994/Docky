@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 import javax.validation.Valid;
 import javax.validation.constraints.Max;
 import javax.validation.constraints.Min;
+import javax.validation.constraints.Positive;
 
 @RestController
 @RequestMapping("/admin/sanctions")
@@ -43,7 +44,7 @@ public class AdminSanctionController {
     }
 
     @PatchMapping("/{sanction-id}/release")
-    public ResponseEntity<?> releaseSanction(@PathVariable("sanction-id") long sanctionId,
+    public ResponseEntity<?> releaseSanction(@PathVariable("sanction-id") @Positive long sanctionId,
                                              @Valid @RequestBody AdminSanctionDto.ReleaseRequest request) {
         AdminSanctionDto.Response response = adminSanctionService.releaseSanction(sanctionId, request);
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);

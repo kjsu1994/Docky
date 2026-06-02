@@ -32,15 +32,16 @@ class AdminSanctionSchemaIndexTest {
                         "target_member_id, sanction_status, starts_at, ends_at"
                 );
 
-        String migration = Files.readString(Path.of("src/main/resources/db/migration/V30__admin_sanction_read_indexes.sql"));
+        String migration = Files.readString(Path.of("src/main/resources/db/migration/V1__init_schema.sql"));
         assertThat(migration)
-                .contains("IDX_ADMIN_SANCTION_CREATED_ID")
-                .contains("ON ADMIN_SANCTION_TB (created_at, sanction_id)")
-                .contains("IDX_ADMIN_SANCTION_STATUS_CREATED_ID")
-                .contains("ON ADMIN_SANCTION_TB (sanction_status, created_at, sanction_id)")
-                .contains("IDX_ADMIN_SANCTION_TARGET_CREATED_ID")
-                .contains("ON ADMIN_SANCTION_TB (target_member_id, created_at, sanction_id)")
-                .contains("IDX_ADMIN_SANCTION_ACTIVE_MEMBER")
-                .contains("ON ADMIN_SANCTION_TB (target_member_id, sanction_status, starts_at, ends_at)");
+                .containsIgnoringCase("IDX_ADMIN_SANCTION_CREATED_ID")
+                .containsIgnoringCase("ON ADMIN_SANCTION_TB (created_at, sanction_id)")
+                .containsIgnoringCase("IDX_ADMIN_SANCTION_STATUS_CREATED_ID")
+                .containsIgnoringCase("ON ADMIN_SANCTION_TB (sanction_status, created_at, sanction_id)")
+                .containsIgnoringCase("IDX_ADMIN_SANCTION_TARGET_CREATED_ID")
+                .containsIgnoringCase("ON ADMIN_SANCTION_TB (target_member_id, created_at, sanction_id)")
+                .containsIgnoringCase("IDX_ADMIN_SANCTION_ACTIVE_MEMBER")
+                .containsIgnoringCase("ON ADMIN_SANCTION_TB (target_member_id, sanction_status, starts_at, ends_at)");
     }
 }
+

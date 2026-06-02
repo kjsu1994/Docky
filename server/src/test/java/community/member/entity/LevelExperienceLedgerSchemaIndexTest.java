@@ -30,13 +30,14 @@ class LevelExperienceLedgerSchemaIndexTest {
                         "member_id, event_key"
                 );
 
-        String migration = Files.readString(Path.of("src/main/resources/db/migration/V34__level_xp_ledger_read_indexes.sql"));
+        String migration = Files.readString(Path.of("src/main/resources/db/migration/V1__init_schema.sql"));
         assertThat(migration)
-                .contains("IDX_LEVEL_XP_MEMBER_CREATED_ID")
-                .contains("ON LEVEL_XP_LEDGER_TB (MEMBER_ID, CREATED_AT, LEDGER_ID)")
-                .contains("IDX_LEVEL_XP_MEMBER_EVENT_CREATED_ID")
-                .contains("ON LEVEL_XP_LEDGER_TB (MEMBER_ID, EVENT_TYPE, CREATED_AT, LEDGER_ID)")
-                .contains("IDX_LEVEL_XP_MEMBER_EVENT_KEY")
-                .contains("ON LEVEL_XP_LEDGER_TB (MEMBER_ID, EVENT_KEY)");
+                .containsIgnoringCase("IDX_LEVEL_XP_MEMBER_CREATED_ID")
+                .containsIgnoringCase("ON LEVEL_XP_LEDGER_TB (MEMBER_ID, CREATED_AT, LEDGER_ID)")
+                .containsIgnoringCase("IDX_LEVEL_XP_MEMBER_EVENT_CREATED_ID")
+                .containsIgnoringCase("ON LEVEL_XP_LEDGER_TB (MEMBER_ID, EVENT_TYPE, CREATED_AT, LEDGER_ID)")
+                .containsIgnoringCase("IDX_LEVEL_XP_MEMBER_EVENT_KEY")
+                .containsIgnoringCase("ON LEVEL_XP_LEDGER_TB (MEMBER_ID, EVENT_KEY)");
     }
 }
+
