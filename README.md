@@ -2,6 +2,16 @@
 
 Last updated: 2026-06-02
 
+## Flyway Reopen Baseline
+
+시스템 재오픈 기준으로 Flyway 이력을 새 `V1__init_schema.sql` 하나로 재정리했다.
+
+- 최종 Flyway 폴더는 `server/src/main/resources/db/migration`이며, 현재 기준선은 `V1__init_schema.sql` 하나만 유지한다.
+- 기본 설정은 `spring.flyway.locations=classpath:db/migration`, `spring.flyway.baseline-on-migrate=false`, `spring.jpa.hibernate.ddl-auto=validate`이다.
+- 기존 V1~V43 마이그레이션과 일회성 데이터 이관 스크립트는 새 V1 기준선 적용 및 데이터 검증 후 삭제했다.
+- 재오픈 데이터 이관은 로컬 Oracle 기준 `SCOTT`에서 `SCOTT_V1`로 복사했고, 핵심 테이블 row count 검증과 sequence 보정을 완료했다.
+- `REFRESH_TOKEN`, `SIGNUP_VERIFICATION`, `FLYWAY_SCHEMA_HISTORY`는 재오픈 안정성과 보안을 위해 기본 이관 대상에서 제외했다.
+- MinIO/S3 실제 파일 객체는 DB metadata와 별도로 백업/복원해야 한다.
 이 문서는 `CommunityServer`의 기능별 운영 요약이다. 날짜순 세부 작업 로그를 길게 쌓기보다, 실제 유지보수자가 기능 영역별로 현재 상태와 검증 명령을 빠르게 찾을 수 있게 정리한다.
 
 ## 문서와 경로
@@ -186,7 +196,7 @@ npm.cmd run build
 
 원칙:
 
-- schema 변경은 `server/src/main/resources/db/migration/V{버전}__{설명}.sql`로 관리한다.
+- 재오픈 이후 schema 변경은 `server/src/main/resources/db/migration/V{버전}__{설명}.sql`로 관리한다.
 - 엔티티 index metadata와 Flyway SQL column list를 함께 맞춘다.
 - Oracle 기준으로 `IN` 절은 900개 이하 chunk를 우선한다.
 - 정렬 기준이 있는 pageable query는 tie-breaker와 matching index를 함께 검토한다.
@@ -218,9 +228,3 @@ npm.cmd run build
 - 설정 영향: 있음/없음
 - 배포 영향: 있음/없음
 - 문서 영향: 있음/없음
-
-## 현재 작업 메모
-
-- 2026-06-02: README를 날짜순 로그 중심에서 기능별 한글 운영 요약으로 재구성했다.
-- 2026-06-02: `.\gradlew.bat bootJar`로 서버 jar를 빌드했고, `C:\compose\deploy\deploy.ps1 -JarPath C:\compose\backend\app.jar`로 Docker Compose blue/green backend를 재기동/전환했다. active backend는 `blue`, nginx upstream은 `spring-backend-blue:8080`, readiness는 `http://localhost:18081/swagger-ui/index.html`와 `http://localhost/swagger-ui/index.html` 모두 HTTP 200이다.
-- 세부 기능 개선은 계속 `docs/CHANGELOG.md`, 테스트명, 관련 smoke script, 코드 diff를 기준으로 확인한다.

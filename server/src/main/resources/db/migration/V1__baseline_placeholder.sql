@@ -1,2 +1,0 @@
--- CommunityServer Flyway baseline placeholder
--- 실제 스키마 변경은 다음 버전부터 SQL로 추가한다.

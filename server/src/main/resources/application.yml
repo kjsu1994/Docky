@@ -41,7 +41,7 @@
   jpa:
     database-platform: org.hibernate.dialect.Oracle12cDialect # docker Oracle 사용
     hibernate:
-      ddl-auto: update
+      ddl-auto: validate
     show-sql: false
     open-in-view: true
     properties:
@@ -62,7 +62,7 @@
 
   flyway:
     enabled: true
-    baseline-on-migrate: true
+    baseline-on-migrate: false
     locations: classpath:db/migration
 
   mail:
@@ -92,7 +92,7 @@
 
 mail:
   address:
-    master: ${MAIL_ADDRESS_MASTER:vsjskim@gmail.com}
+    master: ${MAIL_ADDRESS_MASTER:kjsu1994@gmail.com}
 
 signup:
   email-verification:
