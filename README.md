@@ -1,6 +1,14 @@
 # CommunityServer
 
-Last updated: 2026-06-02
+Last updated: 2026-06-03
+
+## 2026-06-03 Citadels 메모
+
+- `citadels` tabletop game code와 `CITADELS_BASE` variant를 추가했습니다.
+- 서버는 `CitadelsRules`에서 기본 8개 캐릭터, 비공개 캐릭터 선택, 금화/구역 카드, 캐릭터 능력, 특수 구역 효과, 8구역 종료와 공식 동률 순서의 최종 점수를 판정합니다.
+- 장군은 턴 끝 구역 파괴로 처리하며 자기 구역 파괴, 완성 도시/주교/성채 보호, 만리장성 비용 증가, 묘지의 선택적 회수를 서버 상태로 판정합니다.
+- 기존 tabletop room API 계약을 유지하므로 create/join/ready/start/state/action/force-finish/rematch/leave 경로는 다른 tabletop 게임과 같습니다.
+- 검증: `.\gradlew.bat compileJava`, `.\gradlew.bat test --tests "community.game.tabletop.service.CitadelsRulesTest" --tests "community.game.tabletop.TabletopGameRoomControllerIntegrationTest"` 통과.
 
 ## Flyway Reopen Baseline
 

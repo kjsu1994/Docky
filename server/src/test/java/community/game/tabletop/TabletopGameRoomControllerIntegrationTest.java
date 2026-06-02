@@ -88,7 +88,8 @@ class TabletopGameRoomControllerIntegrationTest {
             "catan, BASE, 3, CATAN",
             "blokus, DUO, 2, BLOKUS",
             "mahe, BASE, 2, MAHE",
-            "dalmuti, BASE, 4, DALMUTI"
+            "dalmuti, BASE, 4, DALMUTI",
+            "citadels, BASE, 2, CITADELS"
     })
     @DisplayName("all new tabletop games support the shared create, code-join, ready, start, and state flow")
     void sharedRoomFlowWorksForAllNewTabletopGames(String gamePath,

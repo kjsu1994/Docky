@@ -1,9 +1,9 @@
 # Tabletop Games Implementation Notes
 
-Last updated: 2026-05-31
+Last updated: 2026-06-03
 
 ## Scope
-- New board games requested: Catan, Blokus, Mahe, The Great Dalmuti.
+- New board games requested: Catan, Blokus, Mahe, The Great Dalmuti, Citadels.
 - Shared room flow must follow existing Las Vegas / No Thanks UX:
   - room title
   - room code join
@@ -28,6 +28,7 @@ Last updated: 2026-05-31
 - Blokus official Mattel instruction sheet page: https://service.mattel.com/us/productDetail.aspx?prodno=BJV44&siteid=27
 - The Great Dalmuti official Wizards rules PDF: https://media.wizards.com/2015/downloads/ah/great_dalmuti_rules.pdf
 - Mahe Korean publisher/rule link page: https://www.playte.com/92
+- Citadels official rulebook PDF: https://www.citadelscardgame.com/Citadels_Rules.pdf
 
 ## Asset Policy
 - Do not copy official board/card artwork, logos, box art, or rulebook text into the app.
@@ -48,6 +49,14 @@ Last updated: 2026-05-31
 - MockMvc integration coverage now exercises the authenticated controller/JSON/DB path for all four new games: create a room, join by lowercased room code, ready all guests, start as host, and fetch the playing state; unauthenticated game API access is also pinned as rejected.
 - A finished game action marks the shared room `FINISHED` and resets ready flags, preserving the existing rematch/leave flow after the final move.
 - Added frontend game hub cards and Korean-first shared room lobby pages.
+- Added the Citadels base-rule play engine and a dedicated frontend room page that still uses the shared tabletop room API:
+  - `CITADELS_BASE` supports 2-7 players, room create/join/ready/start/leave/rematch, and hidden-state snapshots.
+  - Character selection uses the base 8 characters: Assassin, Thief, Magician, King, Bishop, Merchant, Architect, and Warlord.
+  - 2-3 player rooms select multiple characters, 7-player rooms include the hidden-character return flow, and other player counts use the standard hidden/face-up removal flow.
+  - Turns are resolved in character rank order, with Assassin skips, Thief steals, Magician redraw/exchange, color income, Merchant bonus, Architect extra draw/build limit, and Warlord end-of-turn district destruction.
+  - District actions enforce gold cost, duplicate-building rejection, build limits, 8-district final-round trigger, and final scoring with district values, color bonus, completion bonuses, official tie-break order, and a public winner seat.
+  - Sanitized state hides other players' district hands and selected characters until they are public while showing the viewer's own hand and pending choices.
+  - Basic purple district effects are represented where they affect server rules: Laboratory, Smithy, Observatory, Library, Magic School, Quarry, Keep, Great Wall, Graveyard, Dragon Gate, Haunted City, and University. Graveyard is an explicit optional pending choice and cannot save itself.
 - Added the first complete per-game engine for Blokus:
   - 20x20 authoritative board state.
   - 21 polyomino pieces per color.
@@ -195,10 +204,14 @@ Last updated: 2026-05-31
   - Tax exchange regression coverage now pins the official waiting behavior: Greater and Lesser Dalmuti return-card choices are collected first, then both exchanges are applied together before play begins.
   - Joker-only play and duplicate card-id rejection are covered so Jesters remain the lowest lead rank when alone and repeated client payload IDs cannot mutate hands or tax exchanges.
   - Pass-before-lead and lower-rank play rejection are covered so invalid client actions cannot advance turn order, change the active hand/trick, or add events.
+- Citadels:
+  - Base game
+  - Basic 8 characters, hidden character selection, district draw/keep, gold income, character powers, district build/destruction, 8-district final round, and final scoring.
 
 ## Remaining Rule Engine Work
 1. Catan exact expansion polish: exact Seafarers printed board layouts beyond the selectable generated scenarios, Cities & Knights scenario edge cases, the remaining Traders & Barbarians full-campaign module details, and Explorers & Pirates exact timing/scenario-edge systems.
 2. Catan scenario UI polish: expansion-specific affordances for printed scenario setup notes, remaining exact victory-condition notes, and advanced mission timing hints.
+3. Citadels expansion content beyond the base 8-character game is out of scope for the current base implementation.
 
 ## Verification
 - 2026-05-31: `.\gradlew.bat compileJava` passed.
@@ -213,3 +226,8 @@ Last updated: 2026-05-31
 - 2026-05-31: `.\gradlew.bat test --tests "community.game.tabletop.TabletopGameRoomControllerIntegrationTest"` passed after adding authenticated controller integration coverage for all four shared room flows.
 - 2026-05-31: `.\gradlew.bat test --tests "community.game.tabletop.service.TabletopGameRoomServiceTest"` passed after adding inactive-room cleanup coverage.
 - 2026-05-31: `npm run build` passed from `client/api-client-ui`.
+- 2026-06-03: `.\gradlew.bat compileJava` passed after adding Citadels.
+- 2026-06-03: `.\gradlew.bat test --tests "community.game.tabletop.service.CitadelsRulesTest" --tests "community.game.tabletop.TabletopGameRoomControllerIntegrationTest"` passed.
+- 2026-06-03: `npm.cmd run build` passed from `client/api-client-ui`.
+- 2026-06-03: `npm.cmd run smoke:hub-ui` passed with Citadels in the all-menu/game-hub route checks.
+- 2026-06-03: `npm.cmd run smoke:tabletop-ui` passed with Citadels route rendering and create/start/join-by-code/ready room-flow coverage.

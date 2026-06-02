@@ -53,6 +53,7 @@ public class TabletopGameRoomService {
     private final MaheRules maheRules;
     private final DalmutiRules dalmutiRules;
     private final CatanRules catanRules;
+    private final CitadelsRules citadelsRules;
 
     @Transactional(readOnly = true)
     public List<TabletopGameRoomDto.VariantSummary> listVariants(String gamePath) {
@@ -254,6 +255,8 @@ public class TabletopGameRoomService {
             room.updateGameStateJson(writeMaheState(maheRules.newGame(room.getVariantCode(), members.size())));
         } else if (gameCode == TabletopGameCode.DALMUTI) {
             room.updateGameStateJson(writeDalmutiState(dalmutiRules.nextRound(readDalmutiStateOrNull(room), members.size(), room.getVariantCode())));
+        } else if (gameCode == TabletopGameCode.CITADELS) {
+            room.updateGameStateJson(writeCitadelsState(citadelsRules.newGame(room.getVariantCode(), members.size())));
         } else {
             room.updateGameStateJson(null);
         }
@@ -300,7 +303,8 @@ public class TabletopGameRoomService {
         if (gameCode != TabletopGameCode.CATAN
                 && gameCode != TabletopGameCode.BLOKUS
                 && gameCode != TabletopGameCode.MAHE
-                && gameCode != TabletopGameCode.DALMUTI) {
+                && gameCode != TabletopGameCode.DALMUTI
+                && gameCode != TabletopGameCode.CITADELS) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
         Member me = memberService.loginMemberFindByToken();
@@ -328,6 +332,15 @@ public class TabletopGameRoomService {
             room.updateGameStateJson(writeBlokusState(blokusState));
             message = "FINISHED".equals(blokusState.phase) ? "블로커스 게임이 종료되었습니다." : "블로커스 수가 적용되었습니다.";
             if ("FINISHED".equals(blokusState.phase)) {
+                room.markFinished();
+                resetReadyStates(roomId);
+            }
+        } else if (gameCode == TabletopGameCode.CITADELS) {
+            CitadelsRules.State citadelsState = readCitadelsState(room);
+            citadelsRules.applyAction(citadelsState, roomMember.getSeatNo(), request);
+            room.updateGameStateJson(writeCitadelsState(citadelsState));
+            message = "FINISHED".equals(citadelsState.phase) ? "Citadels game finished." : "Citadels action applied.";
+            if ("FINISHED".equals(citadelsState.phase)) {
                 room.markFinished();
                 resetReadyStates(roomId);
             }
@@ -521,6 +534,9 @@ public class TabletopGameRoomService {
         }
         if (room.getGameCode() == TabletopGameCode.DALMUTI && room.getGameStateJson() != null && !room.getGameStateJson().isBlank()) {
             return sanitizeDalmutiState(room, readDalmutiState(room), viewerMemberId);
+        }
+        if (room.getGameCode() == TabletopGameCode.CITADELS && room.getGameStateJson() != null && !room.getGameStateJson().isBlank()) {
+            return sanitizeCitadelsState(room, readCitadelsState(room), viewerMemberId);
         }
         return null;
     }
@@ -858,6 +874,18 @@ public class TabletopGameRoomService {
         return target;
     }
 
+    private CitadelsRules.State sanitizeCitadelsState(TabletopGameRoom room,
+                                                      CitadelsRules.State source,
+                                                      Long viewerMemberId) {
+        Integer viewerSeatNo = viewerMemberId == null
+                ? null
+                : roomMemberRepository
+                .findByRoomTabletopGameRoomIdAndMemberMemberId(room.getTabletopGameRoomId(), viewerMemberId)
+                .map(TabletopGameRoomMember::getSeatNo)
+                .orElse(null);
+        return citadelsRules.sanitize(source, viewerSeatNo);
+    }
+
     private DalmutiRules.Event sanitizeDalmutiEvent(DalmutiRules.Event source, Integer viewerSeatNo) {
         DalmutiRules.Event target = new DalmutiRules.Event();
         target.eventNo = source.eventNo;
@@ -953,6 +981,25 @@ public class TabletopGameRoomService {
     private String writeDalmutiState(DalmutiRules.State dalmutiState) {
         try {
             return objectMapper.writeValueAsString(dalmutiState);
+        } catch (JsonProcessingException ex) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private CitadelsRules.State readCitadelsState(TabletopGameRoom room) {
+        if (room.getGameStateJson() == null || room.getGameStateJson().isBlank()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        try {
+            return objectMapper.readValue(room.getGameStateJson(), CitadelsRules.State.class);
+        } catch (JsonProcessingException ex) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private String writeCitadelsState(CitadelsRules.State citadelsState) {
+        try {
+            return objectMapper.writeValueAsString(citadelsState);
         } catch (JsonProcessingException ex) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }

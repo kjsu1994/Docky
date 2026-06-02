@@ -9,7 +9,8 @@ public enum TabletopGameCode {
     CATAN("catan", "카탄"),
     BLOKUS("blokus", "블로커스"),
     MAHE("mahe", "마헤"),
-    DALMUTI("dalmuti", "달무티");
+    DALMUTI("dalmuti", "달무티"),
+    CITADELS("citadels", "Citadels");
 
     private final String path;
     private final String displayName;

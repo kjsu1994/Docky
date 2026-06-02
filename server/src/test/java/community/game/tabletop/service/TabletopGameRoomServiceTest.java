@@ -60,7 +60,8 @@ class TabletopGameRoomServiceTest {
             new BlokusRules(),
             new MaheRules(),
             new DalmutiRules(),
-            new CatanRules()
+            new CatanRules(),
+            new CitadelsRules()
     );
 
     @Test
