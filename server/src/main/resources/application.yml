@@ -32,6 +32,8 @@
             scope:
               - name
               - email
+              - profile_image
+              - mobile
             client-name: Naver
         provider:
           naver:

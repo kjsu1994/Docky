@@ -46,6 +46,7 @@ public enum TabletopGameVariant {
 
     POKER_SHORT(TabletopGameCode.POKER, "SHORT", "빠른판 100칩", false, 1, 8, "리밋 텍사스 홀덤, 100칩, 블라인드 1/2"),
     POKER_BASE(TabletopGameCode.POKER, "BASE", "표준 200칩", false, 1, 8, "리밋 텍사스 홀덤, 200칩, 블라인드 2/4"),
+    POKER_FIVE_CARD_DRAW(TabletopGameCode.POKER, "FIVE_CARD_DRAW", "5장 드로우 포커", false, 1, 6, "5장 손패, 1회 교체, 공식 드로우 포커"),
     POKER_DEEP(TabletopGameCode.POKER, "DEEP", "딥스택 500칩", false, 1, 8, "리밋 텍사스 홀덤, 500칩, 블라인드 5/10");
 
     private final TabletopGameCode gameCode;
@@ -136,6 +137,7 @@ public enum TabletopGameVariant {
         }
         if (gameCode == TabletopGameCode.POKER) {
             if ("SHORT".equals(code)) return List.of("1~8명", "100칩", "빠른 종료");
+            if ("FIVE_CARD_DRAW".equals(code)) return List.of("1~6명", "5장 손패", "1회 교체");
             if ("DEEP".equals(code)) return List.of("1~8명", "500칩", "긴 승부");
             return List.of("1~8명", "200칩", "AI 봇 지원");
         }

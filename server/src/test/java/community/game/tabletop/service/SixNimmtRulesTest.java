@@ -64,6 +64,23 @@ class SixNimmtRulesTest {
     }
 
     @Test
+    void selectedCompatibleRowIsUsedWhenMultipleRowsCanAcceptTheCard() {
+        SixNimmtRules rules = new SixNimmtRules();
+        SixNimmtRules.State state = controlledState(2);
+        setRows(state, row(10), row(20), row(30), row(80));
+        state.players.get(0).hand = cards(25, 26);
+        state.players.get(1).hand = cards(90, 91);
+
+        rules.applyAction(state, 1, select("C25", 0));
+        rules.applyAction(state, 2, select("C90"));
+
+        assertThat(state.phase).isEqualTo("SELECTING");
+        assertThat(state.rows.get(0).cards).extracting(card -> card.value).containsExactly(10, 25);
+        assertThat(state.rows.get(1).cards).extracting(card -> card.value).containsExactly(20);
+        assertThat(state.rows.get(3).cards).extracting(card -> card.value).containsExactly(80, 90);
+    }
+
+    @Test
     void sixthCardTakesTheExistingFiveCardsAndCanFinishAtSixtySixPenalty() {
         SixNimmtRules rules = new SixNimmtRules();
         SixNimmtRules.State state = controlledState(2);
@@ -144,8 +161,12 @@ class SixNimmtRulesTest {
     }
 
     private TabletopGameRoomDto.ActionRequest select(String cardId) {
+        return select(cardId, null);
+    }
+
+    private TabletopGameRoomDto.ActionRequest select(String cardId, Integer rowIndex) {
         return new TabletopGameRoomDto.ActionRequest(
-                "SELECT_CARD", null, null, null, null, null, null, List.of(cardId),
+                "SELECT_CARD", null, rowIndex, null, null, null, null, List.of(cardId),
                 null, null, null, null, null, null, null, null, null, null
         );
     }

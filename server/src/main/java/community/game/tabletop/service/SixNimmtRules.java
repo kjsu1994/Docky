@@ -54,7 +54,7 @@ public class SixNimmtRules {
                 ? ""
                 : request.getActionType().trim().toUpperCase();
         if ("SELECT_CARD".equals(actionType)) {
-            selectCard(state, seatNo, request == null ? null : request.getCardIds());
+            selectCard(state, seatNo, request);
             return state;
         }
         if ("CHOOSE_ROW".equals(actionType)) {
@@ -96,7 +96,7 @@ public class SixNimmtRules {
         return target;
     }
 
-    private void selectCard(State state, int seatNo, List<String> cardIds) {
+    private void selectCard(State state, int seatNo, TabletopGameRoomDto.ActionRequest request) {
         if (!"SELECTING".equals(state.phase)) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
@@ -104,15 +104,17 @@ public class SixNimmtRules {
         if (player.selectedCard != null) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
-        String cardId = sanitizeSingleCardId(cardIds);
+        String cardId = sanitizeSingleCardId(request == null ? null : request.getCardIds());
         Card card = removeCard(player.hand, cardId)
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE));
+        Integer selectedRowIndex = selectedRowIndexFor(card, request == null ? null : request.getAnchorX(), state);
         card.seatNo = seatNo;
+        card.selectedRowIndex = selectedRowIndex;
         player.selectedCard = card;
         if (!state.selectedSeatNos.contains(seatNo)) {
             state.selectedSeatNos.add(seatNo);
         }
-        addEvent(state, "SELECT_CARD", seatNo, card, null, 0);
+        addEvent(state, "SELECT_CARD", seatNo, card, selectedRowIndex == null ? null : List.of(selectedRowIndex), 0);
         if (state.selectedSeatNos.size() == state.playerCount) {
             revealSelectedCards(state);
             resolveRevealedCards(state);
@@ -152,7 +154,7 @@ public class SixNimmtRules {
     private void resolveRevealedCards(State state) {
         while (!state.revealQueue.isEmpty()) {
             PlayedCard played = state.revealQueue.remove(0);
-            int rowIndex = bestRowIndex(state, played.card);
+            int rowIndex = selectedOrBestRowIndex(state, played.card);
             if (rowIndex < 0) {
                 state.phase = "ROW_CHOICE";
                 state.activeSeatNo = played.seatNo;
@@ -284,6 +286,28 @@ public class SixNimmtRules {
         return bestIndex;
     }
 
+    private int selectedOrBestRowIndex(State state, Card card) {
+        if (card.selectedRowIndex != null && isCompatibleRow(state, card.selectedRowIndex, card)) {
+            return card.selectedRowIndex;
+        }
+        return bestRowIndex(state, card);
+    }
+
+    private Integer selectedRowIndexFor(Card card, Integer rowIndex, State state) {
+        if (rowIndex == null) {
+            return null;
+        }
+        int index = sanitizeRowIndex(rowIndex);
+        if (!isCompatibleRow(state, index, card)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        return index;
+    }
+
+    private boolean isCompatibleRow(State state, int rowIndex, Card card) {
+        return rowIndex >= 0 && rowIndex < state.rows.size() && tailValue(state.rows.get(rowIndex)) < card.value;
+    }
+
     private int tailValue(Row row) {
         return row.cards.get(row.cards.size() - 1).value;
     }
@@ -357,6 +381,7 @@ public class SixNimmtRules {
         target.value = source.value;
         target.bulls = source.bulls;
         target.seatNo = source.seatNo;
+        target.selectedRowIndex = source.selectedRowIndex;
         return target;
     }
 
@@ -420,6 +445,7 @@ public class SixNimmtRules {
         public int value;
         public int bulls;
         public int seatNo;
+        public Integer selectedRowIndex;
     }
 
     public static class PlayedCard {

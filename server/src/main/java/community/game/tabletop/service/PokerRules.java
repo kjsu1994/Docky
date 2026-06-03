@@ -11,11 +11,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Component
@@ -36,6 +38,7 @@ public class PokerRules {
         state.game = "POKER";
         state.variantCode = effectiveVariant.getCode();
         state.variantName = effectiveVariant.getDisplayName();
+        state.mode = modeFor(effectiveVariant);
         state.humanCount = humanCount;
         applyPreset(state, effectiveVariant);
         state.playerCount = humanCount == 1 ? Math.min(4, effectiveVariant.getMaxPlayers()) : humanCount;
@@ -49,7 +52,7 @@ public class PokerRules {
             state.players.add(player);
         }
 
-        addEvent(state, "GAME_STARTED", 0, "리밋 텍사스 홀덤을 시작했습니다.");
+        addEvent(state, "GAME_STARTED", 0, isFiveCardDraw(state) ? "5장 드로우 포커를 시작했습니다." : "리밋 텍사스 홀덤을 시작했습니다.");
         startNextHand(state);
         playBots(state);
         return state;
@@ -67,6 +70,18 @@ public class PokerRules {
                 throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
             }
             startNextHand(state);
+            playBots(state);
+            return state;
+        }
+        if (isFiveCardDraw(state) && "DRAW".equals(state.phase)) {
+            if (!"DRAW_CARDS".equals(actionType) && !"DRAW".equals(actionType) && !"STAND_PAT".equals(actionType)) {
+                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+            }
+            PlayerState player = player(state, seatNo);
+            if (player == null || player.bot || player.folded || state.activeSeatNo != seatNo) {
+                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+            }
+            applyDrawAction(state, player, request == null ? List.of() : request.getCardIds(), false);
             playBots(state);
             return state;
         }
@@ -88,11 +103,14 @@ public class PokerRules {
         target.game = source.game;
         target.variantCode = source.variantCode;
         target.variantName = source.variantName;
+        target.mode = source.mode;
         target.playerCount = source.playerCount;
         target.humanCount = source.humanCount;
         target.initialChips = source.initialChips;
+        target.ante = source.ante;
         target.smallBlind = source.smallBlind;
         target.bigBlind = source.bigBlind;
+        target.maxDrawCards = source.maxDrawCards;
         target.maxHands = source.maxHands;
         target.handNo = source.handNo;
         target.phase = source.phase;
@@ -124,26 +142,42 @@ public class PokerRules {
             target.callAmount = Math.min(toCall, viewer.chips);
             target.fixedBet = fixedBetAmount(source);
             target.availableActions = availableActions(source, viewer);
+        } else if (viewer != null && "DRAW".equals(source.phase) && source.activeSeatNo == viewer.seatNo) {
+            target.availableActions = List.of("DRAW_CARDS");
+            target.maxDrawCards = source.maxDrawCards;
         }
         return target;
     }
 
     private void applyPreset(State state, TabletopGameVariant variant) {
-        if ("SHORT".equals(variant.getCode())) {
+        if ("FIVE_CARD_DRAW".equals(variant.getCode())) {
+            state.initialChips = 200;
+            state.ante = 2;
+            state.smallBlind = 0;
+            state.bigBlind = 4;
+            state.maxHands = 25;
+            state.maxDrawCards = 3;
+        } else if ("SHORT".equals(variant.getCode())) {
             state.initialChips = 100;
+            state.ante = 0;
             state.smallBlind = 1;
             state.bigBlind = 2;
             state.maxHands = 20;
+            state.maxDrawCards = 0;
         } else if ("DEEP".equals(variant.getCode())) {
             state.initialChips = 500;
+            state.ante = 0;
             state.smallBlind = 5;
             state.bigBlind = 10;
             state.maxHands = 40;
+            state.maxDrawCards = 0;
         } else {
             state.initialChips = 200;
+            state.ante = 0;
             state.smallBlind = 2;
             state.bigBlind = 4;
             state.maxHands = 30;
+            state.maxDrawCards = 0;
         }
     }
 
@@ -177,6 +211,8 @@ public class PokerRules {
             player.smallBlind = false;
             player.bigBlind = false;
             player.handRankLabel = "";
+            player.drawDone = false;
+            player.drawCount = 0;
             player.winner = false;
         }
 
@@ -191,6 +227,11 @@ public class PokerRules {
                 : nextChipSeat(state, state.dealerSeatNo);
         PlayerState dealer = player(state, state.dealerSeatNo);
         dealer.dealer = true;
+
+        if (isFiveCardDraw(state)) {
+            startFiveCardDrawHand(state, activePlayers);
+            return;
+        }
 
         if (activePlayers.size() == 2) {
             state.smallBlindSeatNo = state.dealerSeatNo;
@@ -216,6 +257,26 @@ public class PokerRules {
         addEvent(state, "HAND_STARTED", state.dealerSeatNo, state.handNo + "번째 핸드가 시작됐습니다.");
         if (state.activeSeatNo == 0) {
             advanceStreetOrShowdown(state);
+        }
+    }
+
+    private void startFiveCardDrawHand(State state, List<PlayerState> activePlayers) {
+        state.phase = "OPENING_BET";
+        for (PlayerState player : activePlayers) {
+            if (state.ante > 0) {
+                commitChips(state, player, state.ante);
+            }
+        }
+        resetRoundBets(state);
+        for (int round = 0; round < 5; round++) {
+            for (PlayerState player : activePlayers) {
+                player.holeCards.add(draw(state));
+            }
+        }
+        state.activeSeatNo = nextActionSeat(state, state.dealerSeatNo);
+        addEvent(state, "HAND_STARTED", state.dealerSeatNo, state.handNo + "번째 5장 드로우 핸드가 시작됐습니다.");
+        if (state.activeSeatNo == 0) {
+            startDrawPhase(state);
         }
     }
 
@@ -279,6 +340,39 @@ public class PokerRules {
         throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
     }
 
+    private void applyDrawAction(State state, PlayerState player, List<String> rawCardIds, boolean bot) {
+        List<String> cardIds = rawCardIds == null ? List.of() : rawCardIds.stream()
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(id -> !id.isBlank())
+                .collect(Collectors.toList());
+        Set<String> uniqueIds = new HashSet<>(cardIds);
+        if (uniqueIds.size() != cardIds.size() || cardIds.size() > state.maxDrawCards) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+
+        List<Card> removed = new ArrayList<>();
+        for (String cardId : cardIds) {
+            Card card = removeHoleCard(player, cardId);
+            if (card == null) {
+                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+            }
+            removed.add(card);
+        }
+        for (int count = 0; count < removed.size(); count++) {
+            player.holeCards.add(draw(state));
+        }
+        player.drawDone = true;
+        player.drawCount = removed.size();
+        addEvent(state, bot ? "BOT_DRAW" : "DRAW_CARDS", player.seatNo,
+                playerName(player) + (removed.isEmpty() ? " 교체 없이 유지" : " " + removed.size() + "장 교체"));
+
+        state.activeSeatNo = nextDrawSeat(state, player.seatNo);
+        if (state.activeSeatNo == 0) {
+            startFinalBetOrShowdown(state);
+        }
+    }
+
     private void afterAction(State state) {
         if (remainingContenders(state).size() == 1) {
             awardFoldedPot(state);
@@ -296,19 +390,35 @@ public class PokerRules {
 
     private void playBots(State state) {
         int guard = 0;
-        while (guard++ < 200 && isBettingPhase(state.phase)) {
+        while (guard++ < 200 && (isBettingPhase(state.phase) || "DRAW".equals(state.phase))) {
             PlayerState active = player(state, state.activeSeatNo);
-            if (active == null || !active.bot || active.folded || active.allIn) {
+            if (active == null || !active.bot || active.folded) {
                 break;
             }
-            applyBettingAction(state, active, chooseBotAction(state, active), true);
-            afterAction(state);
+            if ("DRAW".equals(state.phase)) {
+                applyDrawAction(state, active, drawCardIdsForBot(active), true);
+            } else {
+                if (active.allIn) {
+                    break;
+                }
+                applyBettingAction(state, active, chooseBotAction(state, active), true);
+                afterAction(state);
+            }
         }
     }
 
     private String chooseBotAction(State state, PlayerState bot) {
         int toCall = Math.max(0, state.currentBet - bot.currentBet);
         boolean canRaise = toCall + fixedBetAmount(state) <= bot.chips;
+        if (isFiveCardDraw(state)) {
+            HandValue value = bestHand(bot.holeCards);
+            if (toCall == 0) {
+                return value.category >= 2 && canRaise ? "RAISE" : "CHECK";
+            }
+            if (value.category >= 2 && canRaise) return "RAISE";
+            if (value.category >= 1 || toCall <= Math.max(1, bot.chips / 10)) return "CALL";
+            return "FOLD";
+        }
         if (state.communityCards.isEmpty()) {
             int strength = preflopStrength(bot);
             if (toCall == 0) {
@@ -333,6 +443,10 @@ public class PokerRules {
             awardFoldedPot(state);
             return;
         }
+        if (isFiveCardDraw(state)) {
+            advanceDrawPoker(state);
+            return;
+        }
         if (allContendersAllIn(state)) {
             while (!"RIVER".equals(state.phase)) {
                 dealNextStreet(state);
@@ -351,12 +465,54 @@ public class PokerRules {
         showdown(state);
     }
 
-    private void dealNextStreet(State state) {
-        for (PlayerState player : state.players) {
-            player.currentBet = 0;
+    private void advanceDrawPoker(State state) {
+        if ("OPENING_BET".equals(state.phase)) {
+            startDrawPhase(state);
+            return;
         }
-        state.currentBet = 0;
-        state.actedSeatNos = new ArrayList<>();
+        if ("FINAL_BET".equals(state.phase)) {
+            showdown(state);
+            return;
+        }
+        if ("DRAW".equals(state.phase)) {
+            startFinalBetOrShowdown(state);
+        }
+    }
+
+    private void startDrawPhase(State state) {
+        resetRoundBets(state);
+        state.phase = "DRAW";
+        for (PlayerState player : state.players) {
+            player.drawDone = player.folded || player.holeCards.isEmpty();
+            player.drawCount = 0;
+        }
+        state.activeSeatNo = nextDrawSeat(state, state.dealerSeatNo);
+        addEvent(state, "DRAW_STARTED", state.activeSeatNo, "카드 교체 단계가 시작됐습니다.");
+        if (state.activeSeatNo == 0) {
+            startFinalBetOrShowdown(state);
+        }
+    }
+
+    private void startFinalBetOrShowdown(State state) {
+        if (remainingContenders(state).size() == 1) {
+            awardFoldedPot(state);
+            return;
+        }
+        resetRoundBets(state);
+        if (allContendersAllIn(state)) {
+            showdown(state);
+            return;
+        }
+        state.phase = "FINAL_BET";
+        state.activeSeatNo = nextActionSeat(state, state.dealerSeatNo);
+        addEvent(state, "FINAL_BET", state.activeSeatNo, "마지막 베팅이 시작됐습니다.");
+        if (state.activeSeatNo == 0) {
+            showdown(state);
+        }
+    }
+
+    private void dealNextStreet(State state) {
+        resetRoundBets(state);
         if ("PREFLOP".equals(state.phase)) {
             state.phase = "FLOP";
             state.communityCards.add(draw(state));
@@ -374,12 +530,20 @@ public class PokerRules {
         }
     }
 
+    private void resetRoundBets(State state) {
+        for (PlayerState player : state.players) {
+            player.currentBet = 0;
+        }
+        state.currentBet = 0;
+        state.actedSeatNos = new ArrayList<>();
+    }
+
     private void showdown(State state) {
         state.phase = "HAND_FINISHED";
         state.activeSeatNo = 0;
         Map<PlayerState, HandValue> values = new LinkedHashMap<>();
         for (PlayerState player : remainingContenders(state)) {
-            HandValue value = bestHand(visibleCards(player, state.communityCards));
+            HandValue value = bestHand(showdownCards(state, player));
             player.handRankLabel = value.label;
             values.put(player, value);
         }
@@ -546,6 +710,18 @@ public class PokerRules {
         return 0;
     }
 
+    private int nextDrawSeat(State state, int fromSeatNo) {
+        int seat = fromSeatNo <= 0 ? state.dealerSeatNo : fromSeatNo;
+        for (int count = 0; count < state.players.size(); count++) {
+            seat = seat % state.players.size() + 1;
+            PlayerState player = player(state, seat);
+            if (player != null && !player.folded && !player.drawDone && !player.holeCards.isEmpty()) {
+                return seat;
+            }
+        }
+        return 0;
+    }
+
     private int commitChips(State state, PlayerState player, int amount) {
         int paid = Math.min(Math.max(0, amount), player.chips);
         player.chips -= paid;
@@ -623,6 +799,66 @@ public class PokerRules {
         List<Card> cards = new ArrayList<>(player.holeCards);
         cards.addAll(communityCards);
         return cards;
+    }
+
+    private List<Card> showdownCards(State state, PlayerState player) {
+        return isFiveCardDraw(state) ? new ArrayList<>(player.holeCards) : visibleCards(player, state.communityCards);
+    }
+
+    private Card removeHoleCard(PlayerState player, String cardId) {
+        for (int index = 0; index < player.holeCards.size(); index++) {
+            if (Objects.equals(player.holeCards.get(index).id, cardId)) {
+                return player.holeCards.remove(index);
+            }
+        }
+        return null;
+    }
+
+    private List<String> drawCardIdsForBot(PlayerState player) {
+        if (player.holeCards.size() < 5) {
+            return List.of();
+        }
+        HandValue current = bestHand(player.holeCards);
+        if (current.category >= 4) {
+            return List.of();
+        }
+
+        Map<Integer, Long> counts = player.holeCards.stream()
+                .collect(Collectors.groupingBy(card -> card.value, Collectors.counting()));
+        Set<Integer> keepRanks = counts.entrySet().stream()
+                .filter(entry -> entry.getValue() >= 2)
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toSet());
+        if (!keepRanks.isEmpty()) {
+            return player.holeCards.stream()
+                    .filter(card -> !keepRanks.contains(card.value))
+                    .sorted(Comparator.comparingInt(card -> card.value))
+                    .limit(3)
+                    .map(card -> card.id)
+                    .collect(Collectors.toList());
+        }
+
+        Map<String, Long> suitCounts = player.holeCards.stream()
+                .collect(Collectors.groupingBy(card -> card.suit, Collectors.counting()));
+        String fourFlushSuit = suitCounts.entrySet().stream()
+                .filter(entry -> entry.getValue() >= 4)
+                .map(Map.Entry::getKey)
+                .findFirst()
+                .orElse(null);
+        if (fourFlushSuit != null) {
+            return player.holeCards.stream()
+                    .filter(card -> !Objects.equals(card.suit, fourFlushSuit))
+                    .limit(1)
+                    .map(card -> card.id)
+                    .collect(Collectors.toList());
+        }
+
+        return player.holeCards.stream()
+                .sorted(Comparator.comparingInt(card -> card.value))
+                .filter(card -> card.value < 11)
+                .limit(3)
+                .map(card -> card.id)
+                .collect(Collectors.toList());
     }
 
     private int preflopStrength(PlayerState player) {
@@ -747,7 +983,16 @@ public class PokerRules {
     }
 
     private boolean isBettingPhase(String phase) {
-        return "PREFLOP".equals(phase) || "FLOP".equals(phase) || "TURN".equals(phase) || "RIVER".equals(phase);
+        return "PREFLOP".equals(phase) || "FLOP".equals(phase) || "TURN".equals(phase) || "RIVER".equals(phase)
+                || "OPENING_BET".equals(phase) || "FINAL_BET".equals(phase);
+    }
+
+    private String modeFor(TabletopGameVariant variant) {
+        return "FIVE_CARD_DRAW".equals(variant.getCode()) ? "FIVE_CARD_DRAW" : "TEXAS_HOLDEM";
+    }
+
+    private boolean isFiveCardDraw(State state) {
+        return "FIVE_CARD_DRAW".equals(state.mode) || "FIVE_CARD_DRAW".equals(state.variantCode);
     }
 
     private String rankLabel(int value) {
@@ -784,6 +1029,8 @@ public class PokerRules {
         target.winner = source.winner;
         target.handRankLabel = source.handRankLabel;
         target.holeCardCount = source.holeCards == null ? 0 : source.holeCards.size();
+        target.drawDone = source.drawDone;
+        target.drawCount = source.drawCount;
         return target;
     }
 
@@ -812,11 +1059,14 @@ public class PokerRules {
         public String game;
         public String variantCode;
         public String variantName;
+        public String mode;
         public int playerCount;
         public int humanCount;
         public int initialChips;
+        public int ante;
         public int smallBlind;
         public int bigBlind;
+        public int maxDrawCards;
         public int maxHands;
         public int handNo;
         public String phase;
@@ -855,6 +1105,8 @@ public class PokerRules {
         public boolean winner;
         public String handRankLabel;
         public int holeCardCount;
+        public boolean drawDone;
+        public int drawCount;
         public List<Card> holeCards = new ArrayList<>();
     }
 
