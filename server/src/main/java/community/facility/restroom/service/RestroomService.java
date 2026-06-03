@@ -1,6 +1,7 @@
 package community.facility.restroom.service;
 
 import community.common.csv.CsvValueParser;
+import community.common.csv.CsvImportPathResolver;
 import community.common.location.GeoSearchCandidateWindow;
 import community.common.location.GeoSearchBounds;
 import community.facility.restroom.dto.RestroomDto;
@@ -68,7 +69,11 @@ public class RestroomService {
 
     @Transactional
     public ImportResult importFromCsv(String csvPath) throws IOException {
-        Path path = Path.of(csvPath);
+        Path path = CsvImportPathResolver.resolveExistingCsv(
+                csvPath,
+                "화장실 CSV 파일을 찾을 수 없습니다. Docker 환경에서는 /data/csv_data/Restroom_Dataset.csv 경로를 사용해주세요.",
+                restroomCsvPath
+        );
         List<RestroomLot> buffer;
         try {
             buffer = parseRestroomCsv(path, StandardCharsets.UTF_8);
@@ -88,13 +93,13 @@ public class RestroomService {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    restroomCoordinateBackfillService.triggerAfterImport(csvPath);
+                    restroomCoordinateBackfillService.triggerAfterImport(path.toString());
                 }
             });
             return new ImportResult(buffer.size(), estimatedTargetCount > 0, estimatedTargetCount);
         }
 
-        RestroomCoordinateBackfillService.TriggerResult triggerResult = restroomCoordinateBackfillService.triggerAfterImport(csvPath);
+        RestroomCoordinateBackfillService.TriggerResult triggerResult = restroomCoordinateBackfillService.triggerAfterImport(path.toString());
         return new ImportResult(buffer.size(), triggerResult.isGeocodeJobStarted(), triggerResult.getEstimatedTargetCount());
     }
 

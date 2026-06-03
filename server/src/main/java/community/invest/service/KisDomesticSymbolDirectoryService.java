@@ -1,5 +1,6 @@
 package community.invest.service;
 
+import community.common.io.BoundedInputStream;
 import community.invest.dto.InvestAssistantDto;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -37,6 +38,10 @@ public class KisDomesticSymbolDirectoryService {
     private static final Duration CACHE_TTL = Duration.ofHours(12);
     private static final int MASTER_CONNECT_TIMEOUT_MS = 3000;
     private static final int MASTER_READ_TIMEOUT_MS = 5000;
+    private static final int MASTER_ZIP_MAX_BYTES = 8 * 1024 * 1024;
+    private static final int MASTER_ZIP_MAX_ENTRIES = 8;
+    private static final int MASTER_MAX_LINES = 200_000;
+    private static final int MASTER_MAX_LINE_CHARS = 4096;
     private static final int FIXED_TAIL_LENGTH = 228;
     private static final List<String> ETF_ETN_NAME_PREFIXES = Arrays.asList(
             "ACE", "ARIRANG", "HANARO", "KBSTAR", "KODEX", "KOSEF", "PLUS",
@@ -127,15 +132,26 @@ public class KisDomesticSymbolDirectoryService {
              ZipInputStream zipInputStream = new ZipInputStream(inputStream)) {
 
             ZipEntry entry;
+            int entryCount = 0;
+            int lineCount = 0;
             while ((entry = zipInputStream.getNextEntry()) != null) {
+                entryCount++;
+                if (entryCount > MASTER_ZIP_MAX_ENTRIES) {
+                    throw new IOException("KIS domestic master ZIP entry limit exceeded");
+                }
                 if (entry.isDirectory()) {
                     continue;
                 }
                 BufferedReader reader = new BufferedReader(new InputStreamReader(zipInputStream, KIS_MASTER_CHARSET));
                 String line;
-                while ((line = reader.readLine()) != null) {
+                while ((line = readBoundedLine(reader)) != null) {
+                    lineCount++;
+                    if (lineCount > MASTER_MAX_LINES) {
+                        throw new IOException("KIS domestic master line limit exceeded");
+                    }
                     parseLine(entries, marketFile, line);
                 }
+                zipInputStream.closeEntry();
             }
         }
     }
@@ -144,7 +160,32 @@ public class KisDomesticSymbolDirectoryService {
         URLConnection connection = new URL(url).openConnection();
         connection.setConnectTimeout(MASTER_CONNECT_TIMEOUT_MS);
         connection.setReadTimeout(MASTER_READ_TIMEOUT_MS);
-        return connection.getInputStream();
+        long contentLength = connection.getContentLengthLong();
+        if (contentLength > MASTER_ZIP_MAX_BYTES) {
+            throw new IOException("KIS domestic master ZIP response exceeds allowed size");
+        }
+        return new BoundedInputStream(connection.getInputStream(), MASTER_ZIP_MAX_BYTES);
+    }
+
+    private String readBoundedLine(BufferedReader reader) throws IOException {
+        StringBuilder line = new StringBuilder();
+        int next;
+        while ((next = reader.read()) != -1) {
+            if (next == '\n') {
+                break;
+            }
+            if (next == '\r') {
+                continue;
+            }
+            if (line.length() >= MASTER_MAX_LINE_CHARS) {
+                throw new IOException("KIS domestic master line length limit exceeded");
+            }
+            line.append((char) next);
+        }
+        if (next == -1 && line.length() == 0) {
+            return null;
+        }
+        return line.toString();
     }
 
     private void parseLine(Map<String, KrSymbolInfo> entries, KrMarketFile marketFile, String line) {

@@ -188,6 +188,31 @@ class AdminBannerServiceTest {
     }
 
     @Test
+    void publicBannersDoNotExposeLegacyServerEndpointLinks() {
+        AdminBannerRepository bannerRepository = mock(AdminBannerRepository.class);
+        AdminBannerService service = new AdminBannerService(
+                bannerRepository,
+                mock(AdminBannerEventRepository.class),
+                mock(MemberRepository.class)
+        );
+        AdminBanner legacyInternalEndpoint = banner(1L);
+        legacyInternalEndpoint.setImageUrl("/assets/banner.png");
+        legacyInternalEndpoint.setLinkUrl("/api/members");
+        when(bannerRepository.findPublicDisplay(
+                eq(AdminBanner.Placement.HOME_HERO),
+                anyCollection(),
+                any(LocalDateTime.class),
+                any(Pageable.class)
+        )).thenReturn(List.of(legacyInternalEndpoint));
+
+        AdminBannerDto.PublicListResponse response = service.getPublicBanners("HOME_HERO", "USER", 10);
+
+        assertThat(response.getItems()).hasSize(1);
+        assertThat(response.getItems().get(0).getImageUrl()).isEqualTo("/assets/banner.png");
+        assertThat(response.getItems().get(0).getLinkUrl()).isNull();
+    }
+
+    @Test
     void publicBannersDowngradeLegacyInvalidAdsenseMetadata() {
         AdminBannerRepository bannerRepository = mock(AdminBannerRepository.class);
         AdminBannerService service = new AdminBannerService(
@@ -279,6 +304,46 @@ class AdminBannerServiceTest {
         AdminBanner saved = bannerCaptor.getValue();
         assertThat(saved.getImageUrl()).isEqualTo("/assets/banner.png");
         assertThat(saved.getLinkUrl()).isEqualTo("https://example.com/campaign?utm=home");
+    }
+
+    @Test
+    void createBannerAcceptsOnlyFrontendInternalLinks() {
+        AdminBannerRepository bannerRepository = mock(AdminBannerRepository.class);
+        AdminBannerService service = new AdminBannerService(
+                bannerRepository,
+                mock(AdminBannerEventRepository.class),
+                mock(MemberRepository.class)
+        );
+        when(bannerRepository.save(any(AdminBanner.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        AdminBannerDto.CreateRequest request = createRequest();
+        request.setImageUrl("/assets/banner.png");
+        request.setLinkUrl(" /app/games/telestrations?room=12 ");
+
+        service.createBanner(request);
+
+        org.mockito.ArgumentCaptor<AdminBanner> bannerCaptor = forClass(AdminBanner.class);
+        verify(bannerRepository).save(bannerCaptor.capture());
+        AdminBanner saved = bannerCaptor.getValue();
+        assertThat(saved.getImageUrl()).isEqualTo("/assets/banner.png");
+        assertThat(saved.getLinkUrl()).isEqualTo("/app/games/telestrations?room=12");
+    }
+
+    @Test
+    void createBannerRejectsInternalServerEndpointLinks() {
+        AdminBannerRepository bannerRepository = mock(AdminBannerRepository.class);
+        AdminBannerService service = new AdminBannerService(
+                bannerRepository,
+                mock(AdminBannerEventRepository.class),
+                mock(MemberRepository.class)
+        );
+
+        AdminBannerDto.CreateRequest request = createRequest();
+        request.setLinkUrl("/api/members");
+
+        assertThatThrownBy(() -> service.createBanner(request))
+                .isInstanceOf(BusinessLogicException.class);
+        verify(bannerRepository, never()).save(any(AdminBanner.class));
     }
 
     @Test
@@ -502,6 +567,26 @@ class AdminBannerServiceTest {
 
         verify(bannerRepository, times(2)).findById(1L);
         verify(eventRepository, times(2)).save(any(AdminBannerEvent.class));
+    }
+
+    @Test
+    void excessivePublicBannerEventsFromSameActorAreSuppressedBeforeDbWrite() {
+        AdminBannerRepository bannerRepository = mock(AdminBannerRepository.class);
+        AdminBannerEventRepository eventRepository = mock(AdminBannerEventRepository.class);
+        AdminBannerService service = new AdminBannerService(
+                bannerRepository,
+                eventRepository,
+                mock(MemberRepository.class)
+        );
+        when(bannerRepository.findById(1L)).thenReturn(Optional.of(banner(1L)));
+        AdminBannerDto.EventCreateRequest request = eventRequest("CLICK", "HOME_HERO");
+
+        for (int i = 0; i < 121; i++) {
+            service.createBannerEvent(request, "127.0.0.1", "same-agent");
+        }
+
+        verify(bannerRepository, times(120)).findById(1L);
+        verify(eventRepository, times(120)).save(any(AdminBannerEvent.class));
     }
 
     private AdminBannerDto.EventCreateRequest eventRequest(String eventType, String placement) {

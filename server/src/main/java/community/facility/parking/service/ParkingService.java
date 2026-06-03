@@ -1,6 +1,7 @@
 package community.facility.parking.service;
 
 import community.common.csv.CsvValueParser;
+import community.common.csv.CsvImportPathResolver;
 import community.common.location.GeoSearchCandidateWindow;
 import community.common.location.GeoSearchBounds;
 import community.facility.parking.dto.ParkingDto;
@@ -68,7 +69,11 @@ public class ParkingService {
 
     @Transactional
     public ImportResult importFromCsv(String csvPath) throws IOException {
-        Path path = Path.of(csvPath);
+        Path path = CsvImportPathResolver.resolveExistingCsv(
+                csvPath,
+                "주차장 CSV 파일을 찾을 수 없습니다. Docker 환경에서는 /data/csv_data/Parking_Dataset.csv 경로를 사용해주세요.",
+                parkingCsvPath
+        );
         List<ParkingLot> buffer;
         try {
             buffer = parseParkingCsv(path, StandardCharsets.UTF_8);
@@ -81,7 +86,7 @@ public class ParkingService {
 
         parkingLotRepository.deleteAllInBatch();
         parkingLotRepository.saveAll(buffer);
-        ParkingCoordinateBackfillService.TriggerResult triggerResult = parkingCoordinateBackfillService.triggerAfterImport(csvPath);
+        ParkingCoordinateBackfillService.TriggerResult triggerResult = parkingCoordinateBackfillService.triggerAfterImport(path.toString());
         return new ImportResult(buffer.size(), triggerResult.isGeocodeJobStarted(), triggerResult.getEstimatedTargetCount());
     }
 

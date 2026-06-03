@@ -24,7 +24,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
-@RepositoryRestResource
+@RepositoryRestResource(exported = false)
 public interface BoardRepository extends JpaRepository<Board, Long>,
         QuerydslPredicateExecutor<Board>,
         QuerydslBinderCustomizer<QBoard> {

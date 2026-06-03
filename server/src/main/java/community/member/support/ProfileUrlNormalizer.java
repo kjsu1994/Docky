@@ -17,39 +17,64 @@ public final class ProfileUrlNormalizer {
             return profileUrl;
         }
 
-        if (profileUrl.startsWith("/api/image/view")) {
-            return isValidProfileObjectKey(extractQueryParam(profileUrl, "path")) ? profileUrl : null;
+        String normalizedProfileUrl = profileUrl.trim();
+        if (!isSafeProfileUrlSyntax(normalizedProfileUrl)) {
+            return null;
         }
 
-        if (profileUrl.startsWith("/upload-files/")) {
-            return toProfileProxyUrl(profileUrl.replaceFirst("^/upload-files/", ""));
+        if (normalizedProfileUrl.startsWith("/api/image/view")) {
+            return isValidProfileObjectKey(extractQueryParam(normalizedProfileUrl, "path")) ? normalizedProfileUrl : null;
         }
 
-        if (!(profileUrl.startsWith("http://") || profileUrl.startsWith("https://"))) {
-            return profileUrl;
+        if (normalizedProfileUrl.startsWith("/upload-files/")) {
+            return toProfileProxyUrl(normalizedProfileUrl.replaceFirst("^/upload-files/", ""));
+        }
+
+        if (normalizedProfileUrl.startsWith("/")) {
+            return normalizedProfileUrl;
+        }
+
+        if (!(normalizedProfileUrl.startsWith("http://") || normalizedProfileUrl.startsWith("https://"))) {
+            return null;
         }
 
         try {
-            URI uri = URI.create(profileUrl);
+            URI uri = URI.create(normalizedProfileUrl);
             String path = uri.getPath();
             if (path == null || path.isBlank()) {
-                return profileUrl;
+                return normalizedProfileUrl;
             }
 
             if ("/api/image/view".equals(path)) {
-                return isTrustedProfileStorageUrl(uri) && isValidProfileObjectKey(extractQueryParam(profileUrl, "path"))
-                        ? toProfileProxyUrl(extractQueryParam(profileUrl, "path"))
+                return isTrustedProfileStorageUrl(uri) && isValidProfileObjectKey(extractQueryParam(normalizedProfileUrl, "path"))
+                        ? toProfileProxyUrl(extractQueryParam(normalizedProfileUrl, "path"))
                         : null;
             }
 
             if (!isTrustedProfileStorageUrl(uri)) {
-                return profileUrl;
+                return normalizedProfileUrl;
             }
 
             return toProfileProxyUrl(extractStorageObjectKey(path));
         } catch (Exception ignored) {
-            return profileUrl;
+            return null;
         }
+    }
+
+    private static boolean isSafeProfileUrlSyntax(String profileUrl) {
+        if (profileUrl.startsWith("//") || profileUrl.chars().anyMatch(ProfileUrlNormalizer::isControlCharacter)) {
+            return false;
+        }
+        String lower = profileUrl.toLowerCase(Locale.ROOT);
+        return !lower.startsWith("javascript:")
+                && !lower.startsWith("vbscript:")
+                && !lower.startsWith("data:")
+                && !lower.startsWith("file:")
+                && !lower.startsWith("ftp:");
+    }
+
+    private static boolean isControlCharacter(int codePoint) {
+        return codePoint <= 0x1F || codePoint == 0x7F;
     }
 
     private static String extractStorageObjectKey(String rawPath) {
@@ -76,8 +101,7 @@ public final class ProfileUrlNormalizer {
         return "localhost".equals(host)
                 || "127.0.0.1".equals(host)
                 || "minio".equals(host)
-                || "host.docker.internal".equals(host)
-                || uri.getPort() == 9000;
+                || "host.docker.internal".equals(host);
     }
 
     private static boolean isTrustedProfileStorageUrl(URI uri) {

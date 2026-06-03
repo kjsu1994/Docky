@@ -47,8 +47,9 @@ public class MemberLogoutHandler implements LogoutHandler {
 
     private String getAccessToken(HttpServletRequest request) {
         String bearerToken = request.getHeader("Authorization");
-        if (StringUtils.hasText(bearerToken) && bearerToken.startsWith("Bearer")) {
-            return bearerToken.replace("Bearer ", "");
+        if (StringUtils.hasText(bearerToken)
+                && bearerToken.regionMatches(true, 0, "Bearer ", 0, "Bearer ".length())) {
+            return bearerToken.substring("Bearer ".length()).trim();
         }
 
         return null;

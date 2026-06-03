@@ -35,4 +35,15 @@ class AdminSanctionDtoContractTest {
         assertThat(violations).extracting(violation -> violation.getPropertyPath().toString())
                 .contains("reason");
     }
+
+    @Test
+    void releaseRequestCreateValidatesEmailFormatAndLength() {
+        AdminSanctionDto.ReleaseRequestCreateRequest request = new AdminSanctionDto.ReleaseRequestCreateRequest();
+        ReflectionTestUtils.setField(request, "email", "not-an-email-" + "a".repeat(100));
+
+        Set<ConstraintViolation<AdminSanctionDto.ReleaseRequestCreateRequest>> violations = validator.validate(request);
+
+        assertThat(violations).extracting(violation -> violation.getPropertyPath().toString())
+                .contains("email");
+    }
 }

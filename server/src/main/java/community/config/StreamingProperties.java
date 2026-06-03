@@ -33,6 +33,7 @@ public class StreamingProperties {
     public static class Ffmpeg {
         private String binary = "ffmpeg";
         private String ffprobeBinary = "ffprobe";
+        private long timeoutSeconds = 10_800L;
     }
 
     @Getter

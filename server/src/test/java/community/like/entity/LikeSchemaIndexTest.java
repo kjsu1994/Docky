@@ -2,8 +2,8 @@ package community.like.entity;
 
 import org.junit.jupiter.api.Test;
 
-import javax.persistence.Index;
 import javax.persistence.Table;
+import javax.persistence.UniqueConstraint;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -13,24 +13,29 @@ import static org.assertj.core.api.Assertions.assertThat;
 class LikeSchemaIndexTest {
 
     @Test
-    void likeToggleReadIndexesStayAlignedWithFlywayMigration() throws Exception {
-        assertIndex(BoardLike.class, "idx_board_like_member_board", "member_id, board_id");
-        assertIndex(CommentLike.class, "idx_comment_like_member_comment", "member_id, comment_id");
+    void likeToggleUniquenessConstraintsStayAlignedWithFlywayMigration() throws Exception {
+        assertUniqueConstraint(BoardLike.class, "uk_board_like_member_board", "member_id", "board_id");
+        assertUniqueConstraint(CommentLike.class, "uk_comment_like_member_comment", "member_id", "comment_id");
 
-        String migration = Files.readString(Path.of("src/main/resources/db/migration/V1__init_schema.sql"));
+        String migration = Files.readString(Path.of(
+                "src/main/resources/db/migration/V2__dedupe_like_toggles_and_unique_constraints.sql"
+        ));
         assertThat(migration)
-                .containsIgnoringCase("IDX_BOARD_LIKE_MEMBER_BOARD")
-                .containsIgnoringCase("ON board_like (member_id, board_id)")
-                .containsIgnoringCase("IDX_COMMENT_LIKE_MEMBER_COMMENT")
-                .containsIgnoringCase("ON comment_like (member_id, comment_id)");
+                .containsIgnoringCase("delete from board_like")
+                .containsIgnoringCase("delete from comment_like")
+                .containsIgnoringCase("drop index idx_board_like_member_board")
+                .containsIgnoringCase("drop index idx_comment_like_member_comment")
+                .containsIgnoringCase("add constraint uk_board_like_member_board unique (member_id, board_id)")
+                .containsIgnoringCase("add constraint uk_comment_like_member_comment unique (member_id, comment_id)");
     }
 
-    private static void assertIndex(Class<?> entityType, String name, String columnList) {
+    private static void assertUniqueConstraint(Class<?> entityType, String name, String... columnNames) {
         Table table = entityType.getAnnotation(Table.class);
 
         assertThat(table).isNotNull();
-        assertThat(Arrays.stream(table.indexes()).map(Index::name)).contains(name);
-        assertThat(Arrays.stream(table.indexes()).map(Index::columnList)).contains(columnList);
+        assertThat(Arrays.stream(table.uniqueConstraints()).map(UniqueConstraint::name)).contains(name);
+        assertThat(Arrays.stream(table.uniqueConstraints()).map(UniqueConstraint::columnNames))
+                .anySatisfy(actual -> assertThat(actual).containsExactly(columnNames));
     }
 }
 

@@ -13,16 +13,20 @@ import community.exception.ExceptionCode;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -32,12 +36,23 @@ import java.util.stream.Collectors;
 @Transactional
 public class AdminSanctionService {
     private static final int PAGE_SIZE_MAX = 50;
+    private static final String RELEASE_REQUEST_EMAIL_HOURLY_KEY_PREFIX = "admin:sanction-release-request:email-hourly:";
+    private static final String RELEASE_REQUEST_IP_HOURLY_KEY_PREFIX = "admin:sanction-release-request:ip-hourly:";
+    private static final String RELEASE_REQUEST_NOTIFICATION_COOLDOWN_KEY_PREFIX = "admin:sanction-release-request:notification:";
+    private static final String RELEASE_REQUEST_ACCEPTED_MESSAGE = "요청이 접수되었습니다. 확인 가능한 경우 관리자에게 전달됩니다.";
 
     private final AdminSanctionRepository adminSanctionRepository;
     private final MemberRepository memberRepository;
     private final AdminNotificationService adminNotificationService;
     private final AdminNotificationRepository adminNotificationRepository;
     private final ObjectMapper objectMapper;
+    private final RedisTemplate<String, String> redisTemplate;
+
+    @Value("${admin.sanction.release-request.max-per-email-per-hour:3}")
+    private long maxReleaseRequestsPerEmailPerHour;
+
+    @Value("${admin.sanction.release-request.max-per-ip-per-hour:30}")
+    private long maxReleaseRequestsPerIpPerHour;
 
     public AdminSanctionDto.Response createSanction(AdminSanctionDto.CreateRequest request) {
         Member actor = findLoginMember();
@@ -149,12 +164,31 @@ public class AdminSanctionService {
     }
 
     public AdminSanctionDto.ReleaseRequestCreateResponse createReleaseRequest(AdminSanctionDto.ReleaseRequestCreateRequest request) {
-        String email = request.getEmail() == null ? "" : request.getEmail().trim();
-        Member target = memberRepository.findByEmail(email)
-                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));
+        return createReleaseRequest(request, "unknown");
+    }
 
-        AdminSanctionDto.ActiveInfoResponse activeSanction = getActiveSanctionInfoByMemberId(target.getMemberId())
-                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.NOT_ACCEPTABLE));
+    public AdminSanctionDto.ReleaseRequestCreateResponse createReleaseRequest(AdminSanctionDto.ReleaseRequestCreateRequest request,
+                                                                              String clientIp) {
+        String email = request.getEmail() == null ? "" : request.getEmail().trim();
+        recordPublicReleaseRequestAttempt(email, clientIp);
+        Optional<Member> targetOptional = memberRepository.findByEmail(email);
+        if (targetOptional.isEmpty()) {
+            return releaseRequestAcceptedResponse(email);
+        }
+        Member target = targetOptional.get();
+
+        Optional<AdminSanctionDto.ActiveInfoResponse> activeSanctionOptional = getActiveSanctionInfoByMemberId(target.getMemberId());
+        if (activeSanctionOptional.isEmpty()) {
+            return releaseRequestAcceptedResponse(email);
+        }
+        AdminSanctionDto.ActiveInfoResponse activeSanction = activeSanctionOptional.get();
+
+        String notificationCooldownKey = RELEASE_REQUEST_NOTIFICATION_COOLDOWN_KEY_PREFIX + activeSanction.getSanctionId();
+        Boolean firstRequestInWindow = redisTemplate.opsForValue()
+                .setIfAbsent(notificationCooldownKey, "1", Duration.ofHours(1));
+        if (Boolean.FALSE.equals(firstRequestInWindow)) {
+            return releaseRequestAcceptedResponse(email);
+        }
 
         String requestReason = request.getRequestReason() == null ? "" : request.getRequestReason().trim();
         String message = "제재 대상: " + target.getEmail()
@@ -183,12 +217,7 @@ public class AdminSanctionService {
                 payloadJson
         );
 
-        return new AdminSanctionDto.ReleaseRequestCreateResponse(
-                true,
-                target.getEmail(),
-                LocalDateTime.now(),
-                "제재 해제 요청이 접수되었습니다."
-        );
+        return releaseRequestAcceptedResponse(email);
     }
 
     @Transactional(readOnly = true)
@@ -296,5 +325,52 @@ public class AdminSanctionService {
 
     private int safeSize(int size) {
         return Math.min(Math.max(1, size), PAGE_SIZE_MAX);
+    }
+
+    private void recordPublicReleaseRequestAttempt(String email, String clientIp) {
+        String emailKey = normalizeRateLimitToken(email);
+        String ipKey = normalizeClientIp(clientIp);
+        ensureWindowAllowance(RELEASE_REQUEST_EMAIL_HOURLY_KEY_PREFIX + emailKey, maxReleaseRequestsPerEmailPerHour);
+        ensureWindowAllowance(RELEASE_REQUEST_IP_HOURLY_KEY_PREFIX + ipKey, maxReleaseRequestsPerIpPerHour);
+        incrementWithTtl(RELEASE_REQUEST_EMAIL_HOURLY_KEY_PREFIX + emailKey, Duration.ofHours(1));
+        incrementWithTtl(RELEASE_REQUEST_IP_HOURLY_KEY_PREFIX + ipKey, Duration.ofHours(1));
+    }
+
+    private void ensureWindowAllowance(String key, long maxAllowed) {
+        String currentValue = redisTemplate.opsForValue().get(key);
+        long currentCount = currentValue == null ? 0L : Long.parseLong(currentValue);
+        if (currentCount >= maxAllowed) {
+            throw new BusinessLogicException(ExceptionCode.PUBLIC_REQUEST_RATE_LIMITED);
+        }
+    }
+
+    private void incrementWithTtl(String key, Duration ttl) {
+        Long updated = redisTemplate.opsForValue().increment(key);
+        if (updated != null && updated == 1L) {
+            redisTemplate.expire(key, ttl);
+        }
+    }
+
+    private String normalizeRateLimitToken(String value) {
+        if (value == null || value.isBlank()) {
+            return "unknown";
+        }
+        return value.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private String normalizeClientIp(String clientIp) {
+        if (clientIp == null || clientIp.isBlank()) {
+            return "unknown";
+        }
+        return clientIp.trim();
+    }
+
+    private AdminSanctionDto.ReleaseRequestCreateResponse releaseRequestAcceptedResponse(String email) {
+        return new AdminSanctionDto.ReleaseRequestCreateResponse(
+                true,
+                email,
+                LocalDateTime.now(),
+                RELEASE_REQUEST_ACCEPTED_MESSAGE
+        );
     }
 }

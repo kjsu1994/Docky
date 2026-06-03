@@ -11,6 +11,7 @@ import lombok.ToString;
 import javax.validation.constraints.Email;
 import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.Pattern;
+import javax.validation.constraints.Size;
 import java.time.LocalDateTime;
 
 public class MemberDto {
@@ -22,14 +23,17 @@ public class MemberDto {
     public static class Post {
         @NotBlank
         @Email
+        @Size(max = 100)
         private String email;
 
         @NotBlank(message = "이름을 입력해 주세요.")
+        @Size(max = 50)
         private String name;
 
         @Pattern(regexp = "^010-\\d{3,4}-\\d{4}$", message = "휴대폰 번호는 010-0000-0000 형식으로 입력해 주세요.")
         private String phone;
 
+        @Size(max = 200)
         private String address;
 
         @NotBlank(message = "비밀번호를 입력해 주세요.")
@@ -42,11 +46,13 @@ public class MemberDto {
     public static class Patch {
         private long memberId;
 
+        @Size(max = 50)
         private String name;
 
         @Pattern(regexp = "^010-\\d{3,4}-\\d{4}$", message = "휴대폰 번호는 010으로 시작하고 010-0000-0000 형식이어야 합니다.")
         private String phone;
 
+        @Size(max = 200)
         private String address;
 
         private String password;
@@ -82,6 +88,16 @@ public class MemberDto {
 
     @AllArgsConstructor
     @Getter
+    public static class ListResponse {
+        @JsonProperty("member_id")
+        private long memberId;
+        private String email;
+        private String name;
+        private String profileUrl;
+    }
+
+    @AllArgsConstructor
+    @Getter
     public static class userProfile {
         private String profileUrl;
     }
@@ -99,6 +115,7 @@ public class MemberDto {
     public static class EmailVerificationSendRequest {
         @NotBlank
         @Email
+        @Size(max = 100)
         private String email;
     }
 
@@ -107,6 +124,7 @@ public class MemberDto {
     public static class EmailVerificationConfirmRequest {
         @NotBlank
         @Email
+        @Size(max = 100)
         private String email;
 
         @NotBlank

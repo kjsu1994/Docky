@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import javax.validation.Valid;
 import javax.validation.constraints.Positive;
 import java.util.List;
 
@@ -26,7 +27,7 @@ public class NoThanksRoomController {
     private final NoThanksGameService noThanksGameService;
 
     @PostMapping("/rooms")
-    public ResponseEntity<NoThanksRoomDto.RoomSummary> createRoom(@RequestBody NoThanksRoomDto.CreateRequest request) {
+    public ResponseEntity<NoThanksRoomDto.RoomSummary> createRoom(@Valid @RequestBody NoThanksRoomDto.CreateRequest request) {
         return new ResponseEntity<>(noThanksGameService.createRoom(request), HttpStatus.CREATED);
     }
 
@@ -46,7 +47,7 @@ public class NoThanksRoomController {
     }
 
     @PostMapping("/rooms/join-by-code")
-    public ResponseEntity<NoThanksRoomDto.RoomSummary> joinRoomByCode(@RequestBody NoThanksRoomDto.JoinByCodeRequest request) {
+    public ResponseEntity<NoThanksRoomDto.RoomSummary> joinRoomByCode(@Valid @RequestBody NoThanksRoomDto.JoinByCodeRequest request) {
         return ResponseEntity.ok(noThanksGameService.joinRoomByCode(request));
     }
 
@@ -57,7 +58,7 @@ public class NoThanksRoomController {
 
     @PatchMapping("/rooms/{roomId}/settings")
     public ResponseEntity<NoThanksRoomDto.RoomSummary> updateSettings(@Positive @PathVariable("roomId") Long roomId,
-                                                                       @RequestBody NoThanksRoomDto.UpdateSettingsRequest request) {
+                                                                       @Valid @RequestBody NoThanksRoomDto.UpdateSettingsRequest request) {
         return ResponseEntity.ok(noThanksGameService.updateSettings(roomId, request));
     }
 

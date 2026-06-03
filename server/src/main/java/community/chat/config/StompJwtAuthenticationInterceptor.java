@@ -5,6 +5,7 @@ import community.auth.utils.CustomAuthorityUtils;
 import community.chat.repository.ChatRoomMemberRepository;
 import community.game.lasvegas.repository.LasVegasRoomMemberRepository;
 import community.game.nothanks.repository.NoThanksRoomMemberRepository;
+import community.game.tabletop.entity.TabletopGameCode;
 import community.game.tabletop.repository.TabletopGameRoomMemberRepository;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
@@ -37,7 +38,7 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
     private static final Pattern CHAT_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/chat/room/(\\d+)$");
     private static final Pattern LAS_VEGAS_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/game/las-vegas/room/(\\d+)$");
     private static final Pattern NO_THANKS_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/game/no-thanks/room/(\\d+)$");
-    private static final Pattern TABLETOP_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/game/[^/]+/room/(\\d+)$");
+    private static final Pattern TABLETOP_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/game/([a-z0-9-]+)/room/(\\d+)$");
     private static final String AUTHENTICATION_REQUIRED_MESSAGE = "채팅 연결 인증이 필요합니다.";
     private static final String SUBSCRIPTION_DESTINATION_REQUIRED_MESSAGE = "실시간 구독 대상이 필요합니다.";
     private static final String SUBSCRIPTION_NOT_ALLOWED_MESSAGE = "이 방의 실시간 구독 권한이 없습니다.";
@@ -95,7 +96,8 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
     }
 
     private String extractBearerToken(String authorization) {
-        if (!StringUtils.hasText(authorization) || !authorization.startsWith(BEARER_PREFIX)) {
+        if (!StringUtils.hasText(authorization)
+                || !authorization.regionMatches(true, 0, BEARER_PREFIX, 0, BEARER_PREFIX.length())) {
             return null;
         }
         return authorization.substring(BEARER_PREFIX.length()).trim();
@@ -114,10 +116,14 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
         Long chatRoomId = matchRoomId(CHAT_ROOM_SUBSCRIPTION, destination);
         Long lasVegasRoomId = matchRoomId(LAS_VEGAS_ROOM_SUBSCRIPTION, destination);
         Long noThanksRoomId = matchRoomId(NO_THANKS_ROOM_SUBSCRIPTION, destination);
-        Long tabletopRoomId = lasVegasRoomId == null && noThanksRoomId == null
-                ? matchRoomId(TABLETOP_ROOM_SUBSCRIPTION, destination)
+        TabletopSubscription tabletopSubscription = lasVegasRoomId == null && noThanksRoomId == null
+                ? matchTabletopSubscription(destination)
                 : null;
+        Long tabletopRoomId = tabletopSubscription == null ? null : tabletopSubscription.roomId;
         if (chatRoomId == null && lasVegasRoomId == null && noThanksRoomId == null && tabletopRoomId == null) {
+            if (destination.startsWith("/sub/")) {
+                throw new AccessDeniedException(SUBSCRIPTION_NOT_ALLOWED_MESSAGE);
+            }
             return;
         }
 
@@ -154,6 +160,31 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
         }
     }
 
+    private TabletopSubscription matchTabletopSubscription(String destination) {
+        Matcher matcher = TABLETOP_ROOM_SUBSCRIPTION.matcher(destination);
+        if (!matcher.matches()) {
+            return null;
+        }
+        String gamePath = matcher.group(1);
+        if (!isKnownTabletopGamePath(gamePath)) {
+            throw new AccessDeniedException(SUBSCRIPTION_NOT_ALLOWED_MESSAGE);
+        }
+        try {
+            return new TabletopSubscription(Long.parseLong(matcher.group(2)));
+        } catch (NumberFormatException ex) {
+            throw new AccessDeniedException(SUBSCRIPTION_NOT_ALLOWED_MESSAGE, ex);
+        }
+    }
+
+    private boolean isKnownTabletopGamePath(String gamePath) {
+        for (TabletopGameCode code : TabletopGameCode.values()) {
+            if (code.getPath().equals(gamePath)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private List<String> extractRoleNames(Object rolesClaim) {
         if (!(rolesClaim instanceof List<?>)) {
             return List.of();
@@ -162,5 +193,13 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
                 .filter(String.class::isInstance)
                 .map(String.class::cast)
                 .toList();
+    }
+
+    private static class TabletopSubscription {
+        private final Long roomId;
+
+        private TabletopSubscription(Long roomId) {
+            this.roomId = roomId;
+        }
     }
 }

@@ -94,6 +94,10 @@ class Oauth2MemberSuccessHandlerTest {
         assertThat(response.getStatus()).isEqualTo(302);
         assertThat(response.getHeader("Authorization")).startsWith("Bearer ");
         assertThat(response.getHeader("RefreshToken")).isEqualTo("refresh-token");
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+        assertThat(response.getRedirectedUrl()).startsWith("/login#");
+        assertThat(response.getRedirectedUrl()).contains("accessToken=access-token");
+        assertThat(response.getRedirectedUrl()).doesNotContain("/login?");
         verify(memberRepository).save(withdrawn);
     }
 

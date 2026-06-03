@@ -1,6 +1,7 @@
 package community.facility.library.service;
 
 import community.common.csv.CsvValueParser;
+import community.common.csv.CsvImportPathResolver;
 import community.common.location.GeoSearchCandidateWindow;
 import community.common.location.GeoSearchBounds;
 import community.facility.library.dto.LibraryDto;
@@ -65,7 +66,11 @@ public class LibraryService {
 
     @Transactional
     public ImportResult importFromCsv(String csvPath) throws IOException {
-        Path path = Path.of(csvPath);
+        Path path = CsvImportPathResolver.resolveExistingCsv(
+                csvPath,
+                "도서관 CSV 파일을 찾을 수 없습니다. Docker 환경에서는 /data/csv_data/Library_Dataset.csv 경로를 사용해주세요.",
+                libraryCsvPath
+        );
         List<LibraryLot> buffer;
         try {
             buffer = parseLibraryCsv(path, StandardCharsets.UTF_8);
@@ -76,7 +81,7 @@ public class LibraryService {
 
         libraryLotRepository.deleteAllInBatch();
         libraryLotRepository.saveAll(buffer);
-        LibraryCoordinateBackfillService.TriggerResult triggerResult = libraryCoordinateBackfillService.triggerAfterImport(csvPath);
+        LibraryCoordinateBackfillService.TriggerResult triggerResult = libraryCoordinateBackfillService.triggerAfterImport(path.toString());
         return new ImportResult(buffer.size(), triggerResult.isGeocodeJobStarted(), triggerResult.getEstimatedTargetCount());
     }
 

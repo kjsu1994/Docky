@@ -3,15 +3,18 @@ package community.chat;
 import com.amazonaws.services.s3.AmazonS3Client;
 import community.board.service.S3Service;
 import community.chat.controller.ChatRoomController;
+import community.chat.entity.ChatRoomMember;
 import community.chat.repository.ChatMessageRepository;
 import community.chat.repository.ChatRoomMemberRepository;
 import community.chat.repository.ChatRoomRepository;
 import community.chat.service.AiChatRoomService;
 import community.chat.service.ChatService;
 import community.exception.ExceptionController;
+import community.member.entity.Member;
 import community.member.mapper.MemberMapper;
 import community.member.service.MemberService;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -20,8 +23,14 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 import org.springframework.validation.beanvalidation.MethodValidationPostProcessor;
 
+import java.util.Optional;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -64,6 +73,30 @@ class ChatRoomControllerValidationTest {
     }
 
     @Test
+    void inviteRejectsNegativeMemberIdBeforeAuthOrQuery() throws Exception {
+        Fixture fixture = fixture();
+
+        fixture.mockMvc.perform(post("/chat/room/1/invite")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("[-2]"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(fixture.memberService, fixture.chatRoomRepository, fixture.chatRoomMemberRepository);
+    }
+
+    @Test
+    void createRoomRejectsOverlongTitleBeforeAuthOrPersist() throws Exception {
+        Fixture fixture = fixture();
+
+        fixture.mockMvc.perform(post("/chat/room")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"" + "a".repeat(121) + "\"}"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(fixture.memberService, fixture.chatRoomRepository, fixture.chatRoomMemberRepository);
+    }
+
+    @Test
     void leaveRejectsNonPositiveRoomIdBeforeAuthOrServiceCall() throws Exception {
         Fixture fixture = fixture();
 
@@ -82,6 +115,24 @@ class ChatRoomControllerValidationTest {
                 .andExpect(status().isBadRequest());
 
         verifyNoInteractions(fixture.memberService, fixture.s3Service);
+    }
+
+    @Test
+    void fileUploadPassesRoomIdToS3Upload() throws Exception {
+        Fixture fixture = fixture();
+        Member member = new Member();
+        member.setMemberId(99L);
+        MockMultipartFile file = new MockMultipartFile("file", "chat.png", "image/png", "image".getBytes());
+        when(fixture.memberService.loginMemberFindByToken()).thenReturn(member);
+        when(fixture.chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(7L, 99L))
+                .thenReturn(Optional.of(mock(ChatRoomMember.class)));
+        when(fixture.s3Service.uploadChatAttachment(eq(7L), any()))
+                .thenReturn(new S3Service.ChatAttachmentInfo("chat/rooms/7/file.png", "chat.png", "image/png", 5L));
+
+        fixture.mockMvc.perform(multipart("/chat/room/7/file").file(file))
+                .andExpect(status().isOk());
+
+        verify(fixture.s3Service).uploadChatAttachment(eq(7L), any());
     }
 
     private Fixture fixture() {
@@ -106,9 +157,11 @@ class ChatRoomControllerValidationTest {
                 amazonS3Client
         );
         ReflectionTestUtils.setField(rawController, "s3Bucket", "upload-files");
-        Object controller = methodValidatedController(rawController);
+        LocalValidatorFactoryBean validator = validator();
+        Object controller = methodValidatedController(rawController, validator);
         MockMvc mockMvc = MockMvcBuilders
                 .standaloneSetup(controller)
+                .setValidator(validator)
                 .setCustomArgumentResolvers(new PageableHandlerMethodArgumentResolver())
                 .setControllerAdvice(new ExceptionController())
                 .build();
@@ -123,9 +176,13 @@ class ChatRoomControllerValidationTest {
         );
     }
 
-    private Object methodValidatedController(ChatRoomController controller) {
+    private LocalValidatorFactoryBean validator() {
         LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
         validator.afterPropertiesSet();
+        return validator;
+    }
+
+    private Object methodValidatedController(ChatRoomController controller, LocalValidatorFactoryBean validator) {
         MethodValidationPostProcessor processor = new MethodValidationPostProcessor();
         processor.setValidator(validator);
         processor.setProxyTargetClass(true);

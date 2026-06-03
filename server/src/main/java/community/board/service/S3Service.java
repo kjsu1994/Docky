@@ -1,7 +1,6 @@
 package community.board.service;
 
 import com.amazonaws.services.s3.AmazonS3Client;
-import com.amazonaws.services.s3.model.CannedAccessControlList;
 import com.amazonaws.services.s3.model.ObjectMetadata;
 import com.amazonaws.services.s3.model.PutObjectRequest;
 import community.board.entity.Board;
@@ -21,6 +20,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -37,7 +38,9 @@ public class S3Service {
     public static final int BOARD_ATTACHMENT_MAX_FILES = 5;
     public static final long BOARD_ATTACHMENT_MAX_SIZE = 20L * 1024 * 1024;
     public static final long INLINE_IMAGE_MAX_SIZE = 5L * 1024 * 1024;
-    private static final long CHAT_FILE_MAX_SIZE = 20L * 1024 * 1024;
+    public static final long CHAT_FILE_MAX_SIZE = 20L * 1024 * 1024;
+    private static final int CHAT_ORIGINAL_NAME_MAX_LENGTH = 120;
+    private static final int CHAT_EXTENSION_MAX_LENGTH = 20;
     private static final List<String> RASTER_IMAGE_CONTENT_TYPES = List.of(
             MediaType.IMAGE_JPEG_VALUE,
             MediaType.IMAGE_PNG_VALUE,
@@ -77,12 +80,11 @@ public class S3Service {
             long size = multipartFile.getSize();
 
             ObjectMetadata objectMetaData = new ObjectMetadata();
-            objectMetaData.setContentType(multipartFile.getContentType());
+            objectMetaData.setContentType(normalizeStoredContentType(multipartFile.getContentType()));
             objectMetaData.setContentLength(size);
 
             amazonS3Client.putObject(
                     new PutObjectRequest(S3Bucket, fileName, multipartFile.getInputStream(), objectMetaData)
-                            .withCannedAcl(CannedAccessControlList.PublicRead)
             );
 
             String imagePath = amazonS3Client.getUrl(S3Bucket, fileName).toString();
@@ -94,7 +96,7 @@ public class S3Service {
             uploadFileRepository.save(uploadFile);
 
             // 이미지 파일일 때만 대표이미지로 추적
-            String contentType = multipartFile.getContentType();
+            String contentType = normalizeContentType(multipartFile.getContentType());
             if (isAllowedRasterImageContentType(contentType)) {
                 lastImagePath = imagePath;
             }
@@ -140,27 +142,62 @@ public class S3Service {
      * - 반환된 URL이 에디터 HTML의 <img src="..."> 로 삽입됨
      */
     public String uploadEditorImage(MultipartFile file) throws Exception {
+        String contentType = normalizeContentType(file == null ? null : file.getContentType());
         validateRasterImageContentType(file == null ? null : file.getContentType(), "이미지 파일만 업로드할 수 있습니다.");
         validateImageSize(file, "이미지 크기는 5MB 이하여야 합니다.");
+        validateRasterImageSignature(file, contentType);
         String originalName = file.getOriginalFilename();
-        String ext = resolveRasterImageExtension(file.getContentType(), originalName);
+        String ext = resolveRasterImageExtension(contentType, originalName);
 
         // editor/ 폴더로 분리해서 일반 첨부파일과 구분
         String fileName = "editor/" + UUID.randomUUID() + ext;
 
         ObjectMetadata objectMetaData = new ObjectMetadata();
-        objectMetaData.setContentType(file.getContentType());
+        objectMetaData.setContentType(contentType);
         objectMetaData.setContentLength(file.getSize());
 
         amazonS3Client.putObject(
                 new PutObjectRequest(S3Bucket, fileName, file.getInputStream(), objectMetaData)
-                        .withCannedAcl(CannedAccessControlList.PublicRead)
         );
 
         return amazonS3Client.getUrl(S3Bucket, fileName).toString();
     }
 
+    public ChatAttachmentInfo uploadChatAttachment(Long roomId, MultipartFile file) throws Exception {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "empty file cannot be uploaded.");
+        }
+        if (file.getSize() > CHAT_FILE_MAX_SIZE) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "chat attachment must be 20MB or smaller.");
+        }
+
+        String safeOriginalName = sanitizeChatOriginalName(file.getOriginalFilename());
+        String ext = resolveSafeGenericExtension(safeOriginalName);
+        String objectKey = chatObjectPrefix(roomId) + UUID.randomUUID() + ext;
+        String contentType = normalizeStoredContentType(file.getContentType());
+
+        ObjectMetadata objectMetaData = new ObjectMetadata();
+        objectMetaData.setContentType(contentType);
+        objectMetaData.setContentLength(file.getSize());
+
+        amazonS3Client.putObject(
+                new PutObjectRequest(S3Bucket, objectKey, file.getInputStream(), objectMetaData)
+        );
+
+        return new ChatAttachmentInfo(
+                objectKey,
+                safeOriginalName,
+                contentType,
+                file.getSize()
+        );
+    }
+
     public ChatAttachmentInfo uploadChatAttachment(MultipartFile file) throws Exception {
+        return uploadChatAttachment(null, file);
+    }
+
+    @SuppressWarnings("unused")
+    private ChatAttachmentInfo uploadLegacyChatAttachment(MultipartFile file) throws Exception {
         if (file == null || file.isEmpty()) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "빈 파일은 업로드할 수 없습니다.");
         }
@@ -172,14 +209,14 @@ public class S3Service {
         String safeOriginalName = (originalName == null || originalName.isBlank()) ? "attachment" : originalName;
         String ext = resolveExtension(safeOriginalName);
         String objectKey = "chat/" + UUID.randomUUID() + ext;
+        String contentType = normalizeStoredContentType(file.getContentType());
 
         ObjectMetadata objectMetaData = new ObjectMetadata();
-        objectMetaData.setContentType(file.getContentType());
+        objectMetaData.setContentType(contentType);
         objectMetaData.setContentLength(file.getSize());
 
         amazonS3Client.putObject(
                 new PutObjectRequest(S3Bucket, objectKey, file.getInputStream(), objectMetaData)
-                        .withCannedAcl(CannedAccessControlList.PublicRead)
         );
 
         return new ChatAttachmentInfo(
@@ -193,16 +230,21 @@ public class S3Service {
     /* ── 유저 프로필 업로드 ─────────────────────────────── */
     public Member userProfile(MultipartFile[] multipartFileList) throws Exception {
         Member member = memberService.loginMemberFindByToken();
-
-        if (multipartFileList == null || multipartFileList.length == 0) {
+        List<MultipartFile> uploadCandidates = nonEmptyFiles(multipartFileList);
+        if (uploadCandidates.isEmpty()) {
             return member;
         }
+        if (uploadCandidates.size() > 1) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "profile image upload accepts one file at a time.");
+        }
+        multipartFileList = uploadCandidates.toArray(MultipartFile[]::new);
 
         for (MultipartFile multipartFile : multipartFileList) {
-            String contentType = multipartFile.getContentType();
+            String contentType = normalizeContentType(multipartFile.getContentType());
             validateRasterImageContentType(contentType, "프로필 이미지는 JPG, PNG, GIF, WebP, BMP 형식만 업로드할 수 있습니다.");
             validateImageSize(multipartFile, "프로필 이미지는 5MB 이하로 업로드할 수 있습니다.");
 
+            validateRasterImageSignature(multipartFile, contentType);
             String fileName = "profile/" + UUID.randomUUID() + resolveRasterImageExtension(contentType, multipartFile.getOriginalFilename());
             long size = multipartFile.getSize();
 
@@ -212,7 +254,6 @@ public class S3Service {
 
             amazonS3Client.putObject(
                     new PutObjectRequest(S3Bucket, fileName, multipartFile.getInputStream(), objectMetaData)
-                            .withCannedAcl(CannedAccessControlList.PublicRead)
             );
 
             // 프로필 이미지는 same-origin proxy URL로 저장해서 운영 도메인/프록시에서도 inline 렌더를 보장한다.
@@ -270,6 +311,51 @@ public class S3Service {
         }
     }
 
+    private void validateRasterImageSignature(MultipartFile file, String contentType) throws IOException {
+        byte[] header = firstBytes(file, 12);
+        boolean valid;
+        if (MediaType.IMAGE_JPEG_VALUE.equals(contentType)) {
+            valid = startsWith(header, new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF});
+        } else if (MediaType.IMAGE_PNG_VALUE.equals(contentType)) {
+            valid = startsWith(header, new byte[]{(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'});
+        } else if (MediaType.IMAGE_GIF_VALUE.equals(contentType)) {
+            valid = startsWith(header, "GIF87a".getBytes(StandardCharsets.US_ASCII))
+                    || startsWith(header, "GIF89a".getBytes(StandardCharsets.US_ASCII));
+        } else if ("image/webp".equals(contentType)) {
+            valid = startsWith(header, "RIFF".getBytes(StandardCharsets.US_ASCII))
+                    && header.length >= 12
+                    && header[8] == 'W'
+                    && header[9] == 'E'
+                    && header[10] == 'B'
+                    && header[11] == 'P';
+        } else if ("image/bmp".equals(contentType)) {
+            valid = startsWith(header, new byte[]{'B', 'M'});
+        } else {
+            valid = false;
+        }
+        if (!valid) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "image file content does not match its declared type.");
+        }
+    }
+
+    private byte[] firstBytes(MultipartFile file, int limit) throws IOException {
+        try (InputStream inputStream = file.getInputStream()) {
+            return inputStream.readNBytes(limit);
+        }
+    }
+
+    private boolean startsWith(byte[] value, byte[] prefix) {
+        if (value.length < prefix.length) {
+            return false;
+        }
+        for (int index = 0; index < prefix.length; index++) {
+            if (value[index] != prefix[index]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private String resolveRasterImageExtension(String contentType, String originalName) {
         String originalExtension = resolveExtension(originalName).toLowerCase(Locale.ROOT);
         if (RASTER_IMAGE_EXTENSIONS.contains(originalExtension)) {
@@ -290,7 +376,82 @@ public class S3Service {
         return contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
     }
 
+    private String normalizeStoredContentType(String contentType) {
+        String normalized = normalizeContentType(contentType);
+        if (normalized == null) {
+            return MediaType.APPLICATION_OCTET_STREAM_VALUE;
+        }
+        try {
+            MediaType.parseMediaType(normalized);
+            return normalized;
+        } catch (Exception ignored) {
+            return MediaType.APPLICATION_OCTET_STREAM_VALUE;
+        }
+    }
+
+    private String sanitizeChatOriginalName(String originalName) {
+        if (originalName == null || originalName.isBlank()) {
+            return "attachment";
+        }
+        String normalized = originalName.replace('\\', '/');
+        int lastSlash = normalized.lastIndexOf('/');
+        String baseName = lastSlash >= 0 ? normalized.substring(lastSlash + 1) : normalized;
+        String safeName = baseName
+                .replaceAll("\\p{Cntrl}+", "_")
+                .replaceAll("[\\\\/:*?\"<>|#%&+]", "_")
+                .replaceAll("\\s+", "_")
+                .trim();
+        if (safeName.isBlank() || ".".equals(safeName) || "..".equals(safeName)) {
+            return "attachment";
+        }
+        return truncateChatOriginalName(safeName);
+    }
+
+    private String truncateChatOriginalName(String fileName) {
+        if (fileName.length() <= CHAT_ORIGINAL_NAME_MAX_LENGTH) {
+            return fileName;
+        }
+        int dotIndex = fileName.lastIndexOf('.');
+        int extensionLength = fileName.length() - dotIndex;
+        if (dotIndex > 0 && extensionLength > 0 && extensionLength <= CHAT_EXTENSION_MAX_LENGTH) {
+            int baseLength = CHAT_ORIGINAL_NAME_MAX_LENGTH - extensionLength;
+            return fileName.substring(0, Math.max(1, baseLength)) + fileName.substring(dotIndex);
+        }
+        return fileName.substring(0, CHAT_ORIGINAL_NAME_MAX_LENGTH);
+    }
+
+    private String resolveSafeGenericExtension(String safeOriginalName) {
+        int dotIndex = safeOriginalName == null ? -1 : safeOriginalName.lastIndexOf('.');
+        if (dotIndex <= 0 || dotIndex >= safeOriginalName.length() - 1) {
+            return ".bin";
+        }
+        String extension = safeOriginalName.substring(dotIndex).toLowerCase(Locale.ROOT);
+        if (extension.length() > CHAT_EXTENSION_MAX_LENGTH
+                || extension.contains("/")
+                || extension.contains("\\")
+                || extension.contains("?")
+                || extension.contains("#")
+                || extension.chars().anyMatch(Character::isWhitespace)) {
+            return ".bin";
+        }
+        return extension;
+    }
+
+    private String chatObjectPrefix(Long roomId) {
+        if (roomId == null) {
+            return "chat/";
+        }
+        if (roomId <= 0) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        return "chat/rooms/" + roomId + "/";
+    }
+
     private List<MultipartFile> boardAttachmentFiles(MultipartFile[] multipartFileList) {
+        return nonEmptyFiles(multipartFileList);
+    }
+
+    private List<MultipartFile> nonEmptyFiles(MultipartFile[] multipartFileList) {
         if (multipartFileList == null || multipartFileList.length == 0) {
             return List.of();
         }

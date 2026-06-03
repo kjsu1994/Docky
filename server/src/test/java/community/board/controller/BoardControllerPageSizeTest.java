@@ -4,7 +4,9 @@ import community.board.entity.Board;
 import community.board.mapper.BoardMapper;
 import community.board.search.SearchType;
 import community.board.service.BoardService;
+import community.board.service.BoardViewCountGuard;
 import community.board.service.S3Service;
+import community.common.web.ClientIpResolver;
 import community.like.service.BoardLikeService;
 import community.member.service.MemberService;
 import org.junit.jupiter.api.Test;
@@ -122,7 +124,9 @@ class BoardControllerPageSizeTest {
                 boardMapper,
                 mock(BoardLikeService.class),
                 mock(S3Service.class),
-                mock(MemberService.class)
+                mock(MemberService.class),
+                mock(ClientIpResolver.class),
+                mock(BoardViewCountGuard.class)
         );
     }
 

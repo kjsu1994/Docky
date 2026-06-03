@@ -23,6 +23,7 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
 
     // 이름 또는 이메일로 회원 검색 (페이징 지원)
     Page<Member> findByNameContainingOrEmailContaining(String name, String email, Pageable pageable);
+    Page<Member> findByNameContaining(String name, Pageable pageable);
 
     // 회원 상태(활성/탈퇴)별 집계를 명시적 JPQL로 조회
     @Query("select count(m) " +

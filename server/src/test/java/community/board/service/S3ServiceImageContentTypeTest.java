@@ -49,6 +49,18 @@ class S3ServiceImageContentTypeTest {
     }
 
     @Test
+    void uploadEditorImageRejectsMismatchedRasterSignatureBeforeStorageUpload() throws Exception {
+        AmazonS3Client amazonS3Client = mock(AmazonS3Client.class);
+        S3Service s3Service = service(amazonS3Client, mock(MemberService.class));
+        MockMultipartFile file = new MockMultipartFile("file", "fake.png", "image/png", "<svg/>".getBytes());
+
+        assertThatThrownBy(() -> s3Service.uploadEditorImage(file))
+                .isInstanceOf(BusinessLogicException.class)
+                .hasMessage("image file content does not match its declared type.");
+        verify(amazonS3Client, never()).putObject(any());
+    }
+
+    @Test
     void userProfileRejectsSvgBeforeStorageUpload() throws Exception {
         AmazonS3Client amazonS3Client = mock(AmazonS3Client.class);
         MemberService memberService = mock(MemberService.class);
@@ -79,6 +91,31 @@ class S3ServiceImageContentTypeTest {
                 .isInstanceOf(BusinessLogicException.class)
                 .hasMessage("프로필 이미지는 5MB 이하로 업로드할 수 있습니다.");
         verify(amazonS3Client, never()).putObject(any());
+    }
+
+    @Test
+    void userProfileRejectsMultipleImagesBeforeStorageUpload() throws Exception {
+        AmazonS3Client amazonS3Client = mock(AmazonS3Client.class);
+        MemberService memberService = mock(MemberService.class);
+        when(memberService.loginMemberFindByToken()).thenReturn(new Member());
+        S3Service s3Service = service(amazonS3Client, memberService);
+
+        assertThatThrownBy(() -> s3Service.userProfile(new MockMultipartFile[]{
+                png("first.png"),
+                png("second.png")
+        }))
+                .isInstanceOf(BusinessLogicException.class)
+                .hasMessage("profile image upload accepts one file at a time.");
+        verify(amazonS3Client, never()).putObject(any());
+    }
+
+    private MockMultipartFile png(String name) {
+        return new MockMultipartFile(
+                "file",
+                name,
+                "image/png",
+                new byte[]{(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'}
+        );
     }
 
     private S3Service service(AmazonS3Client amazonS3Client, MemberService memberService) {

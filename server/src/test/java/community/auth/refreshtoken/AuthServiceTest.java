@@ -4,6 +4,7 @@ import community.auth.jwt.JwtTokenizer;
 import community.auth.oauth2.Oauth2MemberSuccessHandler;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
+import community.member.entity.Member;
 import community.member.repository.MemberRepository;
 import io.jsonwebtoken.JwtException;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,6 +13,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
@@ -51,6 +59,17 @@ class AuthServiceTest {
     }
 
     @Test
+    void refreshRejectsOversizedTokenBeforeJwtParsing() {
+        assertThatThrownBy(() -> authService.refresh("a".repeat(4097)))
+                .isInstanceOf(BusinessLogicException.class)
+                .extracting("exceptionCode")
+                .isEqualTo(ExceptionCode.NOT_VALIDATE);
+
+        verify(jwtTokenizer, never()).validateToken(anyString());
+        verify(refreshTokenRepository, never()).findByRefreshToken(anyString());
+    }
+
+    @Test
     void refreshConvertsJwtParserFailuresToStandardUnauthorizedError() {
         when(jwtTokenizer.validateToken("broken-token")).thenThrow(new JwtException("broken"));
 
@@ -73,5 +92,85 @@ class AuthServiceTest {
                 .isEqualTo(ExceptionCode.NOT_VALIDATE);
 
         verify(refreshTokenRepository, never()).findByRefreshToken(anyString());
+    }
+
+    @Test
+    void refreshRejectsPayloadWithoutSubjectBeforeRepositoryLookup() {
+        String token = refreshTokenPayload("{\"exp\":" + Instant.now().plusSeconds(3600).getEpochSecond() + "}");
+        when(jwtTokenizer.validateToken(token)).thenReturn(true);
+
+        assertThatThrownBy(() -> authService.refresh(token))
+                .isInstanceOf(BusinessLogicException.class)
+                .extracting("exceptionCode")
+                .isEqualTo(ExceptionCode.NOT_VALIDATE);
+
+        verify(refreshTokenRepository, never()).findByRefreshToken(anyString());
+    }
+
+    @Test
+    void refreshRejectsPayloadWithoutNumericExpiryBeforeRepositoryLookup() {
+        String token = refreshTokenPayload("{\"sub\":\"member@example.com\",\"exp\":\"tomorrow\"}");
+        when(jwtTokenizer.validateToken(token)).thenReturn(true);
+
+        assertThatThrownBy(() -> authService.refresh(token))
+                .isInstanceOf(BusinessLogicException.class)
+                .extracting("exceptionCode")
+                .isEqualTo(ExceptionCode.NOT_VALIDATE);
+
+        verify(refreshTokenRepository, never()).findByRefreshToken(anyString());
+    }
+
+    @Test
+    void refreshLooksUpStoredHashedRefreshToken() {
+        String token = refreshToken("member@example.com", Instant.now().plusSeconds(7 * 24 * 3600).getEpochSecond());
+        RefreshToken stored = new RefreshToken();
+        stored.setRefreshToken(RefreshTokenHasher.hash(token));
+        Member member = activeMember("member@example.com");
+        when(jwtTokenizer.validateToken(token)).thenReturn(true);
+        when(refreshTokenRepository.findByRefreshToken(RefreshTokenHasher.hash(token))).thenReturn(Optional.of(stored));
+        when(memberRepository.findByEmail("member@example.com")).thenReturn(Optional.of(member));
+        when(oauth2MemberSuccessHandler.delegateAccessToken(member)).thenReturn("access-token");
+
+        Map<String, String> response = authService.refresh(token);
+
+        assertThat(response.get("Authorization")).isEqualTo("Bearer access-token");
+        verify(refreshTokenRepository, never()).findByRefreshToken(token);
+    }
+
+    @Test
+    void refreshMigratesLegacyPlainRefreshTokenToHash() {
+        String token = refreshToken("member@example.com", Instant.now().plusSeconds(7 * 24 * 3600).getEpochSecond());
+        RefreshToken stored = new RefreshToken();
+        stored.setRefreshToken(token);
+        Member member = activeMember("member@example.com");
+        when(jwtTokenizer.validateToken(token)).thenReturn(true);
+        when(refreshTokenRepository.findByRefreshToken(RefreshTokenHasher.hash(token))).thenReturn(Optional.empty());
+        when(refreshTokenRepository.findByRefreshToken(token)).thenReturn(Optional.of(stored));
+        when(memberRepository.findByEmail("member@example.com")).thenReturn(Optional.of(member));
+        when(oauth2MemberSuccessHandler.delegateAccessToken(member)).thenReturn("access-token");
+
+        authService.refresh(token);
+
+        assertThat(stored.getRefreshToken()).isEqualTo(RefreshTokenHasher.hash(token));
+        verify(refreshTokenRepository).save(stored);
+    }
+
+    private String refreshToken(String email, long expiresAtEpochSeconds) {
+        return refreshTokenPayload("{\"sub\":\"" + email + "\",\"exp\":" + expiresAtEpochSeconds + "}");
+    }
+
+    private String refreshTokenPayload(String payloadJson) {
+        String header = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString("{\"alg\":\"HS256\"}".getBytes(StandardCharsets.UTF_8));
+        String payload = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(payloadJson.getBytes(StandardCharsets.UTF_8));
+        return header + "." + payload + ".signature";
+    }
+
+    private Member activeMember(String email) {
+        Member member = new Member();
+        member.setEmail(email);
+        member.setMemberStatus(Member.MemberStatus.MEMBER_ACTIVE);
+        return member;
     }
 }

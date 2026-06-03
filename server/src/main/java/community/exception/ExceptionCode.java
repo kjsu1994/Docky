@@ -56,6 +56,7 @@ public enum ExceptionCode {
     DATA_INTEGRITY_VIOLATION(409, "데이터 무결성 제약을 위반했습니다."),
 
     LIKE_NOT_ACCEPTED(400, "좋아요 요청을 처리할 수 없습니다."),
+    PUBLIC_REQUEST_RATE_LIMITED(429, "요청이 너무 잦습니다. 잠시 후 다시 시도해주세요."),
     EMAIL_VERIFICATION_REQUIRED(400, "이메일 인증이 필요합니다."),
     EMAIL_VERIFICATION_CODE_INVALID(400, "이메일 인증 코드가 올바르지 않습니다."),
     EMAIL_VERIFICATION_CODE_EXPIRED(400, "이메일 인증 코드가 만료되었습니다."),

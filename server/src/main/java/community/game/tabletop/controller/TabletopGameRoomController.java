@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import javax.validation.Valid;
 import javax.validation.constraints.Positive;
 import java.util.List;
 
@@ -31,7 +32,7 @@ public class TabletopGameRoomController {
 
     @PostMapping("/rooms")
     public ResponseEntity<TabletopGameRoomDto.RoomSummary> createRoom(@PathVariable("game-code") String gameCode,
-                                                                      @RequestBody TabletopGameRoomDto.CreateRequest request) {
+                                                                      @Valid @RequestBody TabletopGameRoomDto.CreateRequest request) {
         return new ResponseEntity<>(tabletopGameRoomService.createRoom(gameCode, request), HttpStatus.CREATED);
     }
 
@@ -53,7 +54,7 @@ public class TabletopGameRoomController {
 
     @PostMapping("/rooms/join-by-code")
     public ResponseEntity<TabletopGameRoomDto.RoomSummary> joinRoomByCode(@PathVariable("game-code") String gameCode,
-                                                                          @RequestBody TabletopGameRoomDto.JoinByCodeRequest request) {
+                                                                          @Valid @RequestBody TabletopGameRoomDto.JoinByCodeRequest request) {
         return ResponseEntity.ok(tabletopGameRoomService.joinRoomByCode(gameCode, request));
     }
 
@@ -66,7 +67,7 @@ public class TabletopGameRoomController {
     @PatchMapping("/rooms/{roomId}/settings")
     public ResponseEntity<TabletopGameRoomDto.RoomSummary> updateSettings(@PathVariable("game-code") String gameCode,
                                                                           @Positive @PathVariable("roomId") Long roomId,
-                                                                          @RequestBody TabletopGameRoomDto.UpdateSettingsRequest request) {
+                                                                          @Valid @RequestBody TabletopGameRoomDto.UpdateSettingsRequest request) {
         return ResponseEntity.ok(tabletopGameRoomService.updateSettings(gameCode, roomId, request));
     }
 
@@ -99,7 +100,7 @@ public class TabletopGameRoomController {
     @PostMapping("/rooms/{roomId}/actions")
     public ResponseEntity<TabletopGameRoomDto.StatePayload> handleAction(@PathVariable("game-code") String gameCode,
                                                                          @Positive @PathVariable("roomId") Long roomId,
-                                                                         @RequestBody TabletopGameRoomDto.ActionRequest request) {
+                                                                         @Valid @RequestBody TabletopGameRoomDto.ActionRequest request) {
         return ResponseEntity.ok(tabletopGameRoomService.handleAction(gameCode, roomId, request));
     }
 

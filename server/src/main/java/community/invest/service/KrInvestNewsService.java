@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
+import java.net.URI;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -24,6 +25,8 @@ public class KrInvestNewsService {
 
     private static final Pattern HTML_TAG_PATTERN = Pattern.compile("<[^>]+>");
     private static final Pattern HTML_ENTITY_PATTERN = Pattern.compile("&[^;]+;");
+    private static final Pattern URL_SCHEME_PATTERN = Pattern.compile("^[a-z][a-z0-9+.-]*:", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DOMAIN_LIKE_PATTERN = Pattern.compile("^[\\w-]+(\\.[\\w-]+)+(/|$|[?#])");
     private static final DateTimeFormatter NAVER_NEWS_DATE_FORMAT =
             DateTimeFormatter.ofPattern("EEE, dd MMM yyyy HH:mm:ss Z", Locale.ENGLISH);
 
@@ -47,7 +50,7 @@ public class KrInvestNewsService {
                         .source("NAVER_OPENAPI")
                         .publishedAt(parsePublishedAt(item.getPubDate()))
                         .summary(clean(item.getDescription()))
-                        .url(StringUtils.hasText(item.getOriginallink()) ? item.getOriginallink() : item.getLink())
+                        .url(safeNewsUrl(item))
                         .sentimentScore(null)
                         .sentimentLabel(null)
                         .relatedSymbols(List.of())
@@ -70,6 +73,57 @@ public class KrInvestNewsService {
         String withoutTags = HTML_TAG_PATTERN.matcher(value).replaceAll("");
         String withoutEntities = HTML_ENTITY_PATTERN.matcher(withoutTags).replaceAll(" ");
         return withoutEntities.replaceAll("\\s+", " ").trim();
+    }
+
+    private String safeNewsUrl(SearchNewsDto.Response.NewsItem item) {
+        if (item == null) {
+            return null;
+        }
+        String originalUrl = normalizeExternalUrl(item.getOriginallink());
+        if (StringUtils.hasText(originalUrl)) {
+            return originalUrl;
+        }
+        return normalizeExternalUrl(item.getLink());
+    }
+
+    private String normalizeExternalUrl(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+
+        String raw = value.trim();
+        if (raw.startsWith("/") || raw.startsWith("#") || raw.startsWith("//")
+                || raw.chars().anyMatch(Character::isISOControl)) {
+            return null;
+        }
+
+        String compact = raw.replaceAll("[\\p{Cntrl}\\s]+", "").toLowerCase(Locale.ROOT);
+        if (compact.startsWith("javascript:")
+                || compact.startsWith("vbscript:")
+                || compact.startsWith("data:")) {
+            return null;
+        }
+
+        boolean hasScheme = URL_SCHEME_PATTERN.matcher(raw).find();
+        if (!hasScheme) {
+            if (!DOMAIN_LIKE_PATTERN.matcher(raw).find()) {
+                return null;
+            }
+            raw = "https://" + raw;
+        }
+
+        try {
+            URI uri = URI.create(raw);
+            String scheme = uri.getScheme();
+            if (!StringUtils.hasText(scheme)
+                    || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))
+                    || !StringUtils.hasText(uri.getHost())) {
+                return null;
+            }
+            return uri.toString();
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
     }
 
     private String parsePublishedAt(String rawValue) {

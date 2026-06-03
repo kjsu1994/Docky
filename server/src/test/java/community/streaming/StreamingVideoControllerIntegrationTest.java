@@ -230,6 +230,19 @@ class StreamingVideoControllerIntegrationTest {
     }
 
     @Test
+    @DisplayName("HLS asset endpoint serves only regular generated segment files")
+    void hlsAssetEndpointRejectsNonRegularSegmentPath() throws Exception {
+        String ownerEmail = uniqueEmail("stream-hls-regular-file");
+        createMember(ownerEmail, "ROLE_ADMIN");
+        StreamingVideo readyVideo = createReadyVideo(ownerEmail);
+        Path playlistDir = streamingStorageService.prepareHlsDirectory(readyVideo.getVideoId());
+        Files.createDirectory(playlistDir.resolve("segment_00001.ts"));
+
+        mockMvc.perform(get("/streaming/videos/{video-id}/hls/segment_00001.ts", readyVideo.getVideoId()))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     @DisplayName("streaming asset endpoints require a ready video record")
     void streamingAssetEndpointsRequireReadyVideoRecord() throws Exception {
         String ownerEmail = uniqueEmail("stream-asset-state");

@@ -43,6 +43,8 @@ public class StreamingVideoService {
     private static final int MAX_ADMIN_VIDEO_PAGE_SIZE = 100;
     private static final int MAX_BATCH_VIDEO_FILES = 8;
     private static final int MAX_INBOX_LIST_FILES = 100;
+    private static final int MAX_VIDEO_TITLE_LENGTH = 200;
+    private static final int MAX_VIDEO_DESCRIPTION_LENGTH = 1000;
 
     private final StreamingVideoRepository streamingVideoRepository;
     private final MemberService memberService;
@@ -248,6 +250,8 @@ public class StreamingVideoService {
     }
 
     private StreamingVideoDto.Response createVideoInternal(String title, String description, MultipartFile file, Member loginMember) {
+        String normalizedTitle = normalizeVideoTitle(title);
+        String normalizedDescription = normalizeVideoDescription(description);
         if (!StringUtils.hasText(title)) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "영상 제목을 확인할 수 없습니다.");
         }
@@ -262,8 +266,8 @@ public class StreamingVideoService {
 
         StreamingVideo video = new StreamingVideo();
         video.setCreatedBy(loginMember);
-        video.setTitle(title);
-        video.setDescription(StringUtils.hasText(description) ? description.trim() : null);
+        video.setTitle(normalizedTitle);
+        video.setDescription(normalizedDescription);
         video.setStatus(StreamingVideo.Status.UPLOADING);
         video.setSourceExtension(extension.toLowerCase(Locale.ROOT));
         video.setContentType(file.getContentType());
@@ -294,8 +298,8 @@ public class StreamingVideoService {
 
         StreamingVideo video = new StreamingVideo();
         video.setCreatedBy(loginMember);
-        video.setTitle(inboxFile.getTitle());
-        video.setDescription(StringUtils.hasText(description) ? description.trim() : null);
+        video.setTitle(normalizeVideoTitle(inboxFile.getTitle()));
+        video.setDescription(normalizeVideoDescription(description));
         video.setStatus(StreamingVideo.Status.UPLOADING);
         video.setSourceExtension(inboxFile.getSourceExtension());
         video.setContentType(probeContentType(inboxFilePath));
@@ -334,6 +338,28 @@ public class StreamingVideoService {
             return trimmed;
         }
         return trimmed.substring(0, extensionIndex);
+    }
+
+    private String normalizeVideoTitle(String title) {
+        if (!StringUtils.hasText(title)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "video title is required.");
+        }
+        String normalized = title.trim();
+        if (normalized.length() > MAX_VIDEO_TITLE_LENGTH) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "video title exceeds 200 characters.");
+        }
+        return normalized;
+    }
+
+    private String normalizeVideoDescription(String description) {
+        if (!StringUtils.hasText(description)) {
+            return null;
+        }
+        String normalized = description.trim();
+        if (normalized.length() > MAX_VIDEO_DESCRIPTION_LENGTH) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "video description exceeds 1000 characters.");
+        }
+        return normalized;
     }
 
     private String probeContentType(Path sourcePath) {

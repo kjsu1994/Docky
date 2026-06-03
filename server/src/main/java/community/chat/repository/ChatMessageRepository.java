@@ -14,6 +14,9 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
     @EntityGraph(attributePaths = {"chatRoom", "sender"})
     Page<ChatMessage> findByChatRoomChatRoomIdOrderByCreatedAtDescMessageIdDesc(Long chatRoomId, Pageable pageable);
 
+    @EntityGraph(attributePaths = {"chatRoom"})
+    List<ChatMessage> findTop10ByAttachmentUrlContaining(String attachmentUrlToken);
+
     List<ChatMessage> findTop20ByChatRoomChatRoomIdOrderByCreatedAtDescMessageIdDesc(Long chatRoomId);
 
     @Query("select cm from ChatMessage cm " +

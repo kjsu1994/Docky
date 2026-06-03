@@ -44,13 +44,12 @@ class ClientIpResolverTest {
     }
 
     @Test
-    void resolveBoundsVeryLongProxyHeaderToken() {
+    void resolveRejectsVeryLongInvalidProxyHeaderToken() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("X-Forwarded-For", "203.0.113." + "1".repeat(200));
+        request.setRemoteAddr("10.0.0.22");
 
-        assertThat(resolver.resolve(request))
-                .startsWith("203.0.113.")
-                .hasSize(80);
+        assertThat(resolver.resolve(request)).isEqualTo("10.0.0.22");
     }
 
     @Test
@@ -59,5 +58,23 @@ class ClientIpResolverTest {
         request.addHeader("X-Real-IP", "203.0.113.7\u0000\u001F");
 
         assertThat(resolver.resolve(request)).isEqualTo("203.0.113.7");
+    }
+
+    @Test
+    void resolveRejectsNonIpProxyHeaderAndFallsBackToRemoteAddress() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("CF-Connecting-IP", "attacker-controlled");
+        request.addHeader("X-Forwarded-For", "_hidden");
+        request.setRemoteAddr("10.0.0.21");
+
+        assertThat(resolver.resolve(request)).isEqualTo("10.0.0.21");
+    }
+
+    @Test
+    void resolveAcceptsIpv6ProxyHeader() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Forwarded-For", "2001:db8::1");
+
+        assertThat(resolver.resolve(request)).isEqualTo("2001:db8::1");
     }
 }

@@ -136,6 +136,21 @@ class StreamingVideoServiceCacheTest {
     }
 
     @Test
+    void uploadRejectsOversizedTitleBeforeStorageWrite() {
+        StreamingVideoService service = service();
+        Member admin = new Member();
+        admin.setEmail("stream-admin@test.com");
+        MockMultipartFile file = new MockMultipartFile("file", "video.mp4", "video/mp4", "video".getBytes());
+        when(memberService.loginMemberFindByToken()).thenReturn(admin);
+
+        assertThatThrownBy(() -> service.createVideo("a".repeat(201), null, file))
+                .isInstanceOf(BusinessLogicException.class)
+                .hasMessage("video title exceeds 200 characters.");
+        verify(streamingStorageService, never()).saveSourceFile(any(), any(), any());
+        verify(streamingVideoRepository, never()).save(any());
+    }
+
+    @Test
     void inboxImportRejectsMoreThanExecutorWindow() {
         StreamingVideoService service = service();
         List<String> fileNames = IntStream.range(0, 9)

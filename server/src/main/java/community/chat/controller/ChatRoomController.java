@@ -47,6 +47,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import javax.validation.constraints.Positive;
+import javax.validation.Valid;
+import javax.validation.constraints.Size;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
@@ -58,6 +60,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 @RequiredArgsConstructor
@@ -73,6 +76,8 @@ public class ChatRoomController {
     private static final int MEMBER_ID_LIST_SIZE_MAX = 50;
     private static final int ROOM_MEMBER_TOTAL_MAX = 100;
     private static final int CHAT_OBJECT_KEY_MAX_LENGTH = 512;
+    private static final int CHAT_DOWNLOAD_NAME_MAX_LENGTH = 120;
+    private static final int CHAT_DOWNLOAD_EXTENSION_MAX_LENGTH = 20;
     private static final String CHAT_OBJECT_PREFIX = "chat/";
 
     private final ChatRoomRepository chatRoomRepository;
@@ -97,7 +102,7 @@ public class ChatRoomController {
         Member loginMember = memberService.loginMemberFindByToken();
         findCurrentRoomMember(roomId, loginMember);
 
-        S3Service.ChatAttachmentInfo attachment = s3Service.uploadChatAttachment(file);
+        S3Service.ChatAttachmentInfo attachment = s3Service.uploadChatAttachment(roomId, file);
         String encodedPath = URLEncoder.encode(attachment.getObjectKey(), StandardCharsets.UTF_8);
         String encodedName = URLEncoder.encode(attachment.getOriginalFileName(), StandardCharsets.UTF_8);
         boolean imageFile = isRasterImageAttachment(attachment.getContentType(), attachment.getOriginalFileName());
@@ -119,11 +124,12 @@ public class ChatRoomController {
     }
 
     /**
-     * Inline preview endpoint for chat attachments. Image tags can access this without auth header.
+     * Inline preview endpoint for chat attachments.
      */
     @GetMapping("/file/view")
     public ResponseEntity<?> viewChatFile(@RequestParam("path") String path) {
         String objectKey = decodeObjectKey(path);
+        verifyCurrentMemberCanAccessChatFile(objectKey);
         if (!isValidChatObjectKey(objectKey)) {
             return ResponseEntity.badRequest()
                     .body(Map.of("message", "잘못된 채팅 첨부파일 경로입니다."));
@@ -131,9 +137,15 @@ public class ChatRoomController {
 
         try {
             S3Object s3Object = amazonS3Client.getObject(s3Bucket, objectKey);
+            long contentLength = s3Object.getObjectMetadata().getContentLength();
+            if (contentLength > S3Service.CHAT_FILE_MAX_SIZE) {
+                closeQuietly(s3Object);
+                return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                        .body(Map.of("message", "梨꾪똿 泥⑤??뚯씪 ?ш린媛 ?덉슜 踰붿쐞瑜?珥덇낵?덉뒿?덈떎."));
+            }
             String contentType = resolveRasterImageContentType(s3Object.getObjectMetadata().getContentType(), objectKey);
             if (contentType == null) {
-                s3Object.close();
+                closeQuietly(s3Object);
                 return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
                         .body(Map.of("message", "미리보기는 JPG, PNG, GIF, WebP, BMP 이미지만 지원합니다."));
             }
@@ -156,6 +168,7 @@ public class ChatRoomController {
     public ResponseEntity<?> downloadChatFile(@RequestParam("path") String path,
                                               @RequestParam(value = "name", required = false) String name) {
         String objectKey = decodeObjectKey(path);
+        verifyCurrentMemberCanAccessChatFile(objectKey);
         if (!isValidChatObjectKey(objectKey)) {
             return ResponseEntity.badRequest()
                     .body(Map.of("message", "잘못된 채팅 첨부파일 경로입니다."));
@@ -163,24 +176,60 @@ public class ChatRoomController {
 
         try {
             S3Object s3Object = amazonS3Client.getObject(s3Bucket, objectKey);
+            long contentLength = s3Object.getObjectMetadata().getContentLength();
+            if (contentLength > S3Service.CHAT_FILE_MAX_SIZE) {
+                closeQuietly(s3Object);
+                return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                        .body(Map.of("message", "梨꾪똿 泥⑤??뚯씪 ?ш린媛 ?덉슜 踰붿쐞瑜?珥덇낵?덉뒿?덈떎."));
+            }
             S3ObjectInputStream inputStream = s3Object.getObjectContent();
             String contentType = s3Object.getObjectMetadata().getContentType();
-            String downloadName = (name == null || name.isBlank())
-                    ? objectKey.substring(objectKey.lastIndexOf('/') + 1)
-                    : name;
+            String downloadName = safeDownloadName(name, objectKey);
             String encodedFileName = URLEncoder.encode(downloadName, StandardCharsets.UTF_8)
                     .replaceAll("\\+", "%20");
 
             return ResponseEntity.ok()
                     .contentType(parseMediaType(contentType))
                     .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename*=UTF-8''" + encodedFileName)
-                    .header(HttpHeaders.CONTENT_LENGTH, String.valueOf(s3Object.getObjectMetadata().getContentLength()))
+                    .header(HttpHeaders.CONTENT_LENGTH, String.valueOf(contentLength))
                     .header("X-Content-Type-Options", "nosniff")
                     .body(new InputStreamResource(inputStream));
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("message", "파일을 찾을 수 없습니다."));
         }
+    }
+
+    private String safeDownloadName(String requestedName, String objectKey) {
+        String fallbackName = objectKey == null || !objectKey.contains("/")
+                ? "attachment"
+                : objectKey.substring(objectKey.lastIndexOf('/') + 1);
+        String sourceName = (requestedName == null || requestedName.isBlank()) ? fallbackName : requestedName;
+        String normalized = sourceName.replace('\\', '/');
+        int lastSlash = normalized.lastIndexOf('/');
+        String baseName = lastSlash >= 0 ? normalized.substring(lastSlash + 1) : normalized;
+        String safeName = baseName
+                .replaceAll("\\p{Cntrl}+", "_")
+                .replaceAll("[\\\\/:*?\"<>|#%&+]", "_")
+                .replaceAll("\\s+", "_")
+                .trim();
+        if (safeName.isBlank() || ".".equals(safeName) || "..".equals(safeName)) {
+            return "attachment";
+        }
+        return truncateDownloadName(safeName);
+    }
+
+    private String truncateDownloadName(String fileName) {
+        if (fileName.length() <= CHAT_DOWNLOAD_NAME_MAX_LENGTH) {
+            return fileName;
+        }
+        int dotIndex = fileName.lastIndexOf('.');
+        int extensionLength = fileName.length() - dotIndex;
+        if (dotIndex > 0 && extensionLength > 0 && extensionLength <= CHAT_DOWNLOAD_EXTENSION_MAX_LENGTH) {
+            int baseLength = CHAT_DOWNLOAD_NAME_MAX_LENGTH - extensionLength;
+            return fileName.substring(0, Math.max(1, baseLength)) + fileName.substring(dotIndex);
+        }
+        return fileName.substring(0, CHAT_DOWNLOAD_NAME_MAX_LENGTH);
     }
 
     /**
@@ -215,7 +264,7 @@ public class ChatRoomController {
      */
     @Transactional
     @PostMapping("/room")
-    public ResponseEntity<?> createRoom(@RequestBody ChatRoomDto.Post post) {
+    public ResponseEntity<?> createRoom(@Valid @RequestBody ChatRoomDto.Post post) {
         Member loginMember = memberService.loginMemberFindByToken();
         String title = normalizeRoomTitle(post == null ? null : post.getTitle());
         List<Long> memberIds = normalizeMemberIds(post == null ? null : post.getMemberIds(), loginMember.getMemberId());
@@ -265,7 +314,8 @@ public class ChatRoomController {
      */
     @Transactional
     @PostMapping("/room/{roomId}/invite")
-    public ResponseEntity<?> inviteMember(@Positive @PathVariable("roomId") Long roomId, @RequestBody List<Long> memberIds) {
+    public ResponseEntity<?> inviteMember(@Positive @PathVariable("roomId") Long roomId,
+                                          @RequestBody @Size(max = MEMBER_ID_LIST_SIZE_MAX) List<@Positive Long> memberIds) {
         Member loginMember = memberService.loginMemberFindByToken();
         findCurrentRoomMember(roomId, loginMember);
         List<Long> normalizedMemberIds = normalizeMemberIds(memberIds, loginMember.getMemberId());
@@ -476,6 +526,16 @@ public class ChatRoomController {
         }
     }
 
+    private void closeQuietly(S3Object s3Object) {
+        if (s3Object == null) {
+            return;
+        }
+        try {
+            s3Object.close();
+        } catch (Exception ignored) {
+        }
+    }
+
     private boolean isRasterImageAttachment(String contentType, String fileName) {
         return S3Service.isAllowedRasterImageContentType(contentType)
                 || S3Service.isAllowedRasterImageFileName(fileName);
@@ -513,6 +573,76 @@ public class ChatRoomController {
                 && objectKey.startsWith(CHAT_OBJECT_PREFIX)
                 && !objectKey.contains("..")
                 && !objectKey.contains("\\")
-                && !objectKey.startsWith("/");
+                && !objectKey.startsWith("/")
+                && !objectKey.contains("?")
+                && !objectKey.contains("#")
+                && objectKey.chars().noneMatch(Character::isWhitespace);
+    }
+
+    private void verifyCurrentMemberCanAccessChatFile(String objectKey) {
+        if (!isValidChatObjectKey(objectKey)) {
+            return;
+        }
+
+        Member loginMember = memberService.loginMemberFindByToken();
+        Long embeddedRoomId = extractEmbeddedChatRoomId(objectKey);
+        if (embeddedRoomId != null) {
+            findCurrentRoomMember(embeddedRoomId, loginMember);
+            return;
+        }
+
+        Optional<ChatMessage> attachmentMessage = findAttachmentMessage(objectKey);
+        if (attachmentMessage.isEmpty()) {
+            throw new BusinessLogicException(ExceptionCode.ACCESS_DENIED);
+        }
+        findCurrentRoomMember(attachmentMessage.get().getChatRoom().getChatRoomId(), loginMember);
+    }
+
+    private Long extractEmbeddedChatRoomId(String objectKey) {
+        String roomPrefix = CHAT_OBJECT_PREFIX + "rooms/";
+        if (objectKey == null || !objectKey.startsWith(roomPrefix)) {
+            return null;
+        }
+        int roomIdStart = roomPrefix.length();
+        int roomIdEnd = objectKey.indexOf('/', roomIdStart);
+        if (roomIdEnd <= roomIdStart) {
+            return null;
+        }
+        try {
+            long roomId = Long.parseLong(objectKey.substring(roomIdStart, roomIdEnd));
+            return roomId > 0 ? roomId : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private Optional<ChatMessage> findAttachmentMessage(String objectKey) {
+        String encodedObjectKey = URLEncoder.encode(objectKey, StandardCharsets.UTF_8);
+        Optional<ChatMessage> encodedMatch = safeAttachmentMatches(encodedObjectKey).stream()
+                .filter(message -> attachmentUrlReferencesObjectKey(message.getAttachmentUrl(), objectKey))
+                .findFirst();
+        if (encodedMatch.isPresent()) {
+            return encodedMatch;
+        }
+
+        return safeAttachmentMatches(objectKey).stream()
+                .filter(message -> attachmentUrlReferencesObjectKey(message.getAttachmentUrl(), objectKey))
+                .findFirst();
+    }
+
+    private List<ChatMessage> safeAttachmentMatches(String attachmentUrlToken) {
+        List<ChatMessage> matches = chatMessageRepository.findTop10ByAttachmentUrlContaining(attachmentUrlToken);
+        return matches == null ? List.of() : matches;
+    }
+
+    private boolean attachmentUrlReferencesObjectKey(String attachmentUrl, String objectKey) {
+        if (attachmentUrl == null || objectKey == null) {
+            return false;
+        }
+        String encodedObjectKey = URLEncoder.encode(objectKey, StandardCharsets.UTF_8);
+        String normalizedUrl = attachmentUrl.trim();
+        return normalizedUrl.contains("path=" + encodedObjectKey)
+                || normalizedUrl.contains("/upload-files/" + objectKey)
+                || normalizedUrl.contains("/" + s3Bucket + "/" + objectKey);
     }
 }

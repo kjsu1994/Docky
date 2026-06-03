@@ -2,6 +2,8 @@ package community.auth.handler;
 
 import community.admin.sanction.dto.AdminSanctionDto;
 import community.admin.sanction.service.AdminSanctionService;
+import community.auth.filter.JwtAuthenticationFilter;
+import community.auth.login.LoginRateLimitExceededException;
 import community.auth.utils.ErrorResponder;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
@@ -16,6 +18,7 @@ import org.springframework.security.authentication.InternalAuthenticationService
 import org.springframework.security.authentication.LockedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 import javax.servlet.ServletException;
@@ -36,8 +39,12 @@ public class MemberAuthenticationFailureHandler implements AuthenticationFailure
                                         AuthenticationException exception) throws IOException, ServletException {
         ExceptionCode code = resolveExceptionCode(exception);
         log.warn("Authentication failed. code={}, errorType={}", code.name(), exception.getClass().getSimpleName());
+        if (isRateLimitCause(exception)) {
+            ErrorResponder.sendErrorResponse(response, HttpStatus.TOO_MANY_REQUESTS);
+            return;
+        }
         if (code == ExceptionCode.ACCOUNT_LOCKED || isAccountLockedCause(exception)) {
-            String email = request.getParameter("email");
+            String email = loginEmail(request);
             Optional<AdminSanctionDto.ActiveInfoResponse> sanctionInfo = adminSanctionService.getActiveSanctionInfoByEmail(email);
             ErrorResponder.sendAccountLockedResponse(response, sanctionInfo.orElse(null));
             return;
@@ -82,5 +89,24 @@ public class MemberAuthenticationFailureHandler implements AuthenticationFailure
             cursor = cursor.getCause();
         }
         return false;
+    }
+
+    private boolean isRateLimitCause(AuthenticationException exception) {
+        Throwable cursor = exception;
+        while (cursor != null) {
+            if (cursor instanceof LoginRateLimitExceededException) {
+                return true;
+            }
+            cursor = cursor.getCause();
+        }
+        return false;
+    }
+
+    private String loginEmail(HttpServletRequest request) {
+        Object email = request.getAttribute(JwtAuthenticationFilter.LOGIN_EMAIL_ATTRIBUTE);
+        if (email instanceof String) {
+            return (String) email;
+        }
+        return request.getParameter("email");
     }
 }

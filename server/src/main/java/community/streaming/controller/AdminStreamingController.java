@@ -21,6 +21,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import javax.validation.Valid;
 import javax.validation.constraints.Positive;
+import javax.validation.constraints.Size;
 
 @RestController
 @RequestMapping("/admin/streaming/videos")
@@ -42,8 +43,8 @@ public class AdminStreamingController {
 
     @PostMapping(path = "/batch", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<SingleResponseDto<StreamingVideoDto.ListResponse>> createVideos(
-            @RequestParam(value = "title", required = false) String title,
-            @RequestParam(value = "description", required = false) String description,
+            @RequestParam(value = "title", required = false) @Size(max = 200) String title,
+            @RequestParam(value = "description", required = false) @Size(max = 1000) String description,
             @RequestParam("files") java.util.List<MultipartFile> files) {
         return new ResponseEntity<>(
                 new SingleResponseDto<>(streamingVideoService.createVideos(title, description, files)),
@@ -65,7 +66,7 @@ public class AdminStreamingController {
 
     @PostMapping(path = "/inbox/import", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<SingleResponseDto<StreamingVideoDto.ListResponse>> importInboxFiles(
-            @RequestBody StreamingVideoDto.InboxImportRequest requestBody) {
+            @Valid @RequestBody StreamingVideoDto.InboxImportRequest requestBody) {
         return new ResponseEntity<>(
                 new SingleResponseDto<>(streamingVideoService.importInboxFiles(requestBody.getFileNames(), requestBody.getDescription())),
                 HttpStatus.CREATED

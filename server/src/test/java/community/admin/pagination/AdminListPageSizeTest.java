@@ -80,7 +80,8 @@ class AdminListPageSizeTest {
                 mock(MemberService.class),
                 mock(community.board.service.BoardService.class),
                 mock(community.comment.service.CommentService.class),
-                mock(AdminNotificationService.class)
+                mock(AdminNotificationService.class),
+                mock(community.admin.report.service.ReportSubmissionRateLimiter.class)
         );
         when(reportRepository.findAllByOrderByCreatedAtDescReportIdDesc(any(Pageable.class))).thenReturn(Page.empty());
 
@@ -99,7 +100,8 @@ class AdminListPageSizeTest {
                 mock(MemberRepository.class),
                 mock(AdminNotificationService.class),
                 mock(AdminNotificationRepository.class),
-                new ObjectMapper()
+                new ObjectMapper(),
+                mock(RedisTemplate.class)
         );
         when(sanctionRepository.findAllByOrderByCreatedAtDescSanctionIdDesc(any(Pageable.class))).thenReturn(Page.empty());
 

@@ -52,7 +52,7 @@ public class InvestAssistantV3Service {
                     availableSections.add("price_snapshot");
                 }
             } catch (BusinessLogicException ex) {
-                limitations.add("국내 KIS 현재가 이슈: " + ex.getMessage());
+                limitations.add(InvestProviderIssueMessages.krKisQuoteUnavailable());
             }
         } else {
             limitations.add("KIS 앱 키/시크릿 설정 전까지 국내 실시간 현재가는 비어 있습니다.");
@@ -87,7 +87,7 @@ public class InvestAssistantV3Service {
                     availableSections.add("news_issues");
                 }
             } catch (BusinessLogicException ex) {
-                limitations.add("국내 뉴스 제공자 이슈: " + ex.getMessage());
+                limitations.add(InvestProviderIssueMessages.krNewsUnavailable());
             }
         }
 
@@ -140,7 +140,7 @@ public class InvestAssistantV3Service {
             availableSections.add("overview");
             availableSections.add("financial_summary");
         } catch (BusinessLogicException ex) {
-            limitations.add("미국 SEC 재무/개요 제공자 이슈: " + ex.getMessage());
+            limitations.add(InvestProviderIssueMessages.usSecProfileUnavailable());
         }
 
         if (kisInvestPriceService.isConfigured()) {
@@ -150,7 +150,7 @@ public class InvestAssistantV3Service {
                     availableSections.add("price_snapshot");
                 }
             } catch (BusinessLogicException ex) {
-                limitations.add("미국 KIS 현재가 이슈: " + ex.getMessage());
+                limitations.add(InvestProviderIssueMessages.usKisQuoteUnavailable());
             }
         } else {
             limitations.add("KIS 앱 키/시크릿 설정 전까지 미국 실시간 현재가는 비어 있습니다.");
@@ -167,7 +167,7 @@ public class InvestAssistantV3Service {
                 availableSections.add("technical_indicators");
             }
         } catch (BusinessLogicException ex) {
-            limitations.add("미국 기술지표 제공자 이슈: " + ex.getMessage());
+            limitations.add(InvestProviderIssueMessages.usTechnicalIndicatorsUnavailable());
         }
 
         if (profile == null && priceSnapshot == null && technicalIndicators == null && newsIssues.isEmpty()) {

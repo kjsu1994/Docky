@@ -39,10 +39,14 @@ public class AdminBannerService {
     private static final long IMPRESSION_DEDUP_TTL_MILLIS = 30_000L;
     private static final long IMPRESSION_DEDUP_TRIM_INTERVAL_MILLIS = 5_000L;
     private static final int IMPRESSION_DEDUP_CACHE_MAX_SIZE = 50_000;
+    private static final long BANNER_EVENT_RATE_LIMIT_WINDOW_MILLIS = 30_000L;
+    private static final int BANNER_EVENT_RATE_LIMIT_MAX = 120;
+    private static final int BANNER_EVENT_RATE_LIMIT_CACHE_MAX_SIZE = 20_000;
     private static final int BANNER_EVENT_PLACEMENT_LENGTH_MAX = 40;
     private static final int BANNER_EVENT_CLIENT_IP_LENGTH_MAX = 80;
     private static final int BANNER_EVENT_MEMBER_EMAIL_LENGTH_MAX = 100;
     private static final int BANNER_EVENT_USER_AGENT_LENGTH_MAX = 500;
+    private static final int BANNER_LINK_URL_LENGTH_MAX = 300;
     private static final Pattern UNSAFE_BANNER_URL_CHARS = Pattern.compile("[\"'\\\\\\x00-\\x1F\\x7F]");
     private static final String ADSENSE_PROVIDER = "ADSENSE";
     private static final Pattern ADSENSE_CLIENT_ID = Pattern.compile("ca-pub-\\d{10,30}");
@@ -54,6 +58,7 @@ public class AdminBannerService {
     private final Object publicBannerCacheLock = new Object();
     private final Map<String, CachedValue<AdminBannerDto.PublicListResponse>> publicBannerCache = new ConcurrentHashMap<>();
     private final Map<String, Long> recentImpressionEventKeys = new ConcurrentHashMap<>();
+    private final Map<String, EventRateBucket> bannerEventRateBuckets = new ConcurrentHashMap<>();
     private volatile long lastImpressionDedupTrimAtMillis;
 
     @Transactional(readOnly = true)
@@ -158,6 +163,9 @@ public class AdminBannerService {
         String normalizedClientIp = trimToLength(clientIp, BANNER_EVENT_CLIENT_IP_LENGTH_MAX);
         String normalizedUserAgent = trimToLength(userAgent, BANNER_EVENT_USER_AGENT_LENGTH_MAX);
         String principal = resolvePrincipal();
+        if (reserveBannerEventRateLimitKey(buildEventActor(normalizedClientIp, normalizedUserAgent, principal))) {
+            return;
+        }
         String impressionDedupKey = eventType == AdminBannerEvent.EventType.IMPRESSION
                 ? buildImpressionDedupKey(bannerId, placement, normalizedClientIp, normalizedUserAgent, principal)
                 : null;
@@ -214,10 +222,13 @@ public class AdminBannerService {
     }
 
     private String buildImpressionDedupKey(Long bannerId, String placement, String clientIp, String userAgent, String principal) {
-        String actor = principal == null || principal.isBlank()
+        return bannerId + ":" + nullToDash(placement) + ":" + buildEventActor(clientIp, userAgent, principal);
+    }
+
+    private String buildEventActor(String clientIp, String userAgent, String principal) {
+        return principal == null || principal.isBlank()
                 ? "anon:" + nullToDash(clientIp) + ":" + Integer.toHexString(Objects.hashCode(userAgent))
                 : "member:" + principal.trim().toLowerCase(Locale.ROOT);
-        return bannerId + ":" + nullToDash(placement) + ":" + actor;
     }
 
     private void releaseImpressionEventKey(String key) {
@@ -239,6 +250,33 @@ public class AdminBannerService {
         }
     }
 
+    private boolean reserveBannerEventRateLimitKey(String actor) {
+        long now = System.currentTimeMillis();
+        trimExpiredEventRateBuckets(now);
+        boolean[] limited = {false};
+        bannerEventRateBuckets.compute(actor, (key, bucket) -> {
+            if (bucket == null || bucket.expiresAtMillis <= now) {
+                return new EventRateBucket(now + BANNER_EVENT_RATE_LIMIT_WINDOW_MILLIS, 1);
+            }
+            if (bucket.count >= BANNER_EVENT_RATE_LIMIT_MAX) {
+                limited[0] = true;
+                return bucket;
+            }
+            return new EventRateBucket(bucket.expiresAtMillis, bucket.count + 1);
+        });
+        if (bannerEventRateBuckets.size() > BANNER_EVENT_RATE_LIMIT_CACHE_MAX_SIZE) {
+            bannerEventRateBuckets.clear();
+        }
+        return limited[0];
+    }
+
+    private void trimExpiredEventRateBuckets(long now) {
+        if (bannerEventRateBuckets.isEmpty()) {
+            return;
+        }
+        bannerEventRateBuckets.entrySet().removeIf(entry -> entry.getValue().expiresAtMillis <= now);
+    }
+
     private String nullToDash(String value) {
         return value == null ? "-" : value;
     }
@@ -254,7 +292,7 @@ public class AdminBannerService {
         banner.setTitle(request.getTitle());
         banner.setDescription(trimToNull(request.getDescription()));
         banner.setImageUrl(normalizeBannerUrl(request.getImageUrl()));
-        banner.setLinkUrl(normalizeBannerUrl(request.getLinkUrl()));
+        banner.setLinkUrl(normalizeBannerLinkUrl(request.getLinkUrl()));
         banner.setCtaText(trimToNull(request.getCtaText()));
         banner.setRenderMode(parseRenderMode(request.getRenderMode(), false));
         banner.setAdProvider(trimToNull(request.getAdProvider()));
@@ -274,7 +312,7 @@ public class AdminBannerService {
         if (request.getTitle() != null && !request.getTitle().trim().isEmpty()) banner.setTitle(request.getTitle().trim());
         if (request.getDescription() != null) banner.setDescription(trimToNull(request.getDescription()));
         if (request.getImageUrl() != null) banner.setImageUrl(normalizeBannerUrl(request.getImageUrl()));
-        if (request.getLinkUrl() != null) banner.setLinkUrl(normalizeBannerUrl(request.getLinkUrl()));
+        if (request.getLinkUrl() != null) banner.setLinkUrl(normalizeBannerLinkUrl(request.getLinkUrl()));
         if (request.getCtaText() != null) banner.setCtaText(trimToNull(request.getCtaText()));
         if (request.getRenderMode() != null) banner.setRenderMode(parseRenderMode(request.getRenderMode(), false));
         if (request.getAdProvider() != null) banner.setAdProvider(trimToNull(request.getAdProvider()));
@@ -380,6 +418,63 @@ public class AdminBannerService {
         throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "배너 URL은 http(s) 또는 /로 시작하는 내부 경로만 사용할 수 있습니다.");
     }
 
+    private String normalizeBannerLinkUrl(String value) {
+        String trimmed = trimToNull(value);
+        if (trimmed == null) return null;
+        if (trimmed.length() > BANNER_LINK_URL_LENGTH_MAX || UNSAFE_BANNER_URL_CHARS.matcher(trimmed).find()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        if (isAllowedInternalBannerLink(trimmed)) {
+            return trimmed;
+        }
+        try {
+            URI uri = URI.create(trimmed);
+            String scheme = uri.getScheme();
+            if (scheme != null
+                    && ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                    && uri.getHost() != null
+                    && !uri.getHost().isBlank()) {
+                return trimmed;
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Fall through to the shared validation error.
+        }
+        throw invalidBannerUrlException();
+    }
+
+    private BusinessLogicException invalidBannerUrlException() {
+        try {
+            normalizeBannerUrl("javascript:invalid");
+        } catch (BusinessLogicException exception) {
+            return exception;
+        }
+        return new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+    }
+
+    private boolean isAllowedInternalBannerLink(String value) {
+        if (!value.startsWith("/") || value.startsWith("//")) {
+            return false;
+        }
+        try {
+            URI uri = URI.create(value);
+            if (uri.isAbsolute() || uri.getRawAuthority() != null) {
+                return false;
+            }
+            String path = uri.getPath();
+            String query = uri.getRawQuery();
+            String fragment = uri.getRawFragment();
+            if ("/".equals(path) || "/login".equals(path) || "/register".equals(path)) {
+                return query == null && fragment == null;
+            }
+            if ("/queue".equals(path)) {
+                return fragment == null;
+            }
+            return "/app".equals(path) || path.startsWith("/app/");
+        } catch (IllegalArgumentException ignored) {
+            return false;
+        }
+    }
+
     private AdminBannerDto.Response toPublicBannerResponse(AdminBanner banner) {
         AdminBannerDto.Response response = AdminBannerDto.toResponse(banner);
         String renderMode = response.getRenderMode();
@@ -405,7 +500,7 @@ public class AdminBannerService {
                 response.getTitle(),
                 response.getDescription(),
                 safePublicBannerUrl(response.getImageUrl()),
-                safePublicBannerUrl(response.getLinkUrl()),
+                safePublicBannerLinkUrl(response.getLinkUrl()),
                 response.getCtaText(),
                 renderMode,
                 adProvider,
@@ -424,6 +519,14 @@ public class AdminBannerService {
     private String safePublicBannerUrl(String value) {
         try {
             return normalizeBannerUrl(value);
+        } catch (BusinessLogicException ignored) {
+            return null;
+        }
+    }
+
+    private String safePublicBannerLinkUrl(String value) {
+        try {
+            return normalizeBannerLinkUrl(value);
         } catch (BusinessLogicException ignored) {
             return null;
         }
@@ -526,6 +629,16 @@ public class AdminBannerService {
         private CachedValue(T value, long expiresAtMillis) {
             this.value = value;
             this.expiresAtMillis = expiresAtMillis;
+        }
+    }
+
+    private static class EventRateBucket {
+        private final long expiresAtMillis;
+        private final int count;
+
+        private EventRateBucket(long expiresAtMillis, int count) {
+            this.expiresAtMillis = expiresAtMillis;
+            this.count = count;
         }
     }
 }

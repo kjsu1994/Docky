@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -32,7 +33,7 @@ class InvestAssistantUsSupplementalDataTest {
 
         BusinessLogicException providerFailure = new BusinessLogicException(
                 ExceptionCode.UPSTREAM_API_ERROR,
-                "SEC EDGAR 요청에 실패했습니다.");
+                "SEC EDGAR 요청에 실패했습니다. appsecret=leaked");
 
         when(secService.getCompanyProfile("AAPL")).thenThrow(providerFailure);
         when(secService.getTechnicalIndicators("AAPL")).thenReturn(InvestAssistantV2Dto.TechnicalIndicators.builder().build());
@@ -63,7 +64,9 @@ class InvestAssistantUsSupplementalDataTest {
         assertEquals(0, BigDecimal.valueOf(180).compareTo(response.getPriceSnapshot().getPrice()));
         assertEquals("AAPL", response.getCompanyName());
         assertTrue(response.getLimitations().stream()
-                .anyMatch(item -> item.contains("미국 SEC 재무/개요 제공자 이슈: SEC EDGAR 요청에 실패했습니다.")));
+                .anyMatch(item -> item.contains("미국 SEC 재무/개요 제공자 이슈: 제공자 응답을 현재 사용할 수 없습니다.")));
+        assertFalse(response.getLimitations().stream()
+                .anyMatch(item -> item.contains("appsecret=leaked")));
     }
 
     @Test

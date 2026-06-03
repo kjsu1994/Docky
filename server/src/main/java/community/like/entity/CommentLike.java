@@ -12,10 +12,10 @@ import javax.persistence.GeneratedValue;
 import javax.persistence.GenerationType;
 
 @Entity
-@Table(indexes = {
-        @Index(
-                name = "idx_comment_like_member_comment",
-                columnList = "member_id, comment_id"
+@Table(uniqueConstraints = {
+        @UniqueConstraint(
+                name = "uk_comment_like_member_comment",
+                columnNames = {"member_id", "comment_id"}
         )
 })
 @Getter @Setter

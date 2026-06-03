@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import javax.validation.Valid;
 import javax.validation.constraints.Positive;
 import java.util.List;
 
@@ -26,7 +27,7 @@ public class LasVegasRoomController {
     private final LasVegasGameService lasVegasGameService;
 
     @PostMapping("/rooms")
-    public ResponseEntity<LasVegasRoomDto.RoomSummary> createRoom(@RequestBody LasVegasRoomDto.CreateRequest request) {
+    public ResponseEntity<LasVegasRoomDto.RoomSummary> createRoom(@Valid @RequestBody LasVegasRoomDto.CreateRequest request) {
         return new ResponseEntity<>(lasVegasGameService.createRoom(request), HttpStatus.CREATED);
     }
 
@@ -46,7 +47,7 @@ public class LasVegasRoomController {
     }
 
     @PostMapping("/rooms/join-by-code")
-    public ResponseEntity<LasVegasRoomDto.RoomSummary> joinRoomByCode(@RequestBody LasVegasRoomDto.JoinByCodeRequest request) {
+    public ResponseEntity<LasVegasRoomDto.RoomSummary> joinRoomByCode(@Valid @RequestBody LasVegasRoomDto.JoinByCodeRequest request) {
         return ResponseEntity.ok(lasVegasGameService.joinRoomByCode(request));
     }
 
@@ -57,7 +58,7 @@ public class LasVegasRoomController {
 
     @PatchMapping("/rooms/{roomId}/settings")
     public ResponseEntity<LasVegasRoomDto.RoomSummary> updateSettings(@Positive @PathVariable("roomId") Long roomId,
-                                                                       @RequestBody LasVegasRoomDto.UpdateSettingsRequest request) {
+                                                                       @Valid @RequestBody LasVegasRoomDto.UpdateSettingsRequest request) {
         return ResponseEntity.ok(lasVegasGameService.updateSettings(roomId, request));
     }
 

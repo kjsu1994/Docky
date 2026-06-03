@@ -164,9 +164,16 @@ public class MemberService {
     }
 
     public Page<Member> findMembers(String keyword, Pageable pageable) {
+        return findMembers(keyword, pageable, true);
+    }
+
+    public Page<Member> findMembers(String keyword, Pageable pageable, boolean includeEmailSearch) {
         String normalizedKeyword = normalizeSearchKeyword(keyword);
         if (normalizedKeyword != null) {
-            return memberRepository.findByNameContainingOrEmailContaining(normalizedKeyword, normalizedKeyword, pageable);
+            if (includeEmailSearch) {
+                return memberRepository.findByNameContainingOrEmailContaining(normalizedKeyword, normalizedKeyword, pageable);
+            }
+            return memberRepository.findByNameContaining(normalizedKeyword, pageable);
         }
         return memberRepository.findAll(pageable);
     }

@@ -379,8 +379,10 @@ public class KisInvestPriceService {
             String rtCd = text(root, "rt_cd", null);
             if (StringUtils.hasText(rtCd) && !"0".equals(rtCd)) {
                 String message = firstText(root, "msg1", "msg_cd", "msg", "상세 메시지 없음");
+                log.warn("KIS API response error. trId={}, rtCd={}, providerMessageLength={}",
+                        trId, rtCd, message == null ? 0 : message.length());
                 throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
-                        "KIS API 오류가 발생했습니다: " + message);
+                        "KIS API 오류가 발생했습니다. 잠시 후 다시 시도해주세요.");
             }
             return root;
         } catch (BusinessLogicException ex) {

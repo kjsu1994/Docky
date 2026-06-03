@@ -14,10 +14,14 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 @Component
 @RequiredArgsConstructor
 public class FfmpegStreamingTranscoder implements StreamingTranscoder {
+
+    static final int MAX_COMMAND_OUTPUT_CHARS = 64 * 1024;
 
     private final StreamingProperties streamingProperties;
 
@@ -123,13 +127,41 @@ public class FfmpegStreamingTranscoder implements StreamingTranscoder {
         ProcessBuilder builder = new ProcessBuilder(command);
         builder.redirectErrorStream(true);
         Process process = builder.start();
-        String output;
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-            StringBuilder builderOutput = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) {
-                builderOutput.append(line).append(System.lineSeparator());
+        StringBuilder builderOutput = new StringBuilder();
+        AtomicReference<Exception> outputReadError = new AtomicReference<>();
+        Thread outputReader = new Thread(() -> {
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    synchronized (builderOutput) {
+                        appendBoundedCommandOutput(builderOutput, line + System.lineSeparator());
+                    }
+                }
+            } catch (Exception ex) {
+                outputReadError.set(ex);
             }
+        }, "ffmpeg-output-reader");
+        outputReader.setDaemon(true);
+        outputReader.start();
+
+        long timeoutSeconds = commandTimeoutSeconds();
+        boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
+        if (!finished) {
+            process.destroyForcibly();
+            outputReader.join(1_000L);
+            throw new BusinessLogicException(
+                    ExceptionCode.INTERNAL_SERVER_ERROR,
+                    "ffmpeg command timed out after " + timeoutSeconds + " seconds. " + commandOutputTail(builderOutput)
+            );
+        }
+
+        outputReader.join(1_000L);
+        if (outputReadError.get() != null) {
+            throw outputReadError.get();
+        }
+
+        String output;
+        synchronized (builderOutput) {
             output = builderOutput.toString();
         }
 
@@ -142,5 +174,34 @@ public class FfmpegStreamingTranscoder implements StreamingTranscoder {
             );
         }
         return output;
+    }
+
+    private long commandTimeoutSeconds() {
+        long configured = streamingProperties.getFfmpeg().getTimeoutSeconds();
+        return Math.max(30L, configured);
+    }
+
+    private String commandOutputTail(StringBuilder output) {
+        synchronized (output) {
+            String value = output.toString();
+            return value.length() > 1200 ? value.substring(value.length() - 1200) : value;
+        }
+    }
+
+    static void appendBoundedCommandOutput(StringBuilder output, String chunk) {
+        if (chunk == null || chunk.isEmpty()) {
+            return;
+        }
+        int combinedLength = output.length() + chunk.length();
+        if (combinedLength > MAX_COMMAND_OUTPUT_CHARS) {
+            int deleteCount = combinedLength - MAX_COMMAND_OUTPUT_CHARS;
+            if (deleteCount >= output.length()) {
+                output.setLength(0);
+                output.append(chunk.substring(Math.max(0, chunk.length() - MAX_COMMAND_OUTPUT_CHARS)));
+                return;
+            }
+            output.delete(0, deleteCount);
+        }
+        output.append(chunk);
     }
 }

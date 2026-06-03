@@ -3,6 +3,7 @@ package community.auth.oauth2;
 import community.admin.sanction.service.AdminSanctionService;
 import community.auth.jwt.JwtTokenizer;
 import community.auth.refreshtoken.RefreshToken;
+import community.auth.refreshtoken.RefreshTokenHasher;
 import community.auth.refreshtoken.RefreshTokenRepository;
 import community.auth.support.OauthProfile;
 import community.auth.support.OauthProfileExtractor;
@@ -108,9 +109,10 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
         redisTemplate.opsForValue().set(withdrawReauthKey(member.getMemberId()), "1", 5, TimeUnit.MINUTES);
 
         RefreshToken savedRefreshToken = new RefreshToken();
-        savedRefreshToken.setRefreshToken(refreshToken);
+        savedRefreshToken.setRefreshToken(RefreshTokenHasher.hash(refreshToken));
         refreshTokenRepository.save(savedRefreshToken);
 
+        setTokenResponseHeaders(response);
         response.setHeader("Authorization", "Bearer " + accessToken);
         response.setHeader("RefreshToken", refreshToken);
 
@@ -145,11 +147,22 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
         queryParams.add("access_token", accessToken);
         queryParams.add("refresh_token", refreshToken);
 
-        // 프록시와 도메인 차이를 줄이기 위해 same-origin 경로로 고정한다.
-        return UriComponentsBuilder.fromPath("/login")
+        String tokenFragment = UriComponentsBuilder.newInstance()
                 .queryParams(queryParams)
                 .build()
+                .toUriString()
+                .replaceFirst("^\\?", "");
+
+        // 프록시와 도메인 차이를 줄이기 위해 same-origin 경로로 고정한다.
+        return UriComponentsBuilder.fromPath("/login")
+                .fragment(tokenFragment)
+                .build()
                 .toUri();
+    }
+
+    private void setTokenResponseHeaders(HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        response.setHeader("Pragma", "no-cache");
     }
 
     private Member createOauthMember(OauthProfile oauthProfile) {

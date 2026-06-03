@@ -76,4 +76,23 @@ class ImageControllerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
         verify(amazonS3Client).getObject("upload-files", "editor/vector.svg");
     }
+
+    @Test
+    void viewEditorImageRejectsOversizedStoredImageBeforeStreamingBody() {
+        S3Service s3Service = mock(S3Service.class);
+        AmazonS3Client amazonS3Client = mock(AmazonS3Client.class);
+        ImageController controller = new ImageController(s3Service, amazonS3Client);
+        ReflectionTestUtils.setField(controller, "s3Bucket", "upload-files");
+        S3Object s3Object = new S3Object();
+        ObjectMetadata metadata = new ObjectMetadata();
+        metadata.setContentType("image/png");
+        metadata.setContentLength(S3Service.INLINE_IMAGE_MAX_SIZE + 1);
+        s3Object.setObjectMetadata(metadata);
+        when(amazonS3Client.getObject("upload-files", "editor/large.png")).thenReturn(s3Object);
+
+        ResponseEntity<?> response = controller.viewEditorImage("editor/large.png");
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        verify(amazonS3Client).getObject("upload-files", "editor/large.png");
+    }
 }

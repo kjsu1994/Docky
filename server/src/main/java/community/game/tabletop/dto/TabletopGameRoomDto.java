@@ -8,14 +8,30 @@ import lombok.NoArgsConstructor;
 import java.util.List;
 import java.util.Map;
 
+import javax.validation.constraints.Max;
+import javax.validation.constraints.Min;
+import javax.validation.constraints.Size;
+
 public class TabletopGameRoomDto {
+    private static final int TITLE_MAX_LENGTH = 120;
+    private static final int CODE_MAX_LENGTH = 64;
+    private static final int ROOM_CODE_MAX_LENGTH = 32;
+    private static final int ACTION_TYPE_MAX_LENGTH = 64;
+    private static final int TEXT_MAX_LENGTH = 120;
+    private static final int IMAGE_DATA_MAX_LENGTH = 160_000;
+    private static final int ACTION_LIST_MAX_SIZE = 100;
+    private static final int ACTION_MAP_MAX_SIZE = 24;
 
     @Getter
     @NoArgsConstructor
     @AllArgsConstructor
     public static class CreateRequest {
+        @Size(max = TITLE_MAX_LENGTH)
         private String title;
+        @Size(max = CODE_MAX_LENGTH)
         private String variantCode;
+        @Min(5)
+        @Max(180)
         private Integer turnTimeSeconds;
     }
 
@@ -23,7 +39,10 @@ public class TabletopGameRoomDto {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class UpdateSettingsRequest {
+        @Size(max = CODE_MAX_LENGTH)
         private String variantCode;
+        @Min(5)
+        @Max(180)
         private Integer turnTimeSeconds;
     }
 
@@ -31,6 +50,7 @@ public class TabletopGameRoomDto {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class JoinByCodeRequest {
+        @Size(max = ROOM_CODE_MAX_LENGTH)
         private String roomCode;
     }
 
@@ -38,29 +58,42 @@ public class TabletopGameRoomDto {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class ActionRequest {
+        @Size(max = ACTION_TYPE_MAX_LENGTH)
         private String actionType;
+        @Size(max = CODE_MAX_LENGTH)
         private String pieceCode;
         private Integer anchorX;
         private Integer anchorY;
         private Integer rotation;
         private Boolean flipped;
         private Integer diceCount;
-        private List<String> cardIds;
+        @Size(max = ACTION_LIST_MAX_SIZE)
+        private List<@Size(max = CODE_MAX_LENGTH) String> cardIds;
         private Integer vertexId;
         private Integer targetVertexId;
         private Integer edgeId;
+        @Size(max = ACTION_LIST_MAX_SIZE)
         private List<Integer> edgeIds;
         private Integer hexId;
         private Integer targetSeatNo;
+        @Size(max = CODE_MAX_LENGTH)
         private String resourceType;
+        @Size(max = CODE_MAX_LENGTH)
         private String targetResourceType;
+        @Size(max = CODE_MAX_LENGTH)
         private String improvementType;
+        @Size(max = TEXT_MAX_LENGTH)
         private String text;
+        @Size(max = IMAGE_DATA_MAX_LENGTH)
         private String imageData;
-        private Map<String, Integer> resources;
-        private Map<String, Integer> commodities;
-        private Map<String, Integer> targetResources;
-        private Map<String, Integer> targetCommodities;
+        @Size(max = ACTION_MAP_MAX_SIZE)
+        private Map<@Size(max = CODE_MAX_LENGTH) String, @Min(0) @Max(99) Integer> resources;
+        @Size(max = ACTION_MAP_MAX_SIZE)
+        private Map<@Size(max = CODE_MAX_LENGTH) String, @Min(0) @Max(99) Integer> commodities;
+        @Size(max = ACTION_MAP_MAX_SIZE)
+        private Map<@Size(max = CODE_MAX_LENGTH) String, @Min(0) @Max(99) Integer> targetResources;
+        @Size(max = ACTION_MAP_MAX_SIZE)
+        private Map<@Size(max = CODE_MAX_LENGTH) String, @Min(0) @Max(99) Integer> targetCommodities;
 
         public ActionRequest(String actionType, String text, String imageData) {
             this.actionType = actionType;

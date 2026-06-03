@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Locale;
 import java.util.Optional;
 
 @Slf4j
@@ -33,6 +34,8 @@ public class SignupVerificationService {
     private static final String EMAIL_HOURLY_KEY_PREFIX = "signup:email-verification:email-hourly:";
     private static final String IP_HOURLY_KEY_PREFIX = "signup:email-verification:ip-hourly:";
     private static final String VERIFY_FAILURE_KEY_PREFIX = "signup:email-verification:verify-fail:";
+    private static final String EMAIL_CHECK_EMAIL_HOURLY_KEY_PREFIX = "signup:email-check:email-hourly:";
+    private static final String EMAIL_CHECK_IP_HOURLY_KEY_PREFIX = "signup:email-check:ip-hourly:";
 
     private final SignupVerificationRepository signupVerificationRepository;
     private final MemberRepository memberRepository;
@@ -57,6 +60,12 @@ public class SignupVerificationService {
 
     @Value("${signup.email-verification.confirm.max-failures:5}")
     private long maxVerificationFailures;
+
+    @Value("${signup.email-check.max-per-email-per-hour:30}")
+    private long maxEmailChecksPerEmailPerHour;
+
+    @Value("${signup.email-check.max-per-ip-per-hour:120}")
+    private long maxEmailChecksPerIpPerHour;
 
     public MemberDto.EmailVerificationSendResponse sendVerificationCode(String rawEmail, String clientIp) {
         String email = normalizeEmail(rawEmail);
@@ -103,6 +112,20 @@ public class SignupVerificationService {
                 signupVerification.isVerified(),
                 signupVerification.getVerifiedAt()
         );
+    }
+
+    public void recordEmailAvailabilityCheck(String rawEmail, String clientIp) {
+        String email = normalizeEmail(rawEmail);
+        String emailRateLimitKey = email == null ? "unknown" : email.toLowerCase(Locale.ROOT);
+        String normalizedClientIp = normalizeClientIp(clientIp);
+
+        ensureWindowAllowance(EMAIL_CHECK_EMAIL_HOURLY_KEY_PREFIX + emailRateLimitKey, maxEmailChecksPerEmailPerHour,
+                "이메일 중복 확인 요청이 너무 잦습니다. 잠시 후 다시 시도해주세요.");
+        ensureWindowAllowance(EMAIL_CHECK_IP_HOURLY_KEY_PREFIX + normalizedClientIp, maxEmailChecksPerIpPerHour,
+                "현재 접속 위치에서 이메일 중복 확인 요청이 너무 잦습니다. 잠시 후 다시 시도해주세요.");
+
+        incrementWithTtl(EMAIL_CHECK_EMAIL_HOURLY_KEY_PREFIX + emailRateLimitKey, Duration.ofHours(1));
+        incrementWithTtl(EMAIL_CHECK_IP_HOURLY_KEY_PREFIX + normalizedClientIp, Duration.ofHours(1));
     }
 
     @Transactional(readOnly = true)

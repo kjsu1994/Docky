@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import javax.validation.constraints.Positive;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
@@ -76,6 +77,9 @@ public class StreamingVideoController {
     }
 
     private ResponseEntity<Resource> fileResponse(Path path, MediaType mediaType, int cacheSeconds) {
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+            return ResponseEntity.notFound().build();
+        }
         Resource resource = streamingStorageService.toResource(path);
         if (!resource.exists()) {
             return ResponseEntity.notFound().build();

@@ -9,10 +9,10 @@ import lombok.Setter;
 import javax.persistence.*;
 
 @Entity
-@Table(indexes = {
-        @Index(
-                name = "idx_board_like_member_board",
-                columnList = "member_id, board_id"
+@Table(uniqueConstraints = {
+        @UniqueConstraint(
+                name = "uk_board_like_member_board",
+                columnNames = {"member_id", "board_id"}
         )
 })
 @Getter @Setter

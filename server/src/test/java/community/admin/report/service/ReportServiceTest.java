@@ -21,8 +21,11 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -39,7 +42,8 @@ class ReportServiceTest {
                 memberService,
                 boardService,
                 mock(CommentService.class),
-                notificationService
+                notificationService,
+                mock(ReportSubmissionRateLimiter.class)
         );
         Member reporter = member(3L);
         when(memberService.loginMemberFindByToken()).thenReturn(reporter);
@@ -81,7 +85,8 @@ class ReportServiceTest {
                 memberService,
                 boardService,
                 mock(CommentService.class),
-                mock(AdminNotificationService.class)
+                mock(AdminNotificationService.class),
+                mock(ReportSubmissionRateLimiter.class)
         );
         when(memberService.loginMemberFindByToken()).thenReturn(member(3L));
         when(boardService.findBoard(7L)).thenReturn(new Board());
@@ -98,13 +103,40 @@ class ReportServiceTest {
     }
 
     @Test
+    void createReportRateLimitRunsBeforeTargetLookupOrSave() {
+        ContentReportRepository reportRepository = mock(ContentReportRepository.class);
+        MemberService memberService = mock(MemberService.class);
+        BoardService boardService = mock(BoardService.class);
+        ReportSubmissionRateLimiter rateLimiter = mock(ReportSubmissionRateLimiter.class);
+        ReportService reportService = new ReportService(
+                reportRepository,
+                memberService,
+                boardService,
+                mock(CommentService.class),
+                mock(AdminNotificationService.class),
+                rateLimiter
+        );
+        when(memberService.loginMemberFindByToken()).thenReturn(member(3L));
+        doThrow(new BusinessLogicException(ExceptionCode.PUBLIC_REQUEST_RATE_LIMITED))
+                .when(rateLimiter).recordAndAssertAllowed(3L);
+
+        assertThatThrownBy(() -> reportService.createReport(createRequest("BOARD", 7L, "?ㅽ뙵", null)))
+                .isInstanceOfSatisfying(BusinessLogicException.class, exception ->
+                        assertThat(exception.getExceptionCode()).isEqualTo(ExceptionCode.PUBLIC_REQUEST_RATE_LIMITED));
+
+        verify(boardService, never()).findBoard(anyLong());
+        verify(reportRepository, never()).save(any(ContentReport.class));
+    }
+
+    @Test
     void createReportRejectsInvalidTargetTypeWithStandardException() {
         ReportService reportService = new ReportService(
                 mock(ContentReportRepository.class),
                 mock(MemberService.class),
                 mock(BoardService.class),
                 mock(CommentService.class),
-                mock(AdminNotificationService.class)
+                mock(AdminNotificationService.class),
+                mock(ReportSubmissionRateLimiter.class)
         );
 
         assertThatThrownBy(() -> reportService.createReport(createRequest("UNKNOWN", 7L, "스팸", null)))
@@ -119,7 +151,8 @@ class ReportServiceTest {
                 mock(MemberService.class),
                 mock(BoardService.class),
                 mock(CommentService.class),
-                mock(AdminNotificationService.class)
+                mock(AdminNotificationService.class),
+                mock(ReportSubmissionRateLimiter.class)
         );
 
         assertThatThrownBy(() -> reportService.createReport(createRequest("BOARD", 0L, "스팸", null)))
@@ -134,7 +167,8 @@ class ReportServiceTest {
                 mock(MemberService.class),
                 mock(BoardService.class),
                 mock(CommentService.class),
-                mock(AdminNotificationService.class)
+                mock(AdminNotificationService.class),
+                mock(ReportSubmissionRateLimiter.class)
         );
 
         assertThatThrownBy(() -> reportService.createReport(createRequest("BOARD", 7L, "   ", null)))
@@ -149,7 +183,8 @@ class ReportServiceTest {
                 mock(MemberService.class),
                 mock(BoardService.class),
                 mock(CommentService.class),
-                mock(AdminNotificationService.class)
+                mock(AdminNotificationService.class),
+                mock(ReportSubmissionRateLimiter.class)
         );
 
         assertThatThrownBy(() -> reportService.getAdminReports("UNKNOWN", 1, 20))
@@ -166,7 +201,8 @@ class ReportServiceTest {
                 mock(MemberService.class),
                 mock(BoardService.class),
                 mock(CommentService.class),
-                mock(AdminNotificationService.class)
+                mock(AdminNotificationService.class),
+                mock(ReportSubmissionRateLimiter.class)
         );
 
         assertThatThrownBy(() -> reportService.getAdminReportDetail(99L))
@@ -185,7 +221,8 @@ class ReportServiceTest {
                 memberService,
                 mock(BoardService.class),
                 mock(CommentService.class),
-                mock(AdminNotificationService.class)
+                mock(AdminNotificationService.class),
+                mock(ReportSubmissionRateLimiter.class)
         );
 
         ReportDto.PageResponse response = reportService.getMyReports(-10, 500);

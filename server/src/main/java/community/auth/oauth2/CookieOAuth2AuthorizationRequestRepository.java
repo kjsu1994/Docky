@@ -1,5 +1,6 @@
 package community.auth.oauth2;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.security.oauth2.client.web.AuthorizationRequestRepository;
@@ -8,9 +9,15 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.SerializationUtils;
 import org.springframework.web.util.WebUtils;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.InvalidKeyException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.Base64;
 
@@ -18,6 +25,10 @@ import java.util.Base64;
 public class CookieOAuth2AuthorizationRequestRepository implements AuthorizationRequestRepository<OAuth2AuthorizationRequest> {
     static final String OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME = "oauth2_auth_request";
     private static final Duration COOKIE_MAX_AGE = Duration.ofMinutes(5);
+    private static final String HMAC_ALGORITHM = "HmacSHA256";
+
+    @Value("${jwt.secret-key:local-development-jwt-secret-change-me-32bytes-minimum}")
+    private String signingSecret = "local-development-jwt-secret-change-me-32bytes-minimum";
 
     @Override
     public OAuth2AuthorizationRequest loadAuthorizationRequest(HttpServletRequest request) {
@@ -27,10 +38,15 @@ public class CookieOAuth2AuthorizationRequestRepository implements Authorization
         }
 
         try {
-            byte[] decoded = Base64.getUrlDecoder().decode(cookie.getValue());
+            String[] signedPayload = cookie.getValue().split("\\.", -1);
+            if (signedPayload.length != 2 || !isSignatureValid(signedPayload[0], signedPayload[1])) {
+                return null;
+            }
+
+            byte[] decoded = Base64.getUrlDecoder().decode(signedPayload[0]);
             Object value = SerializationUtils.deserialize(decoded);
             return value instanceof OAuth2AuthorizationRequest ? (OAuth2AuthorizationRequest) value : null;
-        } catch (IllegalArgumentException | ClassCastException ex) {
+        } catch (RuntimeException ex) {
             return null;
         }
     }
@@ -45,8 +61,8 @@ public class CookieOAuth2AuthorizationRequestRepository implements Authorization
         }
 
         byte[] serialized = SerializationUtils.serialize(authorizationRequest);
-        String encoded = Base64.getUrlEncoder().encodeToString(serialized);
-        addCookie(request, response, encoded, COOKIE_MAX_AGE);
+        String encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(serialized);
+        addCookie(request, response, encoded + "." + sign(encoded), COOKIE_MAX_AGE);
     }
 
     @Override
@@ -70,7 +86,7 @@ public class CookieOAuth2AuthorizationRequestRepository implements Authorization
                            HttpServletResponse response,
                            String value,
                            Duration maxAge) {
-        // OAuth2 콜백은 외부 도메인에서 돌아오는 top-level GET이므로 SameSite=Lax로 CSRF state 쿠키를 유지한다.
+        // OAuth2 callbacks are top-level GET redirects, so SameSite=Lax preserves the state cookie.
         ResponseCookie cookie = ResponseCookie.from(OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME, value)
                 .httpOnly(true)
                 .secure(isSecureRequest(request))
@@ -84,5 +100,24 @@ public class CookieOAuth2AuthorizationRequestRepository implements Authorization
     private boolean isSecureRequest(HttpServletRequest request) {
         String forwardedProto = request.getHeader("X-Forwarded-Proto");
         return request.isSecure() || (forwardedProto != null && forwardedProto.equalsIgnoreCase("https"));
+    }
+
+    private String sign(String payload) {
+        try {
+            Mac mac = Mac.getInstance(HMAC_ALGORITHM);
+            mac.init(new SecretKeySpec(signingSecret.getBytes(StandardCharsets.UTF_8), HMAC_ALGORITHM));
+            return Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(mac.doFinal(payload.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException | InvalidKeyException ex) {
+            throw new IllegalStateException("OAuth2 authorization cookie signing is not available.", ex);
+        }
+    }
+
+    private boolean isSignatureValid(String payload, String signature) {
+        String expected = sign(payload);
+        return MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.UTF_8),
+                signature.getBytes(StandardCharsets.UTF_8)
+        );
     }
 }

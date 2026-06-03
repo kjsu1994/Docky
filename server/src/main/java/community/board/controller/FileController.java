@@ -2,6 +2,7 @@ package community.board.controller;
 
 import community.board.entity.UploadFile;
 import community.board.repository.UploadFileRepository;
+import community.board.service.S3Service;
 import community.board.support.BoardFileNames;
 import com.amazonaws.services.s3.AmazonS3Client;
 import com.amazonaws.services.s3.model.S3Object;
@@ -59,6 +60,11 @@ public class FileController {
         try {
             // 2. MinIO(S3)에서 파일 스트림 가져오기
             S3Object s3Object = amazonS3Client.getObject(s3Bucket, fileName);
+            long contentLength = s3Object.getObjectMetadata().getContentLength();
+            if (contentLength > S3Service.BOARD_ATTACHMENT_MAX_SIZE) {
+                closeQuietly(s3Object);
+                return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).build();
+            }
             S3ObjectInputStream s3InputStream = s3Object.getObjectContent();
 
             // 3. Content-Type 결정 (없으면 기본값 octet-stream)
@@ -72,7 +78,7 @@ public class FileController {
                     .header(HttpHeaders.CONTENT_DISPOSITION,
                             "attachment; filename*=UTF-8''" + encodedFileName)
                     .header(HttpHeaders.CONTENT_LENGTH,
-                            String.valueOf(s3Object.getObjectMetadata().getContentLength()))
+                            String.valueOf(contentLength))
                     .header("X-Content-Type-Options", "nosniff")
                     .contentType(parseMediaType(contentType))
                     .body(new InputStreamResource(s3InputStream));
@@ -91,6 +97,16 @@ public class FileController {
             return MediaType.parseMediaType(contentType);
         } catch (Exception ignored) {
             return MediaType.APPLICATION_OCTET_STREAM;
+        }
+    }
+
+    private void closeQuietly(S3Object s3Object) {
+        if (s3Object == null) {
+            return;
+        }
+        try {
+            s3Object.close();
+        } catch (Exception ignored) {
         }
     }
 }

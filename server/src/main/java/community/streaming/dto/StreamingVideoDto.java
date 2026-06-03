@@ -9,6 +9,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import javax.validation.constraints.NotBlank;
+import javax.validation.constraints.Size;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -77,7 +78,9 @@ public class StreamingVideoDto {
     @NoArgsConstructor
     public static class CreateRequest {
         @NotBlank
+        @Size(max = 200)
         private String title;
+        @Size(max = 1000)
         private String description;
     }
 
@@ -105,7 +108,9 @@ public class StreamingVideoDto {
     @Setter
     @NoArgsConstructor
     public static class InboxImportRequest {
+        @Size(max = 8)
         private List<String> fileNames;
+        @Size(max = 1000)
         private String description;
     }
 

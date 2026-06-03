@@ -2,7 +2,9 @@ package community.board.controller;
 
 import community.board.mapper.BoardMapper;
 import community.board.service.BoardService;
+import community.board.service.BoardViewCountGuard;
 import community.board.service.S3Service;
+import community.common.web.ClientIpResolver;
 import community.like.service.BoardLikeService;
 import community.member.service.MemberService;
 import org.junit.jupiter.api.Test;
@@ -25,7 +27,9 @@ class BoardControllerDeleteTest {
                 mock(BoardMapper.class),
                 mock(BoardLikeService.class),
                 s3Service,
-                mock(MemberService.class)
+                mock(MemberService.class),
+                mock(ClientIpResolver.class),
+                mock(BoardViewCountGuard.class)
         );
 
         ResponseEntity<?> response = controller.deleteBoard(10L);

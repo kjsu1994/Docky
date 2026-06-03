@@ -7,7 +7,9 @@ import community.board.entity.UploadFile;
 import community.board.mapper.BoardMapper;
 import community.board.search.SearchType;
 import community.board.service.BoardService;
+import community.board.service.BoardViewCountGuard;
 import community.board.service.S3Service;
+import community.common.web.ClientIpResolver;
 import community.common.dto.SingleResponseDto;
 import community.like.service.BoardLikeService;
 import community.member.entity.Member;
@@ -35,6 +37,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import javax.validation.Valid;
 import javax.validation.constraints.Positive;
+import javax.servlet.http.HttpServletRequest;
 import java.util.List;
 
 @RestController
@@ -63,6 +66,8 @@ public class BoardController {
     private final BoardLikeService boardLikeService;
     private final S3Service s3Service;
     private final MemberService memberService;
+    private final ClientIpResolver clientIpResolver;
+    private final BoardViewCountGuard boardViewCountGuard;
 
     @PostMapping
     public ResponseEntity<?> createFreeBoard(@RequestParam Board.KindOfBoard kind,
@@ -142,8 +147,9 @@ public class BoardController {
 
     @GetMapping("/{board-id}")
     public ResponseEntity<?> getBoardById(@PathVariable("board-id") @Positive long boardId,
-                                          @RequestParam(defaultValue = "true") boolean trackView) throws Exception {
-        if (trackView) {
+                                          @RequestParam(defaultValue = "true") boolean trackView,
+                                          HttpServletRequest httpServletRequest) throws Exception {
+        if (trackView && boardViewCountGuard.shouldIncreaseViewCount(boardId, clientIpResolver.resolve(httpServletRequest))) {
             boardService.updateViewCount(boardId);
         }
         Board board = boardService.findBoard(boardId);

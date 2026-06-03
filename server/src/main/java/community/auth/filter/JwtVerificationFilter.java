@@ -12,6 +12,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.util.ObjectUtils;
+import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import javax.servlet.FilterChain;
@@ -38,9 +39,7 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
     }
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) throws ServletException {
-        String authorization = request.getHeader("Authorization");
-
-        return authorization == null || !authorization.startsWith("Bearer");
+        return !StringUtils.hasText(resolveBearerToken(request));
     }
 
     @Override
@@ -48,7 +47,7 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
         try {
-            String jws =  request.getHeader("Authorization").replace("Bearer ", "");
+            String jws = resolveBearerToken(request);
             String encodeBase64SecretKey = jwtTokenizer.encodeBase64SecretKey(jwtTokenizer.getSecretKey());
             Jws<Claims> claims = jwtTokenizer.getClaims(jws, encodeBase64SecretKey);
 
@@ -65,6 +64,15 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
 
 
         filterChain.doFilter(request, response);
+    }
+
+    private String resolveBearerToken(HttpServletRequest request) {
+        String authorization = request.getHeader("Authorization");
+        if (!StringUtils.hasText(authorization)
+                || !authorization.regionMatches(true, 0, "Bearer ", 0, "Bearer ".length())) {
+            return null;
+        }
+        return authorization.substring("Bearer ".length()).trim();
     }
 
     private void isExpired(Jws<Claims> claimsJws) {

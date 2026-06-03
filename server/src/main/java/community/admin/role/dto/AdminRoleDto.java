@@ -3,7 +3,10 @@ package community.admin.role.dto;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 
+import javax.validation.constraints.NotBlank;
+import javax.validation.constraints.NotNull;
 import javax.validation.constraints.Size;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -11,9 +14,12 @@ import java.util.List;
 public class AdminRoleDto {
 
     @Getter
+    @Setter
     @NoArgsConstructor
     public static class RoleUpdateRequest {
-        private List<String> roles;
+        @NotNull
+        @Size(min = 1, max = 3)
+        private List<@NotBlank @Size(max = 30) String> roles;
 
         @Size(max = 300)
         private String reason;

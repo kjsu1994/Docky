@@ -4,6 +4,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import javax.servlet.http.HttpServletRequest;
+import java.net.Inet6Address;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.Arrays;
 import java.util.List;
 
@@ -75,15 +78,64 @@ public class ClientIpResolver {
         }
 
         if (token.startsWith("[") && token.contains("]")) {
-            return limitTokenLength(token.substring(1, token.indexOf(']')));
+            return normalizeIpLiteral(token.substring(1, token.indexOf(']')));
         }
 
         int lastColon = token.lastIndexOf(':');
         if (lastColon > 0 && token.indexOf(':') == lastColon && isNumeric(token.substring(lastColon + 1))) {
-            return limitTokenLength(token.substring(0, lastColon));
+            return normalizeIpLiteral(token.substring(0, lastColon));
         }
 
-        return limitTokenLength(token);
+        return normalizeIpLiteral(token);
+    }
+
+    private String normalizeIpLiteral(String value) {
+        String limited = limitTokenLength(value);
+        return isIpLiteral(limited) ? limited : null;
+    }
+
+    private boolean isIpLiteral(String value) {
+        return isIpv4Literal(value) || isIpv6Literal(value);
+    }
+
+    private boolean isIpv4Literal(String value) {
+        String[] parts = value.split("\\.", -1);
+        if (parts.length != 4) {
+            return false;
+        }
+        for (String part : parts) {
+            if (!isNumeric(part)) {
+                return false;
+            }
+            try {
+                int octet = Integer.parseInt(part);
+                if (octet < 0 || octet > 255) {
+                    return false;
+                }
+            } catch (NumberFormatException ex) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean isIpv6Literal(String value) {
+        if (!StringUtils.hasText(value) || !value.contains(":")) {
+            return false;
+        }
+        String address = value;
+        int zoneIndex = address.indexOf('%');
+        if (zoneIndex >= 0) {
+            address = address.substring(0, zoneIndex);
+        }
+        if (!address.matches("[0-9A-Fa-f:.]+")) {
+            return false;
+        }
+        try {
+            return InetAddress.getByName(address) instanceof Inet6Address;
+        } catch (UnknownHostException ex) {
+            return false;
+        }
     }
 
     private String removeControlCharacters(String value) {

@@ -380,7 +380,28 @@ public class AdminAnomalyService {
         if (value == null) {
             return "";
         }
-        return '"' + value.replace("\"", "\"\"") + '"';
+        String normalized = value
+                .replace('\r', ' ')
+                .replace('\n', ' ');
+        String neutralized = neutralizeCsvFormula(normalized);
+        return '"' + neutralized.replace("\"", "\"\"") + '"';
+    }
+
+    private String neutralizeCsvFormula(String value) {
+        if (value == null || value.isEmpty()) {
+            return "";
+        }
+        int index = 0;
+        while (index < value.length() && Character.isWhitespace(value.charAt(index))) {
+            index++;
+        }
+        if (index < value.length()) {
+            char firstVisible = value.charAt(index);
+            if (firstVisible == '=' || firstVisible == '+' || firstVisible == '-' || firstVisible == '@') {
+                return "'" + value;
+            }
+        }
+        return value;
     }
 
     private double round2(double value) {

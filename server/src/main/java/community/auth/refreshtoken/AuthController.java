@@ -6,8 +6,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.util.StringUtils;
 
@@ -19,13 +19,17 @@ import java.util.Map;
 @RequestMapping("/auth")
 @RequiredArgsConstructor
 public class AuthController {
+    private static final int MAX_REFRESH_TOKEN_LENGTH = 4096;
+
     private final AuthService authService;
     private final RefreshTokenRepository refreshTokenRepository;
 
-    @RequestMapping(value = "/reissue", method = {RequestMethod.GET, RequestMethod.POST})
+    @PostMapping("/reissue")
     public ResponseEntity<Map<String, String>> reIssueAccessToken(HttpServletRequest request, HttpServletResponse response) {
         String refreshToken = resolveRefreshToken(request);
         Map<String, String> tokens = authService.refresh(refreshToken);
+        response.setHeader("Cache-Control", "no-store");
+        response.setHeader("Pragma", "no-cache");
         response.setHeader("Authorization", tokens.get("Authorization"));
         if(tokens.get("Refresh") != null) {
             response.setHeader("Refresh", tokens.get("Refresh"));
@@ -36,10 +40,16 @@ public class AuthController {
     @DeleteMapping("deleteRefreshToken")
     public ResponseEntity deleteRefreshToken(HttpServletRequest request){
         String requestedRefreshToken = resolveRefreshToken(request);
-        RefreshToken refreshToken = refreshTokenRepository.findByRefreshToken(requestedRefreshToken)
-                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.REFRESH_TOKEN_NOT_FOUND));
+        RefreshToken refreshToken = findStoredRefreshToken(requestedRefreshToken);
         refreshTokenRepository.delete(refreshToken);
         return new ResponseEntity<>(HttpStatus.NO_CONTENT);
+    }
+
+    private RefreshToken findStoredRefreshToken(String refreshToken) {
+        String hashedRefreshToken = RefreshTokenHasher.hash(refreshToken);
+        return refreshTokenRepository.findByRefreshToken(hashedRefreshToken)
+                .or(() -> refreshTokenRepository.findByRefreshToken(refreshToken))
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.REFRESH_TOKEN_NOT_FOUND));
     }
 
     private String resolveRefreshToken(HttpServletRequest request) {
@@ -60,6 +70,10 @@ public class AuthController {
         if (!StringUtils.hasText(value)) {
             return null;
         }
-        return value.replaceFirst("(?i)^Bearer\\s+", "").trim();
+        String normalized = value.replaceFirst("(?i)^Bearer\\s+", "").trim();
+        if (normalized.length() > MAX_REFRESH_TOKEN_LENGTH) {
+            throw new BusinessLogicException(ExceptionCode.NOT_VALIDATE);
+        }
+        return normalized;
     }
 }

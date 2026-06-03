@@ -91,9 +91,15 @@ public class LasVegasGameService {
     @Transactional
     public LasVegasRoomDto.RoomSummary createRoom(LasVegasRoomDto.CreateRequest request) {
         Member me = memberService.loginMemberFindByToken();
+        if (request == null) {
+            request = new LasVegasRoomDto.CreateRequest(null, null, null);
+        }
         String title = (request.getTitle() == null || request.getTitle().isBlank()) ? me.getName() + "의 라스베거스 방" : request.getTitle().trim();
         int roundCount = sanitizeRoundCount(request.getRoundCount());
         int turnSeconds = sanitizeTurnSeconds(request.getTurnTimeSeconds());
+        if (title.length() > 120) {
+            title = title.substring(0, 120);
+        }
 
         ChatRoom chatRoom = chatRoomRepository.save(ChatRoom.builder().title(title + " 채팅").type(ChatRoom.ChatRoomType.GROUP).build());
         chatRoomMemberRepository.save(ChatRoomMember.builder().chatRoom(chatRoom).member(me).build());
@@ -214,6 +220,9 @@ public class LasVegasGameService {
         LasVegasRoom room = findRoom(roomId);
         verifyWaiting(room);
         verifyHost(room, me.getMemberId());
+        if (request == null) {
+            request = new LasVegasRoomDto.UpdateSettingsRequest(null, null);
+        }
         room.updateSettings(sanitizeRoundCount(request.getRoundCount()), sanitizeTurnSeconds(request.getTurnTimeSeconds()));
         roomRepository.save(room);
         broadcast(roomId, "room_updated", "방 설정이 변경되었습니다.");

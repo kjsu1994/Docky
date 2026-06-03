@@ -1,6 +1,7 @@
 package community.facility.medical.service;
 
 import community.common.csv.CsvValueParser;
+import community.common.csv.CsvImportPathResolver;
 import community.common.location.GeoSearchCandidateWindow;
 import community.common.location.GeoSearchBounds;
 import community.common.location.service.AddressCoordinateService;
@@ -943,23 +944,12 @@ public class MedicalService {
     }
 
     private Path resolveImportPath(String csvPath, String notFoundMessage) {
-        Path requestedPath = Path.of(csvPath);
-        if (Files.exists(requestedPath)) {
-            return requestedPath;
-        }
-
-        String normalized = csvPath.replace('\\', '/');
-        String composePrefix = "C:/compose/minio-data/csv_data/";
-        if (normalized.startsWith(composePrefix)) {
-            String fileName = normalized.substring(composePrefix.length());
-            Path containerPath = Path.of("/data/csv_data", fileName);
-            if (Files.exists(containerPath)) {
-                log.info("Medical CSV path fallback applied. requestedPath={}, containerPath={}", requestedPath, containerPath);
-                return containerPath;
-            }
-        }
-
-        throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, notFoundMessage);
+        return CsvImportPathResolver.resolveExistingCsv(
+                csvPath,
+                notFoundMessage,
+                medicalCsvPath,
+                medicalLocationCsvPath
+        );
     }
 
     private String getString(CSVRecord row, String[] candidateColumns) {

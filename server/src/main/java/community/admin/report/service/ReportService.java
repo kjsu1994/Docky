@@ -32,6 +32,7 @@ public class ReportService {
     private final BoardService boardService;
     private final CommentService commentService;
     private final AdminNotificationService adminNotificationService;
+    private final ReportSubmissionRateLimiter reportSubmissionRateLimiter;
 
     public ReportDto.Response createReport(ReportDto.CreateRequest request) {
         Member reporter = memberService.loginMemberFindByToken();
@@ -40,6 +41,7 @@ public class ReportService {
         String reason = normalizeRequiredText(request.getReason());
         String detail = normalizeText(request.getDetail());
 
+        reportSubmissionRateLimiter.recordAndAssertAllowed(reporter.getMemberId());
         validateTarget(targetType, targetId);
 
         boolean duplicated = contentReportRepository.existsByReporterMemberIdAndTargetTypeAndTargetIdAndReportStatus(

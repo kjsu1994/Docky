@@ -79,6 +79,9 @@ class S3ServiceBoardAttachmentTest {
         assertThat(putObjectCaptor.getAllValues())
                 .extracting(PutObjectRequest::getKey)
                 .containsExactlyElementsOf(storedKeys);
+        assertThat(putObjectCaptor.getAllValues())
+                .extracting(PutObjectRequest::getCannedAcl)
+                .containsOnlyNulls();
         assertThat(board.getDelegateImagePath()).isEqualTo("https://cdn.example.com/" + storedKeys.get(1));
     }
 }

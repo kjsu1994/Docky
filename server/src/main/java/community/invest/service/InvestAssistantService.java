@@ -33,9 +33,9 @@ public class InvestAssistantService {
                 try {
                     priceSnapshot = kisInvestPriceService.getPriceSnapshot(market, symbol);
                 } catch (BusinessLogicException ex) {
-                    limitations.add("국내 KIS 현재가 이슈: " + ex.getMessage());
+                    limitations.add(InvestProviderIssueMessages.krKisQuoteUnavailable());
                 } catch (Exception ex) {
-                    limitations.add("국내 KIS 현재가 이슈: 예상하지 못한 제공자 오류");
+                    limitations.add(InvestProviderIssueMessages.krKisQuoteUnexpected());
                 }
             }
 
@@ -72,13 +72,13 @@ public class InvestAssistantService {
         try {
             profile = secEdgarInvestService.getCompanyProfile(symbol);
         } catch (BusinessLogicException ex) {
-            limitations.add("미국 SEC 재무/개요 제공자 이슈: " + ex.getMessage());
+            limitations.add(InvestProviderIssueMessages.usSecProfileUnavailable());
         }
         if (kisInvestPriceService.isConfigured()) {
             try {
                 kisPriceSnapshot = kisInvestPriceService.getPriceSnapshot(market, symbol);
             } catch (BusinessLogicException ex) {
-                limitations.add("미국 KIS 현재가 이슈: " + ex.getMessage());
+                limitations.add(InvestProviderIssueMessages.usKisQuoteUnavailable());
             }
         }
 

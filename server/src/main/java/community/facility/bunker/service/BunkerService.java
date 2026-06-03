@@ -1,5 +1,6 @@
 package community.facility.bunker.service;
 
+import community.common.csv.CsvImportPathResolver;
 import community.common.csv.CsvValueParser;
 import community.common.location.GeoSearchCandidateWindow;
 import community.common.location.GeoSearchBounds;
@@ -89,7 +90,11 @@ public class BunkerService {
 
     @Transactional
     public ImportResult importFromCsv(String csvPath) throws IOException {
-        Path path = resolveImportPath(csvPath);
+        Path path = CsvImportPathResolver.resolveExistingCsv(
+                csvPath,
+                "대피소 CSV 파일을 찾을 수 없습니다. Docker 환경에서는 /data/csv_data/Bunker_Dataset.csv 경로를 사용해주세요.",
+                bunkerCsvPath
+        );
         List<BunkerLot> buffer;
         try {
             buffer = parseBunkerCsv(path, StandardCharsets.UTF_8);
@@ -100,7 +105,7 @@ public class BunkerService {
 
         bunkerLotRepository.deleteAllInBatch();
         bunkerLotRepository.saveAll(buffer);
-        BunkerCoordinateBackfillService.TriggerResult triggerResult = bunkerCoordinateBackfillService.triggerAfterImport(csvPath);
+        BunkerCoordinateBackfillService.TriggerResult triggerResult = bunkerCoordinateBackfillService.triggerAfterImport(path.toString());
         return new ImportResult(buffer.size(), triggerResult.isGeocodeJobStarted(), triggerResult.getEstimatedTargetCount());
     }
 

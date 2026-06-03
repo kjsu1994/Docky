@@ -14,6 +14,7 @@ import community.member.mapper.MemberMapper;
 import community.member.service.LevelService;
 import community.member.service.MemberService;
 import community.member.service.SignupVerificationService;
+import community.member.support.ProfileUrlNormalizer;
 import lombok.RequiredArgsConstructor;
 import lombok.ToString;
 import lombok.extern.slf4j.Slf4j;
@@ -24,15 +25,20 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.validation.Valid;
+import javax.validation.constraints.Email;
 import javax.validation.constraints.Max;
 import javax.validation.constraints.Min;
 import javax.validation.constraints.Positive;
+import javax.validation.constraints.Size;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -80,7 +86,9 @@ public class MemberController {
     }
 
     @GetMapping("/check-email")
-    public ResponseEntity<?> checkEmailDuplicate(@RequestParam("email") String email) {
+    public ResponseEntity<?> checkEmailDuplicate(@RequestParam("email") @Email @Size(max = 100) String email,
+                                                 HttpServletRequest httpServletRequest) {
+        signupVerificationService.recordEmailAvailabilityCheck(email, clientIpResolver.resolve(httpServletRequest));
         boolean available = memberService.isEmailAvailable(email);
         return new ResponseEntity<>(
                 new SingleResponseDto<>(new MemberDto.EmailCheckResponse(email, available, !available)),
@@ -141,12 +149,14 @@ public class MemberController {
     @GetMapping("/list")
     public ResponseEntity<?> getMembersList(@RequestParam(required = false) String keyword,
                                             @PageableDefault(size = 10, sort = "memberId", direction = Sort.Direction.DESC) Pageable pageable) {
+        boolean includePrivateFields = canViewMemberPrivateListFields();
         Page<Member> memberPage = memberService.findMembers(
                 keyword,
-                clampPageableWithAllowedSort(pageable, MEMBER_LIST_PAGE_SIZE_MAX, MEMBER_LIST_DEFAULT_SORT, MEMBER_LIST_SORT_FIELDS)
+                clampPageableWithAllowedSort(pageable, MEMBER_LIST_PAGE_SIZE_MAX, MEMBER_LIST_DEFAULT_SORT, MEMBER_LIST_SORT_FIELDS),
+                includePrivateFields
         );
-        List<MemberDto.Response> response = memberPage.getContent().stream()
-                .map(member -> mapper.memberToMemberResponse(member, null))
+        List<MemberDto.ListResponse> response = memberPage.getContent().stream()
+                .map(member -> memberListResponse(member, includePrivateFields))
                 .collect(Collectors.toList());
         return new ResponseEntity<>(new MultiResponseDto<>(response, memberPage), HttpStatus.OK);
     }
@@ -213,5 +223,24 @@ public class MemberController {
                 .map(order -> new Sort.Order(order.getDirection(), order.getProperty()))
                 .collect(Collectors.toList());
         return PageRequest.of(safePage, safeSize, safeOrders.isEmpty() ? fallbackSort : Sort.by(safeOrders));
+    }
+
+    private MemberDto.ListResponse memberListResponse(Member member, boolean includePrivateFields) {
+        return new MemberDto.ListResponse(
+                member.getMemberId(),
+                includePrivateFields ? member.getEmail() : null,
+                member.getName(),
+                ProfileUrlNormalizer.normalize(member.getProfileUrl())
+        );
+    }
+
+    private boolean canViewMemberPrivateListFields() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null) {
+            return false;
+        }
+        return authentication.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .anyMatch(role -> "ROLE_ADMIN".equals(role) || "ROLE_MASTER".equals(role));
     }
 }

@@ -10,6 +10,7 @@ import community.auth.handler.MemberAuthenticationSuccessHandler;
 import community.auth.handler.MemberLogoutHandler;
 import community.auth.handler.MemberLogoutSuccessHandler;
 import community.auth.jwt.JwtTokenizer;
+import community.auth.login.LoginAttemptRateLimiter;
 import community.auth.oauth2.CookieOAuth2AuthorizationRequestRepository;
 import community.auth.oauth2.CustomOauth2UserService;
 import community.auth.oauth2.Oauth2MemberSuccessHandler;
@@ -41,6 +42,8 @@ import static org.springframework.security.config.Customizer.withDefaults;
 @Configuration
 @RequiredArgsConstructor
 public class SecurityConfiguration {
+    private static final String[] USER_ROLES = {"USER", "ADMIN", "MASTER"};
+    private static final String[] ADMIN_ROLES = {"ADMIN", "MASTER"};
 
     private final JwtTokenizer jwtTokenizer;
     private final CustomAuthorityUtils authorityUtils;
@@ -49,6 +52,7 @@ public class SecurityConfiguration {
     private final Oauth2MemberSuccessHandler oauth2MemberSuccessHandler;
     private final CookieOAuth2AuthorizationRequestRepository cookieOAuth2AuthorizationRequestRepository;
     private final MemberAuthenticationFailureHandler memberAuthenticationFailureHandler;
+    private final LoginAttemptRateLimiter loginAttemptRateLimiter;
     private final MemberRepository memberRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final VisitorTrackingFilter visitorTrackingFilter;
@@ -77,52 +81,55 @@ public class SecurityConfiguration {
                 .apply(new CustomFilterConfigurer())
                 .and()
                 .authorizeHttpRequests(auth -> auth
-                        .antMatchers(HttpMethod.POST, "/members").permitAll()
+                        .antMatchers(HttpMethod.POST, "/members", "/members/login").permitAll()
+                        .antMatchers(HttpMethod.GET, "/members/check-email", "/members/levelRanks").permitAll()
+                        .antMatchers(HttpMethod.POST, "/members/email-verification/send", "/members/email-verification/confirm").permitAll()
+                        .antMatchers(HttpMethod.POST, "/auth/reissue").permitAll()
+                        .antMatchers(HttpMethod.DELETE, "/auth/deleteRefreshToken").permitAll()
+                        .antMatchers("/oauth2/**", "/login/oauth2/**").permitAll()
                         .antMatchers(HttpMethod.POST, "/sanctions/release-request").permitAll()
-                        .antMatchers("/optimizer/**").permitAll()
-                        .antMatchers("/api/optimizer/**").permitAll()
                         .antMatchers("/queue/**").permitAll()
                         .antMatchers("/api/queue/**").permitAll()
-                        .antMatchers("/ai/**").hasAnyRole("USER", "ADMIN", "MASTER")
-                        .antMatchers(HttpMethod.POST, "/reports").hasRole("USER")
-                        .antMatchers(HttpMethod.GET, "/reports/my").hasRole("USER")
-                        .antMatchers("/members/level/**").hasRole("USER")
-                        .antMatchers("/todos/**").hasRole("USER")
-                        .antMatchers("/game/las-vegas/**").hasRole("USER")
-                        .antMatchers("/game/catan/**").hasRole("USER")
-                        .antMatchers("/game/blokus/**").hasRole("USER")
-                        .antMatchers("/game/mahe/**").hasRole("USER")
-                        .antMatchers("/game/dalmuti/**").hasRole("USER")
+                        .antMatchers(HttpMethod.GET, "/boards", "/boards/latest", "/boards/rankBoards").permitAll()
+                        .antMatchers(HttpMethod.GET, "/boards/{board-id:[\\d]+}").permitAll()
+                        .antMatchers(HttpMethod.GET, "/comments", "/comments/{comment-id:[\\d]+}").permitAll()
+                        .antMatchers(HttpMethod.GET, "/file/**", "/image/view").permitAll()
+                        .antMatchers(HttpMethod.GET, "/banners").permitAll()
+                        .antMatchers(HttpMethod.POST, "/banners/events").permitAll()
                         .antMatchers(HttpMethod.GET, "/streaming/videos/*/thumbnail").permitAll()
                         .antMatchers(HttpMethod.GET, "/streaming/videos/*/playlist.m3u8").permitAll()
                         .antMatchers(HttpMethod.GET, "/streaming/videos/*/hls/**").permitAll()
-                        .antMatchers("/streaming/videos/**").hasRole("USER")
+                        .antMatchers("/ai/**").hasAnyRole(USER_ROLES)
+                        .antMatchers("/chat/**").hasAnyRole(USER_ROLES)
+                        .antMatchers("/game/**").hasAnyRole(USER_ROLES)
+                        .antMatchers("/optimizer/**", "/api/optimizer/**").hasAnyRole(USER_ROLES)
+                        .antMatchers("/addresses/**", "/places/**", "/news/**", "/invest/**").hasAnyRole(USER_ROLES)
+                        .antMatchers("/parking/**", "/restrooms/**", "/libraries/**", "/medical/**", "/bunkers/**").hasAnyRole(USER_ROLES)
+                        .antMatchers(HttpMethod.POST, "/reports").hasAnyRole(USER_ROLES)
+                        .antMatchers(HttpMethod.GET, "/reports/my").hasAnyRole(USER_ROLES)
+                        .antMatchers(HttpMethod.GET, "/members").hasAnyRole(USER_ROLES)
+                        .antMatchers(HttpMethod.GET, "/members/list").hasAnyRole(USER_ROLES)
+                        .antMatchers("/members/**").hasAnyRole(USER_ROLES)
+                        .antMatchers("/todos/**").hasAnyRole(USER_ROLES)
+                        .antMatchers("/streaming/videos/**").hasAnyRole(USER_ROLES)
                         .antMatchers("/admin/roles/**").hasRole("MASTER")
-                        .antMatchers("/admin/**").hasAnyRole("ADMIN", "MASTER")
-                        .antMatchers(HttpMethod.GET, "/stats/anomalies").hasAnyRole("ADMIN", "MASTER")
-                        .antMatchers("/members/{member-id:[\\d]+}/**").hasRole("USER")
-
-                        .antMatchers(HttpMethod.GET, "/boards/*").permitAll()
-                        .antMatchers(HttpMethod.GET, "/file/**").permitAll()
-                        .antMatchers(HttpMethod.GET, "/chat/file/**").permitAll()
-
-                        .antMatchers(HttpMethod.POST, "/image/upload").hasRole("USER")
-                        .antMatchers(HttpMethod.POST, "/boards/free").hasRole("USER")
-                        .antMatchers(HttpMethod.POST, "/boards/eco").hasRole("USER")
-                        .antMatchers(HttpMethod.POST, "/boards/green").hasRole("USER")
-                        .antMatchers(HttpMethod.PATCH, "/boards/{board-id:[\\d]+}").hasAnyRole("USER", "ADMIN")
-                        .antMatchers(HttpMethod.DELETE, "/boards/{board-id:[\\d]+}").hasAnyRole("USER", "ADMIN")
-                        .antMatchers(HttpMethod.DELETE, "/boards/{board-id:[\\d]+}/files/{file-id:[\\d]+}").hasAnyRole("USER", "ADMIN")
+                        .antMatchers("/admin/**").hasAnyRole(ADMIN_ROLES)
+                        .antMatchers(HttpMethod.GET, "/stats/anomalies").hasAnyRole(ADMIN_ROLES)
+                        .antMatchers("/stats/**").hasAnyRole(USER_ROLES)
+                        .antMatchers(HttpMethod.POST, "/image/upload").hasAnyRole(USER_ROLES)
+                        .antMatchers(HttpMethod.POST, "/boards/free", "/boards/eco", "/boards/green").hasAnyRole(USER_ROLES)
+                        .antMatchers(HttpMethod.POST, "/boards").hasAnyRole(USER_ROLES)
+                        .antMatchers(HttpMethod.PATCH, "/boards/{board-id:[\\d]+}").hasAnyRole(USER_ROLES)
+                        .antMatchers(HttpMethod.DELETE, "/boards/{board-id:[\\d]+}").hasAnyRole(USER_ROLES)
+                        .antMatchers(HttpMethod.DELETE, "/boards/{board-id:[\\d]+}/files/{file-id:[\\d]+}").hasAnyRole(USER_ROLES)
                         .antMatchers(HttpMethod.DELETE, "/boards").hasRole("ADMIN")
-                        .antMatchers("/boards/{board-id:[\\d]+}/*").hasRole("USER")
-
-                        .antMatchers(HttpMethod.GET, "/comments/*").permitAll()
-                        .antMatchers(HttpMethod.POST, "/comments").hasRole("USER")
-                        .antMatchers(HttpMethod.PATCH, "/comments/{comment-id:[\\d]+}").hasAnyRole("USER", "ADMIN")
-                        .antMatchers(HttpMethod.DELETE, "/comments/{comment-id:[\\d]+}").hasAnyRole("USER", "ADMIN")
-                        .antMatchers("/comments/{comment-id:[\\d]+}/*").hasRole("USER")
+                        .antMatchers("/boards/{board-id:[\\d]+}/*").hasAnyRole(USER_ROLES)
+                        .antMatchers(HttpMethod.POST, "/comments").hasAnyRole(USER_ROLES)
+                        .antMatchers(HttpMethod.PATCH, "/comments/{comment-id:[\\d]+}").hasAnyRole(USER_ROLES)
+                        .antMatchers(HttpMethod.DELETE, "/comments/{comment-id:[\\d]+}").hasAnyRole(USER_ROLES)
+                        .antMatchers("/comments/{comment-id:[\\d]+}/*").hasAnyRole(USER_ROLES)
                         .antMatchers("/ws/chat/**").permitAll()
-                        .anyRequest().permitAll()
+                        .anyRequest().authenticated()
                 )
                 .oauth2Login()
                 .authorizationEndpoint()
@@ -153,6 +160,7 @@ public class SecurityConfiguration {
         corsConfiguration.setAllowedHeaders(Arrays.asList("*"));
         corsConfiguration.addExposedHeader("Authorization");
         corsConfiguration.addExposedHeader("Refresh");
+        corsConfiguration.addExposedHeader("RefreshToken");
         corsConfiguration.addExposedHeader("X-Total-Count");
         corsConfiguration.addExposedHeader("X-Total-Pages");
         corsConfiguration.addExposedHeader("X-Page-Number");
@@ -170,7 +178,7 @@ public class SecurityConfiguration {
             AuthenticationManager authenticationManager = builder.getSharedObject(AuthenticationManager.class);
 
             JwtAuthenticationFilter jwtAuthenticationFilter =
-                    new JwtAuthenticationFilter(authenticationManager, jwtTokenizer, redisTemplate, refreshTokenRepository);
+                    new JwtAuthenticationFilter(authenticationManager, jwtTokenizer, redisTemplate, refreshTokenRepository, loginAttemptRateLimiter);
 
             jwtAuthenticationFilter.setFilterProcessesUrl("/members/login");
             jwtAuthenticationFilter.setAuthenticationSuccessHandler(new MemberAuthenticationSuccessHandler());

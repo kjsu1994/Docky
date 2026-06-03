@@ -31,9 +31,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+@SuppressWarnings("unchecked")
 class StompJwtAuthenticationInterceptorTest {
     private JwtTokenizer jwtTokenizer;
-    private CustomAuthorityUtils authorityUtils;
     private RedisTemplate<String, String> redisTemplate;
     private MemberRepository memberRepository;
     private ChatRoomMemberRepository chatRoomMemberRepository;
@@ -45,7 +45,7 @@ class StompJwtAuthenticationInterceptorTest {
     @BeforeEach
     void setUp() {
         jwtTokenizer = mock(JwtTokenizer.class);
-        authorityUtils = new CustomAuthorityUtils();
+        CustomAuthorityUtils authorityUtils = new CustomAuthorityUtils();
         redisTemplate = mock(RedisTemplate.class);
         memberRepository = mock(MemberRepository.class);
         chatRoomMemberRepository = mock(ChatRoomMemberRepository.class);
@@ -90,8 +90,13 @@ class StompJwtAuthenticationInterceptorTest {
     @Test
     void connectRejectsMissingBearerToken() {
         assertThatThrownBy(() -> interceptor.preSend(connectMessage(null), null))
-                .isInstanceOf(AccessDeniedException.class)
-                .hasMessage("채팅 연결 인증이 필요합니다.");
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void connectRejectsMalformedBearerToken() {
+        assertThatThrownBy(() -> interceptor.preSend(connectMessage("Bearervalid-token"), null))
+                .isInstanceOf(AccessDeniedException.class);
     }
 
     @Test
@@ -125,17 +130,23 @@ class StompJwtAuthenticationInterceptorTest {
         assertThatThrownBy(() -> interceptor.preSend(
                 subscribeMessage("/sub/chat/room/10", "chat-user@test.com"),
                 null
-        )).isInstanceOf(AccessDeniedException.class)
-                .hasMessage("이 방의 실시간 구독 권한이 없습니다.");
+        )).isInstanceOf(AccessDeniedException.class);
     }
 
     @Test
-    void subscribeRejectsMissingDestinationWithKoreanMessage() {
+    void subscribeRejectsMissingDestination() {
         assertThatThrownBy(() -> interceptor.preSend(
                 subscribeMessage(null, "chat-user@test.com"),
                 null
-        )).isInstanceOf(AccessDeniedException.class)
-                .hasMessage("실시간 구독 대상이 필요합니다.");
+        )).isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void subscribeRejectsUnknownBrokerDestination() {
+        assertThatThrownBy(() -> interceptor.preSend(
+                subscribeMessage("/sub/admin/notifications", "chat-user@test.com"),
+                null
+        )).isInstanceOf(AccessDeniedException.class);
     }
 
     @Test
@@ -150,10 +161,13 @@ class StompJwtAuthenticationInterceptorTest {
         assertThat(interceptor.preSend(subscribeMessage("/sub/game/no-thanks/room/12", "player@test.com"), null)).isNotNull();
         assertThat(interceptor.preSend(subscribeMessage("/sub/game/catan/room/13", "player@test.com"), null)).isNotNull();
         assertThatThrownBy(() -> interceptor.preSend(
+                subscribeMessage("/sub/game/not-a-game/room/13", "player@test.com"),
+                null
+        )).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> interceptor.preSend(
                 subscribeMessage("/sub/game/las-vegas/room/99", "player@test.com"),
                 null
-        )).isInstanceOf(AccessDeniedException.class)
-                .hasMessage("이 방의 실시간 구독 권한이 없습니다.");
+        )).isInstanceOf(AccessDeniedException.class);
     }
 
     private Message<byte[]> connectMessage(String authorization) {

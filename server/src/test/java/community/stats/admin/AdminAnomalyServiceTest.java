@@ -117,6 +117,28 @@ class AdminAnomalyServiceTest {
     }
 
     @Test
+    void exportCsvNeutralizesSpreadsheetFormulaCells() {
+        AnomalyIncidentRepository incidentRepository = mock(AnomalyIncidentRepository.class);
+        AdminAnomalyService service = new AdminAnomalyService(
+                incidentRepository,
+                mock(AnomalyRuleRepository.class),
+                mock(AnomalyActionLogRepository.class),
+                mock(RedisTemplate.class),
+                mock(AdminNotificationService.class)
+        );
+        AnomalyIncident incident = incident("=metric", " +actor", AnomalyIncident.IncidentStatus.NEW, null);
+        incident.setAssignee("@admin");
+        when(incidentRepository.findByCreatedAtAfterOrderByCreatedAtDescIncidentIdDesc(any(LocalDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(incident));
+
+        String csv = service.exportCsv(7);
+
+        assertThat(csv).contains("\"'=metric\"");
+        assertThat(csv).contains("\"' +actor\"");
+        assertThat(csv).contains("\"'@admin\"");
+    }
+
+    @Test
     void kpiRejectsOutOfRangeDaysBeforeRepositoryLookup() {
         AnomalyIncidentRepository incidentRepository = mock(AnomalyIncidentRepository.class);
         AdminAnomalyService service = new AdminAnomalyService(

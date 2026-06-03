@@ -16,15 +16,9 @@ class CookieOAuth2AuthorizationRequestRepositoryTest {
     private final CookieOAuth2AuthorizationRequestRepository repository = new CookieOAuth2AuthorizationRequestRepository();
 
     @Test
-    @DisplayName("OAuth2 authorization request를 세션 대신 HttpOnly 쿠키로 저장하고 콜백에서 읽는다")
+    @DisplayName("OAuth2 authorization request is saved in a signed HttpOnly cookie")
     void saveAndLoadAuthorizationRequestWithCookie() {
-        OAuth2AuthorizationRequest authorizationRequest = OAuth2AuthorizationRequest.authorizationCode()
-                .authorizationUri("https://accounts.google.com/o/oauth2/v2/auth")
-                .clientId("client-id")
-                .redirectUri("https://ctfmon.shop/login/oauth2/code/google")
-                .state("state-value")
-                .scope("email", "profile")
-                .build();
+        OAuth2AuthorizationRequest authorizationRequest = authorizationRequest();
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/oauth2/authorization/google");
         request.addHeader("X-Forwarded-Proto", "https");
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -33,6 +27,7 @@ class CookieOAuth2AuthorizationRequestRepositoryTest {
 
         String setCookie = response.getHeader(HttpHeaders.SET_COOKIE);
         assertThat(setCookie).contains("oauth2_auth_request=");
+        assertThat(extractCookieValue(setCookie)).contains(".");
         assertThat(setCookie).contains("HttpOnly");
         assertThat(setCookie).contains("Secure");
         assertThat(setCookie).contains("SameSite=Lax");
@@ -51,18 +46,11 @@ class CookieOAuth2AuthorizationRequestRepositoryTest {
     }
 
     @Test
-    @DisplayName("OAuth2 콜백 처리 후 authorization request 쿠키를 만료시킨다")
+    @DisplayName("OAuth2 callback expires authorization request cookie")
     void removeAuthorizationRequestExpiresCookie() {
-        OAuth2AuthorizationRequest authorizationRequest = OAuth2AuthorizationRequest.authorizationCode()
-                .authorizationUri("https://accounts.google.com/o/oauth2/v2/auth")
-                .clientId("client-id")
-                .redirectUri("https://ctfmon.shop/login/oauth2/code/google")
-                .state("state-value")
-                .scope("email", "profile")
-                .build();
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/oauth2/authorization/google");
         MockHttpServletResponse response = new MockHttpServletResponse();
-        repository.saveAuthorizationRequest(authorizationRequest, request, response);
+        repository.saveAuthorizationRequest(authorizationRequest(), request, response);
 
         MockHttpServletRequest callbackRequest = new MockHttpServletRequest("GET", "/login/oauth2/code/google");
         callbackRequest.setCookies(new Cookie(
@@ -76,6 +64,36 @@ class CookieOAuth2AuthorizationRequestRepositoryTest {
         assertThat(removed).isNotNull();
         assertThat(removed.getState()).isEqualTo("state-value");
         assertThat(callbackResponse.getHeader(HttpHeaders.SET_COOKIE)).contains("Max-Age=0");
+    }
+
+    @Test
+    @DisplayName("tampered OAuth2 authorization cookies are ignored")
+    void tamperedAuthorizationRequestCookieIsIgnored() {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/oauth2/authorization/google");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        repository.saveAuthorizationRequest(authorizationRequest(), request, response);
+
+        String cookieValue = extractCookieValue(response.getHeader(HttpHeaders.SET_COOKIE));
+        String tampered = cookieValue.substring(0, cookieValue.length() - 1)
+                + (cookieValue.endsWith("A") ? "B" : "A");
+
+        MockHttpServletRequest callbackRequest = new MockHttpServletRequest("GET", "/login/oauth2/code/google");
+        callbackRequest.setCookies(new Cookie(
+                CookieOAuth2AuthorizationRequestRepository.OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME,
+                tampered
+        ));
+
+        assertThat(repository.loadAuthorizationRequest(callbackRequest)).isNull();
+    }
+
+    private OAuth2AuthorizationRequest authorizationRequest() {
+        return OAuth2AuthorizationRequest.authorizationCode()
+                .authorizationUri("https://accounts.google.com/o/oauth2/v2/auth")
+                .clientId("client-id")
+                .redirectUri("https://ctfmon.shop/login/oauth2/code/google")
+                .state("state-value")
+                .scope("email", "profile")
+                .build();
     }
 
     private String extractCookieValue(String setCookie) {

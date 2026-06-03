@@ -10,6 +10,9 @@ import lombok.Setter;
 
 import java.util.List;
 
+import javax.validation.constraints.Positive;
+import javax.validation.constraints.Size;
+
 public class ChatRoomDto {
 
     @Getter
@@ -17,10 +20,12 @@ public class ChatRoomDto {
     @AllArgsConstructor
     @NoArgsConstructor
     public static class Post {
+        @Size(max = 120)
         private String title;
         private ChatRoomType type;
         @JsonAlias({"memberIds", "member_ids"})
-        private List<Long> memberIds;
+        @Size(max = 50)
+        private List<@Positive Long> memberIds;
     }
 
     @Getter

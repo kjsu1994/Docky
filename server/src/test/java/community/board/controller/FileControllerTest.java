@@ -6,6 +6,7 @@ import com.amazonaws.services.s3.model.S3Object;
 import community.board.entity.Board;
 import community.board.entity.UploadFile;
 import community.board.repository.UploadFileRepository;
+import community.board.service.S3Service;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionController;
 import org.junit.jupiter.api.Test;
@@ -149,6 +150,34 @@ class FileControllerTest {
         assertThat(response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION))
                 .isEqualTo("attachment; filename*=UTF-8''report.pdf");
         assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_OCTET_STREAM);
+    }
+
+    @Test
+    void downloadFileRejectsOversizedStoredAttachmentBeforeStreamingBody() {
+        AmazonS3Client amazonS3Client = mock(AmazonS3Client.class);
+        UploadFileRepository uploadFileRepository = mock(UploadFileRepository.class);
+        FileController controller = new FileController(amazonS3Client, uploadFileRepository);
+        ReflectionTestUtils.setField(controller, "s3Bucket", "upload-files");
+
+        Board board = new Board();
+        board.setBoardId(10L);
+
+        UploadFile uploadFile = new UploadFile();
+        uploadFile.setFileId(5L);
+        uploadFile.setFileName("boards/10/uuid/large.bin");
+        uploadFile.setBoard(board);
+        when(uploadFileRepository.findByFileId(5L)).thenReturn(Optional.of(uploadFile));
+
+        S3Object s3Object = new S3Object();
+        ObjectMetadata metadata = new ObjectMetadata();
+        metadata.setContentLength(S3Service.BOARD_ATTACHMENT_MAX_SIZE + 1);
+        s3Object.setObjectMetadata(metadata);
+        when(amazonS3Client.getObject("upload-files", "boards/10/uuid/large.bin")).thenReturn(s3Object);
+
+        ResponseEntity<InputStreamResource> response = controller.downloadFile(5L);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        assertThat(response.getBody()).isNull();
     }
 
     private Object methodValidatedController(FileController controller) {

@@ -81,11 +81,17 @@ public class NoThanksGameService {
     @Transactional
     public NoThanksRoomDto.RoomSummary createRoom(NoThanksRoomDto.CreateRequest request) {
         Member me = memberService.loginMemberFindByToken();
+        if (request == null) {
+            request = new NoThanksRoomDto.CreateRequest(null, null, null);
+        }
         String title = (request.getTitle() == null || request.getTitle().isBlank())
                 ? me.getName() + "님의 노땡스 방"
                 : request.getTitle().trim();
         int startChipCount = sanitizeStartChipCount(request.getStartChipCount());
         int turnSeconds = sanitizeTurnSeconds(request.getTurnTimeSeconds());
+        if (title.length() > 120) {
+            title = title.substring(0, 120);
+        }
 
         ChatRoom chatRoom = chatRoomRepository.save(ChatRoom.builder()
                 .title(title + " 채팅")
@@ -221,6 +227,9 @@ public class NoThanksGameService {
         NoThanksRoom room = findRoom(roomId);
         verifyWaiting(room);
         verifyHost(room, me.getMemberId());
+        if (request == null) {
+            request = new NoThanksRoomDto.UpdateSettingsRequest(null, null);
+        }
         room.updateSettings(sanitizeStartChipCount(request.getStartChipCount()), sanitizeTurnSeconds(request.getTurnTimeSeconds()));
         roomRepository.save(room);
         broadcast(roomId, "room_updated", "방 설정이 저장되었습니다.");

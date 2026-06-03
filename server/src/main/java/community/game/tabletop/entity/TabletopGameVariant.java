@@ -10,7 +10,7 @@ import java.util.stream.Collectors;
 public enum TabletopGameVariant {
     CATAN_BASE(TabletopGameCode.CATAN, "BASE", "본게임", false, 3, 4, "기본섬, 목표 10점"),
     CATAN_FIVE_SIX(TabletopGameCode.CATAN, "FIVE_SIX", "5-6인 확장", true, 5, 6, "추가 인원 공식 확장"),
-    CATAN_SEAFARERS(TabletopGameCode.CATAN, "SEAFARERS", "항해사: 새로운 해안", true, 3, 4, "배와 해적, 목표 14점"),
+    CATAN_SEAFARERS(TabletopGameCode.CATAN, "SEAFARERS", "항해사: 새 해안", true, 3, 4, "배와 해적, 목표 14점"),
     CATAN_SEAFARERS_FOUR_ISLANDS(TabletopGameCode.CATAN, "SEAFARERS_FOUR_ISLANDS", "항해사: 네 개의 섬", true, 3, 4, "섬과 항로 보너스, 목표 13점"),
     CATAN_SEAFARERS_FOG_ISLANDS(TabletopGameCode.CATAN, "SEAFARERS_FOG_ISLANDS", "항해사: 안개 섬", true, 3, 4, "미탐사 해역 발견, 목표 12점"),
     CATAN_SEAFARERS_THROUGH_DESERT(TabletopGameCode.CATAN, "SEAFARERS_THROUGH_DESERT", "항해사: 사막을 지나서", true, 3, 4, "사막 너머 항로와 보너스, 목표 14점"),
@@ -108,8 +108,8 @@ public enum TabletopGameVariant {
 
     public List<String> getFeatureTags() {
         if (gameCode == TabletopGameCode.CATAN) {
-            if ("BASE".equals(code)) return List.of("3~4인", "10점", "기본섬");
-            if ("FIVE_SIX".equals(code)) return List.of("5~6인", "확장 보드", "추가 인원");
+            if ("BASE".equals(code)) return List.of("3~4인", "승점 10점", "기본 섬");
+            if ("FIVE_SIX".equals(code)) return List.of("5~6인", "카타니안 1/2", "확장 보드");
             if ("CITIES_KNIGHTS".equals(code)) return List.of("기사", "도시 발전", "야만인");
             if ("EXPLORERS_PIRATES".equals(code)) return List.of("탐험", "화물", "임무");
             if (code.contains("TRADERS_BARBARIANS")) return List.of("상인과 야만인", code.contains("FIVE_SIX") ? "5~6인" : "3~4인", "선택 규칙");
@@ -127,8 +127,8 @@ public enum TabletopGameVariant {
             return List.of("2~7인", "거북이 업기", "알 카드");
         }
         if (gameCode == TabletopGameCode.DALMUTI) {
-            if ("STRIPPED_DECK".equals(code)) return List.of("4~5인", "일부 계급 제외", "빠른 손패");
-            if ("FIRST_DEAL_REVOLUTION".equals(code)) return List.of("첫 판 세금 없음", "혁명", "공식 선택 규칙");
+            if ("STRIPPED_DECK".equals(code)) return List.of("4~5인", "낮은 계급 제외", "빠른 손패");
+            if ("FIRST_DEAL_REVOLUTION".equals(code)) return List.of("첫 손 세금 없음", "혁명 선택", "공식 선택 규칙");
             return List.of("4~8인", "계급", "세금");
         }
         if (gameCode == TabletopGameCode.CITADELS) {

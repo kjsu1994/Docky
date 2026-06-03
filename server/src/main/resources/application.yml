@@ -1,4 +1,8 @@
-﻿spring:
+﻿app:
+  cors:
+    allowed-origin-patterns: ${APP_CORS_ALLOWED_ORIGIN_PATTERNS:https://ctfmon.shop,https://www.ctfmon.shop,http://localhost,http://localhost:*,http://127.0.0.1,http://127.0.0.1:*}
+
+spring:
   autoconfigure:
     exclude:
       # MinIO/S3 client is built explicitly in AWSConfig; skip Spring Cloud AWS EC2/RDS/SQS/CloudWatch auto-probes.
@@ -17,8 +21,8 @@
       client:
         registration:
           google:
-            clientId: REDACTED_GOOGLE_OAUTH_CLIENT_ID
-            clientSecret: REDACTED_GOOGLE_OAUTH_CLIENT_SECRET
+            clientId: ${GOOGLE_CLIENT_ID:${GOOGLE_OAUTH_CLIENT_ID:local-google-client-id}}
+            clientSecret: ${GOOGLE_CLIENT_SECRET:${GOOGLE_OAUTH_CLIENT_SECRET:local-google-client-secret}}
             redirect-uri: ${GOOGLE_REDIRECT_URI:{baseUrl}/login/oauth2/code/{registrationId}}
             scope:
               - email
@@ -123,7 +127,7 @@ signup:
       max-failures: ${SIGNUP_EMAIL_VERIFICATION_CONFIRM_MAX_FAILURES:5}
 
 jwt:
-  secret-key: jkdlsjvglkawljvajsdlkvgdjasigoweaisdnkjvnsadlkvnaskl=
+  secret-key: ${JWT_SECRET_KEY:local-development-jwt-secret-change-me-32bytes-minimum}
   access-token-expiration-minutes: 1440
   refresh-token-expiration-minutes: 420
 
@@ -138,8 +142,8 @@ cloud: # MinIO/S3 연동 계정 설정
       endpoint: ${S3_ENDPOINT:http://${MINIO_HOST:minio}:9000}
       bucket: upload-files
       credentials:
-        access-key: admin
-        secret-key: admin1234
+        access-key: ${S3_ACCESS_KEY:${MINIO_ROOT_USER:local-minio-access}}
+        secret-key: ${S3_SECRET_KEY:${MINIO_ROOT_PASSWORD:local-minio-secret-change-me}}
     stack:
       auto: false
 

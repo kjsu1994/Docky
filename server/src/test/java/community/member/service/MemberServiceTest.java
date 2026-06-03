@@ -57,6 +57,21 @@ class MemberServiceTest {
         verify(memberRepository).findAll(pageable);
     }
 
+    @Test
+    void findMembersCanUseNameOnlySearchForRegularMemberList() {
+        MemberRepository memberRepository = mock(MemberRepository.class);
+        MemberService service = service(memberRepository);
+        String keyword = "private@example.com";
+        PageRequest pageable = PageRequest.of(0, 20);
+
+        when(memberRepository.findByNameContaining(any(), any()))
+                .thenReturn(new PageImpl<Member>(List.of()));
+
+        service.findMembers(keyword, pageable, false);
+
+        verify(memberRepository).findByNameContaining(keyword, pageable);
+    }
+
     @SuppressWarnings("unchecked")
     private MemberService service(MemberRepository memberRepository) {
         RedisTemplate<String, String> redisTemplate = mock(RedisTemplate.class);

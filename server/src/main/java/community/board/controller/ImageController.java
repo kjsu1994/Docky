@@ -63,6 +63,10 @@ public class ImageController {
 
         try {
             S3Object s3Object = amazonS3Client.getObject(s3Bucket, safeObjectKey);
+            if (s3Object.getObjectMetadata().getContentLength() > S3Service.INLINE_IMAGE_MAX_SIZE) {
+                s3Object.close();
+                return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).build();
+            }
             String contentType = resolveRasterImageContentType(s3Object.getObjectMetadata().getContentType(), safeObjectKey);
             if (contentType == null) {
                 s3Object.close();
