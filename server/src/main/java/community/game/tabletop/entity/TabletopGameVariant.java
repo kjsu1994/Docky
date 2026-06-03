@@ -44,6 +44,11 @@ public enum TabletopGameVariant {
 
     TELESTRATIONS_BASE(TabletopGameCode.TELESTRATIONS, "BASE", "본게임", false, 3, 8, "문장과 그림을 번갈아 넘기는 파티 게임"),
 
+    MAFIA_BASE(TabletopGameCode.MAFIA, "BASE", "경찰+의사", false, 5, 12, "마피아, 경찰, 의사가 모두 들어가는 사회자 진행형 마피아"),
+    MAFIA_POLICE_ONLY(TabletopGameCode.MAFIA, "POLICE_ONLY", "경찰만", false, 5, 12, "경찰은 있고 의사는 없는 빠른 추리 규칙"),
+    MAFIA_DOCTOR_ONLY(TabletopGameCode.MAFIA, "DOCTOR_ONLY", "의사만", false, 5, 12, "의사는 있고 경찰은 없는 심리전 규칙"),
+    MAFIA_NO_SPECIALS(TabletopGameCode.MAFIA, "NO_SPECIALS", "특수직 없음", false, 5, 12, "마피아와 시민만으로 진행하는 단순 규칙"),
+
     POKER_SHORT(TabletopGameCode.POKER, "SHORT", "빠른판 100칩", false, 1, 8, "리밋 텍사스 홀덤, 100칩, 블라인드 1/2"),
     POKER_BASE(TabletopGameCode.POKER, "BASE", "표준 200칩", false, 1, 8, "리밋 텍사스 홀덤, 200칩, 블라인드 2/4"),
     POKER_FIVE_CARD_DRAW(TabletopGameCode.POKER, "FIVE_CARD_DRAW", "5장 드로우 포커", false, 1, 6, "5장 손패, 1회 교체, 공식 드로우 포커"),
@@ -134,6 +139,12 @@ public enum TabletopGameVariant {
         }
         if (gameCode == TabletopGameCode.TELESTRATIONS) {
             return List.of("3~8명", "그림 릴레이", "마지막 공개 리플레이");
+        }
+        if (gameCode == TabletopGameCode.MAFIA) {
+            if ("POLICE_ONLY".equals(code)) return List.of("5~12명", "경찰 포함", "의사 제외");
+            if ("DOCTOR_ONLY".equals(code)) return List.of("5~12명", "의사 포함", "경찰 제외");
+            if ("NO_SPECIALS".equals(code)) return List.of("5~12명", "마피아", "시민");
+            return List.of("5~12명", "경찰", "의사");
         }
         if (gameCode == TabletopGameCode.POKER) {
             if ("SHORT".equals(code)) return List.of("1~8명", "100칩", "빠른 종료");

@@ -64,6 +64,7 @@ class TabletopGameRoomServiceTest {
             new CitadelsRules(),
             new SixNimmtRules(),
             new TelestrationsRules(),
+            new MafiaRules(),
             new PokerRules()
     );
 

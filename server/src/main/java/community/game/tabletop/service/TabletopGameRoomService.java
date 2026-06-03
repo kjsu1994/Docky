@@ -57,6 +57,7 @@ public class TabletopGameRoomService {
     private final CitadelsRules citadelsRules;
     private final SixNimmtRules sixNimmtRules;
     private final TelestrationsRules telestrationsRules;
+    private final MafiaRules mafiaRules;
     private final PokerRules pokerRules;
 
     @Transactional(readOnly = true)
@@ -265,6 +266,8 @@ public class TabletopGameRoomService {
             room.updateGameStateJson(writeSixNimmtState(sixNimmtRules.newGame(room.getVariantCode(), members.size())));
         } else if (gameCode == TabletopGameCode.TELESTRATIONS) {
             room.updateGameStateJson(writeTelestrationsState(telestrationsRules.newGame(room.getVariantCode(), members.size())));
+        } else if (gameCode == TabletopGameCode.MAFIA) {
+            room.updateGameStateJson(writeMafiaState(mafiaRules.newGame(room.getVariantCode(), members.size(), room.getTurnTimeSeconds())));
         } else if (gameCode == TabletopGameCode.POKER) {
             room.updateGameStateJson(writePokerState(pokerRules.newGame(room.getVariantCode(), members.size())));
         } else {
@@ -317,6 +320,7 @@ public class TabletopGameRoomService {
                 && gameCode != TabletopGameCode.CITADELS
                 && gameCode != TabletopGameCode.SIX_NIMMT
                 && gameCode != TabletopGameCode.TELESTRATIONS
+                && gameCode != TabletopGameCode.MAFIA
                 && gameCode != TabletopGameCode.POKER) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
@@ -383,6 +387,21 @@ public class TabletopGameRoomService {
             room.updateGameStateJson(writePokerState(pokerState));
             message = "FINISHED".equals(pokerState.phase) ? "Poker game finished." : "Poker action applied.";
             if ("FINISHED".equals(pokerState.phase)) {
+                room.markFinished();
+                resetReadyStates(roomId);
+            }
+        } else if (gameCode == TabletopGameCode.MAFIA) {
+            MafiaRules.State mafiaState = readMafiaState(room);
+            mafiaRules.applyAction(
+                    mafiaState,
+                    roomMember.getSeatNo(),
+                    request,
+                    Objects.equals(room.getHostMemberId(), me.getMemberId()),
+                    room.getTurnTimeSeconds()
+            );
+            room.updateGameStateJson(writeMafiaState(mafiaState));
+            message = "FINISHED".equals(mafiaState.phase) ? "마피아 게임이 종료되었습니다." : "마피아 진행이 반영되었습니다.";
+            if ("FINISHED".equals(mafiaState.phase)) {
                 room.markFinished();
                 resetReadyStates(roomId);
             }
@@ -585,6 +604,9 @@ public class TabletopGameRoomService {
         }
         if (room.getGameCode() == TabletopGameCode.TELESTRATIONS && room.getGameStateJson() != null && !room.getGameStateJson().isBlank()) {
             return sanitizeTelestrationsState(room, readTelestrationsState(room), viewerMemberId);
+        }
+        if (room.getGameCode() == TabletopGameCode.MAFIA && room.getGameStateJson() != null && !room.getGameStateJson().isBlank()) {
+            return sanitizeMafiaState(room, readMafiaState(room), viewerMemberId);
         }
         if (room.getGameCode() == TabletopGameCode.POKER && room.getGameStateJson() != null && !room.getGameStateJson().isBlank()) {
             return sanitizePokerState(room, readPokerState(room), viewerMemberId);
@@ -973,6 +995,18 @@ public class TabletopGameRoomService {
         return pokerRules.sanitize(source, viewerSeatNo);
     }
 
+    private MafiaRules.State sanitizeMafiaState(TabletopGameRoom room,
+                                                MafiaRules.State source,
+                                                Long viewerMemberId) {
+        Integer viewerSeatNo = viewerMemberId == null
+                ? null
+                : roomMemberRepository
+                .findByRoomTabletopGameRoomIdAndMemberMemberId(room.getTabletopGameRoomId(), viewerMemberId)
+                .map(TabletopGameRoomMember::getSeatNo)
+                .orElse(null);
+        return mafiaRules.sanitize(source, viewerSeatNo);
+    }
+
     private DalmutiRules.Event sanitizeDalmutiEvent(DalmutiRules.Event source, Integer viewerSeatNo) {
         DalmutiRules.Event target = new DalmutiRules.Event();
         target.eventNo = source.eventNo;
@@ -1125,6 +1159,25 @@ public class TabletopGameRoomService {
     private String writeTelestrationsState(TelestrationsRules.State telestrationsState) {
         try {
             return objectMapper.writeValueAsString(telestrationsState);
+        } catch (JsonProcessingException ex) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private MafiaRules.State readMafiaState(TabletopGameRoom room) {
+        if (room.getGameStateJson() == null || room.getGameStateJson().isBlank()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        try {
+            return objectMapper.readValue(room.getGameStateJson(), MafiaRules.State.class);
+        } catch (JsonProcessingException ex) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private String writeMafiaState(MafiaRules.State mafiaState) {
+        try {
+            return objectMapper.writeValueAsString(mafiaState);
         } catch (JsonProcessingException ex) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
