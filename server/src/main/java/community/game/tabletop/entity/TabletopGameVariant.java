@@ -38,7 +38,15 @@ public enum TabletopGameVariant {
     DALMUTI_STRIPPED_DECK(TabletopGameCode.DALMUTI, "STRIPPED_DECK", "줄인 덱", true, 4, 5, "4-5인 공식 선택 규칙"),
     DALMUTI_FIRST_DEAL_REVOLUTION(TabletopGameCode.DALMUTI, "FIRST_DEAL_REVOLUTION", "첫 판 자동 혁명", true, 4, 8, "첫 판을 세금 없이 시작"),
 
-    CITADELS_BASE(TabletopGameCode.CITADELS, "BASE", "본게임", false, 2, 7, "기본 8개 캐릭터와 8구역 종료 조건");
+    CITADELS_BASE(TabletopGameCode.CITADELS, "BASE", "본게임", false, 2, 7, "기본 8개 캐릭터와 8구역 종료 조건"),
+
+    SIX_NIMMT_BASE(TabletopGameCode.SIX_NIMMT, "BASE", "본게임", false, 2, 10, "104장, 4줄, 66벌점 종료"),
+
+    TELESTRATIONS_BASE(TabletopGameCode.TELESTRATIONS, "BASE", "본게임", false, 3, 8, "문장과 그림을 번갈아 넘기는 파티 게임"),
+
+    POKER_SHORT(TabletopGameCode.POKER, "SHORT", "빠른판 100칩", false, 1, 8, "리밋 텍사스 홀덤, 100칩, 블라인드 1/2"),
+    POKER_BASE(TabletopGameCode.POKER, "BASE", "표준 200칩", false, 1, 8, "리밋 텍사스 홀덤, 200칩, 블라인드 2/4"),
+    POKER_DEEP(TabletopGameCode.POKER, "DEEP", "딥스택 500칩", false, 1, 8, "리밋 텍사스 홀덤, 500칩, 블라인드 5/10");
 
     private final TabletopGameCode gameCode;
     private final String code;
@@ -119,6 +127,17 @@ public enum TabletopGameVariant {
         }
         if (gameCode == TabletopGameCode.CITADELS) {
             return List.of("2~7인", "비밀 캐릭터", "8구역 종료");
+        }
+        if (gameCode == TabletopGameCode.SIX_NIMMT) {
+            return List.of("2~10명", "동시 카드 선택", "66벌점 종료");
+        }
+        if (gameCode == TabletopGameCode.TELESTRATIONS) {
+            return List.of("3~8명", "그림 릴레이", "마지막 공개 리플레이");
+        }
+        if (gameCode == TabletopGameCode.POKER) {
+            if ("SHORT".equals(code)) return List.of("1~8명", "100칩", "빠른 종료");
+            if ("DEEP".equals(code)) return List.of("1~8명", "500칩", "긴 승부");
+            return List.of("1~8명", "200칩", "AI 봇 지원");
         }
         return List.of();
     }

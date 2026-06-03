@@ -1,0 +1,902 @@
+package community.game.tabletop.service;
+
+import community.exception.BusinessLogicException;
+import community.exception.ExceptionCode;
+import community.game.tabletop.dto.TabletopGameRoomDto;
+import community.game.tabletop.entity.TabletopGameCode;
+import community.game.tabletop.entity.TabletopGameVariant;
+import org.springframework.stereotype.Component;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Random;
+import java.util.stream.Collectors;
+
+@Component
+public class PokerRules {
+    private static final String[] SUITS = {"SPADES", "HEARTS", "DIAMONDS", "CLUBS"};
+    private static final String[] BOT_NAMES = {"AI 레이즈", "AI 콜", "AI 리버", "AI 칩"};
+    private static final int MAX_EVENTS = 80;
+
+    public State newGame(TabletopGameVariant variant, int humanCount) {
+        TabletopGameVariant effectiveVariant = variant == null ? TabletopGameVariant.POKER_BASE : variant;
+        if (effectiveVariant.getGameCode() != TabletopGameCode.POKER
+                || humanCount < effectiveVariant.getMinPlayers()
+                || humanCount > effectiveVariant.getMaxPlayers()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+
+        State state = new State();
+        state.game = "POKER";
+        state.variantCode = effectiveVariant.getCode();
+        state.variantName = effectiveVariant.getDisplayName();
+        state.humanCount = humanCount;
+        applyPreset(state, effectiveVariant);
+        state.playerCount = humanCount == 1 ? Math.min(4, effectiveVariant.getMaxPlayers()) : humanCount;
+
+        for (int seatNo = 1; seatNo <= state.playerCount; seatNo++) {
+            PlayerState player = new PlayerState();
+            player.seatNo = seatNo;
+            player.bot = seatNo > humanCount;
+            player.name = player.bot ? BOT_NAMES[Math.min(seatNo - humanCount - 1, BOT_NAMES.length - 1)] : "플레이어 " + seatNo;
+            player.chips = state.initialChips;
+            state.players.add(player);
+        }
+
+        addEvent(state, "GAME_STARTED", 0, "리밋 텍사스 홀덤을 시작했습니다.");
+        startNextHand(state);
+        playBots(state);
+        return state;
+    }
+
+    public State applyAction(State state, int seatNo, TabletopGameRoomDto.ActionRequest request) {
+        if (state == null || "FINISHED".equals(state.phase)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        String actionType = request == null || request.getActionType() == null
+                ? ""
+                : request.getActionType().trim().toUpperCase();
+        if ("NEXT_HAND".equals(actionType)) {
+            if (!"HAND_FINISHED".equals(state.phase)) {
+                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+            }
+            startNextHand(state);
+            playBots(state);
+            return state;
+        }
+        if (!isBettingPhase(state.phase)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        PlayerState player = player(state, seatNo);
+        if (player == null || player.bot || player.folded || player.allIn || state.activeSeatNo != seatNo) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        applyBettingAction(state, player, normalizeAction(actionType), false);
+        afterAction(state);
+        playBots(state);
+        return state;
+    }
+
+    public State sanitize(State source, Integer viewerSeatNo) {
+        State target = new State();
+        target.game = source.game;
+        target.variantCode = source.variantCode;
+        target.variantName = source.variantName;
+        target.playerCount = source.playerCount;
+        target.humanCount = source.humanCount;
+        target.initialChips = source.initialChips;
+        target.smallBlind = source.smallBlind;
+        target.bigBlind = source.bigBlind;
+        target.maxHands = source.maxHands;
+        target.handNo = source.handNo;
+        target.phase = source.phase;
+        target.dealerSeatNo = source.dealerSeatNo;
+        target.smallBlindSeatNo = source.smallBlindSeatNo;
+        target.bigBlindSeatNo = source.bigBlindSeatNo;
+        target.activeSeatNo = source.activeSeatNo;
+        target.currentBet = source.currentBet;
+        target.pot = source.pot;
+        target.lastPot = source.lastPot;
+        target.winnerSeatNo = source.winnerSeatNo;
+        target.viewerSeatNo = viewerSeatNo;
+        target.communityCards = source.communityCards.stream().map(this::copyCard).collect(Collectors.toList());
+        target.winners = new ArrayList<>(source.winners);
+        target.events = source.events.stream().map(this::copyEvent).collect(Collectors.toList());
+
+        boolean reveal = "SHOWDOWN".equals(source.phase) || "HAND_FINISHED".equals(source.phase) || "FINISHED".equals(source.phase);
+        for (PlayerState player : source.players) {
+            PlayerState next = copyPlayerPublic(player);
+            if (Objects.equals(viewerSeatNo, player.seatNo) || (reveal && !player.folded)) {
+                next.holeCards = player.holeCards.stream().map(this::copyCard).collect(Collectors.toList());
+            }
+            target.players.add(next);
+        }
+
+        PlayerState viewer = viewerSeatNo == null ? null : player(source, viewerSeatNo);
+        if (viewer != null && isBettingPhase(source.phase) && source.activeSeatNo == viewer.seatNo) {
+            int toCall = Math.max(0, source.currentBet - viewer.currentBet);
+            target.callAmount = Math.min(toCall, viewer.chips);
+            target.fixedBet = fixedBetAmount(source);
+            target.availableActions = availableActions(source, viewer);
+        }
+        return target;
+    }
+
+    private void applyPreset(State state, TabletopGameVariant variant) {
+        if ("SHORT".equals(variant.getCode())) {
+            state.initialChips = 100;
+            state.smallBlind = 1;
+            state.bigBlind = 2;
+            state.maxHands = 20;
+        } else if ("DEEP".equals(variant.getCode())) {
+            state.initialChips = 500;
+            state.smallBlind = 5;
+            state.bigBlind = 10;
+            state.maxHands = 40;
+        } else {
+            state.initialChips = 200;
+            state.smallBlind = 2;
+            state.bigBlind = 4;
+            state.maxHands = 30;
+        }
+    }
+
+    private void startNextHand(State state) {
+        if (shouldFinishTournament(state)) {
+            finishTournament(state);
+            return;
+        }
+        state.handNo += 1;
+        state.phase = "PREFLOP";
+        state.communityCards = new ArrayList<>();
+        state.deck = newDeck();
+        Collections.shuffle(state.deck, new Random(System.nanoTime()));
+        state.pot = 0;
+        state.lastPot = 0;
+        state.currentBet = 0;
+        state.activeSeatNo = 0;
+        state.smallBlindSeatNo = 0;
+        state.bigBlindSeatNo = 0;
+        state.winnerSeatNo = 0;
+        state.winners = new ArrayList<>();
+        state.actedSeatNos = new ArrayList<>();
+
+        for (PlayerState player : state.players) {
+            player.holeCards = new ArrayList<>();
+            player.currentBet = 0;
+            player.handContribution = 0;
+            player.folded = false;
+            player.allIn = false;
+            player.dealer = false;
+            player.smallBlind = false;
+            player.bigBlind = false;
+            player.handRankLabel = "";
+            player.winner = false;
+        }
+
+        List<PlayerState> activePlayers = chipPlayers(state);
+        if (activePlayers.size() < 2) {
+            finishTournament(state);
+            return;
+        }
+
+        state.dealerSeatNo = state.dealerSeatNo == 0
+                ? activePlayers.get(0).seatNo
+                : nextChipSeat(state, state.dealerSeatNo);
+        PlayerState dealer = player(state, state.dealerSeatNo);
+        dealer.dealer = true;
+
+        if (activePlayers.size() == 2) {
+            state.smallBlindSeatNo = state.dealerSeatNo;
+            state.bigBlindSeatNo = nextChipSeat(state, state.smallBlindSeatNo);
+        } else {
+            state.smallBlindSeatNo = nextChipSeat(state, state.dealerSeatNo);
+            state.bigBlindSeatNo = nextChipSeat(state, state.smallBlindSeatNo);
+        }
+        PlayerState small = player(state, state.smallBlindSeatNo);
+        PlayerState big = player(state, state.bigBlindSeatNo);
+        small.smallBlind = true;
+        big.bigBlind = true;
+        postBlind(state, small, state.smallBlind);
+        postBlind(state, big, state.bigBlind);
+        state.currentBet = Math.max(small.currentBet, big.currentBet);
+
+        for (int round = 0; round < 2; round++) {
+            for (PlayerState player : activePlayers) {
+                player.holeCards.add(draw(state));
+            }
+        }
+        state.activeSeatNo = nextActionSeat(state, state.bigBlindSeatNo);
+        addEvent(state, "HAND_STARTED", state.dealerSeatNo, state.handNo + "번째 핸드가 시작됐습니다.");
+        if (state.activeSeatNo == 0) {
+            advanceStreetOrShowdown(state);
+        }
+    }
+
+    private void applyBettingAction(State state, PlayerState player, String action, boolean bot) {
+        int toCall = Math.max(0, state.currentBet - player.currentBet);
+        if ("FOLD".equals(action)) {
+            player.folded = true;
+            state.actedSeatNos.add(player.seatNo);
+            addEvent(state, "FOLD", player.seatNo, playerName(player) + " 폴드");
+            return;
+        }
+        if ("CHECK".equals(action)) {
+            if (toCall > 0) {
+                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+            }
+            state.actedSeatNos.add(player.seatNo);
+            addEvent(state, "CHECK", player.seatNo, playerName(player) + " 체크");
+            return;
+        }
+        if ("CALL".equals(action)) {
+            if (toCall <= 0) {
+                state.actedSeatNos.add(player.seatNo);
+                addEvent(state, "CHECK", player.seatNo, playerName(player) + " 체크");
+                return;
+            }
+            int paid = commitChips(state, player, toCall);
+            state.actedSeatNos.add(player.seatNo);
+            addEvent(state, player.allIn ? "ALL_IN" : "CALL", player.seatNo, playerName(player) + " " + paid + "칩 콜");
+            return;
+        }
+        if ("RAISE".equals(action)) {
+            int raiseTo = state.currentBet + fixedBetAmount(state);
+            int needed = raiseTo - player.currentBet;
+            if (needed <= toCall || needed > player.chips) {
+                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+            }
+            commitChips(state, player, needed);
+            state.currentBet = player.currentBet;
+            state.actedSeatNos = new ArrayList<>();
+            state.actedSeatNos.add(player.seatNo);
+            addEvent(state, bot ? "BOT_RAISE" : "RAISE", player.seatNo, playerName(player) + " 레이즈");
+            return;
+        }
+        if ("ALL_IN".equals(action)) {
+            if (player.chips <= 0) {
+                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+            }
+            int before = player.currentBet;
+            int paid = commitChips(state, player, player.chips);
+            if (player.currentBet > state.currentBet) {
+                state.currentBet = player.currentBet;
+                state.actedSeatNos = new ArrayList<>();
+            }
+            state.actedSeatNos.add(player.seatNo);
+            addEvent(state, "ALL_IN", player.seatNo, playerName(player) + " " + paid + "칩 올인");
+            if (before == player.currentBet) {
+                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+            }
+            return;
+        }
+        throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+    }
+
+    private void afterAction(State state) {
+        if (remainingContenders(state).size() == 1) {
+            awardFoldedPot(state);
+            return;
+        }
+        if (bettingComplete(state)) {
+            advanceStreetOrShowdown(state);
+            return;
+        }
+        state.activeSeatNo = nextActionSeat(state, state.activeSeatNo);
+        if (state.activeSeatNo == 0) {
+            advanceStreetOrShowdown(state);
+        }
+    }
+
+    private void playBots(State state) {
+        int guard = 0;
+        while (guard++ < 200 && isBettingPhase(state.phase)) {
+            PlayerState active = player(state, state.activeSeatNo);
+            if (active == null || !active.bot || active.folded || active.allIn) {
+                break;
+            }
+            applyBettingAction(state, active, chooseBotAction(state, active), true);
+            afterAction(state);
+        }
+    }
+
+    private String chooseBotAction(State state, PlayerState bot) {
+        int toCall = Math.max(0, state.currentBet - bot.currentBet);
+        boolean canRaise = toCall + fixedBetAmount(state) <= bot.chips;
+        if (state.communityCards.isEmpty()) {
+            int strength = preflopStrength(bot);
+            if (toCall == 0) {
+                return strength >= 7 && canRaise ? "RAISE" : "CHECK";
+            }
+            if (strength >= 8 && canRaise) return "RAISE";
+            if (strength >= 5 || toCall <= Math.max(1, bot.chips / 10)) return "CALL";
+            return "FOLD";
+        }
+        HandValue value = bestHand(visibleCards(bot, state.communityCards));
+        if (toCall == 0) {
+            return value.category >= 2 && canRaise ? "RAISE" : "CHECK";
+        }
+        int pressure = toCall * 100 / Math.max(1, bot.chips + toCall);
+        if (value.category >= 3 && canRaise) return "RAISE";
+        if (value.category >= 1 || pressure <= 15) return "CALL";
+        return "FOLD";
+    }
+
+    private void advanceStreetOrShowdown(State state) {
+        if (remainingContenders(state).size() == 1) {
+            awardFoldedPot(state);
+            return;
+        }
+        if (allContendersAllIn(state)) {
+            while (!"RIVER".equals(state.phase)) {
+                dealNextStreet(state);
+            }
+            showdown(state);
+            return;
+        }
+        if ("PREFLOP".equals(state.phase) || "FLOP".equals(state.phase) || "TURN".equals(state.phase)) {
+            dealNextStreet(state);
+            state.activeSeatNo = nextActionSeat(state, state.dealerSeatNo);
+            if (state.activeSeatNo == 0) {
+                showdown(state);
+            }
+            return;
+        }
+        showdown(state);
+    }
+
+    private void dealNextStreet(State state) {
+        for (PlayerState player : state.players) {
+            player.currentBet = 0;
+        }
+        state.currentBet = 0;
+        state.actedSeatNos = new ArrayList<>();
+        if ("PREFLOP".equals(state.phase)) {
+            state.phase = "FLOP";
+            state.communityCards.add(draw(state));
+            state.communityCards.add(draw(state));
+            state.communityCards.add(draw(state));
+            addEvent(state, "FLOP", 0, "플롭 3장이 공개됐습니다.");
+        } else if ("FLOP".equals(state.phase)) {
+            state.phase = "TURN";
+            state.communityCards.add(draw(state));
+            addEvent(state, "TURN", 0, "턴 카드가 공개됐습니다.");
+        } else if ("TURN".equals(state.phase)) {
+            state.phase = "RIVER";
+            state.communityCards.add(draw(state));
+            addEvent(state, "RIVER", 0, "리버 카드가 공개됐습니다.");
+        }
+    }
+
+    private void showdown(State state) {
+        state.phase = "HAND_FINISHED";
+        state.activeSeatNo = 0;
+        Map<PlayerState, HandValue> values = new LinkedHashMap<>();
+        for (PlayerState player : remainingContenders(state)) {
+            HandValue value = bestHand(visibleCards(player, state.communityCards));
+            player.handRankLabel = value.label;
+            values.put(player, value);
+        }
+        HandValue best = values.values().stream().max(HandValue::compareTo).orElseThrow();
+        List<PlayerState> winners = payShowdownPots(state, values);
+        addEvent(state, "SHOWDOWN", winners.isEmpty() ? 0 : winners.get(0).seatNo, winnerText(winners, best.label));
+        finishIfNeededAfterHand(state);
+    }
+
+    private void awardFoldedPot(State state) {
+        PlayerState winner = remainingContenders(state).get(0);
+        payWinners(state, List.of(winner));
+        state.phase = "HAND_FINISHED";
+        state.activeSeatNo = 0;
+        addEvent(state, "POT_AWARDED", winner.seatNo, playerName(winner) + " 팟 획득");
+        finishIfNeededAfterHand(state);
+    }
+
+    private void payWinners(State state, List<PlayerState> winners) {
+        state.lastPot = state.pot;
+        int share = winners.isEmpty() ? 0 : state.pot / winners.size();
+        int remainder = winners.isEmpty() ? 0 : state.pot % winners.size();
+        state.winners = new ArrayList<>();
+        state.winnerSeatNo = winners.isEmpty() ? 0 : winners.get(0).seatNo;
+        for (int index = 0; index < winners.size(); index++) {
+            PlayerState winner = winners.get(index);
+            winner.chips += share + (index == 0 ? remainder : 0);
+            winner.winner = true;
+            state.winners.add(winner.seatNo);
+        }
+        state.pot = 0;
+    }
+
+    private List<PlayerState> payShowdownPots(State state, Map<PlayerState, HandValue> values) {
+        state.lastPot = state.pot;
+        state.winners = new ArrayList<>();
+        state.winnerSeatNo = 0;
+        List<Integer> levels = state.players.stream()
+                .map(player -> player.handContribution)
+                .filter(amount -> amount > 0)
+                .distinct()
+                .sorted()
+                .collect(Collectors.toList());
+        int previous = 0;
+        for (int level : levels) {
+            int slice = level - previous;
+            if (slice <= 0) continue;
+            List<PlayerState> contributors = state.players.stream()
+                    .filter(player -> player.handContribution >= level)
+                    .collect(Collectors.toList());
+            int potAmount = slice * contributors.size();
+            List<PlayerState> eligible = contributors.stream()
+                    .filter(player -> !player.folded && values.containsKey(player))
+                    .collect(Collectors.toList());
+            if (eligible.isEmpty()) {
+                previous = level;
+                continue;
+            }
+            HandValue best = eligible.stream().map(values::get).max(HandValue::compareTo).orElseThrow();
+            List<PlayerState> winners = eligible.stream()
+                    .filter(player -> values.get(player).compareTo(best) == 0)
+                    .sorted(Comparator.comparingInt(player -> player.seatNo))
+                    .collect(Collectors.toList());
+            int share = potAmount / winners.size();
+            int remainder = potAmount % winners.size();
+            for (int index = 0; index < winners.size(); index++) {
+                PlayerState winner = winners.get(index);
+                winner.chips += share + (index == 0 ? remainder : 0);
+                winner.winner = true;
+                if (!state.winners.contains(winner.seatNo)) {
+                    state.winners.add(winner.seatNo);
+                }
+                if (state.winnerSeatNo == 0) {
+                    state.winnerSeatNo = winner.seatNo;
+                }
+            }
+            previous = level;
+        }
+        state.pot = 0;
+        return state.players.stream()
+                .filter(player -> state.winners.contains(player.seatNo))
+                .sorted(Comparator.comparingInt(player -> player.seatNo))
+                .collect(Collectors.toList());
+    }
+
+    private void finishIfNeededAfterHand(State state) {
+        if (shouldFinishTournament(state)) {
+            finishTournament(state);
+        }
+    }
+
+    private boolean shouldFinishTournament(State state) {
+        long alive = state.players.stream().filter(player -> player.chips > 0).count();
+        boolean humanAlive = state.players.stream().anyMatch(player -> !player.bot && player.chips > 0);
+        return alive <= 1 || state.handNo >= state.maxHands || !humanAlive;
+    }
+
+    private void finishTournament(State state) {
+        state.phase = "FINISHED";
+        state.activeSeatNo = 0;
+        PlayerState winner = state.players.stream()
+                .max(Comparator.comparingInt(player -> player.chips))
+                .orElse(null);
+        if (winner != null) {
+            state.winnerSeatNo = winner.seatNo;
+            winner.winner = true;
+            addEvent(state, "GAME_FINISHED", winner.seatNo, playerName(winner) + " 최종 승리");
+        }
+    }
+
+    private boolean bettingComplete(State state) {
+        List<PlayerState> contenders = remainingContenders(state);
+        for (PlayerState player : contenders) {
+            if (player.allIn || player.chips == 0) {
+                continue;
+            }
+            if (player.currentBet != state.currentBet) {
+                return false;
+            }
+            if (!state.actedSeatNos.contains(player.seatNo)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean allContendersAllIn(State state) {
+        return remainingContenders(state).stream().noneMatch(player -> !player.allIn && player.chips > 0);
+    }
+
+    private List<PlayerState> remainingContenders(State state) {
+        return state.players.stream()
+                .filter(player -> !player.folded && !player.holeCards.isEmpty())
+                .collect(Collectors.toList());
+    }
+
+    private List<PlayerState> chipPlayers(State state) {
+        return state.players.stream()
+                .filter(player -> player.chips > 0)
+                .collect(Collectors.toList());
+    }
+
+    private int nextChipSeat(State state, int fromSeatNo) {
+        int seat = fromSeatNo;
+        for (int count = 0; count < state.players.size(); count++) {
+            seat = seat % state.players.size() + 1;
+            PlayerState player = player(state, seat);
+            if (player != null && player.chips > 0) {
+                return seat;
+            }
+        }
+        return 0;
+    }
+
+    private int nextActionSeat(State state, int fromSeatNo) {
+        int seat = fromSeatNo <= 0 ? state.dealerSeatNo : fromSeatNo;
+        for (int count = 0; count < state.players.size(); count++) {
+            seat = seat % state.players.size() + 1;
+            PlayerState player = player(state, seat);
+            if (player != null && !player.folded && !player.allIn && player.chips > 0 && !player.holeCards.isEmpty()) {
+                return seat;
+            }
+        }
+        return 0;
+    }
+
+    private int commitChips(State state, PlayerState player, int amount) {
+        int paid = Math.min(Math.max(0, amount), player.chips);
+        player.chips -= paid;
+        player.currentBet += paid;
+        player.handContribution += paid;
+        state.pot += paid;
+        if (player.chips == 0) {
+            player.allIn = true;
+        }
+        return paid;
+    }
+
+    private void postBlind(State state, PlayerState player, int amount) {
+        commitChips(state, player, amount);
+    }
+
+    private int fixedBetAmount(State state) {
+        return ("TURN".equals(state.phase) || "RIVER".equals(state.phase)) ? state.bigBlind * 2 : state.bigBlind;
+    }
+
+    private List<String> availableActions(State state, PlayerState player) {
+        int toCall = Math.max(0, state.currentBet - player.currentBet);
+        List<String> actions = new ArrayList<>();
+        actions.add("FOLD");
+        actions.add(toCall == 0 ? "CHECK" : "CALL");
+        if (player.chips > toCall + fixedBetAmount(state)) {
+            actions.add("RAISE");
+        }
+        if (player.chips > 0) {
+            actions.add("ALL_IN");
+        }
+        return actions;
+    }
+
+    private String normalizeAction(String actionType) {
+        if ("CHECK_CALL".equals(actionType)) return "CALL";
+        if ("BET".equals(actionType)) return "RAISE";
+        return actionType;
+    }
+
+    private PlayerState player(State state, int seatNo) {
+        return state.players.stream()
+                .filter(player -> player.seatNo == seatNo)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private String playerName(PlayerState player) {
+        return player.name == null || player.name.isBlank() ? "좌석 " + player.seatNo : player.name;
+    }
+
+    private List<Card> newDeck() {
+        List<Card> deck = new ArrayList<>();
+        for (String suit : SUITS) {
+            for (int value = 2; value <= 14; value++) {
+                Card card = new Card();
+                card.value = value;
+                card.rank = rankLabel(value);
+                card.suit = suit;
+                card.id = card.rank + "-" + suit;
+                deck.add(card);
+            }
+        }
+        return deck;
+    }
+
+    private Card draw(State state) {
+        if (state.deck.isEmpty()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        return state.deck.remove(state.deck.size() - 1);
+    }
+
+    private List<Card> visibleCards(PlayerState player, List<Card> communityCards) {
+        List<Card> cards = new ArrayList<>(player.holeCards);
+        cards.addAll(communityCards);
+        return cards;
+    }
+
+    private int preflopStrength(PlayerState player) {
+        if (player.holeCards.size() < 2) return 0;
+        Card a = player.holeCards.get(0);
+        Card b = player.holeCards.get(1);
+        int high = Math.max(a.value, b.value);
+        int low = Math.min(a.value, b.value);
+        if (a.value == b.value) return high >= 10 ? 10 : 7;
+        int score = high >= 14 ? 6 : high >= 12 ? 5 : high >= 10 ? 4 : 2;
+        if (a.suit.equals(b.suit)) score += 1;
+        if (Math.abs(a.value - b.value) <= 2) score += 1;
+        if (low <= 7 && high <= 11) score -= 1;
+        return score;
+    }
+
+    HandValue bestHand(List<Card> cards) {
+        if (cards.size() < 5) {
+            return new HandValue(0, List.of(), "하이카드");
+        }
+        HandValue best = null;
+        for (int a = 0; a < cards.size() - 4; a++) {
+            for (int b = a + 1; b < cards.size() - 3; b++) {
+                for (int c = b + 1; c < cards.size() - 2; c++) {
+                    for (int d = c + 1; d < cards.size() - 1; d++) {
+                        for (int e = d + 1; e < cards.size(); e++) {
+                            HandValue value = evaluateFive(List.of(cards.get(a), cards.get(b), cards.get(c), cards.get(d), cards.get(e)));
+                            if (best == null || value.compareTo(best) > 0) {
+                                best = value;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private HandValue evaluateFive(List<Card> cards) {
+        Map<Integer, Integer> counts = new HashMap<>();
+        for (Card card : cards) {
+            counts.merge(card.value, 1, Integer::sum);
+        }
+        List<Integer> valuesDesc = counts.keySet().stream().sorted(Comparator.reverseOrder()).collect(Collectors.toList());
+        boolean flush = cards.stream().map(card -> card.suit).distinct().count() == 1;
+        int straightHigh = straightHigh(valuesDesc);
+        if (flush && straightHigh > 0) return new HandValue(8, List.of(straightHigh), "스트레이트 플러시");
+
+        List<Integer> fours = ranksWithCount(counts, 4);
+        if (!fours.isEmpty()) {
+            int four = fours.get(0);
+            return new HandValue(7, List.of(four, highestExcept(valuesDesc, four)), "포카드");
+        }
+
+        List<Integer> threes = ranksWithCount(counts, 3);
+        List<Integer> pairs = ranksWithCount(counts, 2);
+        if (!threes.isEmpty() && (!pairs.isEmpty() || threes.size() > 1)) {
+            int three = threes.get(0);
+            int pair = !pairs.isEmpty() ? pairs.get(0) : threes.get(1);
+            return new HandValue(6, List.of(three, pair), "풀하우스");
+        }
+
+        if (flush) return new HandValue(5, valuesDesc, "플러시");
+        if (straightHigh > 0) return new HandValue(4, List.of(straightHigh), "스트레이트");
+        if (!threes.isEmpty()) {
+            int three = threes.get(0);
+            List<Integer> kickers = valuesDesc.stream().filter(value -> value != three).limit(2).collect(Collectors.toList());
+            List<Integer> ranks = new ArrayList<>(List.of(three));
+            ranks.addAll(kickers);
+            return new HandValue(3, ranks, "트리플");
+        }
+        if (pairs.size() >= 2) {
+            int highPair = pairs.get(0);
+            int lowPair = pairs.get(1);
+            return new HandValue(2, List.of(highPair, lowPair, highestExcept(valuesDesc, highPair, lowPair)), "투페어");
+        }
+        if (pairs.size() == 1) {
+            int pair = pairs.get(0);
+            List<Integer> ranks = new ArrayList<>(List.of(pair));
+            ranks.addAll(valuesDesc.stream().filter(value -> value != pair).limit(3).collect(Collectors.toList()));
+            return new HandValue(1, ranks, "원페어");
+        }
+        return new HandValue(0, valuesDesc, "하이카드");
+    }
+
+    private List<Integer> ranksWithCount(Map<Integer, Integer> counts, int count) {
+        return counts.entrySet().stream()
+                .filter(entry -> entry.getValue() == count)
+                .map(Map.Entry::getKey)
+                .sorted(Comparator.reverseOrder())
+                .collect(Collectors.toList());
+    }
+
+    private int straightHigh(List<Integer> valuesDesc) {
+        List<Integer> values = new ArrayList<>(valuesDesc);
+        if (values.contains(14)) {
+            values.add(1);
+        }
+        for (int index = 0; index <= values.size() - 5; index++) {
+            int start = values.get(index);
+            boolean straight = true;
+            for (int offset = 1; offset < 5; offset++) {
+                if (!values.contains(start - offset)) {
+                    straight = false;
+                    break;
+                }
+            }
+            if (straight) return start;
+        }
+        return 0;
+    }
+
+    private int highestExcept(List<Integer> valuesDesc, int... excluded) {
+        List<Integer> excludedList = new ArrayList<>();
+        for (int value : excluded) excludedList.add(value);
+        return valuesDesc.stream().filter(value -> !excludedList.contains(value)).findFirst().orElse(0);
+    }
+
+    private String winnerText(List<PlayerState> winners, String label) {
+        String names = winners.stream().map(this::playerName).collect(Collectors.joining(", "));
+        return names + " " + label + " 승리";
+    }
+
+    private boolean isBettingPhase(String phase) {
+        return "PREFLOP".equals(phase) || "FLOP".equals(phase) || "TURN".equals(phase) || "RIVER".equals(phase);
+    }
+
+    private String rankLabel(int value) {
+        if (value == 14) return "A";
+        if (value == 13) return "K";
+        if (value == 12) return "Q";
+        if (value == 11) return "J";
+        return String.valueOf(value);
+    }
+
+    private Card copyCard(Card source) {
+        if (source == null) return null;
+        Card target = new Card();
+        target.id = source.id;
+        target.rank = source.rank;
+        target.suit = source.suit;
+        target.value = source.value;
+        return target;
+    }
+
+    private PlayerState copyPlayerPublic(PlayerState source) {
+        PlayerState target = new PlayerState();
+        target.seatNo = source.seatNo;
+        target.name = source.name;
+        target.bot = source.bot;
+        target.chips = source.chips;
+        target.currentBet = source.currentBet;
+        target.handContribution = source.handContribution;
+        target.folded = source.folded;
+        target.allIn = source.allIn;
+        target.dealer = source.dealer;
+        target.smallBlind = source.smallBlind;
+        target.bigBlind = source.bigBlind;
+        target.winner = source.winner;
+        target.handRankLabel = source.handRankLabel;
+        target.holeCardCount = source.holeCards == null ? 0 : source.holeCards.size();
+        return target;
+    }
+
+    private Event copyEvent(Event source) {
+        Event target = new Event();
+        target.eventNo = source.eventNo;
+        target.eventType = source.eventType;
+        target.seatNo = source.seatNo;
+        target.message = source.message;
+        return target;
+    }
+
+    private void addEvent(State state, String eventType, int seatNo, String message) {
+        Event event = new Event();
+        event.eventNo = state.events.size() + 1;
+        event.eventType = eventType;
+        event.seatNo = seatNo;
+        event.message = message;
+        state.events.add(event);
+        if (state.events.size() > MAX_EVENTS) {
+            state.events = new ArrayList<>(state.events.subList(state.events.size() - MAX_EVENTS, state.events.size()));
+        }
+    }
+
+    public static class State {
+        public String game;
+        public String variantCode;
+        public String variantName;
+        public int playerCount;
+        public int humanCount;
+        public int initialChips;
+        public int smallBlind;
+        public int bigBlind;
+        public int maxHands;
+        public int handNo;
+        public String phase;
+        public int dealerSeatNo;
+        public int smallBlindSeatNo;
+        public int bigBlindSeatNo;
+        public int activeSeatNo;
+        public int currentBet;
+        public int pot;
+        public int lastPot;
+        public int winnerSeatNo;
+        public Integer viewerSeatNo;
+        public Integer callAmount;
+        public Integer fixedBet;
+        public List<String> availableActions = new ArrayList<>();
+        public List<Card> deck = new ArrayList<>();
+        public List<Card> communityCards = new ArrayList<>();
+        public List<PlayerState> players = new ArrayList<>();
+        public List<Integer> winners = new ArrayList<>();
+        public List<Integer> actedSeatNos = new ArrayList<>();
+        public List<Event> events = new ArrayList<>();
+    }
+
+    public static class PlayerState {
+        public int seatNo;
+        public String name;
+        public boolean bot;
+        public int chips;
+        public int currentBet;
+        public int handContribution;
+        public boolean folded;
+        public boolean allIn;
+        public boolean dealer;
+        public boolean smallBlind;
+        public boolean bigBlind;
+        public boolean winner;
+        public String handRankLabel;
+        public int holeCardCount;
+        public List<Card> holeCards = new ArrayList<>();
+    }
+
+    public static class Card {
+        public String id;
+        public String rank;
+        public String suit;
+        public int value;
+    }
+
+    public static class Event {
+        public int eventNo;
+        public String eventType;
+        public int seatNo;
+        public String message;
+    }
+
+    static class HandValue implements Comparable<HandValue> {
+        final int category;
+        final List<Integer> ranks;
+        final String label;
+
+        HandValue(int category, List<Integer> ranks, String label) {
+            this.category = category;
+            this.ranks = ranks;
+            this.label = label;
+        }
+
+        @Override
+        public int compareTo(HandValue other) {
+            if (category != other.category) {
+                return Integer.compare(category, other.category);
+            }
+            int max = Math.max(ranks.size(), other.ranks.size());
+            for (int index = 0; index < max; index++) {
+                int left = index < ranks.size() ? ranks.get(index) : 0;
+                int right = index < other.ranks.size() ? other.ranks.get(index) : 0;
+                if (left != right) {
+                    return Integer.compare(left, right);
+                }
+            }
+            return 0;
+        }
+    }
+}

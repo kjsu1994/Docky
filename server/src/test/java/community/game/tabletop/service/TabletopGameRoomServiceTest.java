@@ -61,7 +61,10 @@ class TabletopGameRoomServiceTest {
             new MaheRules(),
             new DalmutiRules(),
             new CatanRules(),
-            new CitadelsRules()
+            new CitadelsRules(),
+            new SixNimmtRules(),
+            new TelestrationsRules(),
+            new PokerRules()
     );
 
     @Test

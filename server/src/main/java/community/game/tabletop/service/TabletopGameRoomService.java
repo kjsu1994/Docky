@@ -54,6 +54,9 @@ public class TabletopGameRoomService {
     private final DalmutiRules dalmutiRules;
     private final CatanRules catanRules;
     private final CitadelsRules citadelsRules;
+    private final SixNimmtRules sixNimmtRules;
+    private final TelestrationsRules telestrationsRules;
+    private final PokerRules pokerRules;
 
     @Transactional(readOnly = true)
     public List<TabletopGameRoomDto.VariantSummary> listVariants(String gamePath) {
@@ -257,6 +260,12 @@ public class TabletopGameRoomService {
             room.updateGameStateJson(writeDalmutiState(dalmutiRules.nextRound(readDalmutiStateOrNull(room), members.size(), room.getVariantCode())));
         } else if (gameCode == TabletopGameCode.CITADELS) {
             room.updateGameStateJson(writeCitadelsState(citadelsRules.newGame(room.getVariantCode(), members.size())));
+        } else if (gameCode == TabletopGameCode.SIX_NIMMT) {
+            room.updateGameStateJson(writeSixNimmtState(sixNimmtRules.newGame(room.getVariantCode(), members.size())));
+        } else if (gameCode == TabletopGameCode.TELESTRATIONS) {
+            room.updateGameStateJson(writeTelestrationsState(telestrationsRules.newGame(room.getVariantCode(), members.size())));
+        } else if (gameCode == TabletopGameCode.POKER) {
+            room.updateGameStateJson(writePokerState(pokerRules.newGame(room.getVariantCode(), members.size())));
         } else {
             room.updateGameStateJson(null);
         }
@@ -304,7 +313,10 @@ public class TabletopGameRoomService {
                 && gameCode != TabletopGameCode.BLOKUS
                 && gameCode != TabletopGameCode.MAHE
                 && gameCode != TabletopGameCode.DALMUTI
-                && gameCode != TabletopGameCode.CITADELS) {
+                && gameCode != TabletopGameCode.CITADELS
+                && gameCode != TabletopGameCode.SIX_NIMMT
+                && gameCode != TabletopGameCode.TELESTRATIONS
+                && gameCode != TabletopGameCode.POKER) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
         Member me = memberService.loginMemberFindByToken();
@@ -341,6 +353,35 @@ public class TabletopGameRoomService {
             room.updateGameStateJson(writeCitadelsState(citadelsState));
             message = "FINISHED".equals(citadelsState.phase) ? "Citadels game finished." : "Citadels action applied.";
             if ("FINISHED".equals(citadelsState.phase)) {
+                room.markFinished();
+                resetReadyStates(roomId);
+            }
+        } else if (gameCode == TabletopGameCode.SIX_NIMMT) {
+            SixNimmtRules.State sixNimmtState = readSixNimmtState(room);
+            sixNimmtRules.applyAction(sixNimmtState, roomMember.getSeatNo(), request);
+            room.updateGameStateJson(writeSixNimmtState(sixNimmtState));
+            message = "FINISHED".equals(sixNimmtState.phase) ? "6 nimmt! game finished." : "6 nimmt! action applied.";
+            if ("FINISHED".equals(sixNimmtState.phase)) {
+                room.markFinished();
+                resetReadyStates(roomId);
+            }
+        } else if (gameCode == TabletopGameCode.TELESTRATIONS) {
+            TelestrationsRules.State telestrationsState = readTelestrationsState(room);
+            telestrationsRules.applyAction(telestrationsState, roomMember.getSeatNo(), request);
+            message = "FINISHED".equals(telestrationsState.phase) ? "텔레스트레이션 데이터가 삭제되었습니다." : "텔레스트레이션 입력이 반영되었습니다.";
+            if ("FINISHED".equals(telestrationsState.phase)) {
+                room.updateGameStateJson(null);
+                room.markFinished();
+                resetReadyStates(roomId);
+            } else {
+                room.updateGameStateJson(writeTelestrationsState(telestrationsState));
+            }
+        } else if (gameCode == TabletopGameCode.POKER) {
+            PokerRules.State pokerState = readPokerState(room);
+            pokerRules.applyAction(pokerState, roomMember.getSeatNo(), request);
+            room.updateGameStateJson(writePokerState(pokerState));
+            message = "FINISHED".equals(pokerState.phase) ? "Poker game finished." : "Poker action applied.";
+            if ("FINISHED".equals(pokerState.phase)) {
                 room.markFinished();
                 resetReadyStates(roomId);
             }
@@ -537,6 +578,15 @@ public class TabletopGameRoomService {
         }
         if (room.getGameCode() == TabletopGameCode.CITADELS && room.getGameStateJson() != null && !room.getGameStateJson().isBlank()) {
             return sanitizeCitadelsState(room, readCitadelsState(room), viewerMemberId);
+        }
+        if (room.getGameCode() == TabletopGameCode.SIX_NIMMT && room.getGameStateJson() != null && !room.getGameStateJson().isBlank()) {
+            return sanitizeSixNimmtState(room, readSixNimmtState(room), viewerMemberId);
+        }
+        if (room.getGameCode() == TabletopGameCode.TELESTRATIONS && room.getGameStateJson() != null && !room.getGameStateJson().isBlank()) {
+            return sanitizeTelestrationsState(room, readTelestrationsState(room), viewerMemberId);
+        }
+        if (room.getGameCode() == TabletopGameCode.POKER && room.getGameStateJson() != null && !room.getGameStateJson().isBlank()) {
+            return sanitizePokerState(room, readPokerState(room), viewerMemberId);
         }
         return null;
     }
@@ -886,6 +936,42 @@ public class TabletopGameRoomService {
         return citadelsRules.sanitize(source, viewerSeatNo);
     }
 
+    private SixNimmtRules.State sanitizeSixNimmtState(TabletopGameRoom room,
+                                                      SixNimmtRules.State source,
+                                                      Long viewerMemberId) {
+        Integer viewerSeatNo = viewerMemberId == null
+                ? null
+                : roomMemberRepository
+                .findByRoomTabletopGameRoomIdAndMemberMemberId(room.getTabletopGameRoomId(), viewerMemberId)
+                .map(TabletopGameRoomMember::getSeatNo)
+                .orElse(null);
+        return sixNimmtRules.sanitize(source, viewerSeatNo);
+    }
+
+    private TelestrationsRules.State sanitizeTelestrationsState(TabletopGameRoom room,
+                                                               TelestrationsRules.State source,
+                                                               Long viewerMemberId) {
+        Integer viewerSeatNo = viewerMemberId == null
+                ? null
+                : roomMemberRepository
+                .findByRoomTabletopGameRoomIdAndMemberMemberId(room.getTabletopGameRoomId(), viewerMemberId)
+                .map(TabletopGameRoomMember::getSeatNo)
+                .orElse(null);
+        return telestrationsRules.sanitize(source, viewerSeatNo);
+    }
+
+    private PokerRules.State sanitizePokerState(TabletopGameRoom room,
+                                                PokerRules.State source,
+                                                Long viewerMemberId) {
+        Integer viewerSeatNo = viewerMemberId == null
+                ? null
+                : roomMemberRepository
+                .findByRoomTabletopGameRoomIdAndMemberMemberId(room.getTabletopGameRoomId(), viewerMemberId)
+                .map(TabletopGameRoomMember::getSeatNo)
+                .orElse(null);
+        return pokerRules.sanitize(source, viewerSeatNo);
+    }
+
     private DalmutiRules.Event sanitizeDalmutiEvent(DalmutiRules.Event source, Integer viewerSeatNo) {
         DalmutiRules.Event target = new DalmutiRules.Event();
         target.eventNo = source.eventNo;
@@ -1000,6 +1086,63 @@ public class TabletopGameRoomService {
     private String writeCitadelsState(CitadelsRules.State citadelsState) {
         try {
             return objectMapper.writeValueAsString(citadelsState);
+        } catch (JsonProcessingException ex) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private SixNimmtRules.State readSixNimmtState(TabletopGameRoom room) {
+        if (room.getGameStateJson() == null || room.getGameStateJson().isBlank()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        try {
+            return objectMapper.readValue(room.getGameStateJson(), SixNimmtRules.State.class);
+        } catch (JsonProcessingException ex) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private String writeSixNimmtState(SixNimmtRules.State sixNimmtState) {
+        try {
+            return objectMapper.writeValueAsString(sixNimmtState);
+        } catch (JsonProcessingException ex) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private TelestrationsRules.State readTelestrationsState(TabletopGameRoom room) {
+        if (room.getGameStateJson() == null || room.getGameStateJson().isBlank()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        try {
+            return objectMapper.readValue(room.getGameStateJson(), TelestrationsRules.State.class);
+        } catch (JsonProcessingException ex) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private String writeTelestrationsState(TelestrationsRules.State telestrationsState) {
+        try {
+            return objectMapper.writeValueAsString(telestrationsState);
+        } catch (JsonProcessingException ex) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private PokerRules.State readPokerState(TabletopGameRoom room) {
+        if (room.getGameStateJson() == null || room.getGameStateJson().isBlank()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        try {
+            return objectMapper.readValue(room.getGameStateJson(), PokerRules.State.class);
+        } catch (JsonProcessingException ex) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private String writePokerState(PokerRules.State pokerState) {
+        try {
+            return objectMapper.writeValueAsString(pokerState);
         } catch (JsonProcessingException ex) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }

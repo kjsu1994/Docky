@@ -10,7 +10,10 @@ public enum TabletopGameCode {
     BLOKUS("blokus", "블로커스"),
     MAHE("mahe", "마헤"),
     DALMUTI("dalmuti", "달무티"),
-    CITADELS("citadels", "Citadels");
+    CITADELS("citadels", "Citadels"),
+    SIX_NIMMT("six-nimmt", "6 nimmt!"),
+    TELESTRATIONS("telestrations", "텔레스트레이션"),
+    POKER("poker", "포커");
 
     private final String path;
     private final String displayName;

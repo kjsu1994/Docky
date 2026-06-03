@@ -55,10 +55,18 @@ public class TabletopGameRoomDto {
         private String resourceType;
         private String targetResourceType;
         private String improvementType;
+        private String text;
+        private String imageData;
         private Map<String, Integer> resources;
         private Map<String, Integer> commodities;
         private Map<String, Integer> targetResources;
         private Map<String, Integer> targetCommodities;
+
+        public ActionRequest(String actionType, String text, String imageData) {
+            this.actionType = actionType;
+            this.text = text;
+            this.imageData = imageData;
+        }
 
         public ActionRequest(String actionType,
                              String pieceCode,

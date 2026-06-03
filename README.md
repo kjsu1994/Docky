@@ -241,3 +241,20 @@ npm.cmd run build
 - 설정 영향: 있음/없음
 - 배포 영향: 있음/없음
 - 문서 영향: 있음/없음
+
+## 2026-06-03 게임 룸 업데이트
+
+- Tabletop에 `6 nimmt!`와 `텔레스트레이션`을 추가했다.
+- `6 nimmt!`는 104장/4행/66벌점 종료 규칙과 동시 선택, 행 선택, 비공개 손패 sanitizing을 서버에서 처리한다.
+- 텔레스트레이션은 문장/그림/추측 릴레이와 공개 리플레이 단계를 서버 상태로 관리하며, 호스트가 종료하면 `GAME_STATE_JSON`을 `null`로 비워 그림/문장 데이터를 삭제한다.
+- 미활동 방 정리는 기존 정책대로 `WAITING`, `PLAYING`, `FINISHED` 방을 1일 기준으로 삭제한다.
+- 검증: `.\gradlew.bat test --tests "community.game.tabletop.service.SixNimmtRulesTest"`, `.\gradlew.bat test --tests "community.game.tabletop.service.TelestrationsRulesTest"`, `.\gradlew.bat compileJava`.
+
+## 2026-06-03 포커 룰 업데이트
+
+- Tabletop에 `poker` 게임 코드를 추가하고, 리밋 텍사스 홀덤 규칙을 서버 판정으로 구현했다.
+- 방 규칙은 `SHORT` 100칩, `BASE` 200칩, `DEEP` 500칩 프리셋으로 시작 칩/블라인드를 선택한다.
+- 1~8명 방을 지원하며, 혼자 시작하면 AI 봇 3명이 자동으로 채워진다.
+- 서버는 홀카드 2장, 커뮤니티 카드, 블라인드, 체크/콜/레이즈/폴드/올인, 사이드팟 포함 핸드별 칩 정산, 최종 승자를 관리한다.
+- 뷰어별 상태 sanitizing으로 본인 홀카드만 공개하고, 쇼다운/종료 시 필요한 카드만 공개한다.
+- 검증: `.\gradlew.bat compileJava`, `.\gradlew.bat test --tests "community.game.tabletop.service.PokerRulesTest"`.
