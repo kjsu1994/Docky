@@ -22,6 +22,10 @@ public class InvestAssistantV3Dto {
         private InvestAssistantDto.FinancialSummary financialSummary;
         private ValuationSnapshot valuation;
         private InvestAssistantV2Dto.TechnicalIndicators technicalIndicators;
+        private PriceRiskSnapshot priceRiskSnapshot;
+        private RiskAdjustedReturnSnapshot riskAdjustedReturnSnapshot;
+        private StrategyBacktestSnapshot strategyBacktestSnapshot;
+        private ScenarioStressSnapshot scenarioStressSnapshot;
         private SentimentSnapshot sentimentSnapshot;
         private List<InvestAssistantV2Dto.NewsIssue> newsIssues;
         private KrFinancialSnapshot krFinancialSnapshot;
@@ -31,6 +35,80 @@ public class InvestAssistantV3Dto {
         private EtfProfile etfProfile;
         private Recommendation recommendation;
         private List<String> limitations;
+    }
+
+    @Getter
+    @Builder
+    @AllArgsConstructor
+    public static class RiskAdjustedReturnSnapshot {
+        private Integer tradingDays;
+        private BigDecimal totalReturn;
+        private BigDecimal annualizedReturn;
+        private BigDecimal annualizedVolatility;
+        private BigDecimal downsideDeviation;
+        private BigDecimal sharpeRatio;
+        private BigDecimal sortinoRatio;
+        private BigDecimal calmarRatio;
+        private BigDecimal positiveDayRatio;
+        private Integer efficiencyScore;
+        private String efficiencyLabel;
+        private List<String> notes;
+    }
+
+    @Getter
+    @Builder
+    @AllArgsConstructor
+    public static class PriceRiskSnapshot {
+        private Integer tradingDays;
+        private BigDecimal trailingReturn3m;
+        private BigDecimal trailingReturn1y;
+        private BigDecimal annualizedVolatility;
+        private BigDecimal averageDailyMove;
+        private BigDecimal maxDrawdown;
+        private BigDecimal dailyValueAtRisk95;
+        private Integer riskScore;
+        private String riskLabel;
+        private List<String> notes;
+    }
+
+    @Getter
+    @Builder
+    @AllArgsConstructor
+    public static class ScenarioStressSnapshot {
+        private Integer tradingDays;
+        private List<ScenarioStressCase> cases;
+        private String riskLabel;
+        private String summary;
+        private List<String> notes;
+    }
+
+    @Getter
+    @Builder
+    @AllArgsConstructor
+    public static class ScenarioStressCase {
+        private String horizon;
+        private Integer horizonTradingDays;
+        private BigDecimal worstReturn;
+        private String startDate;
+        private String endDate;
+    }
+
+    @Getter
+    @Builder
+    @AllArgsConstructor
+    public static class StrategyBacktestSnapshot {
+        private String strategyName;
+        private Integer tradingDays;
+        private BigDecimal benchmarkReturn;
+        private BigDecimal strategyReturn;
+        private BigDecimal benchmarkMaxDrawdown;
+        private BigDecimal strategyMaxDrawdown;
+        private BigDecimal exposurePercent;
+        private Integer tradeCount;
+        private BigDecimal winRate;
+        private String signal;
+        private String summary;
+        private List<String> notes;
     }
 
     @Getter

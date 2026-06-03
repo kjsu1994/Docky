@@ -5,12 +5,15 @@ import community.exception.ExceptionCode;
 import community.invest.dto.InvestAssistantDto;
 import community.invest.dto.InvestAssistantV2Dto;
 import community.invest.dto.InvestAssistantV3Dto;
+import community.invest.dto.InvestChartDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -18,6 +21,8 @@ import java.util.Optional;
 @Service
 @RequiredArgsConstructor
 public class InvestAssistantV3Service {
+
+    private static final int TECHNICAL_LOOKBACK_MONTHS = 18;
 
     private final DartFinancialStatementService dartFinancialStatementService;
     private final SecEdgarInvestService secEdgarInvestService;
@@ -45,6 +50,11 @@ public class InvestAssistantV3Service {
         }
 
         InvestAssistantDto.PriceSnapshot priceSnapshot = null;
+        InvestAssistantV2Dto.TechnicalIndicators technicalIndicators = null;
+        InvestAssistantV3Dto.PriceRiskSnapshot priceRiskSnapshot = null;
+        InvestAssistantV3Dto.RiskAdjustedReturnSnapshot riskAdjustedReturnSnapshot = null;
+        InvestAssistantV3Dto.StrategyBacktestSnapshot strategyBacktestSnapshot = null;
+        InvestAssistantV3Dto.ScenarioStressSnapshot scenarioStressSnapshot = null;
         if (kisInvestPriceService.isConfigured()) {
             try {
                 priceSnapshot = kisInvestPriceService.getPriceSnapshot(InvestMarket.KR, symbol);
@@ -54,8 +64,42 @@ public class InvestAssistantV3Service {
             } catch (BusinessLogicException ex) {
                 limitations.add(InvestProviderIssueMessages.krKisQuoteUnavailable());
             }
+            try {
+                List<InvestChartDto.CandlePoint> dailyCandles = getKrDailyCandles(symbol);
+                technicalIndicators = buildTechnicalIndicators(dailyCandles);
+                if (hasTechnicalIndicators(technicalIndicators)) {
+                    availableSections.add("technical_indicators");
+                }
+                priceRiskSnapshot = InvestPriceRiskCalculator.calculate(dailyCandles);
+                if (priceRiskSnapshot != null) {
+                    availableSections.add("price_risk");
+                }
+                riskAdjustedReturnSnapshot = InvestRiskAdjustedReturnCalculator.calculate(dailyCandles);
+                if (riskAdjustedReturnSnapshot != null) {
+                    availableSections.add("risk_adjusted_return");
+                }
+                strategyBacktestSnapshot = InvestStrategyBacktestCalculator.calculate(dailyCandles);
+                if (strategyBacktestSnapshot != null) {
+                    availableSections.add("strategy_backtest");
+                }
+                scenarioStressSnapshot = InvestScenarioStressCalculator.calculate(dailyCandles);
+                if (scenarioStressSnapshot != null) {
+                    availableSections.add("scenario_stress");
+                }
+            } catch (BusinessLogicException ex) {
+                limitations.add(InvestProviderIssueMessages.krTechnicalIndicatorsUnavailable());
+                limitations.add(InvestProviderIssueMessages.krPriceRiskUnavailable());
+                limitations.add(InvestProviderIssueMessages.krRiskAdjustedReturnUnavailable());
+                limitations.add(InvestProviderIssueMessages.krStrategyBacktestUnavailable());
+                limitations.add(InvestProviderIssueMessages.krScenarioStressUnavailable());
+            }
         } else {
             limitations.add("KIS 앱 키/시크릿 설정 전까지 국내 실시간 현재가는 비어 있습니다.");
+            limitations.add("KIS 앱 키/시크릿 설정 전까지 국내 기술지표는 비어 있습니다.");
+            limitations.add("KIS 앱 키/시크릿 설정 전까지 국내 가격 리스크 지표는 비어 있습니다.");
+            limitations.add("KIS 앱 키/시크릿 설정 전까지 국내 위험 대비 수익 지표는 비어 있습니다.");
+            limitations.add("KIS 앱 키/시크릿 설정 전까지 국내 전략 백테스트는 비어 있습니다.");
+            limitations.add("KIS 앱 키/시크릿 설정 전까지 국내 손실 시나리오는 비어 있습니다.");
         }
 
         InvestAssistantV3Dto.DividendSnapshot dividendSnapshot = buildKrDividendSnapshot(
@@ -91,7 +135,7 @@ public class InvestAssistantV3Service {
             }
         }
 
-        limitations.add("국내 기술지표, ETF 구성종목, 애널리스트 컨센서스는 아직 연동되지 않았습니다.");
+        limitations.add("국내 ETF 구성종목과 애널리스트 컨센서스는 아직 연동되지 않았습니다.");
         if (krEtfCandidate.isPresent()) {
             limitations.add("국내 ETF 프로필은 KIS 종목 디렉터리와 현재가 데이터를 사용합니다. 구성종목, 순자산, 보수 데이터는 아직 연동되지 않았습니다.");
         }
@@ -102,7 +146,7 @@ public class InvestAssistantV3Service {
         InvestAssistantV2Dto.AssetOverview overview = krEtfCandidate.map(this::buildKrEtfOverview).orElse(null);
         InvestAssistantV3Dto.EtfProfile etfProfile = buildEtfProfile(InvestMarket.KR, companyName, overview);
         InvestAssistantV3Dto.Recommendation recommendation = investOpinionEngine.buildRecommendation(
-                InvestMarket.KR, financialSummary, priceSnapshot, null, newsIssues, etfProfile);
+                InvestMarket.KR, financialSummary, priceSnapshot, technicalIndicators, newsIssues, etfProfile, priceRiskSnapshot, riskAdjustedReturnSnapshot, strategyBacktestSnapshot, scenarioStressSnapshot);
 
         return InvestAssistantV3Dto.AnalysisResponse.builder()
                 .market("KR")
@@ -113,7 +157,11 @@ public class InvestAssistantV3Service {
                 .priceSnapshot(priceSnapshot)
                 .financialSummary(financialSummary)
                 .valuation(buildValuationSnapshot(financialSummary))
-                .technicalIndicators(null)
+                .technicalIndicators(technicalIndicators)
+                .priceRiskSnapshot(priceRiskSnapshot)
+                .riskAdjustedReturnSnapshot(riskAdjustedReturnSnapshot)
+                .strategyBacktestSnapshot(strategyBacktestSnapshot)
+                .scenarioStressSnapshot(scenarioStressSnapshot)
                 .sentimentSnapshot(buildSentimentSnapshot(newsIssues))
                 .newsIssues(newsIssues)
                 .krFinancialSnapshot(krFinancialSnapshot)
@@ -126,6 +174,52 @@ public class InvestAssistantV3Service {
                 .build();
     }
 
+    private List<InvestChartDto.CandlePoint> getKrDailyCandles(String symbol) {
+        return kisInvestPriceService.getDomesticDailyCandles(
+                symbol,
+                LocalDate.now().minusMonths(TECHNICAL_LOOKBACK_MONTHS));
+    }
+
+    private List<InvestChartDto.CandlePoint> getUsDailyCandles(String symbol) {
+        return kisInvestPriceService.getOverseasDailyCandles(
+                symbol,
+                LocalDate.now().minusMonths(TECHNICAL_LOOKBACK_MONTHS));
+    }
+
+    private InvestAssistantV2Dto.TechnicalIndicators buildTechnicalIndicators(List<InvestChartDto.CandlePoint> candles) {
+        if (candles == null || candles.isEmpty()) {
+            return InvestAssistantV2Dto.TechnicalIndicators.builder().build();
+        }
+
+        List<BigDecimal> closes = candles.stream()
+                .sorted(Comparator.comparing(InvestChartDto.CandlePoint::getTradingDate).reversed())
+                .map(InvestChartDto.CandlePoint::getClose)
+                .filter(value -> value != null)
+                .toList();
+
+        UsTechnicalIndicatorCalculator.Indicators indicators = UsTechnicalIndicatorCalculator.calculate(closes);
+        return InvestAssistantV2Dto.TechnicalIndicators.builder()
+                .sma20(indicators.getSma20())
+                .sma50(indicators.getSma50())
+                .sma200(indicators.getSma200())
+                .rsi14(indicators.getRsi14())
+                .macd(indicators.getMacd())
+                .macdSignal(indicators.getMacdSignal())
+                .macdHistogram(indicators.getMacdHistogram())
+                .build();
+    }
+
+    private boolean hasTechnicalIndicators(InvestAssistantV2Dto.TechnicalIndicators indicators) {
+        return indicators != null
+                && (indicators.getSma20() != null
+                || indicators.getSma50() != null
+                || indicators.getSma200() != null
+                || indicators.getRsi14() != null
+                || indicators.getMacd() != null
+                || indicators.getMacdSignal() != null
+                || indicators.getMacdHistogram() != null);
+    }
+
     private InvestAssistantV3Dto.AnalysisResponse analyzeUs(String symbol) {
         List<String> limitations = new ArrayList<>();
         List<String> availableSections = new ArrayList<>();
@@ -133,6 +227,10 @@ public class InvestAssistantV3Service {
         SecEdgarInvestService.UsProfilePayload profile = null;
         InvestAssistantDto.PriceSnapshot priceSnapshot = null;
         InvestAssistantV2Dto.TechnicalIndicators technicalIndicators = null;
+        InvestAssistantV3Dto.PriceRiskSnapshot priceRiskSnapshot = null;
+        InvestAssistantV3Dto.RiskAdjustedReturnSnapshot riskAdjustedReturnSnapshot = null;
+        InvestAssistantV3Dto.StrategyBacktestSnapshot strategyBacktestSnapshot = null;
+        InvestAssistantV3Dto.ScenarioStressSnapshot scenarioStressSnapshot = null;
         List<InvestAssistantV2Dto.NewsIssue> newsIssues = List.of();
 
         try {
@@ -156,18 +254,42 @@ public class InvestAssistantV3Service {
             limitations.add("KIS 앱 키/시크릿 설정 전까지 미국 실시간 현재가는 비어 있습니다.");
         }
 
-        try {
-            technicalIndicators = secEdgarInvestService.getTechnicalIndicators(symbol);
-            if (technicalIndicators != null
-                    && (technicalIndicators.getSma20() != null
-                    || technicalIndicators.getSma50() != null
-                    || technicalIndicators.getSma200() != null
-                    || technicalIndicators.getRsi14() != null
-                    || technicalIndicators.getMacd() != null)) {
-                availableSections.add("technical_indicators");
+        if (kisInvestPriceService.isConfigured()) {
+            try {
+                List<InvestChartDto.CandlePoint> dailyCandles = getUsDailyCandles(symbol);
+                technicalIndicators = buildTechnicalIndicators(dailyCandles);
+                if (hasTechnicalIndicators(technicalIndicators)) {
+                    availableSections.add("technical_indicators");
+                }
+                priceRiskSnapshot = InvestPriceRiskCalculator.calculate(dailyCandles);
+                if (priceRiskSnapshot != null) {
+                    availableSections.add("price_risk");
+                }
+                riskAdjustedReturnSnapshot = InvestRiskAdjustedReturnCalculator.calculate(dailyCandles);
+                if (riskAdjustedReturnSnapshot != null) {
+                    availableSections.add("risk_adjusted_return");
+                }
+                strategyBacktestSnapshot = InvestStrategyBacktestCalculator.calculate(dailyCandles);
+                if (strategyBacktestSnapshot != null) {
+                    availableSections.add("strategy_backtest");
+                }
+                scenarioStressSnapshot = InvestScenarioStressCalculator.calculate(dailyCandles);
+                if (scenarioStressSnapshot != null) {
+                    availableSections.add("scenario_stress");
+                }
+            } catch (BusinessLogicException ex) {
+                limitations.add(InvestProviderIssueMessages.usTechnicalIndicatorsUnavailable());
+                limitations.add(InvestProviderIssueMessages.usPriceRiskUnavailable());
+                limitations.add(InvestProviderIssueMessages.usRiskAdjustedReturnUnavailable());
+                limitations.add(InvestProviderIssueMessages.usStrategyBacktestUnavailable());
+                limitations.add(InvestProviderIssueMessages.usScenarioStressUnavailable());
             }
-        } catch (BusinessLogicException ex) {
-            limitations.add(InvestProviderIssueMessages.usTechnicalIndicatorsUnavailable());
+        } else {
+            limitations.add("KIS 앱 키/시크릿 설정 전까지 미국 기술지표는 비어 있습니다.");
+            limitations.add("KIS 앱 키/시크릿 설정 전까지 미국 가격 리스크 지표는 비어 있습니다.");
+            limitations.add("KIS 앱 키/시크릿 설정 전까지 미국 위험 대비 수익 지표는 비어 있습니다.");
+            limitations.add("KIS 앱 키/시크릿 설정 전까지 미국 전략 백테스트는 비어 있습니다.");
+            limitations.add("KIS 앱 키/시크릿 설정 전까지 미국 손실 시나리오는 비어 있습니다.");
         }
 
         if (profile == null && priceSnapshot == null && technicalIndicators == null && newsIssues.isEmpty()) {
@@ -191,7 +313,7 @@ public class InvestAssistantV3Service {
                 profile == null ? null : profile.getOverview());
 
         InvestAssistantV3Dto.Recommendation recommendation = investOpinionEngine.buildRecommendation(
-                InvestMarket.US, financialSummary, priceSnapshot, technicalIndicators, newsIssues, etfProfile);
+                InvestMarket.US, financialSummary, priceSnapshot, technicalIndicators, newsIssues, etfProfile, priceRiskSnapshot, riskAdjustedReturnSnapshot, strategyBacktestSnapshot, scenarioStressSnapshot);
 
         return InvestAssistantV3Dto.AnalysisResponse.builder()
                 .market("US")
@@ -203,6 +325,10 @@ public class InvestAssistantV3Service {
                 .financialSummary(financialSummary)
                 .valuation(buildValuationSnapshot(financialSummary))
                 .technicalIndicators(technicalIndicators)
+                .priceRiskSnapshot(priceRiskSnapshot)
+                .riskAdjustedReturnSnapshot(riskAdjustedReturnSnapshot)
+                .strategyBacktestSnapshot(strategyBacktestSnapshot)
+                .scenarioStressSnapshot(scenarioStressSnapshot)
                 .sentimentSnapshot(buildSentimentSnapshot(newsIssues))
                 .newsIssues(newsIssues)
                 .dividendSnapshot(dividendSnapshot)

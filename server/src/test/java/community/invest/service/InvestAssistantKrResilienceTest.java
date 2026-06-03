@@ -5,9 +5,12 @@ import community.exception.ExceptionCode;
 import community.invest.dto.InvestAssistantDto;
 import community.invest.dto.InvestAssistantV2Dto;
 import community.invest.dto.InvestAssistantV3Dto;
+import community.invest.dto.InvestChartDto;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -163,7 +166,7 @@ class InvestAssistantKrResilienceTest {
                         "DART 연간 재무제표를 찾을 수 없습니다. 종목코드: 480020"));
         when(kisService.isConfigured()).thenReturn(true);
         when(kisService.getPriceSnapshot(InvestMarket.KR, "480020")).thenReturn(buildPriceSnapshot());
-        when(opinionEngine.buildRecommendation(eq(InvestMarket.KR), isNull(), any(), isNull(), eq(List.of()), any()))
+        when(opinionEngine.buildRecommendation(eq(InvestMarket.KR), isNull(), any(), any(), eq(List.of()), any(), isNull(), isNull(), isNull(), isNull()))
                 .thenReturn(buildRecommendation());
 
         InvestAssistantV3Dto.AnalysisResponse response = service.analyze("KR", "480020");
@@ -179,6 +182,42 @@ class InvestAssistantKrResilienceTest {
         assertFalse(response.getLimitations().isEmpty());
         assertTrue(response.getLimitations().stream()
                 .anyMatch(item -> item.contains("국내 ETF 프로필은 KIS 종목 디렉터리와 현재가 데이터")));
+    }
+
+    @Test
+    void krV3IncludesTechnicalIndicatorsWhenDomesticDailyCandlesExist() {
+        DartFinancialStatementService dartService = mock(DartFinancialStatementService.class);
+        SecEdgarInvestService secService = mock(SecEdgarInvestService.class);
+        KisInvestPriceService kisService = mock(KisInvestPriceService.class);
+        KisDomesticSymbolDirectoryService directoryService = mock(KisDomesticSymbolDirectoryService.class);
+        KrInvestNewsService newsService = mock(KrInvestNewsService.class);
+        InvestOpinionEngine opinionEngine = mock(InvestOpinionEngine.class);
+        InvestAssistantV3Service service = new InvestAssistantV3Service(
+                dartService, secService, kisService, directoryService, newsService, opinionEngine);
+
+        when(directoryService.findBySymbol("005930")).thenReturn(Optional.empty());
+        when(dartService.getLatestAnnualSummary("005930")).thenReturn(buildKrResult());
+        when(kisService.isConfigured()).thenReturn(true);
+        when(kisService.getPriceSnapshot(InvestMarket.KR, "005930")).thenReturn(buildPriceSnapshot());
+        when(kisService.getDomesticDailyCandles(eq("005930"), any())).thenReturn(buildDailyCandles());
+        when(newsService.getNewsIssues("보성파워텍")).thenReturn(List.of());
+        when(opinionEngine.buildRecommendation(eq(InvestMarket.KR), any(), any(), any(), eq(List.of()), any(), any(), any(), any(), any()))
+                .thenReturn(buildRecommendation());
+
+        InvestAssistantV3Dto.AnalysisResponse response = service.analyze("KR", "005930");
+
+        assertNotNull(response.getTechnicalIndicators());
+        assertNotNull(response.getTechnicalIndicators().getSma20());
+        assertNotNull(response.getTechnicalIndicators().getRsi14());
+        assertNotNull(response.getPriceRiskSnapshot());
+        assertNotNull(response.getRiskAdjustedReturnSnapshot());
+        assertNotNull(response.getStrategyBacktestSnapshot());
+        assertNotNull(response.getScenarioStressSnapshot());
+        assertTrue(response.getAvailableSections().contains("technical_indicators"));
+        assertTrue(response.getAvailableSections().contains("price_risk"));
+        assertTrue(response.getAvailableSections().contains("risk_adjusted_return"));
+        assertTrue(response.getAvailableSections().contains("strategy_backtest"));
+        assertTrue(response.getAvailableSections().contains("scenario_stress"));
     }
 
     private DartFinancialStatementService.DartAnalysisResult buildKrResult() {
@@ -245,5 +284,21 @@ class InvestAssistantKrResilienceTest {
                 .risks(List.of())
                 .factors(List.of())
                 .build();
+    }
+
+    private List<InvestChartDto.CandlePoint> buildDailyCandles() {
+        List<InvestChartDto.CandlePoint> candles = new ArrayList<>();
+        LocalDate start = LocalDate.of(2025, 1, 2);
+        for (int index = 0; index < 250; index++) {
+            candles.add(InvestChartDto.CandlePoint.builder()
+                    .tradingDate(start.plusDays(index).toString())
+                    .open(BigDecimal.valueOf(60_000L + index))
+                    .high(BigDecimal.valueOf(60_500L + index))
+                    .low(BigDecimal.valueOf(59_500L + index))
+                    .close(BigDecimal.valueOf(60_000L + index))
+                    .volume(BigDecimal.valueOf(1_000_000L + index))
+                    .build());
+        }
+        return candles;
     }
 }

@@ -5,6 +5,7 @@ import community.invest.service.InvestAssistantService;
 import community.invest.service.InvestAssistantV2Service;
 import community.invest.service.InvestAssistantV3Service;
 import community.invest.service.InvestChartService;
+import community.invest.service.InvestPortfolioService;
 import community.invest.service.InvestSymbolSearchService;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
@@ -67,13 +68,15 @@ class InvestAssistantControllerTest {
         InvestAssistantV3Service investAssistantV3Service = mock(InvestAssistantV3Service.class);
         InvestChartService investChartService = mock(InvestChartService.class);
         InvestSymbolSearchService investSymbolSearchService = mock(InvestSymbolSearchService.class);
+        InvestPortfolioService investPortfolioService = mock(InvestPortfolioService.class);
         MockMvc mockMvc = MockMvcBuilders
                 .standaloneSetup(new InvestAssistantController(
                         investAssistantService,
                         investAssistantV2Service,
                         investAssistantV3Service,
                         investChartService,
-                        investSymbolSearchService))
+                        investSymbolSearchService,
+                        investPortfolioService))
                 .setControllerAdvice(new ExceptionController())
                 .build();
 

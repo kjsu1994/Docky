@@ -70,6 +70,19 @@ Last updated: 2026-06-03
 - Additional investment provider-message verification: `.\gradlew.bat test --tests "community.invest.service.InvestAssistantUsSupplementalDataTest" --tests "community.invest.service.KisInvestPriceServiceResponseReaderTest" --tests "community.invest.service.InvestAssistantKrResilienceTest"`.
 - Additional investment news URL verification: `.\gradlew.bat test --tests "community.invest.service.KrInvestNewsServiceTest" --tests "community.naver.service.NaverClientTest" --tests "community.invest.service.InvestAssistantKrResilienceTest"`.
 
+## 2026-06-03 Invest Assistant Upgrade
+
+- Invest portfolio valuation now stores quantity with each saved candidate and augments items with KIS-backed current quote, current value, unrealized P/L, current allocation, quote provider/date, and alert status when quote data is available; missing quote configuration returns provider warnings instead of failing the portfolio response.
+- KR/US v3 analysis now adds `risk_adjusted_return_snapshot` from the same KIS daily history, including Sharpe, Sortino, Calmar, annualized return, downside deviation, and a `risk_adjusted_return` recommendation factor.
+- Invest v3 decision support references SEC asset allocation, FINRA diversification/risk, and Fidelity stock-analysis basics; the frontend exposes those methodology links next to provider/section status.
+
+- 국내 종목 검색은 KIS 국내 종목 마스터가 실패하거나 느릴 때도 대표 KRX 종목/ETF seed와 DART 기업 디렉터리 fallback으로 결과를 반환합니다. `/invest/symbols/suggest` 경로와 응답 shape은 유지했습니다.
+- 국내 v3 분석은 KIS 일봉 히스토리가 있으면 SMA20/50/200, RSI14, MACD를 계산해 `technical_indicators`와 v3 `recommendation` 모멘텀 요인에 반영합니다. KIS가 미설정이면 기존처럼 limitations로 제공자 상태를 안내합니다.
+- 국내/미국 v3 분석은 KIS 일봉 히스토리가 있으면 가격 리스크, 위험 대비 수익, 과거 최악 손실 시나리오, SMA20/SMA60 추세 필터 백테스트를 계산해 `price_risk_snapshot`, `risk_adjusted_return_snapshot`, `scenario_stress_snapshot`, `strategy_backtest_snapshot`, 추천 요인에 반영합니다.
+- 로그인 사용자는 `/invest/portfolio`에서 관심/보유 후보를 저장하고, 매수 예정금액, 목표 비중, 손실 예산, 평균단가, 메모를 이어서 관리할 수 있습니다. 한 사용자당 최대 50개를 저장하며 같은 시장/종목은 upsert합니다.
+- 투자 판단은 매수/매도 명령이 아니라 기초체력, 성장성, 밸류에이션, 모멘텀, 가격 리스크, 전략 검증, 뉴스 감성을 가중한 의사결정 보조 점수로 유지합니다.
+- 검증: `.\gradlew.bat compileJava`, `.\gradlew.bat test --tests "community.invest.service.KisDomesticSymbolDirectoryServiceTest" --tests "community.invest.service.InvestSymbolSearchServiceTest" --tests "community.invest.service.InvestAssistantKrResilienceTest" --tests "community.invest.service.InvestOpinionEngineTest" --tests "community.invest.service.InvestPriceRiskCalculatorTest" --tests "community.invest.service.InvestStrategyBacktestCalculatorTest" --tests "community.invest.service.InvestPortfolioServiceTest" --tests "community.invest.controller.InvestAssistantControllerTest"` 통과.
+
 ## 2026-06-03 Profile Avatars / Naver OAuth
 
 - `Member.profileUrl` normalization을 공통 `ProfileUrlNormalizer`로 분리하고, 멤버 응답뿐 아니라 채팅 메시지와 Tabletop/Las Vegas/No Thanks 플레이어 DTO에 프로필 URL을 포함했습니다.
@@ -234,6 +247,13 @@ npm.cmd run build
 - DART corp-code XML/ZIP/JSON은 압축/본문 크기 제한과 secure XML parser setting을 사용한다.
 - 투자 분석 limitation과 KIS 직접 오류 응답은 외부 제공자 원문 오류를 화면에 노출하지 않고, 섹션별 generic provider issue copy로 안내한다.
 - 국내 투자 뉴스 URL은 서버에서 `http/https` 외 scheme, protocol-relative URL, control-character URL을 제거하고 가능한 경우 안전한 Naver fallback link를 사용한다.
+- 국내 종목 검색은 KIS 마스터 다운로드 실패 시 대표 KRX seed와 DART 기업 디렉터리 fallback을 사용해 `/invest/symbols/suggest` 응답 shape을 유지한다.
+- 국내 v3 분석은 KIS 일봉 히스토리가 있을 때 SMA/RSI/MACD 기술지표를 계산해 `technical_indicators`와 추천 모멘텀 요인에 반영한다.
+- 국내/미국 v3 분석은 KIS 일봉 히스토리가 있을 때 연환산 변동성, 최대낙폭, 95% 일간 VaR, 최근 수익률을 `price_risk_snapshot`으로 제공하고 추천의 `price_risk` 요인에 반영한다.
+- 국내/미국 v3 분석은 같은 일봉 히스토리로 Sharpe, Sortino, Calmar, 하방 변동성, 상승일 비율을 계산한 `risk_adjusted_return_snapshot`을 제공하고 추천의 `risk_adjusted_return` 요인에 반영한다.
+- 국내/미국 v3 분석은 같은 일봉 히스토리로 1/5/20거래일 과거 최악 손실 구간을 계산한 `scenario_stress_snapshot`을 제공하고 추천의 `scenario_stress` 요인에 반영한다.
+- 국내/미국 v3 분석은 같은 일봉 히스토리로 SMA20/SMA60 추세 필터와 단순 보유 성과를 비교한 `strategy_backtest_snapshot`을 제공하고 추천의 `strategy_backtest` 요인에 반영한다.
+- `/invest/portfolio`는 로그인 사용자의 관심/보유 후보, 매수 예정금액, 목표 비중, 손실 예산, 평균단가, 메모를 저장한다. 같은 `member_id, market, symbol` 조합은 중복 생성하지 않는다.
 - 투자 UI는 BUY/SELL/HOLD 같은 provider raw code를 한국어 label로 보여준다.
 - 뉴스 source fallback, chart empty state, limitation copy는 한국어로 정리했다.
 
@@ -299,6 +319,12 @@ npm.cmd run build
 - 백엔드 targeted tests: chat, game, admin, board, comment, member/rank, queue, stats, facility, invest, streaming, todo
 - 프론트 build: `npm.cmd run build`
 - 프론트 smoke: `smoke:text-quality`, `smoke:api-errors`, `smoke:home-ui`, `smoke:chat-ui`, `smoke:boards-ui`, `smoke:facility-ui`, `smoke:admin-operations-ui`, `smoke:admin-anomalies-ui`, `smoke:las-vegas-ui`, `smoke:no-thanks-ui`, `smoke:tabletop-ui`
+
+2026-06-03 투자 분석 추가 검증:
+
+- 백엔드: `.\gradlew.bat compileJava`
+- 백엔드 targeted tests: `.\gradlew.bat test --tests "community.invest.service.InvestPriceRiskCalculatorTest" --tests "community.invest.service.InvestStrategyBacktestCalculatorTest" --tests "community.invest.service.InvestPortfolioServiceTest" --tests "community.invest.controller.InvestAssistantControllerTest" --tests "community.invest.service.InvestOpinionEngineTest" --tests "community.invest.service.InvestAssistantKrResilienceTest" --tests "community.invest.service.InvestAssistantUsSupplementalDataTest"`
+- 프론트: `npm.cmd run build`, `npm.cmd run smoke:invest-ui`, `npm.cmd run smoke:text-quality`
 
 주의:
 

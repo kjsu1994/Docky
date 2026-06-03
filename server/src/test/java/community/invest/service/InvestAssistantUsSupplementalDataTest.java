@@ -46,7 +46,7 @@ class InvestAssistantUsSupplementalDataTest {
                 .price(BigDecimal.valueOf(180))
                 .changePercent(BigDecimal.valueOf(1.2))
                 .build());
-        when(opinionEngine.buildRecommendation(eq(InvestMarket.US), any(), any(), any(), any(), any()))
+        when(opinionEngine.buildRecommendation(eq(InvestMarket.US), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(InvestAssistantV3Dto.Recommendation.builder()
                         .signal("NEUTRAL")
                         .confidence(40)
@@ -146,7 +146,7 @@ class InvestAssistantUsSupplementalDataTest {
         when(secService.enrichDividendSnapshot(profile, kisSnapshot)).thenReturn(dividendSnapshot);
         when(kisService.isConfigured()).thenReturn(true);
         when(kisService.getPriceSnapshot(InvestMarket.US, "MSFT")).thenReturn(kisSnapshot);
-        when(opinionEngine.buildRecommendation(eq(InvestMarket.US), any(), any(), any(), any(), any()))
+        when(opinionEngine.buildRecommendation(eq(InvestMarket.US), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(InvestAssistantV3Dto.Recommendation.builder()
                         .signal("BUY")
                         .confidence(80)

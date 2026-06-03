@@ -19,6 +19,26 @@ final class InvestProviderIssueMessages {
         return "국내 뉴스 제공자 이슈: " + GENERIC_PROVIDER_UNAVAILABLE;
     }
 
+    static String krTechnicalIndicatorsUnavailable() {
+        return "국내 기술지표 제공자 이슈: " + GENERIC_PROVIDER_UNAVAILABLE;
+    }
+
+    static String krPriceRiskUnavailable() {
+        return "국내 가격 리스크 제공자 이슈: " + GENERIC_PROVIDER_UNAVAILABLE;
+    }
+
+    static String krRiskAdjustedReturnUnavailable() {
+        return "국내 위험 대비 수익 제공자 이슈: " + GENERIC_PROVIDER_UNAVAILABLE;
+    }
+
+    static String krStrategyBacktestUnavailable() {
+        return "국내 전략 백테스트 제공자 이슈: " + GENERIC_PROVIDER_UNAVAILABLE;
+    }
+
+    static String krScenarioStressUnavailable() {
+        return "국내 손실 시나리오 제공자 이슈: " + GENERIC_PROVIDER_UNAVAILABLE;
+    }
+
     static String usSecProfileUnavailable() {
         return "미국 SEC 재무/개요 제공자 이슈: " + GENERIC_PROVIDER_UNAVAILABLE;
     }
@@ -29,5 +49,21 @@ final class InvestProviderIssueMessages {
 
     static String usTechnicalIndicatorsUnavailable() {
         return "미국 기술지표 제공자 이슈: " + GENERIC_PROVIDER_UNAVAILABLE;
+    }
+
+    static String usPriceRiskUnavailable() {
+        return "미국 가격 리스크 제공자 이슈: " + GENERIC_PROVIDER_UNAVAILABLE;
+    }
+
+    static String usRiskAdjustedReturnUnavailable() {
+        return "미국 위험 대비 수익 제공자 이슈: " + GENERIC_PROVIDER_UNAVAILABLE;
+    }
+
+    static String usStrategyBacktestUnavailable() {
+        return "미국 전략 백테스트 제공자 이슈: " + GENERIC_PROVIDER_UNAVAILABLE;
+    }
+
+    static String usScenarioStressUnavailable() {
+        return "미국 손실 시나리오 제공자 이슈: " + GENERIC_PROVIDER_UNAVAILABLE;
     }
 }

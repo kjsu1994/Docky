@@ -52,6 +52,7 @@ public class KisDomesticSymbolDirectoryService {
             new KrMarketFile("kosdaq_code", "KOSDAQ"),
             new KrMarketFile("konex_code", "KONEX")
     );
+    private static final Map<String, KrSymbolInfo> FALLBACK_ENTRIES = buildFallbackEntries();
 
     private volatile CachedDirectory cachedDirectory;
 
@@ -61,9 +62,21 @@ public class KisDomesticSymbolDirectoryService {
         }
 
         String normalizedQuery = normalize(query);
+        List<InvestAssistantDto.SymbolCandidate> fallbackItems = searchEntries(FALLBACK_ENTRIES, normalizedQuery, limit);
+        if (!fallbackItems.isEmpty()) {
+            return fallbackItems;
+        }
+
+        return searchEntries(getDirectory(), normalizedQuery, limit);
+    }
+
+    private List<InvestAssistantDto.SymbolCandidate> searchEntries(
+            Map<String, KrSymbolInfo> entries,
+            String normalizedQuery,
+            int limit) {
         List<ScoredEntry> matches = new ArrayList<>();
 
-        for (KrSymbolInfo entry : getDirectory().values()) {
+        for (KrSymbolInfo entry : entries.values()) {
             BigDecimal score = score(entry, normalizedQuery);
             if (score == null) {
                 continue;
@@ -90,7 +103,11 @@ public class KisDomesticSymbolDirectoryService {
         if (!StringUtils.hasText(symbol)) {
             return Optional.empty();
         }
-        KrSymbolInfo entry = getDirectory().get(symbol.trim());
+        String normalizedSymbol = symbol.trim();
+        KrSymbolInfo entry = FALLBACK_ENTRIES.get(normalizedSymbol);
+        if (entry == null) {
+            entry = getDirectory().get(normalizedSymbol);
+        }
         return entry == null ? Optional.empty() : Optional.of(toCandidate(entry, BigDecimal.ONE));
     }
 
@@ -112,7 +129,7 @@ public class KisDomesticSymbolDirectoryService {
     }
 
     private Map<String, KrSymbolInfo> loadDirectory() {
-        Map<String, KrSymbolInfo> entries = new LinkedHashMap<>();
+        Map<String, KrSymbolInfo> entries = new LinkedHashMap<>(FALLBACK_ENTRIES);
         for (KrMarketFile marketFile : KR_MARKET_FILES) {
             try {
                 loadMarketFile(entries, marketFile);
@@ -284,6 +301,51 @@ public class KisDomesticSymbolDirectoryService {
 
     private String trim(String value) {
         return value == null ? null : value.trim();
+    }
+
+    private static Map<String, KrSymbolInfo> buildFallbackEntries() {
+        Map<String, KrSymbolInfo> entries = new LinkedHashMap<>();
+        addFallback(entries, "005930", "삼성전자", "KOSPI", "EQUITY");
+        addFallback(entries, "005935", "삼성전자우", "KOSPI", "EQUITY");
+        addFallback(entries, "000660", "SK하이닉스", "KOSPI", "EQUITY");
+        addFallback(entries, "373220", "LG에너지솔루션", "KOSPI", "EQUITY");
+        addFallback(entries, "207940", "삼성바이오로직스", "KOSPI", "EQUITY");
+        addFallback(entries, "005380", "현대차", "KOSPI", "EQUITY");
+        addFallback(entries, "000270", "기아", "KOSPI", "EQUITY");
+        addFallback(entries, "068270", "셀트리온", "KOSPI", "EQUITY");
+        addFallback(entries, "035420", "NAVER", "KOSPI", "EQUITY");
+        addFallback(entries, "035720", "카카오", "KOSPI", "EQUITY");
+        addFallback(entries, "005490", "POSCO홀딩스", "KOSPI", "EQUITY");
+        addFallback(entries, "051910", "LG화학", "KOSPI", "EQUITY");
+        addFallback(entries, "006400", "삼성SDI", "KOSPI", "EQUITY");
+        addFallback(entries, "028260", "삼성물산", "KOSPI", "EQUITY");
+        addFallback(entries, "012330", "현대모비스", "KOSPI", "EQUITY");
+        addFallback(entries, "086790", "하나금융지주", "KOSPI", "EQUITY");
+        addFallback(entries, "105560", "KB금융", "KOSPI", "EQUITY");
+        addFallback(entries, "055550", "신한지주", "KOSPI", "EQUITY");
+        addFallback(entries, "042660", "한화오션", "KOSPI", "EQUITY");
+        addFallback(entries, "012450", "한화에어로스페이스", "KOSPI", "EQUITY");
+        addFallback(entries, "034020", "두산에너빌리티", "KOSPI", "EQUITY");
+        addFallback(entries, "069500", "KODEX 200", "KOSPI", "ETF");
+        addFallback(entries, "360750", "TIGER 미국S&P500", "KOSPI", "ETF");
+        addFallback(entries, "229200", "KODEX 코스닥150", "KOSPI", "ETF");
+        return Map.copyOf(entries);
+    }
+
+    private static void addFallback(
+            Map<String, KrSymbolInfo> entries,
+            String symbol,
+            String companyName,
+            String exchange,
+            String assetType) {
+        entries.put(symbol, KrSymbolInfo.builder()
+                .symbol(symbol)
+                .standardCode("")
+                .companyName(companyName)
+                .exchange(exchange)
+                .assetType(assetType)
+                .currency("KRW")
+                .build());
     }
 
     @AllArgsConstructor

@@ -17,7 +17,8 @@ class InvestSymbolSearchServiceTest {
     void prefersKisDirectoryForUsTickerSearch() {
         KisDomesticSymbolDirectoryService krDirectory = mock(KisDomesticSymbolDirectoryService.class);
         KisOverseasSymbolDirectoryService kisDirectory = mock(KisOverseasSymbolDirectoryService.class);
-        InvestSymbolSearchService service = new InvestSymbolSearchService(krDirectory, kisDirectory);
+        DartCompanyDirectoryService dartDirectory = mock(DartCompanyDirectoryService.class);
+        InvestSymbolSearchService service = new InvestSymbolSearchService(krDirectory, kisDirectory, dartDirectory);
 
         when(kisDirectory.searchUs("HRZN", 5))
                 .thenReturn(List.of(InvestAssistantDto.SymbolCandidate.builder()
@@ -42,7 +43,8 @@ class InvestSymbolSearchServiceTest {
     void usesKisDirectoryExactFallbackWhenDirectorySearchReturnsEmpty() {
         KisDomesticSymbolDirectoryService krDirectory = mock(KisDomesticSymbolDirectoryService.class);
         KisOverseasSymbolDirectoryService kisDirectory = mock(KisOverseasSymbolDirectoryService.class);
-        InvestSymbolSearchService service = new InvestSymbolSearchService(krDirectory, kisDirectory);
+        DartCompanyDirectoryService dartDirectory = mock(DartCompanyDirectoryService.class);
+        InvestSymbolSearchService service = new InvestSymbolSearchService(krDirectory, kisDirectory, dartDirectory);
 
         when(kisDirectory.searchUs("HRZN(HRZN)", 5)).thenReturn(List.of());
         when(kisDirectory.searchUs("HRZN", 5)).thenReturn(List.of());
@@ -68,7 +70,8 @@ class InvestSymbolSearchServiceTest {
     void prefersKisDirectoryForKrCompanySearch() {
         KisDomesticSymbolDirectoryService krDirectory = mock(KisDomesticSymbolDirectoryService.class);
         KisOverseasSymbolDirectoryService usDirectory = mock(KisOverseasSymbolDirectoryService.class);
-        InvestSymbolSearchService service = new InvestSymbolSearchService(krDirectory, usDirectory);
+        DartCompanyDirectoryService dartDirectory = mock(DartCompanyDirectoryService.class);
+        InvestSymbolSearchService service = new InvestSymbolSearchService(krDirectory, usDirectory, dartDirectory);
 
         when(krDirectory.search("삼성바이오로직스", 5))
                 .thenReturn(List.of(InvestAssistantDto.SymbolCandidate.builder()
@@ -87,5 +90,25 @@ class InvestSymbolSearchServiceTest {
         assertEquals(1, response.getItems().size());
         assertEquals("207940", response.getItems().get(0).getSymbol());
         assertEquals("삼성바이오로직스(207940)", response.getItems().get(0).getDisplayName());
+    }
+
+    @Test
+    void fallsBackToDartDirectoryForKrSearchWhenKisDirectoryIsEmpty() {
+        KisDomesticSymbolDirectoryService krDirectory = mock(KisDomesticSymbolDirectoryService.class);
+        KisOverseasSymbolDirectoryService usDirectory = mock(KisOverseasSymbolDirectoryService.class);
+        DartCompanyDirectoryService dartDirectory = mock(DartCompanyDirectoryService.class);
+        InvestSymbolSearchService service = new InvestSymbolSearchService(krDirectory, usDirectory, dartDirectory);
+
+        when(krDirectory.search("LG화학", 5)).thenReturn(List.of());
+        when(dartDirectory.search("LG화학", 5)).thenReturn(List.of(
+                new DartCompanyDirectoryService.DartCompany("00356361", "LG화학", "051910")
+        ));
+
+        InvestAssistantDto.SymbolSuggestResponse response = service.suggest("KR", "LG화학", 5);
+
+        assertEquals(1, response.getItems().size());
+        assertEquals("051910", response.getItems().get(0).getSymbol());
+        assertEquals("LG화학(051910)", response.getItems().get(0).getDisplayName());
+        assertEquals("KRX", response.getItems().get(0).getExchange());
     }
 }

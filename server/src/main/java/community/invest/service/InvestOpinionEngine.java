@@ -455,12 +455,20 @@ public class InvestOpinionEngine {
             InvestAssistantDto.PriceSnapshot priceSnapshot,
             InvestAssistantV2Dto.TechnicalIndicators technicalIndicators,
             List<InvestAssistantV2Dto.NewsIssue> newsIssues,
-            InvestAssistantV3Dto.EtfProfile etfProfile) {
+            InvestAssistantV3Dto.EtfProfile etfProfile,
+            InvestAssistantV3Dto.PriceRiskSnapshot priceRiskSnapshot,
+            InvestAssistantV3Dto.RiskAdjustedReturnSnapshot riskAdjustedReturnSnapshot,
+            InvestAssistantV3Dto.StrategyBacktestSnapshot strategyBacktestSnapshot,
+            InvestAssistantV3Dto.ScenarioStressSnapshot scenarioStressSnapshot) {
         List<InvestAssistantV3Dto.FactorScore> factors = new ArrayList<>();
         factors.add(buildFundamentalFactor(market, financialSummary));
         factors.add(buildGrowthFactor(financialSummary));
         factors.add(buildValuationFactor(market, financialSummary));
         factors.add(buildMomentumFactor(priceSnapshot, technicalIndicators));
+        factors.add(buildPriceRiskFactor(priceRiskSnapshot));
+        factors.add(buildRiskAdjustedReturnFactor(riskAdjustedReturnSnapshot));
+        factors.add(buildScenarioStressFactor(scenarioStressSnapshot));
+        factors.add(buildStrategyBacktestFactor(strategyBacktestSnapshot));
         factors.add(buildSentimentFactor(newsIssues));
         if (Boolean.TRUE.equals(etfProfile == null ? null : etfProfile.getEtf())) {
             factors.add(buildEtfFactor(etfProfile, newsIssues));
@@ -613,6 +621,113 @@ public class InvestOpinionEngine {
 
         return scoredFactor("momentum", "모멘텀", 20, score,
                 "가격 흐름과 기술 추세는 " + describeSignal(score) + " 수준입니다.");
+    }
+
+    private InvestAssistantV3Dto.FactorScore buildPriceRiskFactor(InvestAssistantV3Dto.PriceRiskSnapshot riskSnapshot) {
+        if (riskSnapshot == null || riskSnapshot.getRiskScore() == null) {
+            return missingFactor("price_risk", "가격 리스크", 15, "일봉 기반 변동성, 최대 낙폭, VaR 데이터가 없습니다.");
+        }
+
+        List<String> details = new ArrayList<>();
+        if (riskSnapshot.getAnnualizedVolatility() != null) {
+            details.add("연 변동성 " + summarizePercent(riskSnapshot.getAnnualizedVolatility()));
+        }
+        if (riskSnapshot.getMaxDrawdown() != null) {
+            details.add("최대 낙폭 " + summarizePercent(riskSnapshot.getMaxDrawdown()));
+        }
+        if (riskSnapshot.getDailyValueAtRisk95() != null) {
+            details.add("일간 VaR " + summarizePercent(riskSnapshot.getDailyValueAtRisk95()));
+        }
+
+        String summary = details.isEmpty()
+                ? "가격 리스크 점수는 " + riskSnapshot.getRiskScore() + "점입니다."
+                : String.join(", ", details) + " 기준 리스크 점수는 " + riskSnapshot.getRiskScore() + "점입니다.";
+        return scoredFactor("price_risk", "가격 리스크", 15, riskSnapshot.getRiskScore(), summary);
+    }
+
+    private InvestAssistantV3Dto.FactorScore buildRiskAdjustedReturnFactor(InvestAssistantV3Dto.RiskAdjustedReturnSnapshot snapshot) {
+        if (snapshot == null || snapshot.getEfficiencyScore() == null) {
+            return missingFactor("risk_adjusted_return", "위험 대비 수익", 10, "Sharpe, Sortino, Calmar 기반 위험 대비 수익 데이터가 없습니다.");
+        }
+
+        List<String> details = new ArrayList<>();
+        if (snapshot.getSharpeRatio() != null) {
+            details.add("Sharpe " + snapshot.getSharpeRatio().stripTrailingZeros().toPlainString());
+        }
+        if (snapshot.getSortinoRatio() != null) {
+            details.add("Sortino " + snapshot.getSortinoRatio().stripTrailingZeros().toPlainString());
+        }
+        if (snapshot.getCalmarRatio() != null) {
+            details.add("Calmar " + snapshot.getCalmarRatio().stripTrailingZeros().toPlainString());
+        }
+        if (snapshot.getAnnualizedReturn() != null) {
+            details.add("연환산 수익률 " + summarizePercent(snapshot.getAnnualizedReturn()));
+        }
+
+        String summary = details.isEmpty()
+                ? "위험 대비 수익 효율 점수는 " + snapshot.getEfficiencyScore() + "점입니다."
+                : String.join(", ", details) + " 기준 효율 점수는 " + snapshot.getEfficiencyScore() + "점입니다.";
+        return scoredFactor("risk_adjusted_return", "위험 대비 수익", 10, snapshot.getEfficiencyScore(), summary);
+    }
+
+    private InvestAssistantV3Dto.FactorScore buildScenarioStressFactor(InvestAssistantV3Dto.ScenarioStressSnapshot stressSnapshot) {
+        if (stressSnapshot == null || stressSnapshot.getCases() == null || stressSnapshot.getCases().isEmpty()) {
+            return missingFactor("scenario_stress", "손실 시나리오", 10, "과거 최악 손실 구간 데이터가 없습니다.");
+        }
+
+        String riskLabel = stressSnapshot.getRiskLabel() == null ? "UNAVAILABLE" : stressSnapshot.getRiskLabel();
+        int score;
+        if ("LOW".equals(riskLabel)) {
+            score = 76;
+        } else if ("MEDIUM".equals(riskLabel)) {
+            score = 56;
+        } else if ("HIGH".equals(riskLabel)) {
+            score = 34;
+        } else {
+            score = 50;
+        }
+
+        InvestAssistantV3Dto.ScenarioStressCase target = stressSnapshot.getCases().stream()
+                .filter(item -> item.getHorizonTradingDays() != null && item.getHorizonTradingDays() == 20)
+                .findFirst()
+                .orElse(stressSnapshot.getCases().get(stressSnapshot.getCases().size() - 1));
+        String summary = target.getHorizon()
+                + " 최악 구간 "
+                + summarizePercent(target.getWorstReturn())
+                + " 기준 손실 시나리오 리스크는 "
+                + riskLabel
+                + "입니다.";
+        return scoredFactor("scenario_stress", "손실 시나리오", 10, score, summary);
+    }
+
+    private InvestAssistantV3Dto.FactorScore buildStrategyBacktestFactor(InvestAssistantV3Dto.StrategyBacktestSnapshot backtestSnapshot) {
+        if (backtestSnapshot == null || backtestSnapshot.getStrategyReturn() == null || backtestSnapshot.getBenchmarkReturn() == null) {
+            return missingFactor("strategy_backtest", "전략 검증", 10, "일봉 기반 추세 전략 백테스트 데이터가 없습니다.");
+        }
+
+        BigDecimal returnGap = backtestSnapshot.getStrategyReturn().subtract(backtestSnapshot.getBenchmarkReturn());
+        int score = 50;
+        if ("OUTPERFORMED".equals(backtestSnapshot.getSignal())) {
+            score += 18;
+        } else if ("UNDERPERFORMED".equals(backtestSnapshot.getSignal())) {
+            score -= 18;
+        }
+        if (returnGap.compareTo(BigDecimal.valueOf(8)) >= 0) {
+            score += 8;
+        } else if (returnGap.compareTo(BigDecimal.valueOf(-8)) <= 0) {
+            score -= 8;
+        }
+        if (backtestSnapshot.getStrategyMaxDrawdown() != null && backtestSnapshot.getBenchmarkMaxDrawdown() != null
+                && backtestSnapshot.getStrategyMaxDrawdown().compareTo(backtestSnapshot.getBenchmarkMaxDrawdown()) > 0) {
+            score += 6;
+        }
+
+        String summary = "SMA20/SMA60 추세 필터 수익률 "
+                + summarizePercent(backtestSnapshot.getStrategyReturn())
+                + ", 단순 보유 "
+                + summarizePercent(backtestSnapshot.getBenchmarkReturn())
+                + "입니다.";
+        return scoredFactor("strategy_backtest", "전략 검증", 10, score, summary);
     }
 
     private InvestAssistantV3Dto.FactorScore buildSentimentFactor(List<InvestAssistantV2Dto.NewsIssue> newsIssues) {

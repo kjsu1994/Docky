@@ -1,5 +1,6 @@
 package community.invest.service;
 
+import community.exception.BusinessLogicException;
 import community.invest.dto.InvestAssistantDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -19,6 +20,7 @@ public class InvestSymbolSearchService {
 
     private final KisDomesticSymbolDirectoryService kisDomesticSymbolDirectoryService;
     private final KisOverseasSymbolDirectoryService kisOverseasSymbolDirectoryService;
+    private final DartCompanyDirectoryService dartCompanyDirectoryService;
 
     public InvestAssistantDto.SymbolSuggestResponse suggest(String marketValue, String query, Integer limitValue) {
         InvestMarket market = InvestMarket.from(marketValue);
@@ -49,7 +51,45 @@ public class InvestSymbolSearchService {
     }
 
     private List<InvestAssistantDto.SymbolCandidate> searchKr(String query, int limit) {
-        return kisDomesticSymbolDirectoryService.search(query, limit);
+        List<InvestAssistantDto.SymbolCandidate> kisItems = kisDomesticSymbolDirectoryService.search(query, limit);
+        if (!kisItems.isEmpty()) {
+            return kisItems;
+        }
+        return searchKrDart(query, limit);
+    }
+
+    private List<InvestAssistantDto.SymbolCandidate> searchKrDart(String query, int limit) {
+        try {
+            return dartCompanyDirectoryService.search(query, limit).stream()
+                    .map(company -> toKrDartCandidate(company, query))
+                    .toList();
+        } catch (BusinessLogicException ex) {
+            return List.of();
+        }
+    }
+
+    private InvestAssistantDto.SymbolCandidate toKrDartCandidate(
+            DartCompanyDirectoryService.DartCompany company,
+            String query) {
+        return InvestAssistantDto.SymbolCandidate.builder()
+                .symbol(company.getStockCode())
+                .companyName(company.getCorpName())
+                .displayName(company.getCorpName() + "(" + company.getStockCode() + ")")
+                .exchange("KRX")
+                .assetType("EQUITY")
+                .currency("KRW")
+                .region("KOREA")
+                .matchScore(scoreDartCandidate(company, query))
+                .build();
+    }
+
+    private BigDecimal scoreDartCandidate(DartCompanyDirectoryService.DartCompany company, String query) {
+        int priority = dartCompanyDirectoryService.resolveSearchPriority(company, query);
+        if (priority == 0) return BigDecimal.valueOf(0.96);
+        if (priority == 1) return BigDecimal.valueOf(0.92);
+        if (priority == 2) return BigDecimal.valueOf(0.9);
+        if (priority == 3) return BigDecimal.valueOf(0.86);
+        return BigDecimal.valueOf(0.78);
     }
 
     private List<InvestAssistantDto.SymbolCandidate> buildUsTickerFallback(String rawQuery, String searchKeyword) {

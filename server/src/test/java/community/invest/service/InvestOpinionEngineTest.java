@@ -159,7 +159,23 @@ class InvestOpinionEngineTest {
                 InvestAssistantV3Dto.EtfProfile.builder()
                         .etf(false)
                         .summary("이 자산에는 개별 종목형 분석을 적용하고 있습니다.")
-                        .build());
+                        .build(),
+                InvestAssistantV3Dto.PriceRiskSnapshot.builder()
+                        .annualizedVolatility(BigDecimal.valueOf(18))
+                        .maxDrawdown(BigDecimal.valueOf(-9))
+                        .dailyValueAtRisk95(BigDecimal.valueOf(1.2))
+                        .riskScore(82)
+                        .riskLabel("LOW")
+                        .build(),
+                null,
+                InvestAssistantV3Dto.StrategyBacktestSnapshot.builder()
+                        .benchmarkReturn(BigDecimal.valueOf(12))
+                        .strategyReturn(BigDecimal.valueOf(18))
+                        .benchmarkMaxDrawdown(BigDecimal.valueOf(-14))
+                        .strategyMaxDrawdown(BigDecimal.valueOf(-8))
+                        .signal("OUTPERFORMED")
+                        .build(),
+                null);
 
         assertEquals("NEUTRAL", recommendation.getSignal());
         assertTrue(recommendation.getBuyPercent() > recommendation.getSellPercent());
@@ -178,11 +194,167 @@ class InvestOpinionEngineTest {
                 InvestAssistantV3Dto.EtfProfile.builder()
                         .etf(false)
                         .summary("이 자산에는 개별 종목형 분석을 적용하고 있습니다.")
-                        .build());
+                        .build(),
+                null,
+                null,
+                null,
+                null);
 
         assertEquals("NEUTRAL", recommendation.getSignal());
         assertEquals(20, recommendation.getConfidence());
         assertNotNull(recommendation.getFactors());
         assertTrue(recommendation.getFactors().stream().allMatch(item -> "UNKNOWN".equals(item.getSignal())));
+    }
+
+    @Test
+    void includesPriceRiskFactorInRecommendationWhenRiskSnapshotExists() {
+        InvestAssistantV3Dto.PriceRiskSnapshot riskSnapshot = InvestAssistantV3Dto.PriceRiskSnapshot.builder()
+                .annualizedVolatility(BigDecimal.valueOf(62))
+                .maxDrawdown(BigDecimal.valueOf(-42))
+                .dailyValueAtRisk95(BigDecimal.valueOf(5.4))
+                .riskScore(28)
+                .riskLabel("HIGH")
+                .build();
+
+        InvestAssistantV3Dto.Recommendation recommendation = engine.buildRecommendation(
+                InvestMarket.KR,
+                null,
+                null,
+                null,
+                List.of(),
+                InvestAssistantV3Dto.EtfProfile.builder()
+                        .etf(false)
+                        .summary("이 자산에는 개별 종목형 분석을 적용하고 있습니다.")
+                        .build(),
+                riskSnapshot,
+                null,
+                null,
+                null);
+
+        InvestAssistantV3Dto.FactorScore riskFactor = recommendation.getFactors().stream()
+                .filter(item -> "price_risk".equals(item.getKey()))
+                .findFirst()
+                .orElseThrow();
+
+        assertEquals("NEGATIVE", riskFactor.getSignal());
+        assertEquals(28, riskFactor.getScore());
+        assertTrue(recommendation.getRisks().stream().anyMatch(item -> item.contains("일간 VaR")));
+    }
+
+    @Test
+    void includesRiskAdjustedReturnFactorWhenSnapshotExists() {
+        InvestAssistantV3Dto.RiskAdjustedReturnSnapshot riskAdjustedSnapshot = InvestAssistantV3Dto.RiskAdjustedReturnSnapshot.builder()
+                .tradingDays(260)
+                .annualizedReturn(BigDecimal.valueOf(17.8))
+                .annualizedVolatility(BigDecimal.valueOf(24.8))
+                .downsideDeviation(BigDecimal.valueOf(13.2))
+                .sharpeRatio(BigDecimal.valueOf(0.72))
+                .sortinoRatio(BigDecimal.valueOf(1.35))
+                .calmarRatio(BigDecimal.valueOf(1.21))
+                .positiveDayRatio(BigDecimal.valueOf(54.6))
+                .efficiencyScore(68)
+                .efficiencyLabel("BALANCED")
+                .build();
+
+        InvestAssistantV3Dto.Recommendation recommendation = engine.buildRecommendation(
+                InvestMarket.KR,
+                null,
+                null,
+                null,
+                List.of(),
+                InvestAssistantV3Dto.EtfProfile.builder()
+                        .etf(false)
+                        .summary("individual stock analysis applies")
+                        .build(),
+                null,
+                riskAdjustedSnapshot,
+                null,
+                null);
+
+        InvestAssistantV3Dto.FactorScore factor = recommendation.getFactors().stream()
+                .filter(item -> "risk_adjusted_return".equals(item.getKey()))
+                .findFirst()
+                .orElseThrow();
+
+        assertEquals("POSITIVE", factor.getSignal());
+        assertEquals(68, factor.getScore());
+        assertTrue(recommendation.getReasons().stream().anyMatch(item -> item.contains("Sharpe")));
+    }
+
+    @Test
+    void includesStrategyBacktestFactorWhenBacktestSnapshotExists() {
+        InvestAssistantV3Dto.StrategyBacktestSnapshot backtestSnapshot = InvestAssistantV3Dto.StrategyBacktestSnapshot.builder()
+                .benchmarkReturn(BigDecimal.valueOf(6))
+                .strategyReturn(BigDecimal.valueOf(17))
+                .benchmarkMaxDrawdown(BigDecimal.valueOf(-22))
+                .strategyMaxDrawdown(BigDecimal.valueOf(-11))
+                .signal("OUTPERFORMED")
+                .build();
+
+        InvestAssistantV3Dto.Recommendation recommendation = engine.buildRecommendation(
+                InvestMarket.KR,
+                null,
+                null,
+                null,
+                List.of(),
+                InvestAssistantV3Dto.EtfProfile.builder()
+                        .etf(false)
+                        .summary("이 자산에는 개별 종목형 분석을 적용하고 있습니다.")
+                        .build(),
+                null,
+                null,
+                backtestSnapshot,
+                null);
+
+        InvestAssistantV3Dto.FactorScore strategyFactor = recommendation.getFactors().stream()
+                .filter(item -> "strategy_backtest".equals(item.getKey()))
+                .findFirst()
+                .orElseThrow();
+
+        assertEquals("POSITIVE", strategyFactor.getSignal());
+        assertTrue(strategyFactor.getScore() >= 65);
+        assertTrue(recommendation.getReasons().stream().anyMatch(item -> item.contains("SMA20/SMA60")));
+    }
+
+    @Test
+    void includesScenarioStressFactorWhenWorstLossSnapshotExists() {
+        InvestAssistantV3Dto.ScenarioStressSnapshot stressSnapshot = InvestAssistantV3Dto.ScenarioStressSnapshot.builder()
+                .tradingDays(260)
+                .riskLabel("HIGH")
+                .cases(List.of(
+                        InvestAssistantV3Dto.ScenarioStressCase.builder()
+                                .horizon("20거래일")
+                                .horizonTradingDays(20)
+                                .worstReturn(BigDecimal.valueOf(-32))
+                                .startDate("2025-03-03")
+                                .endDate("2025-03-31")
+                                .build()))
+                .summary("20거래일 최악 구간 -32%")
+                .notes(List.of())
+                .build();
+
+        InvestAssistantV3Dto.Recommendation recommendation = engine.buildRecommendation(
+                InvestMarket.KR,
+                null,
+                null,
+                null,
+                List.of(),
+                InvestAssistantV3Dto.EtfProfile.builder()
+                        .etf(false)
+                        .summary("이 자산에는 개별 종목형 분석을 적용하고 있습니다.")
+                        .build(),
+                null,
+                null,
+                null,
+                stressSnapshot);
+
+        InvestAssistantV3Dto.FactorScore stressFactor = recommendation.getFactors().stream()
+                .filter(item -> "scenario_stress".equals(item.getKey()))
+                .findFirst()
+                .orElseThrow();
+
+        assertEquals("NEGATIVE", stressFactor.getSignal());
+        assertEquals(34, stressFactor.getScore());
+        assertTrue(recommendation.getRisks().stream().anyMatch(item -> item.contains("최악 구간")));
     }
 }
