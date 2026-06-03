@@ -31,6 +31,10 @@ public class ChatMessageDto {
     @JsonAlias("sender_name")
     private String senderName;
 
+    @JsonProperty("senderProfileUrl")
+    @JsonAlias("sender_profile_url")
+    private String senderProfileUrl;
+
     private String message;
     private MessageType type;
     private String createdAt;

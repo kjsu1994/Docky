@@ -2,6 +2,13 @@
 
 Last updated: 2026-06-03
 
+## 2026-06-03 Profile Avatars / Naver OAuth
+
+- `Member.profileUrl` normalization을 공통 `ProfileUrlNormalizer`로 분리하고, 멤버 응답뿐 아니라 채팅 메시지와 Tabletop/Las Vegas/No Thanks 플레이어 DTO에 프로필 URL을 포함했습니다.
+- OAuth provider에 `NAVER`를 추가하고 Naver OAuth2 registration/provider 설정을 추가했습니다. `NAVER_CLIENT_ID`/`NAVER_CLIENT_SECRET`이 없으면 기존 compose의 `NAVER_OPENAPI_CLIENT_ID`/`NAVER_OPENAPI_CLIENT_SECRET`을 fallback으로 사용합니다.
+- OAuth 성공 핸들러와 사용자 정보 서비스가 Google/Naver provider, Naver `response.email/name/profile_image`, 탈퇴 계정 재활성화, OAuth 탈퇴 재인증을 공통 처리합니다.
+- 검증: `.\gradlew.bat compileJava`, `.\gradlew.bat test --tests "community.auth.oauth2.Oauth2MemberSuccessHandlerTest" --tests "community.member.mapper.MemberMapperProfileUrlTest"` 통과.
+
 ## 2026-06-03 Citadels 메모
 
 - `citadels` tabletop game code와 `CITADELS_BASE` variant를 추가했습니다.

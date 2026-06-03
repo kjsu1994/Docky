@@ -18,6 +18,7 @@ import community.game.tabletop.repository.TabletopGameRoomMemberRepository;
 import community.game.tabletop.repository.TabletopGameRoomRepository;
 import community.member.entity.Member;
 import community.member.service.MemberService;
+import community.member.support.ProfileUrlNormalizer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -1155,6 +1156,7 @@ public class TabletopGameRoomService {
                 .map(member -> TabletopGameRoomDto.PlayerSummary.builder()
                         .memberId(member.getMember().getMemberId())
                         .nickname(member.getMember().getName())
+                        .profileUrl(ProfileUrlNormalizer.normalize(member.getMember().getProfileUrl()))
                         .seatNo(member.getSeatNo())
                         .ready(member.isReady())
                         .build())

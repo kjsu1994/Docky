@@ -115,7 +115,7 @@ public class MemberService {
         if (findMember.getMemberStatus() == Member.MemberStatus.MEMBER_QUIT) {
             return;
         }
-        if (findMember.getAuthProvider() == Member.AuthProvider.GOOGLE) {
+        if (isOauthMember(findMember)) {
             String key = withdrawReauthKey(findMember.getMemberId());
             Boolean reauthGranted = redisTemplate.hasKey(key);
             if (!Boolean.TRUE.equals(reauthGranted)) {
@@ -132,6 +132,10 @@ public class MemberService {
 
     private String withdrawReauthKey(long memberId) {
         return WITHDRAW_REAUTH_PREFIX + memberId;
+    }
+
+    private boolean isOauthMember(Member member) {
+        return member.getAuthProvider() != null && member.getAuthProvider() != Member.AuthProvider.LOCAL;
     }
 
     public Member findMember(long memberId) {

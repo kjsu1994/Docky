@@ -183,6 +183,7 @@ public class TabletopGameRoomDto {
     public static class PlayerSummary {
         private Long memberId;
         private String nickname;
+        private String profileUrl;
         private Integer seatNo;
         private Boolean ready;
     }

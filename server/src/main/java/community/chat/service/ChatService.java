@@ -12,6 +12,7 @@ import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.member.entity.Member;
 import community.member.service.MemberService;
+import community.member.support.ProfileUrlNormalizer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -98,6 +99,7 @@ public class ChatService {
                 .roomId(room.getChatRoomId())
                 .senderId(member.getMemberId())
                 .senderName(member.getName())
+                .senderProfileUrl(ProfileUrlNormalizer.normalize(member.getProfileUrl()))
                 .message(member.getName() + "님이 나갔습니다.")
                 .type(ChatMessage.MessageType.LEAVE)
                 .createdAt(OffsetDateTime.now(CHAT_ZONE_ID).format(CHAT_TIME_FORMATTER))
@@ -118,6 +120,7 @@ public class ChatService {
                 .roomId(msg.getChatRoom().getChatRoomId())
                 .senderId(msg.getSender().getMemberId())
                 .senderName(msg.getSender().getName())
+                .senderProfileUrl(ProfileUrlNormalizer.normalize(msg.getSender().getProfileUrl()))
                 .message(msg.getMessage())
                 .type(msg.getType())
                 .createdAt(formatChatCreatedAt(msg.getCreatedAt()))
@@ -425,6 +428,7 @@ public class ChatService {
         messageDto.setMessageId(chatMessage.getMessageId());
         messageDto.setCreatedAt(formatChatCreatedAt(chatMessage.getCreatedAt()));
         messageDto.setSenderName(sender.getName());
+        messageDto.setSenderProfileUrl(ProfileUrlNormalizer.normalize(sender.getProfileUrl()));
         messageDto.setMessage(chatMessage.getMessage());
         messageDto.setFileUrl(chatMessage.getAttachmentUrl());
         messageDto.setFileName(chatMessage.getAttachmentName());

@@ -15,6 +15,7 @@ import community.game.nothanks.repository.NoThanksRoomMemberRepository;
 import community.game.nothanks.repository.NoThanksRoomRepository;
 import community.member.entity.Member;
 import community.member.service.MemberService;
+import community.member.support.ProfileUrlNormalizer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -595,6 +596,7 @@ public class NoThanksGameService {
                 .map(member -> NoThanksRoomDto.PlayerSummary.builder()
                         .memberId(member.getMember().getMemberId())
                         .nickname(member.getMember().getName())
+                        .profileUrl(ProfileUrlNormalizer.normalize(member.getMember().getProfileUrl()))
                         .seatNo(member.getSeatNo())
                         .ready(member.isReady())
                         .build())
@@ -622,6 +624,7 @@ public class NoThanksGameService {
                     .map(member -> NoThanksGameWsDto.PlayerState.builder()
                             .memberId(member.getMember().getMemberId())
                             .nickname(member.getMember().getName())
+                            .profileUrl(ProfileUrlNormalizer.normalize(member.getMember().getProfileUrl()))
                             .seatNo(member.getSeatNo())
                             .ready(member.isReady())
                             .chips(room.getStartChipCount())
@@ -654,6 +657,7 @@ public class NoThanksGameService {
                 .map(player -> NoThanksGameWsDto.PlayerState.builder()
                         .memberId(player.memberId)
                         .nickname(player.nickname)
+                        .profileUrl(player.profileUrl)
                         .seatNo(player.seatNo)
                         .ready(false)
                         .chips(player.chips)
@@ -721,6 +725,7 @@ public class NoThanksGameService {
                 RuntimePlayer player = new RuntimePlayer(
                         loginMember.getMemberId(),
                         loginMember.getName(),
+                        ProfileUrlNormalizer.normalize(loginMember.getProfileUrl()),
                         member.getSeatNo(),
                         startChipCount
                 );
@@ -734,14 +739,16 @@ public class NoThanksGameService {
     private static final class RuntimePlayer {
         private final Long memberId;
         private final String nickname;
+        private final String profileUrl;
         private final int seatNo;
         private int chips;
         private final List<Integer> cards;
         private Integer score;
 
-        private RuntimePlayer(Long memberId, String nickname, int seatNo, int chips) {
+        private RuntimePlayer(Long memberId, String nickname, String profileUrl, int seatNo, int chips) {
             this.memberId = memberId;
             this.nickname = nickname;
+            this.profileUrl = profileUrl;
             this.seatNo = seatNo;
             this.chips = chips;
             this.cards = new ArrayList<>();

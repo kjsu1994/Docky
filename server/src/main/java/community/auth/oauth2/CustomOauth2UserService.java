@@ -17,6 +17,7 @@ import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -44,6 +45,9 @@ public class CustomOauth2UserService implements OAuth2UserService<OAuth2UserRequ
         String registrationId = request.getClientRegistration().getRegistrationId();
         String usernameAttributeName = request.getClientRegistration().getProviderDetails().getUserInfoEndpoint().getUserNameAttributeName();
         OauthAttributes attributes = OauthAttributes.of(registrationId, usernameAttributeName, oAuth2User.getAttributes());
+        if (!StringUtils.hasText(attributes.getEmail())) {
+            throw new OAuth2AuthenticationException("oauth2_email_missing");
+        }
 
         Optional<Member> repository = memberRepository.findByEmail(attributes.getEmail());
         Member member;
@@ -52,7 +56,7 @@ public class CustomOauth2UserService implements OAuth2UserService<OAuth2UserRequ
             member = saveMember(attributes);
         } else {
             member = repository.get();
-            ensureGoogleLinked(member);
+            ensureOAuthLinked(member, attributes);
             syncRoles(member);
         }
 
@@ -68,8 +72,10 @@ public class CustomOauth2UserService implements OAuth2UserService<OAuth2UserRequ
     Member saveMember(OauthAttributes attributes) {
         Member member = new Member();
         member.setEmail(attributes.getEmail());
-        member.setAuthProvider(Member.AuthProvider.GOOGLE);
-        member.setName(attributes.getName());
+        member.setAuthProvider(resolveProvider(attributes));
+        member.setName(resolveName(attributes));
+        member.setPhone(attributes.getPhone());
+        member.setProfileUrl(attributes.getProfileUrl());
         member.setPassword(getPasswordEncoder().encode(UUID.randomUUID().toString()));
         member.setRoles(new ArrayList<>(authorityUtils.createRoles(attributes.getEmail())));
         member.setPoint(10000);
@@ -111,6 +117,60 @@ public class CustomOauth2UserService implements OAuth2UserService<OAuth2UserRequ
             member.setRoles(currentRoles.stream().distinct().sorted().collect(Collectors.toList()));
             memberRepository.save(member);
         }
+    }
+
+    private void ensureOAuthLinked(Member member, OauthAttributes attributes) {
+        boolean changed = false;
+        Member.AuthProvider provider = resolveProvider(attributes);
+        if (member.getAuthProvider() != provider) {
+            member.setAuthProvider(provider);
+            changed = true;
+        }
+        if (!StringUtils.hasText(member.getProfileUrl()) && StringUtils.hasText(attributes.getProfileUrl())) {
+            member.setProfileUrl(attributes.getProfileUrl());
+            changed = true;
+        }
+        if (shouldFillName(member.getName(), member.getEmail()) && StringUtils.hasText(attributes.getName())) {
+            member.setName(attributes.getName());
+            if (member.getLevel() != null) {
+                member.getLevel().setUserName(attributes.getName());
+            }
+            changed = true;
+        }
+        if (!StringUtils.hasText(member.getPhone()) && StringUtils.hasText(attributes.getPhone())) {
+            member.setPhone(attributes.getPhone());
+            changed = true;
+        }
+        if (changed) {
+            memberRepository.save(member);
+        }
+    }
+
+    private Member.AuthProvider resolveProvider(OauthAttributes attributes) {
+        return attributes.getAuthProvider() == null ? Member.AuthProvider.GOOGLE : attributes.getAuthProvider();
+    }
+
+    private String resolveName(OauthAttributes attributes) {
+        if (StringUtils.hasText(attributes.getName())) {
+            return attributes.getName();
+        }
+        String email = attributes.getEmail();
+        if (StringUtils.hasText(email) && email.contains("@")) {
+            return email.substring(0, email.indexOf('@'));
+        }
+        return "oauth-user";
+    }
+
+    private boolean shouldFillName(String currentName, String email) {
+        if (!StringUtils.hasText(currentName)) {
+            return true;
+        }
+        if ("oauth-user".equals(currentName)) {
+            return true;
+        }
+        return StringUtils.hasText(email)
+                && email.contains("@")
+                && currentName.equals(email.substring(0, email.indexOf('@')));
     }
 
     private void ensureGoogleLinked(Member member) {

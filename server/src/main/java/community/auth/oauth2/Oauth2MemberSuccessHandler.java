@@ -4,6 +4,8 @@ import community.admin.sanction.service.AdminSanctionService;
 import community.auth.jwt.JwtTokenizer;
 import community.auth.refreshtoken.RefreshToken;
 import community.auth.refreshtoken.RefreshTokenRepository;
+import community.auth.support.OauthProfile;
+import community.auth.support.OauthProfileExtractor;
 import community.auth.utils.CustomAuthorityUtils;
 import community.auth.utils.ErrorResponder;
 import community.member.entity.Level;
@@ -18,6 +20,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.security.web.authentication.SimpleUrlAuthenticationSuccessHandler;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -63,18 +66,28 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
     public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response, Authentication authentication)
             throws IOException, ServletException {
         OAuth2User oauth2User = (OAuth2User) authentication.getPrincipal();
-        String email = String.valueOf(oauth2User.getAttributes().get("email"));
+        OauthProfile oauthProfile = OauthProfileExtractor.from(authentication, oauth2User);
+        Member.AuthProvider authProvider = oauthProfile.getAuthProvider();
+        String email = oauthProfile.getEmail();
+        if (!StringUtils.hasText(email)) {
+            ErrorResponder.sendErrorResponse(response, HttpStatus.UNAUTHORIZED);
+            return;
+        }
         customAuthorityUtils.createRoles(email);
 
         Optional<Member> optionalMember = memberRepository.findByEmail(email);
-        Member member = optionalMember.orElseGet(() -> createOauthMember(oauth2User, email));
+        Member member = optionalMember.orElseGet(() -> createOauthMember(oauthProfile));
+        boolean memberChanged = syncOauthAccount(member, oauthProfile);
         if (member.getMemberStatus() == Member.MemberStatus.MEMBER_QUIT) {
             // OAuth 로그인 시 탈퇴 계정은 기존 이력을 보존한 채 재활성화한다.
             member.setMemberStatus(Member.MemberStatus.MEMBER_ACTIVE);
-            member.setAuthProvider(Member.AuthProvider.GOOGLE);
+            member.setAuthProvider(authProvider);
             if (member.getRoles() == null || member.getRoles().isEmpty()) {
                 member.setRoles(new ArrayList<>(customAuthorityUtils.createRoles(member.getEmail())));
             }
+            memberChanged = true;
+        }
+        if (memberChanged) {
             member = memberRepository.save(member);
         }
         if (member.getRoles() != null && !member.getRoles().isEmpty() && "BAN".equals(member.getRoles().get(0))) {
@@ -139,14 +152,15 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
                 .toUri();
     }
 
-    private Member createOauthMember(OAuth2User oauth2User, String email) {
-        // 최초 Google OAuth 로그인 사용자를 자동 생성한다.
-        Object nameAttr = oauth2User.getAttributes().get("name");
-        String defaultName = email != null && email.contains("@") ? email.substring(0, email.indexOf('@')) : "google-user";
+    private Member createOauthMember(OauthProfile oauthProfile) {
+        // Create a member from the OAuth profile on first login.
+        String email = oauthProfile.getEmail();
         Member member = new Member();
         member.setEmail(email);
-        member.setName(nameAttr != null && !String.valueOf(nameAttr).isBlank() ? String.valueOf(nameAttr) : defaultName);
-        member.setAuthProvider(Member.AuthProvider.GOOGLE);
+        member.setName(oauthProfile.resolveDisplayName());
+        member.setPhone(oauthProfile.getPhone());
+        member.setAuthProvider(oauthProfile.getAuthProvider());
+        member.setProfileUrl(oauthProfile.getProfileUrl());
         member.setPassword(getPasswordEncoder().encode(UUID.randomUUID().toString()));
         member.setRoles(new ArrayList<>(customAuthorityUtils.createRoles(email)));
         member.setPoint(10000);
@@ -157,6 +171,45 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
         member.setLevel(level);
 
         return memberRepository.save(member);
+    }
+
+    private boolean syncOauthAccount(Member member, OauthProfile oauthProfile) {
+        boolean changed = false;
+        Member.AuthProvider authProvider = oauthProfile.getAuthProvider();
+        if (member.getAuthProvider() != authProvider) {
+            member.setAuthProvider(authProvider);
+            changed = true;
+        }
+        String profileUrl = oauthProfile.getProfileUrl();
+        if (!StringUtils.hasText(member.getProfileUrl()) && StringUtils.hasText(profileUrl)) {
+            member.setProfileUrl(profileUrl);
+            changed = true;
+        }
+        String name = oauthProfile.resolveDisplayName();
+        if (shouldFillName(member.getName(), member.getEmail()) && StringUtils.hasText(name)) {
+            member.setName(name);
+            if (member.getLevel() != null) {
+                member.getLevel().setUserName(name);
+            }
+            changed = true;
+        }
+        if (!StringUtils.hasText(member.getPhone()) && StringUtils.hasText(oauthProfile.getPhone())) {
+            member.setPhone(oauthProfile.getPhone());
+            changed = true;
+        }
+        return changed;
+    }
+
+    private boolean shouldFillName(String currentName, String email) {
+        if (!StringUtils.hasText(currentName)) {
+            return true;
+        }
+        if ("oauth-user".equals(currentName)) {
+            return true;
+        }
+        return StringUtils.hasText(email)
+                && email.contains("@")
+                && currentName.equals(email.substring(0, email.indexOf('@')));
     }
 
     private PasswordEncoder getPasswordEncoder() {

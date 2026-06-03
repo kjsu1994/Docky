@@ -159,7 +159,7 @@ public class MemberController {
     @PostMapping("/withdraw/reauth")
     public ResponseEntity<?> grantWithdrawReauth() {
         Member member = memberService.loginMemberFindByToken();
-        if (member.getAuthProvider() != Member.AuthProvider.GOOGLE) {
+        if (member.getAuthProvider() == null || member.getAuthProvider() == Member.AuthProvider.LOCAL) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
         memberService.grantWithdrawReauth(member.getMemberId());

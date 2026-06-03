@@ -28,6 +28,7 @@ public class LasVegasGameWsDto {
     public static class PlayerState {
         private Long memberId;
         private String nickname;
+        private String profileUrl;
         private Integer seatNo;
         private Boolean ready;
         private Integer totalMoney;

@@ -15,6 +15,7 @@ import community.game.lasvegas.repository.LasVegasRoomMemberRepository;
 import community.game.lasvegas.repository.LasVegasRoomRepository;
 import community.member.entity.Member;
 import community.member.service.MemberService;
+import community.member.support.ProfileUrlNormalizer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -605,6 +606,7 @@ public class LasVegasGameService {
         List<LasVegasRoomDto.PlayerSummary> players = members.stream().map(m -> LasVegasRoomDto.PlayerSummary.builder()
                 .memberId(m.getMember().getMemberId())
                 .nickname(m.getMember().getName())
+                .profileUrl(ProfileUrlNormalizer.normalize(m.getMember().getProfileUrl()))
                 .seatNo(m.getSeatNo())
                 .ready(m.isReady())
                 .build()).collect(Collectors.toList());
@@ -633,6 +635,7 @@ public class LasVegasGameService {
                     .map(member -> LasVegasGameWsDto.PlayerState.builder()
                             .memberId(member.getMember().getMemberId())
                             .nickname(member.getMember().getName())
+                            .profileUrl(ProfileUrlNormalizer.normalize(member.getMember().getProfileUrl()))
                             .seatNo(member.getSeatNo())
                             .ready(member.isReady())
                             .totalMoney(0)
@@ -667,6 +670,7 @@ public class LasVegasGameService {
                 .map(p -> LasVegasGameWsDto.PlayerState.builder()
                         .memberId(p.memberId)
                         .nickname(p.nickname)
+                        .profileUrl(p.profileUrl)
                         .seatNo(p.seatNo)
                         .ready(false)
                         .totalMoney(p.totalMoney)
@@ -743,7 +747,12 @@ public class LasVegasGameService {
             Map<Long, RuntimePlayer> players = new LinkedHashMap<>();
             for (LasVegasRoomMember m : members) {
                 Member member = m.getMember();
-                RuntimePlayer p = new RuntimePlayer(member.getMemberId(), member.getName(), m.getSeatNo());
+                RuntimePlayer p = new RuntimePlayer(
+                        member.getMemberId(),
+                        member.getName(),
+                        ProfileUrlNormalizer.normalize(member.getProfileUrl()),
+                        m.getSeatNo()
+                );
                 order.add(member.getMemberId());
                 players.put(member.getMemberId(), p);
             }
@@ -754,13 +763,15 @@ public class LasVegasGameService {
     private static final class RuntimePlayer {
         private final Long memberId;
         private final String nickname;
+        private final String profileUrl;
         private final int seatNo;
         private int totalMoney;
         private int remainingDice;
 
-        private RuntimePlayer(Long memberId, String nickname, int seatNo) {
+        private RuntimePlayer(Long memberId, String nickname, String profileUrl, int seatNo) {
             this.memberId = memberId;
             this.nickname = nickname;
+            this.profileUrl = profileUrl;
             this.seatNo = seatNo;
             this.totalMoney = 0;
             this.remainingDice = DICE_PER_PLAYER;

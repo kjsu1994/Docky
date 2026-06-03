@@ -106,7 +106,8 @@ public class Member extends AuditingFields {
 
     public enum AuthProvider {
         LOCAL,
-        GOOGLE
+        GOOGLE,
+        NAVER
     }
 
     @ElementCollection(fetch = FetchType.EAGER)
