@@ -238,6 +238,24 @@ function Ensure-NginxServerHeader {
     )
 }
 
+function Set-ComposePortBinding {
+    param(
+        [string]$Text,
+        [string]$CurrentPort,
+        [string]$HardenedPort
+    )
+
+    $quotedCurrent = '"' + $CurrentPort + '"'
+    $quotedHardened = '"' + $HardenedPort + '"'
+    $singleCurrent = "'" + $CurrentPort + "'"
+    $singleHardened = "'" + $HardenedPort + "'"
+
+    $Text = $Text.Replace($quotedCurrent, $quotedHardened)
+    $Text = $Text.Replace($singleCurrent, $singleHardened)
+    $Text = $Text.Replace(" - " + $CurrentPort, " - " + $HardenedPort)
+    return $Text
+}
+
 $resolvedComposeRoot = Resolve-RequiredPath $ComposeRoot
 $envPath = Join-Path $resolvedComposeRoot ".env"
 $composePath = Join-Path $resolvedComposeRoot "docker-compose.yml"
@@ -350,11 +368,22 @@ foreach ($key in @(
 )) {
     $composeText = Ensure-ComposeBackendEnv -Text $composeText -Key $key
 }
+foreach ($pair in @(
+    @("9000:9000", "127.0.0.1:9000:9000"),
+    @("9001:9001", "127.0.0.1:9001:9001"),
+    @("1522:1521", "127.0.0.1:1522:1521"),
+    @("6379:6379", "127.0.0.1:6379:6379"),
+    @("18081:8080", "127.0.0.1:18081:8080"),
+    @("18082:8080", "127.0.0.1:18082:8080")
+)) {
+    $composeText = Set-ComposePortBinding -Text $composeText -CurrentPort $pair[0] -HardenedPort $pair[1]
+}
 [System.IO.File]::WriteAllText($composePath, $composeText, $utf8NoBom)
 
 $nginxText = [System.IO.File]::ReadAllText($nginxPath)
 $nginxText = Ensure-NginxServerHeader -Text $nginxText -HeaderName "Referrer-Policy" -HeaderLine 'add_header Referrer-Policy "strict-origin-when-cross-origin" always;'
 $nginxText = Ensure-NginxServerHeader -Text $nginxText -HeaderName "X-Frame-Options" -HeaderLine 'add_header X-Frame-Options "SAMEORIGIN" always;'
+$nginxText = Ensure-NginxServerHeader -Text $nginxText -HeaderName "X-Content-Type-Options" -HeaderLine 'add_header X-Content-Type-Options "nosniff" always;'
 $nginxText = Ensure-NginxServerHeader -Text $nginxText -HeaderName "Strict-Transport-Security" -HeaderLine 'add_header Strict-Transport-Security "max-age=15552000; includeSubDomains" always;'
 [System.IO.File]::WriteAllText($nginxPath, $nginxText, $utf8NoBom)
 
@@ -366,6 +395,6 @@ Write-Host "Updated env keys:"
 foreach ($key in ($updatedKeys | Sort-Object -Unique)) {
     Write-Host "  $key"
 }
-Write-Host "Updated docker-compose.yml: MinIO root credentials now come from .env; backend strict security env vars are passed to both slots."
+Write-Host "Updated docker-compose.yml: MinIO root credentials now come from .env; backend strict security env vars are passed to both slots; internal service ports are bound to localhost."
 Write-Host "Updated nginx.conf: production security response headers are present."
 Write-Host "No secret values were printed."
