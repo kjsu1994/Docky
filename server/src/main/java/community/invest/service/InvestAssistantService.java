@@ -25,8 +25,9 @@ public class InvestAssistantService {
         List<String> limitations = new ArrayList<>();
 
         if (market == InvestMarket.KR) {
-            Optional<InvestAssistantDto.SymbolCandidate> krEtfCandidate = findKrEtfCandidate(symbol);
-            DartFinancialStatementService.DartAnalysisResult result = resolveKrDartResult(symbol, krEtfCandidate, limitations);
+            Optional<InvestAssistantDto.SymbolCandidate> krSymbolCandidate = findKrSymbolCandidate(symbol);
+            Optional<InvestAssistantDto.SymbolCandidate> krEtfCandidate = krSymbolCandidate.filter(this::isKrEtfOrEtn);
+            DartFinancialStatementService.DartAnalysisResult result = resolveKrDartResult(symbol, krSymbolCandidate, limitations);
 
             InvestAssistantDto.PriceSnapshot priceSnapshot = null;
             if (kisInvestPriceService.isConfigured()) {
@@ -53,7 +54,7 @@ public class InvestAssistantService {
             InvestAssistantDto.FinancialSummary summary = result == null ? null : result.getSummary();
             String companyName = result != null
                     ? result.getCompanyName()
-                    : krEtfCandidate.map(InvestAssistantDto.SymbolCandidate::getCompanyName).orElse(symbol);
+                    : krSymbolCandidate.map(InvestAssistantDto.SymbolCandidate::getCompanyName).orElse(symbol);
 
             return InvestAssistantDto.AnalysisResponse.builder()
                     .market(market.name())
@@ -126,13 +127,19 @@ public class InvestAssistantService {
         }
     }
 
-    private Optional<InvestAssistantDto.SymbolCandidate> findKrEtfCandidate(String symbol) {
-        return kisDomesticSymbolDirectoryService.findBySymbol(symbol)
-                .filter(item -> "ETF".equalsIgnoreCase(item.getAssetType()) || "ETN".equalsIgnoreCase(item.getAssetType()));
+    private Optional<InvestAssistantDto.SymbolCandidate> findKrSymbolCandidate(String symbol) {
+        return kisDomesticSymbolDirectoryService.findBySymbol(symbol);
+    }
+
+    private boolean isKrEtfOrEtn(InvestAssistantDto.SymbolCandidate candidate) {
+        return candidate != null
+                && ("ETF".equalsIgnoreCase(candidate.getAssetType()) || "ETN".equalsIgnoreCase(candidate.getAssetType()));
     }
 
     private boolean isKrEtfFallbackTarget(BusinessLogicException ex) {
-        return ex.getExceptionCode() == ExceptionCode.INVEST_SYMBOL_NOT_FOUND
+        return ex.getExceptionCode() == ExceptionCode.UPSTREAM_API_ERROR
+                || ex.getExceptionCode() == ExceptionCode.INVEST_PROVIDER_NOT_CONFIGURED
+                || ex.getExceptionCode() == ExceptionCode.INVEST_SYMBOL_NOT_FOUND
                 || ex.getExceptionCode() == ExceptionCode.INVEST_DATA_NOT_FOUND;
     }
 }

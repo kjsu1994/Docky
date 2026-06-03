@@ -15,6 +15,14 @@ final class InvestProviderIssueMessages {
         return "국내 KIS 현재가 이슈: 예상하지 못한 제공자 오류";
     }
 
+    static String krDartFinancialsUnavailable() {
+        return "국내 DART 재무제표 제공자 이슈: 현재 응답을 사용할 수 없어 가능한 시장 데이터로 분석을 계속합니다.";
+    }
+
+    static String krDartFinancialsMissing() {
+        return "국내 DART 재무제표 데이터가 이 종목에서 확인되지 않아 가능한 시장 데이터로 분석을 계속합니다.";
+    }
+
     static String krNewsUnavailable() {
         return "국내 뉴스 제공자 이슈: " + GENERIC_PROVIDER_UNAVAILABLE;
     }

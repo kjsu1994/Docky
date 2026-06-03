@@ -86,6 +86,92 @@ class InvestAssistantKrResilienceTest {
     }
 
     @Test
+    void krV1KeepsKnownEquityQuoteWhenDartProviderFails() {
+        DartFinancialStatementService dartService = mock(DartFinancialStatementService.class);
+        SecEdgarInvestService secService = mock(SecEdgarInvestService.class);
+        KisInvestPriceService kisService = mock(KisInvestPriceService.class);
+        KisDomesticSymbolDirectoryService directoryService = mock(KisDomesticSymbolDirectoryService.class);
+        InvestOpinionEngine opinionEngine = mock(InvestOpinionEngine.class);
+        InvestAssistantService service = new InvestAssistantService(
+                dartService, secService, kisService, directoryService, opinionEngine);
+
+        when(directoryService.findBySymbol("005930")).thenReturn(Optional.of(buildKrEquityCandidate()));
+        when(dartService.getLatestAnnualSummary("005930"))
+                .thenThrow(new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR, "DART provider down"));
+        when(kisService.isConfigured()).thenReturn(true);
+        when(kisService.getPriceSnapshot(InvestMarket.KR, "005930")).thenReturn(buildPriceSnapshot());
+        when(opinionEngine.buildOpinion(eq(InvestMarket.KR), isNull()))
+                .thenReturn(buildOpinion("INSUFFICIENT_DATA", "DART unavailable"));
+
+        InvestAssistantDto.AnalysisResponse response = service.analyze("KR", "005930");
+
+        assertEquals("005930", response.getSymbol());
+        assertEquals("SAMSUNG ELECTRONICS", response.getCompanyName());
+        assertNotNull(response.getPriceSnapshot());
+        assertNull(response.getFinancialSummary());
+        assertTrue(response.getLimitations().stream().anyMatch(item -> item.contains("DART")));
+    }
+
+    @Test
+    void krV2KeepsKnownEquityQuoteWhenDartProviderFails() {
+        DartFinancialStatementService dartService = mock(DartFinancialStatementService.class);
+        SecEdgarInvestService secService = mock(SecEdgarInvestService.class);
+        KisInvestPriceService kisService = mock(KisInvestPriceService.class);
+        KisDomesticSymbolDirectoryService directoryService = mock(KisDomesticSymbolDirectoryService.class);
+        KrInvestNewsService newsService = mock(KrInvestNewsService.class);
+        InvestOpinionEngine opinionEngine = mock(InvestOpinionEngine.class);
+        InvestAssistantV2Service service = new InvestAssistantV2Service(
+                dartService, secService, kisService, directoryService, newsService, opinionEngine);
+
+        when(directoryService.findBySymbol("005930")).thenReturn(Optional.of(buildKrEquityCandidate()));
+        when(dartService.getLatestAnnualSummary("005930"))
+                .thenThrow(new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR, "DART provider down"));
+        when(kisService.isConfigured()).thenReturn(true);
+        when(kisService.getPriceSnapshot(InvestMarket.KR, "005930")).thenReturn(buildPriceSnapshot());
+        when(opinionEngine.buildOpinion(eq(InvestMarket.KR), isNull()))
+                .thenReturn(buildOpinion("INSUFFICIENT_DATA", "DART unavailable"));
+
+        InvestAssistantV2Dto.AnalysisResponse response = service.analyze("KR", "005930");
+
+        assertEquals("005930", response.getSymbol());
+        assertEquals("SAMSUNG ELECTRONICS", response.getCompanyName());
+        assertNotNull(response.getPriceSnapshot());
+        assertNull(response.getFinancialSummary());
+        assertTrue(response.getNewsIssues().isEmpty());
+        assertTrue(response.getLimitations().stream().anyMatch(item -> item.contains("DART")));
+    }
+
+    @Test
+    void krV3KeepsKnownEquityQuoteWhenDartProviderFails() {
+        DartFinancialStatementService dartService = mock(DartFinancialStatementService.class);
+        SecEdgarInvestService secService = mock(SecEdgarInvestService.class);
+        KisInvestPriceService kisService = mock(KisInvestPriceService.class);
+        KisDomesticSymbolDirectoryService directoryService = mock(KisDomesticSymbolDirectoryService.class);
+        KrInvestNewsService newsService = mock(KrInvestNewsService.class);
+        InvestOpinionEngine opinionEngine = mock(InvestOpinionEngine.class);
+        InvestAssistantV3Service service = new InvestAssistantV3Service(
+                dartService, secService, kisService, directoryService, newsService, opinionEngine);
+
+        when(directoryService.findBySymbol("005930")).thenReturn(Optional.of(buildKrEquityCandidate()));
+        when(dartService.getLatestAnnualSummary("005930"))
+                .thenThrow(new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR, "DART provider down"));
+        when(kisService.isConfigured()).thenReturn(true);
+        when(kisService.getPriceSnapshot(InvestMarket.KR, "005930")).thenReturn(buildPriceSnapshot());
+        when(kisService.getDomesticDailyCandles(eq("005930"), any())).thenReturn(List.of());
+        when(opinionEngine.buildRecommendation(eq(InvestMarket.KR), isNull(), any(), any(), eq(List.of()), any(), isNull(), isNull(), isNull(), isNull()))
+                .thenReturn(buildRecommendation());
+
+        InvestAssistantV3Dto.AnalysisResponse response = service.analyze("KR", "005930");
+
+        assertEquals("005930", response.getSymbol());
+        assertEquals("SAMSUNG ELECTRONICS", response.getCompanyName());
+        assertNotNull(response.getPriceSnapshot());
+        assertNull(response.getFinancialSummary());
+        assertTrue(response.getAvailableSections().contains("price_snapshot"));
+        assertTrue(response.getLimitations().stream().anyMatch(item -> item.contains("DART")));
+    }
+
+    @Test
     void krV1KeepsEtfQuoteWhenDartSummaryIsMissing() {
         DartFinancialStatementService dartService = mock(DartFinancialStatementService.class);
         SecEdgarInvestService secService = mock(SecEdgarInvestService.class);
@@ -251,6 +337,18 @@ class InvestAssistantKrResilienceTest {
                 .currency("KRW")
                 .assetType("ETF")
                 .matchScore(BigDecimal.valueOf(99))
+                .build();
+    }
+
+    private InvestAssistantDto.SymbolCandidate buildKrEquityCandidate() {
+        return InvestAssistantDto.SymbolCandidate.builder()
+                .symbol("005930")
+                .companyName("SAMSUNG ELECTRONICS")
+                .displayName("SAMSUNG ELECTRONICS(005930)")
+                .exchange("KOSPI")
+                .currency("KRW")
+                .assetType("EQUITY")
+                .matchScore(BigDecimal.ONE)
                 .build();
     }
 
