@@ -1,6 +1,15 @@
 # CommunityServer
 
-Last updated: 2026-06-03
+Last updated: 2026-06-04
+
+## 2026-06-04 Good_ETC Video Game Port
+
+- Added `/game/video/{game-code}` room APIs for Good_ETC video games (`arena`, `fortress`, `defense`, `kart`, `bomb`, `snake`, `coin`, `rpg`). Room metadata, membership, ready/start state, and chat linkage are stored in DB through `VIDEO_GAME_ROOM_TB` and `VIDEO_GAME_ROOM_MEMBER_TB`.
+- Added `/pub/game/video/{gameCode}/room/{roomId}/signal` STOMP relay and `/sub/game/video/{gameCode}/room/{roomId}/signal` subscriptions for transient game input/snapshot traffic. The relay resolves sender member/seat from JWT and room membership; clients do not supply trusted actor ids.
+- Storage policy: DB stores room/member lifecycle and initial game metadata; realtime video game frames are transient STOMP messages. RPG remains localStorage-first because it is a solo progression game.
+- STOMP subscription authorization now covers video game room state and signal channels. WebSocket message size was raised to 512KB so large defense/party snapshots can pass without moving frame state into DB.
+- Added poker result title/detail fields so the UI can explain who won and why after showdown, folded pots, or tournament finish.
+- Verification: `.\gradlew.bat compileJava` passed.
 
 ## 2026-06-03 Security Hardening
 
@@ -375,3 +384,10 @@ npm.cmd run build
 - Google OAuth is recovered from existing env values or the currently deployed jar; if it cannot be recovered, the script stops instead of writing fake credentials.
 - It also changes live compose MinIO credentials from hard-coded defaults to `.env` and passes strict backend env vars to both blue/green slots.
 - Validation performed: PowerShell parser check and a disposable compose-root dry run with dummy credentials.
+
+## 2026-06-04 6 nimmt realtime rule verification
+
+- `6 nimmt!` row choice remains optional when several rows can accept the selected card; the backend rules engine applies the closest-row placement when the client submits only the card.
+- Sanitized viewer state now has regression coverage for hiding already selected cards from the viewer hand before every player reveals.
+- Verification: `.\gradlew.bat test --tests "community.game.tabletop.service.SixNimmtRulesTest"` and `.\gradlew.bat compileJava` passed.
+- API impact: none. DB impact: none. Deployment impact: frontend bundle refresh and compose restart only.

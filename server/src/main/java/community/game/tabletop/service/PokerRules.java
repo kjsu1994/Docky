@@ -122,6 +122,8 @@ public class PokerRules {
         target.pot = source.pot;
         target.lastPot = source.lastPot;
         target.winnerSeatNo = source.winnerSeatNo;
+        target.resultTitle = source.resultTitle;
+        target.resultDetail = source.resultDetail;
         target.viewerSeatNo = viewerSeatNo;
         target.communityCards = source.communityCards.stream().map(this::copyCard).collect(Collectors.toList());
         target.winners = new ArrayList<>(source.winners);
@@ -198,6 +200,8 @@ public class PokerRules {
         state.smallBlindSeatNo = 0;
         state.bigBlindSeatNo = 0;
         state.winnerSeatNo = 0;
+        state.resultTitle = "";
+        state.resultDetail = "";
         state.winners = new ArrayList<>();
         state.actedSeatNos = new ArrayList<>();
 
@@ -549,7 +553,9 @@ public class PokerRules {
         }
         HandValue best = values.values().stream().max(HandValue::compareTo).orElseThrow();
         List<PlayerState> winners = payShowdownPots(state, values);
-        addEvent(state, "SHOWDOWN", winners.isEmpty() ? 0 : winners.get(0).seatNo, winnerText(winners, best.label));
+        state.resultTitle = winnerText(winners, best.label);
+        state.resultDetail = showdownResultDetail(state, winners, best.label);
+        addEvent(state, "SHOWDOWN", winners.isEmpty() ? 0 : winners.get(0).seatNo, state.resultDetail);
         finishIfNeededAfterHand(state);
     }
 
@@ -558,7 +564,9 @@ public class PokerRules {
         payWinners(state, List.of(winner));
         state.phase = "HAND_FINISHED";
         state.activeSeatNo = 0;
-        addEvent(state, "POT_AWARDED", winner.seatNo, playerName(winner) + " 팟 획득");
+        state.resultTitle = playerName(winner) + " 승리";
+        state.resultDetail = playerName(winner) + "님이 남은 상대의 폴드로 팟 " + state.lastPot + "칩을 가져갔습니다.";
+        addEvent(state, "POT_AWARDED", winner.seatNo, state.resultDetail);
         finishIfNeededAfterHand(state);
     }
 
@@ -650,7 +658,9 @@ public class PokerRules {
         if (winner != null) {
             state.winnerSeatNo = winner.seatNo;
             winner.winner = true;
-            addEvent(state, "GAME_FINISHED", winner.seatNo, playerName(winner) + " 최종 승리");
+            state.resultTitle = playerName(winner) + " 최종 승리";
+            state.resultDetail = playerName(winner) + "님이 " + winner.chips + "칩으로 가장 많은 칩을 보유해 최종 승리했습니다.";
+            addEvent(state, "GAME_FINISHED", winner.seatNo, state.resultDetail);
         }
     }
 
@@ -982,6 +992,18 @@ public class PokerRules {
         return names + " " + label + " 승리";
     }
 
+    private String showdownResultDetail(State state, List<PlayerState> winners, String label) {
+        String names = winners.stream().map(this::playerName).collect(Collectors.joining(", "));
+        if (winners.isEmpty()) {
+            return "쇼다운 결과 승자를 확인하지 못했습니다.";
+        }
+        String potText = state.lastPot > 0 ? " 팟 " + state.lastPot + "칩" : " 팟";
+        if (winners.size() == 1) {
+            return names + "님이 쇼다운에서 " + label + " 족보로" + potText + "을 가져갔습니다.";
+        }
+        return names + "님이 쇼다운에서 같은 " + label + " 족보로" + potText + "을 나눠 가졌습니다.";
+    }
+
     private boolean isBettingPhase(String phase) {
         return "PREFLOP".equals(phase) || "FLOP".equals(phase) || "TURN".equals(phase) || "RIVER".equals(phase)
                 || "OPENING_BET".equals(phase) || "FINAL_BET".equals(phase);
@@ -1078,6 +1100,8 @@ public class PokerRules {
         public int pot;
         public int lastPot;
         public int winnerSeatNo;
+        public String resultTitle;
+        public String resultDetail;
         public Integer viewerSeatNo;
         public Integer callAmount;
         public Integer fixedBet;

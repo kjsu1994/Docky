@@ -81,6 +81,41 @@ class SixNimmtRulesTest {
     }
 
     @Test
+    void automaticBestRowIsUsedWhenMultipleRowsCanAcceptTheCard() {
+        SixNimmtRules rules = new SixNimmtRules();
+        SixNimmtRules.State state = controlledState(2);
+        setRows(state, row(10), row(20), row(30), row(80));
+        state.players.get(0).hand = cards(25, 26);
+        state.players.get(1).hand = cards(90, 91);
+
+        rules.applyAction(state, 1, select("C25"));
+        rules.applyAction(state, 2, select("C90"));
+
+        assertThat(state.phase).isEqualTo("SELECTING");
+        assertThat(state.rows.get(0).cards).extracting(card -> card.value).containsExactly(10);
+        assertThat(state.rows.get(1).cards).extracting(card -> card.value).containsExactly(20, 25);
+        assertThat(state.rows.get(3).cards).extracting(card -> card.value).containsExactly(80, 90);
+    }
+
+    @Test
+    void selectedCardIsRemovedFromViewerHandBeforeEveryoneReveals() {
+        SixNimmtRules rules = new SixNimmtRules();
+        SixNimmtRules.State state = controlledState(2);
+        setRows(state, row(10), row(40), row(60), row(80));
+        state.players.get(0).hand = cards(25, 26);
+        state.players.get(1).hand = cards(90, 91);
+
+        rules.applyAction(state, 1, select("C25"));
+        SixNimmtRules.State visible = rules.sanitize(state, 1);
+
+        assertThat(visible.selectedSeatNos).containsExactly(1);
+        assertThat(visible.players.get(0).selected).isTrue();
+        assertThat(visible.players.get(0).selectedCard.value).isEqualTo(25);
+        assertThat(visible.players.get(0).hand).extracting(card -> card.value).containsExactly(26);
+        assertThat(visible.players.get(1).hand).isEmpty();
+    }
+
+    @Test
     void sixthCardTakesTheExistingFiveCardsAndCanFinishAtSixtySixPenalty() {
         SixNimmtRules rules = new SixNimmtRules();
         SixNimmtRules.State state = controlledState(2);

@@ -23,3 +23,10 @@
 ## 5) Handover
 - [ ] PR 템플릿 작성 완료
 - [ ] 릴리즈 노트 초안 반영
+
+## 2026-06-04 Applied Notes
+
+- [x] Added `/game/video/{game-code}/rooms/**` REST APIs for Good_ETC video game rooms and `V4__create_video_game_rooms.sql` for Oracle sequence/table metadata.
+- [x] Added `/pub/game/video/{gameCode}/room/{roomId}/signal` and `/sub/game/video/{gameCode}/room/{roomId}/signal` STOMP relay channels. The backend resolves sender identity from JWT and verifies room membership before broadcasting.
+- [x] STOMP subscription authorization now includes video game state and signal destinations; WebSocket message size limit is 512KB for transient game snapshots.
+- [x] Verification: `.\gradlew.bat compileJava` passed.

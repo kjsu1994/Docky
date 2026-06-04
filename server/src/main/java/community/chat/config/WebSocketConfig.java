@@ -20,7 +20,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     static final int OUTBOUND_CHANNEL_CORE_POOL_SIZE = 8;
     static final int OUTBOUND_CHANNEL_MAX_POOL_SIZE = 32;
     static final int OUTBOUND_CHANNEL_QUEUE_CAPACITY = 1000;
-    static final int WEBSOCKET_MESSAGE_SIZE_LIMIT_BYTES = 128 * 1024;
+    static final int WEBSOCKET_MESSAGE_SIZE_LIMIT_BYTES = 512 * 1024;
     static final int WEBSOCKET_SEND_BUFFER_SIZE_LIMIT_BYTES = 1024 * 1024;
     static final int WEBSOCKET_SEND_TIME_LIMIT_MILLIS = 15_000;
     static final int WEBSOCKET_TIME_TO_FIRST_MESSAGE_MILLIS = 10_000;

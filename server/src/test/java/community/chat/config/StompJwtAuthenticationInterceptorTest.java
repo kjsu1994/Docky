@@ -6,6 +6,7 @@ import community.chat.repository.ChatRoomMemberRepository;
 import community.game.lasvegas.repository.LasVegasRoomMemberRepository;
 import community.game.nothanks.repository.NoThanksRoomMemberRepository;
 import community.game.tabletop.repository.TabletopGameRoomMemberRepository;
+import community.game.video.repository.VideoGameRoomMemberRepository;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
 import io.jsonwebtoken.Claims;
@@ -40,6 +41,7 @@ class StompJwtAuthenticationInterceptorTest {
     private LasVegasRoomMemberRepository lasVegasRoomMemberRepository;
     private NoThanksRoomMemberRepository noThanksRoomMemberRepository;
     private TabletopGameRoomMemberRepository tabletopGameRoomMemberRepository;
+    private VideoGameRoomMemberRepository videoGameRoomMemberRepository;
     private StompJwtAuthenticationInterceptor interceptor;
 
     @BeforeEach
@@ -52,6 +54,7 @@ class StompJwtAuthenticationInterceptorTest {
         lasVegasRoomMemberRepository = mock(LasVegasRoomMemberRepository.class);
         noThanksRoomMemberRepository = mock(NoThanksRoomMemberRepository.class);
         tabletopGameRoomMemberRepository = mock(TabletopGameRoomMemberRepository.class);
+        videoGameRoomMemberRepository = mock(VideoGameRoomMemberRepository.class);
         interceptor = new StompJwtAuthenticationInterceptor(
                 jwtTokenizer,
                 authorityUtils,
@@ -60,7 +63,8 @@ class StompJwtAuthenticationInterceptorTest {
                 chatRoomMemberRepository,
                 lasVegasRoomMemberRepository,
                 noThanksRoomMemberRepository,
-                tabletopGameRoomMemberRepository
+                tabletopGameRoomMemberRepository,
+                videoGameRoomMemberRepository
         );
 
         when(jwtTokenizer.getSecretKey()).thenReturn("test-secret");
@@ -156,16 +160,23 @@ class StompJwtAuthenticationInterceptorTest {
         when(lasVegasRoomMemberRepository.existsByRoomLasVegasRoomIdAndMemberMemberId(11L, 77L)).thenReturn(true);
         when(noThanksRoomMemberRepository.existsByRoomNoThanksRoomIdAndMemberMemberId(12L, 77L)).thenReturn(true);
         when(tabletopGameRoomMemberRepository.existsByRoomTabletopGameRoomIdAndMemberMemberId(13L, 77L)).thenReturn(true);
+        when(videoGameRoomMemberRepository.existsByRoomVideoGameRoomIdAndMemberMemberId(14L, 77L)).thenReturn(true);
 
         assertThat(interceptor.preSend(subscribeMessage("/sub/game/las-vegas/room/11", "player@test.com"), null)).isNotNull();
         assertThat(interceptor.preSend(subscribeMessage("/sub/game/no-thanks/room/12", "player@test.com"), null)).isNotNull();
         assertThat(interceptor.preSend(subscribeMessage("/sub/game/catan/room/13", "player@test.com"), null)).isNotNull();
+        assertThat(interceptor.preSend(subscribeMessage("/sub/game/video/arena/room/14", "player@test.com"), null)).isNotNull();
+        assertThat(interceptor.preSend(subscribeMessage("/sub/game/video/arena/room/14/signal", "player@test.com"), null)).isNotNull();
         assertThatThrownBy(() -> interceptor.preSend(
                 subscribeMessage("/sub/game/not-a-game/room/13", "player@test.com"),
                 null
         )).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> interceptor.preSend(
                 subscribeMessage("/sub/game/las-vegas/room/99", "player@test.com"),
+                null
+        )).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> interceptor.preSend(
+                subscribeMessage("/sub/game/video/arena/room/99/signal", "player@test.com"),
                 null
         )).isInstanceOf(AccessDeniedException.class);
     }

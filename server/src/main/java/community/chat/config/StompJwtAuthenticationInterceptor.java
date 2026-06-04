@@ -7,6 +7,7 @@ import community.game.lasvegas.repository.LasVegasRoomMemberRepository;
 import community.game.nothanks.repository.NoThanksRoomMemberRepository;
 import community.game.tabletop.entity.TabletopGameCode;
 import community.game.tabletop.repository.TabletopGameRoomMemberRepository;
+import community.game.video.repository.VideoGameRoomMemberRepository;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
 import io.jsonwebtoken.Claims;
@@ -38,6 +39,7 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
     private static final Pattern CHAT_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/chat/room/(\\d+)$");
     private static final Pattern LAS_VEGAS_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/game/las-vegas/room/(\\d+)$");
     private static final Pattern NO_THANKS_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/game/no-thanks/room/(\\d+)$");
+    private static final Pattern VIDEO_GAME_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/game/video/[a-z0-9-]+/room/(\\d+)(?:/signal)?$");
     private static final Pattern TABLETOP_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/game/([a-z0-9-]+)/room/(\\d+)$");
     private static final String AUTHENTICATION_REQUIRED_MESSAGE = "채팅 연결 인증이 필요합니다.";
     private static final String SUBSCRIPTION_DESTINATION_REQUIRED_MESSAGE = "실시간 구독 대상이 필요합니다.";
@@ -51,6 +53,7 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
     private final LasVegasRoomMemberRepository lasVegasRoomMemberRepository;
     private final NoThanksRoomMemberRepository noThanksRoomMemberRepository;
     private final TabletopGameRoomMemberRepository tabletopGameRoomMemberRepository;
+    private final VideoGameRoomMemberRepository videoGameRoomMemberRepository;
 
     @Override
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
@@ -116,11 +119,12 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
         Long chatRoomId = matchRoomId(CHAT_ROOM_SUBSCRIPTION, destination);
         Long lasVegasRoomId = matchRoomId(LAS_VEGAS_ROOM_SUBSCRIPTION, destination);
         Long noThanksRoomId = matchRoomId(NO_THANKS_ROOM_SUBSCRIPTION, destination);
+        Long videoGameRoomId = matchRoomId(VIDEO_GAME_ROOM_SUBSCRIPTION, destination);
         TabletopSubscription tabletopSubscription = lasVegasRoomId == null && noThanksRoomId == null
                 ? matchTabletopSubscription(destination)
                 : null;
         Long tabletopRoomId = tabletopSubscription == null ? null : tabletopSubscription.roomId;
-        if (chatRoomId == null && lasVegasRoomId == null && noThanksRoomId == null && tabletopRoomId == null) {
+        if (chatRoomId == null && lasVegasRoomId == null && noThanksRoomId == null && videoGameRoomId == null && tabletopRoomId == null) {
             if (destination.startsWith("/sub/")) {
                 throw new AccessDeniedException(SUBSCRIPTION_NOT_ALLOWED_MESSAGE);
             }
@@ -132,6 +136,7 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
                 chatRoomId != null && chatRoomMemberRepository.existsByChatRoomChatRoomIdAndMemberMemberId(chatRoomId, memberId)
                         || lasVegasRoomId != null && lasVegasRoomMemberRepository.existsByRoomLasVegasRoomIdAndMemberMemberId(lasVegasRoomId, memberId)
                         || noThanksRoomId != null && noThanksRoomMemberRepository.existsByRoomNoThanksRoomIdAndMemberMemberId(noThanksRoomId, memberId)
+                        || videoGameRoomId != null && videoGameRoomMemberRepository.existsByRoomVideoGameRoomIdAndMemberMemberId(videoGameRoomId, memberId)
                         || tabletopRoomId != null && tabletopGameRoomMemberRepository.existsByRoomTabletopGameRoomIdAndMemberMemberId(tabletopRoomId, memberId);
         if (!authorized) {
             throw new AccessDeniedException(SUBSCRIPTION_NOT_ALLOWED_MESSAGE);
