@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -64,7 +65,7 @@ class SixNimmtRulesTest {
     }
 
     @Test
-    void selectedCompatibleRowIsUsedWhenMultipleRowsCanAcceptTheCard() {
+    void compatibleRowHintIsIgnoredWhenOfficialLowestDifferenceChoosesAnotherRow() {
         SixNimmtRules rules = new SixNimmtRules();
         SixNimmtRules.State state = controlledState(2);
         setRows(state, row(10), row(20), row(30), row(80));
@@ -75,8 +76,8 @@ class SixNimmtRulesTest {
         rules.applyAction(state, 2, select("C90"));
 
         assertThat(state.phase).isEqualTo("SELECTING");
-        assertThat(state.rows.get(0).cards).extracting(card -> card.value).containsExactly(10, 25);
-        assertThat(state.rows.get(1).cards).extracting(card -> card.value).containsExactly(20);
+        assertThat(state.rows.get(0).cards).extracting(card -> card.value).containsExactly(10);
+        assertThat(state.rows.get(1).cards).extracting(card -> card.value).containsExactly(20, 25);
         assertThat(state.rows.get(3).cards).extracting(card -> card.value).containsExactly(80, 90);
     }
 
@@ -113,6 +114,95 @@ class SixNimmtRulesTest {
         assertThat(steps.get(0).rows.get(1).cards).extracting(card -> card.value).containsExactly(20, 25);
         assertThat(steps.get(0).rows.get(3).cards).extracting(card -> card.value).containsExactly(80);
         assertThat(steps.get(1).rows.get(3).cards).extracting(card -> card.value).containsExactly(80, 90);
+    }
+
+    @Test
+    void fivePlayerTurnResolvesOncePerSeatAndAdvancesExactlyOneTurn() {
+        SixNimmtRules rules = new SixNimmtRules();
+        SixNimmtRules.State state = controlledState(5);
+        List<SixNimmtRules.State> steps = new ArrayList<>();
+        setRows(state, row(10), row(20), row(40), row(60));
+        state.players.get(0).hand = cards(25, 26);
+        state.players.get(1).hand = cards(35, 36);
+        state.players.get(2).hand = cards(45, 46);
+        state.players.get(3).hand = cards(55, 56);
+        state.players.get(4).hand = cards(65, 66);
+
+        rules.applyAction(state, 1, select("C25"), step -> steps.add(rules.sanitize(step, null)));
+        assertThrows(BusinessLogicException.class, () -> rules.applyAction(state, 1, select("C26")));
+        rules.applyAction(state, 2, select("C35"), step -> steps.add(rules.sanitize(step, null)));
+        rules.applyAction(state, 3, select("C45"), step -> steps.add(rules.sanitize(step, null)));
+        rules.applyAction(state, 4, select("C55"), step -> steps.add(rules.sanitize(step, null)));
+        rules.applyAction(state, 5, select("C65"), step -> steps.add(rules.sanitize(step, null)));
+
+        assertThat(steps).hasSize(5);
+        assertThat(state.phase).isEqualTo("SELECTING");
+        assertThat(state.turnNo).isEqualTo(2);
+        assertThat(state.activeSeatNo).isZero();
+        assertThat(state.selectedSeatNos).isEmpty();
+        assertThat(state.players).allSatisfy(player -> {
+            assertThat(player.selectedCard).isNull();
+            assertThat(player.hand).hasSize(1);
+        });
+        assertThat(state.rows.get(0).cards).extracting(card -> card.value).containsExactly(10);
+        assertThat(state.rows.get(1).cards).extracting(card -> card.value).containsExactly(20, 25, 35);
+        assertThat(state.rows.get(2).cards).extracting(card -> card.value).containsExactly(40, 45, 55);
+        assertThat(state.rows.get(3).cards).extracting(card -> card.value).containsExactly(60, 65);
+    }
+
+    @Test
+    void eventNumbersRemainMonotonicAfterHistoryTrim() {
+        SixNimmtRules rules = new SixNimmtRules();
+        SixNimmtRules.State state = controlledState(2);
+        setRows(state, row(10), row(20), row(40), row(60));
+        state.players.get(0).hand = cards(25);
+        state.players.get(1).hand = cards(35);
+        state.events.clear();
+        for (int eventNo = 41; eventNo <= 120; eventNo++) {
+            state.events.add(event(eventNo));
+        }
+
+        rules.applyAction(state, 1, select("C25"));
+
+        assertThat(state.events).hasSize(80);
+        assertThat(state.events).extracting(item -> item.eventNo).doesNotHaveDuplicates();
+        assertThat(state.events.get(state.events.size() - 1).eventNo).isEqualTo(121);
+    }
+
+    @Test
+    void simulatedFivePlayerGameCompletesWithStableActionFlow() {
+        SixNimmtRules rules = new SixNimmtRules();
+        SixNimmtRules.State state = rules.newGame(TabletopGameVariant.SIX_NIMMT_BASE, 5);
+        int actions = 0;
+
+        while (!"FINISHED".equals(state.phase) && actions < 1000) {
+            assertEventNumbersStable(state);
+            if ("SELECTING".equals(state.phase)) {
+                int selectedBefore = state.selectedSeatNos.size();
+                for (SixNimmtRules.PlayerState player : state.players) {
+                    if (!"SELECTING".equals(state.phase)) {
+                        break;
+                    }
+                    if (state.selectedSeatNos.contains(player.seatNo)) {
+                        continue;
+                    }
+                    assertThat(player.hand).isNotEmpty();
+                    rules.applyAction(state, player.seatNo, select(player.hand.get(0).id));
+                    actions++;
+                    assertThat(state.selectedSeatNos).doesNotHaveDuplicates();
+                    assertEventNumbersStable(state);
+                }
+                assertThat(actions).isGreaterThan(selectedBefore);
+                continue;
+            }
+            assertThat(state.phase).isEqualTo("ROW_CHOICE");
+            rules.applyAction(state, state.activeSeatNo, chooseRow(lowestPenaltyRowIndex(state)));
+            actions++;
+        }
+
+        assertThat(actions).isLessThan(1000);
+        assertThat(state.phase).isEqualTo("FINISHED");
+        assertEventNumbersStable(state);
     }
 
     @Test
@@ -211,6 +301,34 @@ class SixNimmtRulesTest {
         card.value = value;
         card.bulls = new SixNimmtRules().bulls(value);
         return card;
+    }
+
+    private SixNimmtRules.Event event(int eventNo) {
+        SixNimmtRules.Event event = new SixNimmtRules.Event();
+        event.eventNo = eventNo;
+        event.eventType = "TEST";
+        return event;
+    }
+
+    private int lowestPenaltyRowIndex(SixNimmtRules.State state) {
+        int bestIndex = 0;
+        int bestPenalty = Integer.MAX_VALUE;
+        for (int i = 0; i < state.rows.size(); i++) {
+            int penalty = state.rows.get(i).cards.stream().mapToInt(card -> card.bulls).sum();
+            if (penalty < bestPenalty) {
+                bestPenalty = penalty;
+                bestIndex = i;
+            }
+        }
+        return bestIndex;
+    }
+
+    private void assertEventNumbersStable(SixNimmtRules.State state) {
+        List<Integer> eventNos = state.events.stream()
+                .map(event -> event.eventNo)
+                .collect(Collectors.toList());
+        assertThat(eventNos).isSorted();
+        assertThat(eventNos).doesNotHaveDuplicates();
     }
 
     private TabletopGameRoomDto.ActionRequest select(String cardId) {

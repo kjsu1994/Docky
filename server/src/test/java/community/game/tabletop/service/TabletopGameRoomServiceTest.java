@@ -18,9 +18,12 @@ import community.game.tabletop.repository.TabletopGameRoomRepository;
 import community.member.entity.Member;
 import community.member.service.MemberService;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -36,7 +39,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class TabletopGameRoomServiceTest {
@@ -782,6 +787,135 @@ class TabletopGameRoomServiceTest {
     }
 
     @Test
+    void startSixNimmtBaseRoomCreatesOfficialBaseStateWhenGuestsAreReady() throws Exception {
+        TabletopGameRoom room = waitingTabletopRoom(TabletopGameCode.SIX_NIMMT, TabletopGameVariant.SIX_NIMMT_BASE);
+        setRoomId(room, 10L);
+        Member host = memberEntity(100L);
+        List<TabletopGameRoomMember> members = List.of(
+                member(1, 100L, false),
+                member(2, 200L, true)
+        );
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(10L)).thenReturn(members);
+
+        service.startGame("six-nimmt", 10L);
+
+        assertThat(room.getRoomStatus()).isEqualTo(TabletopGameRoom.RoomStatus.PLAYING);
+        SixNimmtRules.State state = new ObjectMapper().readValue(room.getGameStateJson(), SixNimmtRules.State.class);
+        assertThat(state.variantCode).isEqualTo("BASE");
+        assertThat(state.playerCount).isEqualTo(2);
+        assertThat(state.phase).isEqualTo("SELECTING");
+        assertThat(state.players).hasSize(2).allSatisfy(player -> assertThat(player.hand).hasSize(10));
+        assertThat(state.rows).hasSize(4).allSatisfy(row -> assertThat(row.cards).hasSize(1));
+        assertThat(state.deck).hasSize(80);
+        List<Integer> values = new ArrayList<>();
+        state.deck.forEach(card -> values.add(card.value));
+        state.rows.forEach(row -> row.cards.forEach(card -> values.add(card.value)));
+        state.players.forEach(player -> player.hand.forEach(card -> values.add(card.value)));
+        assertThat(values).hasSize(104).doesNotHaveDuplicates();
+        assertThat(values).contains(1, 55, 104);
+        verify(roomRepository).save(room);
+    }
+
+    @Test
+    void sixNimmtSnapshotShowsOnlyViewerHandAfterGameStart() throws Exception {
+        TabletopGameRoom room = tabletopRoom(TabletopGameCode.SIX_NIMMT, TabletopGameVariant.SIX_NIMMT_BASE);
+        setRoomId(room, 10L);
+        Member viewer = memberEntity(200L);
+        List<TabletopGameRoomMember> members = List.of(
+                member(1, 100L),
+                member(2, 200L)
+        );
+        room.updateGameStateJson(new ObjectMapper().writeValueAsString(new SixNimmtRules().newGame(TabletopGameVariant.SIX_NIMMT_BASE, 2)));
+        when(memberService.loginMemberFindByToken()).thenReturn(viewer);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomTabletopGameRoomIdAndMemberMemberId(10L, 200L))
+                .thenReturn(Optional.of(members.get(1)));
+        when(roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(10L)).thenReturn(members);
+
+        TabletopGameRoomDto.StatePayload result = service.getState("six-nimmt", 10L);
+
+        SixNimmtRules.State visible = (SixNimmtRules.State) result.getGameState();
+        SixNimmtRules.PlayerState first = sixNimmtPlayer(visible, 1);
+        SixNimmtRules.PlayerState second = sixNimmtPlayer(visible, 2);
+        assertThat(first.hand).isEmpty();
+        assertThat(first.handCount).isEqualTo(10);
+        assertThat(second.hand).hasSize(10);
+        assertThat(second.handCount).isEqualTo(10);
+    }
+
+    @Test
+    void sixNimmtActionBroadcastsPlacementStepsBeforeFinalState() throws Exception {
+        TabletopGameRoom room = tabletopRoom(TabletopGameCode.SIX_NIMMT, TabletopGameVariant.SIX_NIMMT_BASE);
+        setRoomId(room, 10L);
+        Member me = memberEntity(200L);
+        List<TabletopGameRoomMember> members = List.of(
+                member(1, 100L),
+                member(2, 200L)
+        );
+        room.updateGameStateJson(new ObjectMapper().writeValueAsString(sixNimmtStateWaitingForSecondSelection()));
+        when(memberService.loginMemberFindByToken()).thenReturn(me);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomTabletopGameRoomIdAndMemberMemberId(10L, 200L))
+                .thenReturn(Optional.of(members.get(1)));
+        when(roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(10L)).thenReturn(members);
+
+        TabletopGameRoomDto.StatePayload result = service.handleAction("six-nimmt", 10L, sixNimmtSelect("C90"));
+
+        ArgumentCaptor<TabletopGameRoomDto.StatePayload> payloadCaptor = ArgumentCaptor.forClass(TabletopGameRoomDto.StatePayload.class);
+        verify(messagingTemplate, times(3)).convertAndSend(eq("/sub/game/six-nimmt/room/10"), payloadCaptor.capture());
+        List<TabletopGameRoomDto.StatePayload> payloads = payloadCaptor.getAllValues();
+        assertThat(payloads).extracting(TabletopGameRoomDto.StatePayload::getEventType)
+                .containsExactly("six_nimmt_resolution_step", "six_nimmt_resolution_step", "game_action");
+        SixNimmtRules.State firstStep = (SixNimmtRules.State) payloads.get(0).getGameState();
+        SixNimmtRules.State secondStep = (SixNimmtRules.State) payloads.get(1).getGameState();
+        SixNimmtRules.State finalState = (SixNimmtRules.State) payloads.get(2).getGameState();
+        assertThat(firstStep.phase).isEqualTo("RESOLVING");
+        assertThat(firstStep.rows.get(1).cards).extracting(card -> card.value).containsExactly(20, 25);
+        assertThat(secondStep.rows.get(3).cards).extracting(card -> card.value).containsExactly(80, 90);
+        assertThat(finalState.phase).isEqualTo("SELECTING");
+        assertThat(finalState.turnNo).isEqualTo(2);
+        SixNimmtRules.State viewerState = (SixNimmtRules.State) result.getGameState();
+        assertThat(sixNimmtPlayer(viewerState, 2).hand).extracting(card -> card.value).containsExactly(91);
+    }
+
+    @Test
+    void sixNimmtActionBroadcastsOnlyAfterTransactionCommit() throws Exception {
+        TabletopGameRoom room = tabletopRoom(TabletopGameCode.SIX_NIMMT, TabletopGameVariant.SIX_NIMMT_BASE);
+        setRoomId(room, 10L);
+        Member me = memberEntity(200L);
+        List<TabletopGameRoomMember> members = List.of(
+                member(1, 100L),
+                member(2, 200L)
+        );
+        room.updateGameStateJson(new ObjectMapper().writeValueAsString(sixNimmtStateWaitingForSecondSelection()));
+        when(memberService.loginMemberFindByToken()).thenReturn(me);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomTabletopGameRoomIdAndMemberMemberId(10L, 200L))
+                .thenReturn(Optional.of(members.get(1)));
+        when(roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(10L)).thenReturn(members);
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.handleAction("six-nimmt", 10L, sixNimmtSelect("C90"));
+
+            verifyNoInteractions(messagingTemplate);
+            List<TransactionSynchronization> synchronizations = TransactionSynchronizationManager.getSynchronizations();
+            assertThat(synchronizations).hasSize(3);
+
+            synchronizations.forEach(TransactionSynchronization::afterCommit);
+
+            ArgumentCaptor<TabletopGameRoomDto.StatePayload> payloadCaptor = ArgumentCaptor.forClass(TabletopGameRoomDto.StatePayload.class);
+            verify(messagingTemplate, times(3)).convertAndSend(eq("/sub/game/six-nimmt/room/10"), payloadCaptor.capture());
+            assertThat(payloadCaptor.getAllValues()).extracting(TabletopGameRoomDto.StatePayload::getEventType)
+                    .containsExactly("six_nimmt_resolution_step", "six_nimmt_resolution_step", "game_action");
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
     void catanWinningActionMarksTheRoomFinishedAndClearsReadyStates() throws Exception {
         TabletopGameRoom room = tabletopRoom(TabletopGameCode.CATAN, TabletopGameVariant.CATAN_BASE);
         setRoomId(room, 10L);
@@ -1022,6 +1156,73 @@ class TabletopGameRoomServiceTest {
         );
         method.setAccessible(true);
         return (DalmutiRules.State) method.invoke(service, room, source, viewerMemberId);
+    }
+
+    private SixNimmtRules.State sixNimmtStateWaitingForSecondSelection() {
+        SixNimmtRules.State state = new SixNimmtRules.State();
+        state.game = "SIX_NIMMT";
+        state.variantCode = "BASE";
+        state.variantName = "Base";
+        state.playerCount = 2;
+        state.roundNo = 1;
+        state.turnNo = 1;
+        state.phase = "SELECTING";
+        state.rows = new ArrayList<>(List.of(
+                sixNimmtRow(10),
+                sixNimmtRow(20),
+                sixNimmtRow(30),
+                sixNimmtRow(80)
+        ));
+        state.players.add(sixNimmtPlayerState(1, sixNimmtCards(26)));
+        state.players.add(sixNimmtPlayerState(2, sixNimmtCards(90, 91)));
+        SixNimmtRules.Card selected = sixNimmtCard(25);
+        selected.seatNo = 1;
+        state.players.get(0).selectedCard = selected;
+        state.selectedSeatNos.add(1);
+        return state;
+    }
+
+    private SixNimmtRules.PlayerState sixNimmtPlayer(SixNimmtRules.State state, int seatNo) {
+        return state.players.stream()
+                .filter(player -> player.seatNo == seatNo)
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private SixNimmtRules.PlayerState sixNimmtPlayerState(int seatNo, ArrayList<SixNimmtRules.Card> hand) {
+        SixNimmtRules.PlayerState player = new SixNimmtRules.PlayerState();
+        player.seatNo = seatNo;
+        player.hand = hand;
+        return player;
+    }
+
+    private SixNimmtRules.Row sixNimmtRow(int... values) {
+        SixNimmtRules.Row row = new SixNimmtRules.Row();
+        row.cards = sixNimmtCards(values);
+        return row;
+    }
+
+    private ArrayList<SixNimmtRules.Card> sixNimmtCards(int... values) {
+        ArrayList<SixNimmtRules.Card> cards = new ArrayList<>();
+        for (int value : values) {
+            cards.add(sixNimmtCard(value));
+        }
+        return cards;
+    }
+
+    private SixNimmtRules.Card sixNimmtCard(int value) {
+        SixNimmtRules.Card card = new SixNimmtRules.Card();
+        card.id = "C" + value;
+        card.value = value;
+        card.bulls = new SixNimmtRules().bulls(value);
+        return card;
+    }
+
+    private TabletopGameRoomDto.ActionRequest sixNimmtSelect(String cardId) {
+        return new TabletopGameRoomDto.ActionRequest(
+                "SELECT_CARD", null, null, null, null, null, null, List.of(cardId),
+                null, null, null, null, null, null, null, null, null, null
+        );
     }
 
     private TabletopGameRoom tabletopRoom(TabletopGameCode gameCode, TabletopGameVariant variant) {

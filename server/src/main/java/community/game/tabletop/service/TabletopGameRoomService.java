@@ -24,6 +24,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -568,14 +570,14 @@ public class TabletopGameRoomService {
     }
 
     private void broadcast(TabletopGameRoom room, String eventType, String message) {
-        messagingTemplate.convertAndSend(
+        runAfterCommit(() -> messagingTemplate.convertAndSend(
                 "/sub/game/" + room.getGameCode().getPath() + "/room/" + room.getTabletopGameRoomId(),
                 state(room, eventType, message)
-        );
+        ));
     }
 
     private void broadcastSixNimmtResolutionStep(TabletopGameRoom room, SixNimmtRules.State visibleStep) {
-        messagingTemplate.convertAndSend(
+        runAfterCommit(() -> messagingTemplate.convertAndSend(
                 "/sub/game/" + room.getGameCode().getPath() + "/room/" + room.getTabletopGameRoomId(),
                 TabletopGameRoomDto.StatePayload.builder()
                         .eventType("six_nimmt_resolution_step")
@@ -586,7 +588,20 @@ public class TabletopGameRoomService {
                                 .collect(Collectors.toList()))
                         .gameState(visibleStep)
                         .build()
-        );
+        ));
+    }
+
+    private void runAfterCommit(Runnable task) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            task.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                task.run();
+            }
+        });
     }
 
     private TabletopGameRoomDto.StatePayload state(TabletopGameRoom room, String eventType, String message) {

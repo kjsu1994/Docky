@@ -112,14 +112,13 @@ public class SixNimmtRules {
         String cardId = sanitizeSingleCardId(request == null ? null : request.getCardIds());
         Card card = removeCard(player.hand, cardId)
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE));
-        Integer selectedRowIndex = selectedRowIndexFor(card, request == null ? null : request.getAnchorX(), state);
         card.seatNo = seatNo;
-        card.selectedRowIndex = selectedRowIndex;
+        card.selectedRowIndex = null;
         player.selectedCard = card;
         if (!state.selectedSeatNos.contains(seatNo)) {
             state.selectedSeatNos.add(seatNo);
         }
-        addEvent(state, "SELECT_CARD", seatNo, card, selectedRowIndex == null ? null : List.of(selectedRowIndex), 0);
+        addEvent(state, "SELECT_CARD", seatNo, card, null, 0);
         if (state.selectedSeatNos.size() == state.playerCount) {
             revealSelectedCards(state);
             resolveRevealedCards(state, resolutionStepSink);
@@ -160,7 +159,7 @@ public class SixNimmtRules {
     private void resolveRevealedCards(State state, Consumer<State> resolutionStepSink) {
         while (!state.revealQueue.isEmpty()) {
             PlayedCard played = state.revealQueue.remove(0);
-            int rowIndex = selectedOrBestRowIndex(state, played.card);
+            int rowIndex = bestRowIndex(state, played.card);
             if (rowIndex < 0) {
                 state.phase = "ROW_CHOICE";
                 state.activeSeatNo = played.seatNo;
@@ -299,28 +298,6 @@ public class SixNimmtRules {
         return bestIndex;
     }
 
-    private int selectedOrBestRowIndex(State state, Card card) {
-        if (card.selectedRowIndex != null && isCompatibleRow(state, card.selectedRowIndex, card)) {
-            return card.selectedRowIndex;
-        }
-        return bestRowIndex(state, card);
-    }
-
-    private Integer selectedRowIndexFor(Card card, Integer rowIndex, State state) {
-        if (rowIndex == null) {
-            return null;
-        }
-        int index = sanitizeRowIndex(rowIndex);
-        if (!isCompatibleRow(state, index, card)) {
-            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
-        }
-        return index;
-    }
-
-    private boolean isCompatibleRow(State state, int rowIndex, Card card) {
-        return rowIndex >= 0 && rowIndex < state.rows.size() && tailValue(state.rows.get(rowIndex)) < card.value;
-    }
-
     private int tailValue(Row row) {
         return row.cards.get(row.cards.size() - 1).value;
     }
@@ -370,7 +347,7 @@ public class SixNimmtRules {
 
     private void addEvent(State state, String eventType, int seatNo, Card card, List<Integer> rowIndexes, int value) {
         Event event = new Event();
-        event.eventNo = state.events.size() + 1;
+        event.eventNo = state.events.stream().mapToInt(item -> item.eventNo).max().orElse(0) + 1;
         event.eventType = eventType;
         event.seatNo = seatNo;
         event.cardValue = card == null ? null : card.value;
