@@ -98,6 +98,24 @@ class SixNimmtRulesTest {
     }
 
     @Test
+    void emitsResolutionStepAfterEachCardPlacement() {
+        SixNimmtRules rules = new SixNimmtRules();
+        SixNimmtRules.State state = controlledState(2);
+        List<SixNimmtRules.State> steps = new ArrayList<>();
+        setRows(state, row(10), row(20), row(30), row(80));
+        state.players.get(0).hand = cards(25, 26);
+        state.players.get(1).hand = cards(90, 91);
+
+        rules.applyAction(state, 1, select("C25"), step -> steps.add(rules.sanitize(step, null)));
+        rules.applyAction(state, 2, select("C90"), step -> steps.add(rules.sanitize(step, null)));
+
+        assertThat(steps).hasSize(2);
+        assertThat(steps.get(0).rows.get(1).cards).extracting(card -> card.value).containsExactly(20, 25);
+        assertThat(steps.get(0).rows.get(3).cards).extracting(card -> card.value).containsExactly(80);
+        assertThat(steps.get(1).rows.get(3).cards).extracting(card -> card.value).containsExactly(80, 90);
+    }
+
+    @Test
     void selectedCardIsRemovedFromViewerHandBeforeEveryoneReveals() {
         SixNimmtRules rules = new SixNimmtRules();
         SixNimmtRules.State state = controlledState(2);

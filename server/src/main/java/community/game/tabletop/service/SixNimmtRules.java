@@ -13,6 +13,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 @Component
@@ -47,6 +48,10 @@ public class SixNimmtRules {
     }
 
     public State applyAction(State state, int seatNo, TabletopGameRoomDto.ActionRequest request) {
+        return applyAction(state, seatNo, request, null);
+    }
+
+    public State applyAction(State state, int seatNo, TabletopGameRoomDto.ActionRequest request, Consumer<State> resolutionStepSink) {
         if (state == null || "FINISHED".equals(state.phase)) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
@@ -54,11 +59,11 @@ public class SixNimmtRules {
                 ? ""
                 : request.getActionType().trim().toUpperCase();
         if ("SELECT_CARD".equals(actionType)) {
-            selectCard(state, seatNo, request);
+            selectCard(state, seatNo, request, resolutionStepSink);
             return state;
         }
         if ("CHOOSE_ROW".equals(actionType)) {
-            chooseRow(state, seatNo, request == null ? null : request.getAnchorX());
+            chooseRow(state, seatNo, request == null ? null : request.getAnchorX(), resolutionStepSink);
             return state;
         }
         throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
@@ -96,7 +101,7 @@ public class SixNimmtRules {
         return target;
     }
 
-    private void selectCard(State state, int seatNo, TabletopGameRoomDto.ActionRequest request) {
+    private void selectCard(State state, int seatNo, TabletopGameRoomDto.ActionRequest request, Consumer<State> resolutionStepSink) {
         if (!"SELECTING".equals(state.phase)) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
@@ -117,11 +122,11 @@ public class SixNimmtRules {
         addEvent(state, "SELECT_CARD", seatNo, card, selectedRowIndex == null ? null : List.of(selectedRowIndex), 0);
         if (state.selectedSeatNos.size() == state.playerCount) {
             revealSelectedCards(state);
-            resolveRevealedCards(state);
+            resolveRevealedCards(state, resolutionStepSink);
         }
     }
 
-    private void chooseRow(State state, int seatNo, Integer rowIndex) {
+    private void chooseRow(State state, int seatNo, Integer rowIndex, Consumer<State> resolutionStepSink) {
         if (!"ROW_CHOICE".equals(state.phase) || seatNo != state.activeSeatNo || state.pendingCard == null) {
             throw new BusinessLogicException(ExceptionCode.ACCESS_DENIED);
         }
@@ -129,7 +134,8 @@ public class SixNimmtRules {
         takeRowAndPlace(state, index, state.pendingCard);
         state.pendingCard = null;
         state.activeSeatNo = 0;
-        resolveRevealedCards(state);
+        emitResolutionStep(state, resolutionStepSink);
+        resolveRevealedCards(state, resolutionStepSink);
     }
 
     private void revealSelectedCards(State state) {
@@ -151,7 +157,7 @@ public class SixNimmtRules {
                 .collect(Collectors.toList()), 0);
     }
 
-    private void resolveRevealedCards(State state) {
+    private void resolveRevealedCards(State state, Consumer<State> resolutionStepSink) {
         while (!state.revealQueue.isEmpty()) {
             PlayedCard played = state.revealQueue.remove(0);
             int rowIndex = selectedOrBestRowIndex(state, played.card);
@@ -163,8 +169,15 @@ public class SixNimmtRules {
                 return;
             }
             placeOrTake(state, rowIndex, played);
+            emitResolutionStep(state, resolutionStepSink);
         }
         endTurnOrRound(state);
+    }
+
+    private void emitResolutionStep(State state, Consumer<State> resolutionStepSink) {
+        if (resolutionStepSink != null) {
+            resolutionStepSink.accept(state);
+        }
     }
 
     private void placeOrTake(State state, int rowIndex, PlayedCard played) {

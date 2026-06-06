@@ -26,6 +26,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -334,6 +335,7 @@ public class TabletopGameRoomService {
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.ACCESS_DENIED));
 
         String message;
+        List<SixNimmtRules.State> sixNimmtResolutionSteps = new ArrayList<>();
         if (gameCode == TabletopGameCode.CATAN) {
             CatanRules.State catanState = readCatanState(room);
             catanRules.applyAction(catanState, roomMember.getSeatNo(), request);
@@ -363,7 +365,11 @@ public class TabletopGameRoomService {
             }
         } else if (gameCode == TabletopGameCode.SIX_NIMMT) {
             SixNimmtRules.State sixNimmtState = readSixNimmtState(room);
-            sixNimmtRules.applyAction(sixNimmtState, roomMember.getSeatNo(), request);
+            sixNimmtRules.applyAction(sixNimmtState, roomMember.getSeatNo(), request, step -> {
+                SixNimmtRules.State visibleStep = sixNimmtRules.sanitize(step, null);
+                visibleStep.phase = "RESOLVING";
+                sixNimmtResolutionSteps.add(visibleStep);
+            });
             room.updateGameStateJson(writeSixNimmtState(sixNimmtState));
             message = "FINISHED".equals(sixNimmtState.phase) ? "6 nimmt! game finished." : "6 nimmt! action applied.";
             if ("FINISHED".equals(sixNimmtState.phase)) {
@@ -427,6 +433,7 @@ public class TabletopGameRoomService {
             }
         }
         roomRepository.save(room);
+        sixNimmtResolutionSteps.forEach(step -> broadcastSixNimmtResolutionStep(room, step));
         broadcast(room, "game_action", message);
         return state(room, "game_action", message, me.getMemberId());
     }
@@ -564,6 +571,21 @@ public class TabletopGameRoomService {
         messagingTemplate.convertAndSend(
                 "/sub/game/" + room.getGameCode().getPath() + "/room/" + room.getTabletopGameRoomId(),
                 state(room, eventType, message)
+        );
+    }
+
+    private void broadcastSixNimmtResolutionStep(TabletopGameRoom room, SixNimmtRules.State visibleStep) {
+        messagingTemplate.convertAndSend(
+                "/sub/game/" + room.getGameCode().getPath() + "/room/" + room.getTabletopGameRoomId(),
+                TabletopGameRoomDto.StatePayload.builder()
+                        .eventType("six_nimmt_resolution_step")
+                        .message(null)
+                        .room(summary(room))
+                        .variants(TabletopGameVariant.findAllByGame(room.getGameCode()).stream()
+                                .map(this::variantSummary)
+                                .collect(Collectors.toList()))
+                        .gameState(visibleStep)
+                        .build()
         );
     }
 
