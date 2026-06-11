@@ -2,12 +2,11 @@ package community.game.tabletop.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import community.chat.entity.ChatRoom;
-import community.chat.entity.ChatRoomMember;
 import community.chat.repository.ChatRoomMemberRepository;
-import community.chat.repository.ChatRoomRepository;
 import community.chat.service.ChatService;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
+import community.game.chat.service.GameRoomChatService;
 import community.game.tabletop.dto.TabletopGameRoomDto;
 import community.game.tabletop.entity.TabletopGameCode;
 import community.game.tabletop.entity.TabletopGameRoom;
@@ -49,17 +48,17 @@ class TabletopGameRoomServiceTest {
     private final TabletopGameRoomRepository roomRepository = mock(TabletopGameRoomRepository.class);
     private final TabletopGameRoomMemberRepository roomMemberRepository = mock(TabletopGameRoomMemberRepository.class);
     private final MemberService memberService = mock(MemberService.class);
-    private final ChatRoomRepository chatRoomRepository = mock(ChatRoomRepository.class);
     private final ChatRoomMemberRepository chatRoomMemberRepository = mock(ChatRoomMemberRepository.class);
     private final ChatService chatService = mock(ChatService.class);
+    private final GameRoomChatService gameRoomChatService = mock(GameRoomChatService.class);
     private final SimpMessagingTemplate messagingTemplate = mock(SimpMessagingTemplate.class);
     private final TabletopGameRoomService service = new TabletopGameRoomService(
             roomRepository,
             roomMemberRepository,
             memberService,
-            chatRoomRepository,
             chatRoomMemberRepository,
             chatService,
+            gameRoomChatService,
             messagingTemplate,
             new ObjectMapper(),
             new BlokusRules(),
@@ -178,15 +177,10 @@ class TabletopGameRoomServiceTest {
     }
 
     @Test
-    void createRoomCreatesChatRoomHostSeatAndSelectedVariant() {
+    void createRoomCreatesHostSeatAndSelectedVariant() {
         Member host = memberEntity(100L);
         List<TabletopGameRoomMember> savedMembers = new ArrayList<>();
         when(memberService.loginMemberFindByToken()).thenReturn(host);
-        when(chatRoomRepository.save(any(ChatRoom.class))).thenAnswer(invocation -> {
-            ChatRoom chatRoom = invocation.getArgument(0);
-            setChatRoomIdUnchecked(chatRoom, 77L);
-            return chatRoom;
-        });
         when(roomRepository.save(any(TabletopGameRoom.class))).thenAnswer(invocation -> {
             TabletopGameRoom room = invocation.getArgument(0);
             setRoomIdUnchecked(room, 10L);
@@ -209,7 +203,7 @@ class TabletopGameRoomServiceTest {
         assertThat(result.getVariantCode()).isEqualTo("FIVE_SIX");
         assertThat(result.getTitle()).isEqualTo("테스트 카탄");
         assertThat(result.getRoomCode()).hasSize(8).isUpperCase();
-        assertThat(result.getChatRoomId()).isEqualTo(77L);
+        assertThat(result.getChatRoomId()).isZero();
         assertThat(result.getMinPlayers()).isEqualTo(5);
         assertThat(result.getMaxPlayers()).isEqualTo(6);
         assertThat(result.getTurnTimeSeconds()).isEqualTo(45);
@@ -220,8 +214,6 @@ class TabletopGameRoomServiceTest {
                     assertThat(player.getSeatNo()).isEqualTo(1);
                     assertThat(player.getReady()).isFalse();
                 });
-        verify(chatRoomMemberRepository).save(any(ChatRoomMember.class));
-        verify(chatService).enterChatRoom(77L);
     }
 
     @Test
@@ -229,7 +221,6 @@ class TabletopGameRoomServiceTest {
         TabletopGameRoom room = waitingTabletopRoom(TabletopGameCode.CATAN, TabletopGameVariant.CATAN_BASE);
         setRoomIdUnchecked(room, 10L);
         Member joiner = memberEntity(200L);
-        ChatRoom chatRoom = chatRoom(1L);
         List<TabletopGameRoomMember> members = new ArrayList<>(List.of(
                 member(1, 100L, false),
                 member(3, 300L, true)
@@ -241,8 +232,6 @@ class TabletopGameRoomServiceTest {
                 .sorted((left, right) -> Integer.compare(left.getSeatNo(), right.getSeatNo()))
                 .toList());
         when(roomMemberRepository.existsByRoomTabletopGameRoomIdAndMemberMemberId(10L, 200L)).thenReturn(false);
-        when(chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(1L, 200L)).thenReturn(Optional.empty());
-        when(chatRoomRepository.findById(1L)).thenReturn(Optional.of(chatRoom));
         when(roomMemberRepository.save(any(TabletopGameRoomMember.class))).thenAnswer(invocation -> {
             TabletopGameRoomMember saved = invocation.getArgument(0);
             members.add(saved);
@@ -262,8 +251,6 @@ class TabletopGameRoomServiceTest {
                     assertThat(member.getSeatNo()).isEqualTo(2);
                     assertThat(member.isReady()).isFalse();
                 });
-        verify(chatRoomMemberRepository).save(any(ChatRoomMember.class));
-        verify(chatService).enterChatRoom(1L);
         verify(messagingTemplate).convertAndSend(any(String.class), any(TabletopGameRoomDto.StatePayload.class));
     }
 
@@ -319,11 +306,12 @@ class TabletopGameRoomServiceTest {
         int deletedCount = service.cleanupInactiveRooms(cutoff);
 
         assertThat(deletedCount).isEqualTo(1);
-        InOrder inOrder = inOrder(roomMemberRepository, chatRoomMemberRepository, chatService, roomRepository);
+        InOrder inOrder = inOrder(roomMemberRepository, chatRoomMemberRepository, chatService, gameRoomChatService, roomRepository);
         inOrder.verify(roomRepository).findInactiveRooms(cutoff, cleanupStatuses, cleanupBatch);
         inOrder.verify(roomMemberRepository).deleteByRoomTabletopGameRoomId(10L);
         inOrder.verify(chatRoomMemberRepository).deleteByChatRoomChatRoomId(1L);
         inOrder.verify(chatService).releaseTopicIfRoomUnused(1L);
+        inOrder.verify(gameRoomChatService).clearRoom("blokus", 10L);
         inOrder.verify(roomRepository).deleteAll(List.of(room));
     }
 
@@ -342,6 +330,7 @@ class TabletopGameRoomServiceTest {
         service.leaveRoom("catan", 10L);
 
         verify(chatService).releaseTopicIfRoomUnused(1L);
+        verify(gameRoomChatService).clearRoom("catan", 10L);
         verify(roomRepository).delete(room);
     }
 

@@ -1,10 +1,10 @@
 package community.game.nothanks.service;
 
 import community.chat.repository.ChatRoomMemberRepository;
-import community.chat.repository.ChatRoomRepository;
 import community.chat.service.ChatService;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
+import community.game.chat.service.GameRoomChatService;
 import community.game.nothanks.dto.NoThanksGameWsDto;
 import community.game.nothanks.dto.NoThanksRoomDto;
 import community.game.nothanks.entity.NoThanksRoom;
@@ -39,13 +39,14 @@ class NoThanksGameServiceTest {
     private final MemberService memberService = mock(MemberService.class);
     private final ChatRoomMemberRepository chatRoomMemberRepository = mock(ChatRoomMemberRepository.class);
     private final ChatService chatService = mock(ChatService.class);
+    private final GameRoomChatService gameRoomChatService = mock(GameRoomChatService.class);
     private final NoThanksGameService service = new NoThanksGameService(
             roomRepository,
             roomMemberRepository,
             memberService,
-            mock(ChatRoomRepository.class),
             chatRoomMemberRepository,
             chatService,
+            gameRoomChatService,
             mock(SimpMessagingTemplate.class)
     );
 
@@ -140,11 +141,12 @@ class NoThanksGameServiceTest {
         int deletedCount = service.cleanupInactiveRooms(cutoff);
 
         assertThat(deletedCount).isEqualTo(1);
-        InOrder inOrder = inOrder(roomMemberRepository, chatRoomMemberRepository, chatService, roomRepository);
+        InOrder inOrder = inOrder(roomMemberRepository, chatRoomMemberRepository, chatService, gameRoomChatService, roomRepository);
         inOrder.verify(roomRepository).findInactiveRooms(cutoff, statuses, cleanupBatch);
         inOrder.verify(roomMemberRepository).deleteByRoomNoThanksRoomId(10L);
         inOrder.verify(chatRoomMemberRepository).deleteByChatRoomChatRoomId(1L);
         inOrder.verify(chatService).releaseTopicIfRoomUnused(1L);
+        inOrder.verify(gameRoomChatService).clearRoom("no-thanks", 10L);
         inOrder.verify(roomRepository).deleteAll(List.of(room));
     }
 
@@ -181,6 +183,7 @@ class NoThanksGameServiceTest {
 
         assertThat(lockByRoom()).doesNotContainKey(10L);
         verify(chatService).releaseTopicIfRoomUnused(1L);
+        verify(gameRoomChatService).clearRoom("no-thanks", 10L);
         verify(roomRepository).delete(room);
     }
 

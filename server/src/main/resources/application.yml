@@ -2,6 +2,20 @@
   cors:
     allowed-origin-patterns: ${APP_CORS_ALLOWED_ORIGIN_PATTERNS:https://ctfmon.shop,https://www.ctfmon.shop,http://localhost,http://localhost:*,http://127.0.0.1,http://127.0.0.1:*}
 
+queue:
+  admission:
+    mode: ${QUEUE_ADMISSION_MODE:AUTO}
+    max-active-users: ${QUEUE_MAX_ACTIVE_USERS:200}
+    entry-count-per-second: ${QUEUE_ENTRY_COUNT_PER_SECOND:10}
+    active-ttl-seconds: ${QUEUE_ACTIVE_TTL_SECONDS:180}
+    rejoin-grace-seconds: ${QUEUE_REJOIN_GRACE_SECONDS:60}
+    average-process-seconds: ${QUEUE_AVERAGE_PROCESS_SECONDS:2}
+    starvation-wait-seconds: ${QUEUE_STARVATION_WAIT_SECONDS:120}
+    starvation-bonus-millis: ${QUEUE_STARVATION_BONUS_MILLIS:30000}
+    active-cleanup-batch-size: ${QUEUE_ACTIVE_CLEANUP_BATCH_SIZE:200}
+    min-poll-interval-seconds: ${QUEUE_MIN_POLL_INTERVAL_SECONDS:2}
+    max-poll-interval-seconds: ${QUEUE_MAX_POLL_INTERVAL_SECONDS:8}
+
 spring:
   autoconfigure:
     exclude:

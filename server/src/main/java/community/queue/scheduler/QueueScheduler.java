@@ -1,5 +1,6 @@
 package community.queue.scheduler;
 
+import community.queue.config.QueueAdmissionProperties;
 import community.queue.service.QueueService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -16,9 +17,7 @@ import org.springframework.stereotype.Component;
 public class QueueScheduler {
 
     private final QueueService queueService;
-
-    // 초당 입장 허용 인원 설정 (필요에 따라 조절 가능)
-    private static final int ENTRY_COUNT_PER_SECOND = 10;
+    private final QueueAdmissionProperties queueAdmissionProperties;
 
     /**
      * 1초마다 실행 (fixedDelay = 1000ms)
@@ -26,6 +25,6 @@ public class QueueScheduler {
      */
     @Scheduled(fixedDelay = 1000)
     public void processQueue() {
-        queueService.allowEntry(ENTRY_COUNT_PER_SECOND);
+        queueService.allowEntry(queueAdmissionProperties.getEntryCountPerSecond());
     }
 }

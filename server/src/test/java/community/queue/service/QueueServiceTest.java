@@ -1,5 +1,6 @@
 package community.queue.service;
 
+import community.queue.config.QueueAdmissionProperties;
 import community.queue.dto.QueueResponseDto;
 import community.stats.service.AnomalyDetectionService;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +42,7 @@ class QueueServiceTest {
     private ZSetOperations<String, Object> zSetOperations;
     private ValueOperations<String, Object> valueOperations;
     private AnomalyDetectionService anomalyDetectionService;
+    private QueueAdmissionProperties queueAdmissionProperties;
     private QueueService queueService;
     private List<Object> pipelinedResults;
 
@@ -51,7 +53,8 @@ class QueueServiceTest {
         zSetOperations = mock(ZSetOperations.class);
         valueOperations = mock(ValueOperations.class);
         anomalyDetectionService = mock(AnomalyDetectionService.class);
-        queueService = new QueueService(redisTemplate, anomalyDetectionService);
+        queueAdmissionProperties = new QueueAdmissionProperties();
+        queueService = new QueueService(redisTemplate, anomalyDetectionService, queueAdmissionProperties);
         pipelinedResults = List.of();
 
         when(redisTemplate.opsForSet()).thenReturn(setOperations);
@@ -159,5 +162,66 @@ class QueueServiceTest {
 
         verify(zSetOperations, never()).range(eq(WAITING_KEY), eq(0L), anyLong());
         verify(setOperations, never()).size(ACTIVE_KEY);
+    }
+
+    @Test
+    void autoModeAllowsImmediatelyWhenThereIsCapacityAndNoWaitingUser() {
+        pipelinedResults = Arrays.asList(false, false, null, 0L, null, 0L);
+        when(setOperations.size(ACTIVE_KEY)).thenReturn(0L);
+
+        QueueResponseDto response = queueService.joinQueue("member-auto");
+
+        assertThat(response.getStatus()).isEqualTo("ALLOWED");
+        assertThat(response.getRank()).isEqualTo(-1L);
+        verify(setOperations).add(ACTIVE_KEY, "member-auto");
+        verify(zSetOperations, never()).add(eq(WAITING_KEY), eq("member-auto"), anyDouble());
+    }
+
+    @Test
+    void autoModeQueuesWhenActiveCapacityIsFull() {
+        queueAdmissionProperties.setMaxActiveUsers(1);
+        pipelinedResults = Arrays.asList(false, false, null, 0L, null, 0L);
+        when(setOperations.size(ACTIVE_KEY)).thenReturn(1L);
+        when(zSetOperations.add(eq(WAITING_KEY), eq("member-full"), anyDouble())).thenAnswer(invocation -> {
+            pipelinedResults = Arrays.asList(false, false, 0L, 1L, invocation.getArgument(2), 60L);
+            return true;
+        });
+
+        QueueResponseDto response = queueService.joinQueue("member-full");
+
+        assertThat(response.getStatus()).isEqualTo("WAITING");
+        assertThat(response.getRank()).isEqualTo(1L);
+        verify(zSetOperations).add(eq(WAITING_KEY), eq("member-full"), anyDouble());
+        verify(setOperations, never()).add(ACTIVE_KEY, "member-full");
+    }
+
+    @Test
+    void forcedModeQueuesEvenWhenThereIsCapacity() {
+        queueAdmissionProperties.setMode(QueueAdmissionProperties.Mode.FORCED);
+        pipelinedResults = Arrays.asList(false, false, null, 0L, null, 0L);
+        when(setOperations.size(ACTIVE_KEY)).thenReturn(0L);
+        when(zSetOperations.add(eq(WAITING_KEY), eq("member-forced"), anyDouble())).thenAnswer(invocation -> {
+            pipelinedResults = Arrays.asList(false, false, 0L, 1L, invocation.getArgument(2), 60L);
+            return true;
+        });
+
+        QueueResponseDto response = queueService.joinQueue("member-forced");
+
+        assertThat(response.getStatus()).isEqualTo("WAITING");
+        verify(zSetOperations).add(eq(WAITING_KEY), eq("member-forced"), anyDouble());
+        verify(setOperations, never()).add(ACTIVE_KEY, "member-forced");
+    }
+
+    @Test
+    void offModeAllowsExistingWaitingUserImmediately() {
+        queueAdmissionProperties.setMode(QueueAdmissionProperties.Mode.OFF);
+        pipelinedResults = Arrays.asList(false, false, 4L, 8L, (double) System.currentTimeMillis(), 30L);
+
+        QueueResponseDto response = queueService.getQueueStatus("member-off");
+
+        assertThat(response.getStatus()).isEqualTo("ALLOWED");
+        assertThat(response.getTotalWaiting()).isEqualTo(7L);
+        verify(setOperations).add(ACTIVE_KEY, "member-off");
+        verify(zSetOperations).remove(WAITING_KEY, "member-off");
     }
 }

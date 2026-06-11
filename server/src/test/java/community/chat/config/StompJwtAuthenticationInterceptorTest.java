@@ -5,6 +5,7 @@ import community.auth.utils.CustomAuthorityUtils;
 import community.chat.repository.ChatRoomMemberRepository;
 import community.game.lasvegas.repository.LasVegasRoomMemberRepository;
 import community.game.nothanks.repository.NoThanksRoomMemberRepository;
+import community.game.tabletop.entity.TabletopGameCode;
 import community.game.tabletop.repository.TabletopGameRoomMemberRepository;
 import community.game.video.repository.VideoGameRoomMemberRepository;
 import community.member.entity.Member;
@@ -159,7 +160,11 @@ class StompJwtAuthenticationInterceptorTest {
         when(memberRepository.findByEmail("player@test.com")).thenReturn(Optional.of(member));
         when(lasVegasRoomMemberRepository.existsByRoomLasVegasRoomIdAndMemberMemberId(11L, 77L)).thenReturn(true);
         when(noThanksRoomMemberRepository.existsByRoomNoThanksRoomIdAndMemberMemberId(12L, 77L)).thenReturn(true);
-        when(tabletopGameRoomMemberRepository.existsByRoomTabletopGameRoomIdAndMemberMemberId(13L, 77L)).thenReturn(true);
+        when(tabletopGameRoomMemberRepository.existsByRoomTabletopGameRoomIdAndRoomGameCodeAndMemberMemberId(
+                13L,
+                TabletopGameCode.CATAN,
+                77L
+        )).thenReturn(true);
         when(videoGameRoomMemberRepository.existsByRoomVideoGameRoomIdAndMemberMemberId(14L, 77L)).thenReturn(true);
 
         assertThat(interceptor.preSend(subscribeMessage("/sub/game/las-vegas/room/11", "player@test.com"), null)).isNotNull();

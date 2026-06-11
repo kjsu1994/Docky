@@ -1,10 +1,10 @@
 package community.game.lasvegas.service;
 
 import community.chat.repository.ChatRoomMemberRepository;
-import community.chat.repository.ChatRoomRepository;
 import community.chat.service.ChatService;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
+import community.game.chat.service.GameRoomChatService;
 import community.game.lasvegas.dto.LasVegasGameWsDto;
 import community.game.lasvegas.dto.LasVegasRoomDto;
 import community.game.lasvegas.entity.LasVegasRoom;
@@ -39,13 +39,14 @@ class LasVegasGameServiceTest {
     private final MemberService memberService = mock(MemberService.class);
     private final ChatRoomMemberRepository chatRoomMemberRepository = mock(ChatRoomMemberRepository.class);
     private final ChatService chatService = mock(ChatService.class);
+    private final GameRoomChatService gameRoomChatService = mock(GameRoomChatService.class);
     private final LasVegasGameService service = new LasVegasGameService(
             roomRepository,
             roomMemberRepository,
             memberService,
-            mock(ChatRoomRepository.class),
             chatRoomMemberRepository,
             chatService,
+            gameRoomChatService,
             mock(SimpMessagingTemplate.class)
     );
 
@@ -140,11 +141,12 @@ class LasVegasGameServiceTest {
         int deletedCount = service.cleanupInactiveRooms(cutoff);
 
         assertThat(deletedCount).isEqualTo(1);
-        InOrder inOrder = inOrder(roomMemberRepository, chatRoomMemberRepository, chatService, roomRepository);
+        InOrder inOrder = inOrder(roomMemberRepository, chatRoomMemberRepository, chatService, gameRoomChatService, roomRepository);
         inOrder.verify(roomRepository).findInactiveRooms(cutoff, statuses, cleanupBatch);
         inOrder.verify(roomMemberRepository).deleteByRoomLasVegasRoomId(10L);
         inOrder.verify(chatRoomMemberRepository).deleteByChatRoomChatRoomId(1L);
         inOrder.verify(chatService).releaseTopicIfRoomUnused(1L);
+        inOrder.verify(gameRoomChatService).clearRoom("las-vegas", 10L);
         inOrder.verify(roomRepository).deleteAll(List.of(room));
     }
 
@@ -181,6 +183,7 @@ class LasVegasGameServiceTest {
 
         assertThat(lockByRoom()).doesNotContainKey(10L);
         verify(chatService).releaseTopicIfRoomUnused(1L);
+        verify(gameRoomChatService).clearRoom("las-vegas", 10L);
         verify(roomRepository).delete(room);
     }
 
