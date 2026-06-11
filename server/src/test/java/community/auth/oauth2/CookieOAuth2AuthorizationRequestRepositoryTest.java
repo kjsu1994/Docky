@@ -26,7 +26,12 @@ class CookieOAuth2AuthorizationRequestRepositoryTest {
         repository.saveAuthorizationRequest(authorizationRequest, request, response);
 
         String setCookie = response.getHeader(HttpHeaders.SET_COOKIE);
+        String rememberCookie = response.getHeaders(HttpHeaders.SET_COOKIE).stream()
+                .filter(value -> value.startsWith(CookieOAuth2AuthorizationRequestRepository.OAUTH2_REMEMBER_COOKIE_NAME + "="))
+                .findFirst()
+                .orElse("");
         assertThat(setCookie).contains("oauth2_auth_request=");
+        assertThat(rememberCookie).contains(CookieOAuth2AuthorizationRequestRepository.OAUTH2_REMEMBER_COOKIE_NAME + "=false");
         assertThat(extractCookieValue(setCookie)).contains(".");
         assertThat(setCookie).contains("HttpOnly");
         assertThat(setCookie).contains("Secure");
@@ -43,6 +48,28 @@ class CookieOAuth2AuthorizationRequestRepositoryTest {
         assertThat(loaded).isNotNull();
         assertThat(loaded.getState()).isEqualTo("state-value");
         assertThat(loaded.getRedirectUri()).isEqualTo("https://ctfmon.shop/login/oauth2/code/google");
+    }
+
+    @Test
+    @DisplayName("OAuth2 remember preference is preserved for the callback")
+    void saveAndResolveRememberPreference() {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/oauth2/authorization/google");
+        request.setParameter("remember", "true");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        repository.saveAuthorizationRequest(authorizationRequest(), request, response);
+
+        String rememberCookie = response.getHeaders(HttpHeaders.SET_COOKIE).stream()
+                .filter(value -> value.startsWith(CookieOAuth2AuthorizationRequestRepository.OAUTH2_REMEMBER_COOKIE_NAME + "="))
+                .findFirst()
+                .orElseThrow();
+        MockHttpServletRequest callbackRequest = new MockHttpServletRequest("GET", "/login/oauth2/code/google");
+        callbackRequest.setCookies(new Cookie(
+                CookieOAuth2AuthorizationRequestRepository.OAUTH2_REMEMBER_COOKIE_NAME,
+                extractRememberCookieValue(rememberCookie)
+        ));
+
+        assertThat(repository.resolveRemember(callbackRequest)).isTrue();
     }
 
     @Test
@@ -98,6 +125,12 @@ class CookieOAuth2AuthorizationRequestRepositoryTest {
 
     private String extractCookieValue(String setCookie) {
         String prefix = CookieOAuth2AuthorizationRequestRepository.OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME + "=";
+        String firstPart = setCookie.split(";", 2)[0];
+        return firstPart.substring(prefix.length());
+    }
+
+    private String extractRememberCookieValue(String setCookie) {
+        String prefix = CookieOAuth2AuthorizationRequestRepository.OAUTH2_REMEMBER_COOKIE_NAME + "=";
         String firstPart = setCookie.split(";", 2)[0];
         return firstPart.substring(prefix.length());
     }

@@ -10,13 +10,16 @@ import io.jsonwebtoken.JwtException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.json.BasicJsonParser;
 import org.springframework.boot.json.JsonParser;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Date;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 @Service
 @RequiredArgsConstructor
@@ -27,6 +30,7 @@ public class AuthService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final MemberRepository memberRepository;
     private final Oauth2MemberSuccessHandler oauth2MemberSuccessHandler;
+    private final RedisTemplate<String, String> redisTemplate;
 
     public Map<String, String> refresh(String refreshToken) {
         if (!StringUtils.hasText(refreshToken)) {
@@ -47,7 +51,11 @@ public class AuthService {
         Map<String, Object> payload = parseRefreshPayload(refreshToken);
         String email = payload.get("sub") instanceof String ? (String) payload.get("sub") : null;
         Object expValue = payload.get("exp");
+        Object tokenType = payload.get("typ");
         if (!StringUtils.hasText(email) || !(expValue instanceof Number)) {
+            throw new BusinessLogicException(ExceptionCode.NOT_VALIDATE);
+        }
+        if (tokenType != null && !"refresh".equals(tokenType)) {
             throw new BusinessLogicException(ExceptionCode.NOT_VALIDATE);
         }
 
@@ -63,12 +71,16 @@ public class AuthService {
 
         long now = System.currentTimeMillis();
         long refreshExpireTime = ((Number) expValue).longValue() * 1000;
-        long diffDays = (refreshExpireTime - now) / 1000 / (24 * 3600);
-        migratePlainRefreshTokenIfNeeded(storedRefreshToken, refreshToken);
-        if (diffDays < 1) {
-            response.put("Refresh", refreshToken);
-            storedRefreshToken.setRefreshToken(RefreshTokenHasher.hash(refreshToken));
+        boolean remember = parseRemember(payload.get("remember"));
+        int refreshExpirationMinutes = jwtTokenizer.getRefreshTokenExpirationMinutes(remember);
+        if (shouldRotateRefreshToken(refreshExpireTime, now, refreshExpirationMinutes)) {
+            String rotatedRefreshToken = createRefreshToken(member, remember, refreshExpirationMinutes);
+            response.put("Refresh", rotatedRefreshToken);
+            storedRefreshToken.setRefreshToken(RefreshTokenHasher.hash(rotatedRefreshToken));
             refreshTokenRepository.save(storedRefreshToken);
+            redisTemplate.opsForValue().set(member.getEmail(), rotatedRefreshToken, refreshExpirationMinutes, TimeUnit.MINUTES);
+        } else {
+            migratePlainRefreshTokenIfNeeded(storedRefreshToken, refreshToken);
         }
         response.put("Authorization", "Bearer " + accessToken);
         return response;
@@ -103,5 +115,38 @@ public class AuthService {
             storedRefreshToken.setRefreshToken(hashedRefreshToken);
             refreshTokenRepository.save(storedRefreshToken);
         }
+    }
+
+    private boolean parseRemember(Object rememberValue) {
+        if (rememberValue == null) {
+            return true;
+        }
+        if (rememberValue instanceof Boolean) {
+            return (Boolean) rememberValue;
+        }
+        if (rememberValue instanceof String) {
+            return "true".equalsIgnoreCase(((String) rememberValue).trim());
+        }
+        return false;
+    }
+
+    private boolean shouldRotateRefreshToken(long refreshExpireTimeMillis, long nowMillis, int refreshExpirationMinutes) {
+        if (refreshExpirationMinutes <= 0) {
+            return false;
+        }
+        long remainingMillis = refreshExpireTimeMillis - nowMillis;
+        long totalMillis = TimeUnit.MINUTES.toMillis(refreshExpirationMinutes);
+        long thresholdMillis = Math.min(TimeUnit.HOURS.toMillis(24), Math.max(TimeUnit.MINUTES.toMillis(5), totalMillis / 4));
+        return remainingMillis <= thresholdMillis;
+    }
+
+    private String createRefreshToken(Member member, boolean remember, int refreshExpirationMinutes) {
+        Map<String, Object> claims = new HashMap<>();
+        claims.put("typ", "refresh");
+        claims.put("remember", remember);
+
+        Date expiration = jwtTokenizer.getTokenExpiration(refreshExpirationMinutes);
+        String base64EncodedSecretKey = jwtTokenizer.encodeBase64SecretKey(jwtTokenizer.getSecretKey());
+        return jwtTokenizer.generateRefreshToken(claims, member.getEmail(), expiration, base64EncodedSecretKey);
     }
 }

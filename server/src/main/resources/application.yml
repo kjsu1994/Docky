@@ -142,8 +142,10 @@ signup:
 
 jwt:
   secret-key: ${JWT_SECRET_KEY:local-development-jwt-secret-change-me-32bytes-minimum}
-  access-token-expiration-minutes: 1440
-  refresh-token-expiration-minutes: 420
+  access-token-expiration-minutes: ${JWT_ACCESS_TOKEN_EXPIRATION_MINUTES:30}
+  refresh-token-expiration-minutes: ${JWT_REFRESH_TOKEN_EXPIRATION_MINUTES:20160}
+  session-refresh-token-expiration-minutes: ${JWT_SESSION_REFRESH_TOKEN_EXPIRATION_MINUTES:480}
+  remember-refresh-token-expiration-minutes: ${JWT_REMEMBER_REFRESH_TOKEN_EXPIRATION_MINUTES:20160}
 
 cloud: # MinIO/S3 연동 계정 설정
   aws:

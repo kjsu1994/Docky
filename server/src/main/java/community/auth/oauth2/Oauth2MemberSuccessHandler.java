@@ -48,19 +48,22 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
     private final RefreshTokenRepository refreshTokenRepository;
     private final AdminSanctionService adminSanctionService;
     private final RedisTemplate<String, String> redisTemplate;
+    private final CookieOAuth2AuthorizationRequestRepository authorizationRequestRepository;
 
     public Oauth2MemberSuccessHandler(JwtTokenizer jwtTokenizer,
                                       CustomAuthorityUtils customAuthorityUtils,
                                       MemberRepository memberRepository,
                                       RefreshTokenRepository refreshTokenRepository,
                                       AdminSanctionService adminSanctionService,
-                                      RedisTemplate<String, String> redisTemplate) {
+                                      RedisTemplate<String, String> redisTemplate,
+                                      CookieOAuth2AuthorizationRequestRepository authorizationRequestRepository) {
         this.jwtTokenizer = jwtTokenizer;
         this.customAuthorityUtils = customAuthorityUtils;
         this.memberRepository = memberRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.adminSanctionService = adminSanctionService;
         this.redisTemplate = redisTemplate;
+        this.authorizationRequestRepository = authorizationRequestRepository;
     }
 
     @Override
@@ -104,13 +107,20 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
             return;
         }
 
+        boolean remember = authorizationRequestRepository.resolveRemember(request);
         String accessToken = delegateAccessToken(member);
-        String refreshToken = delegateRefreshToken(member);
+        String refreshToken = delegateRefreshToken(member, remember);
         redisTemplate.opsForValue().set(withdrawReauthKey(member.getMemberId()), "1", 5, TimeUnit.MINUTES);
 
         RefreshToken savedRefreshToken = new RefreshToken();
         savedRefreshToken.setRefreshToken(RefreshTokenHasher.hash(refreshToken));
         refreshTokenRepository.save(savedRefreshToken);
+        redisTemplate.opsForValue().set(
+                member.getEmail(),
+                refreshToken,
+                jwtTokenizer.getRefreshTokenExpirationMinutes(remember),
+                TimeUnit.MINUTES
+        );
 
         setTokenResponseHeaders(response);
         response.setHeader("Authorization", "Bearer " + accessToken);
@@ -133,10 +143,18 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
     }
 
     public String delegateRefreshToken(Member member) {
+        return delegateRefreshToken(member, true);
+    }
+
+    public String delegateRefreshToken(Member member, boolean remember) {
+        Map<String, Object> claims = new HashMap<>();
+        claims.put("typ", "refresh");
+        claims.put("remember", remember);
+
         String subject = member.getEmail();
-        Date expiration = jwtTokenizer.getTokenExpiration(jwtTokenizer.getRefreshTokenExpirationMinutes());
+        Date expiration = jwtTokenizer.getTokenExpiration(jwtTokenizer.getRefreshTokenExpirationMinutes(remember));
         String base64EncodedSecretKey = jwtTokenizer.encodeBase64SecretKey(jwtTokenizer.getSecretKey());
-        return jwtTokenizer.generateRefreshToken(subject, expiration, base64EncodedSecretKey);
+        return jwtTokenizer.generateRefreshToken(claims, subject, expiration, base64EncodedSecretKey);
     }
 
     private URI memberCreateURI(HttpServletRequest request, String accessToken, String refreshToken) {

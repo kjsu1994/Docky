@@ -10,18 +10,24 @@ import io.jsonwebtoken.JwtException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.Date;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -41,11 +47,17 @@ class AuthServiceTest {
     @Mock
     private Oauth2MemberSuccessHandler oauth2MemberSuccessHandler;
 
+    @Mock
+    private RedisTemplate<String, String> redisTemplate;
+
+    @Mock
+    private ValueOperations<String, String> valueOperations;
+
     private AuthService authService;
 
     @BeforeEach
     void setUp() {
-        authService = new AuthService(jwtTokenizer, refreshTokenRepository, memberRepository, oauth2MemberSuccessHandler);
+        authService = new AuthService(jwtTokenizer, refreshTokenRepository, memberRepository, oauth2MemberSuccessHandler, redisTemplate);
     }
 
     @Test
@@ -153,6 +165,34 @@ class AuthServiceTest {
 
         assertThat(stored.getRefreshToken()).isEqualTo(RefreshTokenHasher.hash(token));
         verify(refreshTokenRepository).save(stored);
+    }
+
+    @Test
+    void refreshRotatesExpiringSessionRefreshTokenWithSessionPolicy() {
+        long expiresSoon = Instant.now().plusSeconds(60).getEpochSecond();
+        String token = refreshTokenPayload("{\"sub\":\"member@example.com\",\"typ\":\"refresh\",\"remember\":false,\"exp\":" + expiresSoon + "}");
+        RefreshToken stored = new RefreshToken();
+        stored.setRefreshToken(RefreshTokenHasher.hash(token));
+        Member member = activeMember("member@example.com");
+        when(jwtTokenizer.validateToken(token)).thenReturn(true);
+        when(refreshTokenRepository.findByRefreshToken(RefreshTokenHasher.hash(token))).thenReturn(Optional.of(stored));
+        when(memberRepository.findByEmail("member@example.com")).thenReturn(Optional.of(member));
+        when(oauth2MemberSuccessHandler.delegateAccessToken(member)).thenReturn("access-token");
+        when(jwtTokenizer.getRefreshTokenExpirationMinutes(false)).thenReturn(480);
+        when(jwtTokenizer.getTokenExpiration(480)).thenReturn(Date.from(Instant.now().plusSeconds(480 * 60L)));
+        when(jwtTokenizer.getSecretKey()).thenReturn("secret");
+        when(jwtTokenizer.encodeBase64SecretKey("secret")).thenReturn("encoded-secret");
+        when(jwtTokenizer.generateRefreshToken(any(), eq("member@example.com"), any(Date.class), eq("encoded-secret")))
+                .thenReturn("rotated-refresh-token");
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+
+        Map<String, String> response = authService.refresh(token);
+
+        assertThat(response.get("Authorization")).isEqualTo("Bearer access-token");
+        assertThat(response.get("Refresh")).isEqualTo("rotated-refresh-token");
+        assertThat(stored.getRefreshToken()).isEqualTo(RefreshTokenHasher.hash("rotated-refresh-token"));
+        verify(refreshTokenRepository).save(stored);
+        verify(valueOperations).set("member@example.com", "rotated-refresh-token", 480, TimeUnit.MINUTES);
     }
 
     private String refreshToken(String email, long expiresAtEpochSeconds) {

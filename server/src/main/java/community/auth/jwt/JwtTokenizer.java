@@ -31,6 +31,14 @@ public class JwtTokenizer {     // 헤더로
     @Value("${jwt.refresh-token-expiration-minutes}")
     private int refreshTokenExpirationMinutes;
 
+    @Getter
+    @Value("${jwt.session-refresh-token-expiration-minutes:${jwt.refresh-token-expiration-minutes:480}}")
+    private int sessionRefreshTokenExpirationMinutes;
+
+    @Getter
+    @Value("${jwt.remember-refresh-token-expiration-minutes:${jwt.refresh-token-expiration-minutes:20160}}")
+    private int rememberRefreshTokenExpirationMinutes;
+
     public String encodeBase64SecretKey(String secretKey) {
         return Encoders.BASE64.encode(secretKey.getBytes(StandardCharsets.UTF_8));
     }
@@ -53,14 +61,26 @@ public class JwtTokenizer {     // 헤더로
     public String generateRefreshToken(String subject,
                                        Date expiration,
                                        String base64EncodedSecretKey) {
+        return generateRefreshToken(Map.of(), subject, expiration, base64EncodedSecretKey);
+    }
+
+    public String generateRefreshToken(Map<String, Object> claims,
+                                       String subject,
+                                       Date expiration,
+                                       String base64EncodedSecretKey) {
         Key key = getKeyFromBase64EncodedKey(base64EncodedSecretKey);
 
         return Jwts.builder()  //기존에 있는 JWT라는 클래스에서 세팅하는 작업
+                .setClaims(claims)
                 .setSubject(subject)
                 .setIssuedAt(Calendar.getInstance().getTime())
                 .setExpiration(expiration)
                 .signWith(key)
                 .compact();
+    }
+
+    public int getRefreshTokenExpirationMinutes(boolean remember) {
+        return remember ? rememberRefreshTokenExpirationMinutes : sessionRefreshTokenExpirationMinutes;
     }
 
     public Jws<Claims> getClaims(String jws, String base64EncodedSecretKey){

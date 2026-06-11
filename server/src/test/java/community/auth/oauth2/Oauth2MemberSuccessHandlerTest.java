@@ -29,6 +29,8 @@ import java.util.Collections;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -48,9 +50,11 @@ class Oauth2MemberSuccessHandlerTest {
         RedisTemplate<String, String> redisTemplate = mock(RedisTemplate.class);
         ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        CookieOAuth2AuthorizationRequestRepository authorizationRequestRepository = new CookieOAuth2AuthorizationRequestRepository();
 
         Oauth2MemberSuccessHandler handler = new Oauth2MemberSuccessHandler(
-                jwtTokenizer, authorityUtils, memberRepository, refreshTokenRepository, sanctionService, redisTemplate
+                jwtTokenizer, authorityUtils, memberRepository, refreshTokenRepository, sanctionService, redisTemplate,
+                authorizationRequestRepository
         );
 
         String email = "oauth-reactivate@test.com";
@@ -66,12 +70,12 @@ class Oauth2MemberSuccessHandlerTest {
         when(memberRepository.save(any(Member.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(sanctionService.isMemberSanctionActive(7L)).thenReturn(false);
         when(jwtTokenizer.getAccessTokenExpirationMinutes()).thenReturn(60);
-        when(jwtTokenizer.getRefreshTokenExpirationMinutes()).thenReturn(120);
+        when(jwtTokenizer.getRefreshTokenExpirationMinutes(anyBoolean())).thenReturn(120);
         when(jwtTokenizer.getTokenExpiration(any(Integer.class))).thenReturn(new Date(System.currentTimeMillis() + 60000));
         when(jwtTokenizer.encodeBase64SecretKey(anyString())).thenReturn("encoded-secret");
         when(jwtTokenizer.getSecretKey()).thenReturn("secret");
         when(jwtTokenizer.generateAccessToken(org.mockito.ArgumentMatchers.<Map<String, Object>>any(), anyString(), any(Date.class), anyString())).thenReturn("access-token");
-        when(jwtTokenizer.generateRefreshToken(anyString(), any(Date.class), anyString())).thenReturn("refresh-token");
+        when(jwtTokenizer.generateRefreshToken(anyMap(), anyString(), any(Date.class), anyString())).thenReturn("refresh-token");
         when(refreshTokenRepository.save(any(RefreshToken.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         OAuth2User oAuth2User = mock(OAuth2User.class);
@@ -113,9 +117,11 @@ class Oauth2MemberSuccessHandlerTest {
         RedisTemplate<String, String> redisTemplate = mock(RedisTemplate.class);
         ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        CookieOAuth2AuthorizationRequestRepository authorizationRequestRepository = new CookieOAuth2AuthorizationRequestRepository();
 
         Oauth2MemberSuccessHandler handler = new Oauth2MemberSuccessHandler(
-                jwtTokenizer, authorityUtils, memberRepository, refreshTokenRepository, sanctionService, redisTemplate
+                jwtTokenizer, authorityUtils, memberRepository, refreshTokenRepository, sanctionService, redisTemplate,
+                authorizationRequestRepository
         );
 
         String email = "naver-reactivate@test.com";
@@ -132,12 +138,12 @@ class Oauth2MemberSuccessHandlerTest {
         when(memberRepository.save(any(Member.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(sanctionService.isMemberSanctionActive(8L)).thenReturn(false);
         when(jwtTokenizer.getAccessTokenExpirationMinutes()).thenReturn(60);
-        when(jwtTokenizer.getRefreshTokenExpirationMinutes()).thenReturn(120);
+        when(jwtTokenizer.getRefreshTokenExpirationMinutes(anyBoolean())).thenReturn(120);
         when(jwtTokenizer.getTokenExpiration(any(Integer.class))).thenReturn(new Date(System.currentTimeMillis() + 60000));
         when(jwtTokenizer.encodeBase64SecretKey(anyString())).thenReturn("encoded-secret");
         when(jwtTokenizer.getSecretKey()).thenReturn("secret");
         when(jwtTokenizer.generateAccessToken(org.mockito.ArgumentMatchers.<Map<String, Object>>any(), anyString(), any(Date.class), anyString())).thenReturn("access-token");
-        when(jwtTokenizer.generateRefreshToken(anyString(), any(Date.class), anyString())).thenReturn("refresh-token");
+        when(jwtTokenizer.generateRefreshToken(anyMap(), anyString(), any(Date.class), anyString())).thenReturn("refresh-token");
         when(refreshTokenRepository.save(any(RefreshToken.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         Map<String, Object> responseAttrs = new HashMap<>();

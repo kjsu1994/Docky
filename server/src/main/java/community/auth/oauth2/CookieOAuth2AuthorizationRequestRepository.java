@@ -24,6 +24,7 @@ import java.util.Base64;
 @Component
 public class CookieOAuth2AuthorizationRequestRepository implements AuthorizationRequestRepository<OAuth2AuthorizationRequest> {
     static final String OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME = "oauth2_auth_request";
+    static final String OAUTH2_REMEMBER_COOKIE_NAME = "oauth2_remember";
     private static final Duration COOKIE_MAX_AGE = Duration.ofMinutes(5);
     private static final String HMAC_ALGORITHM = "HmacSHA256";
 
@@ -63,6 +64,7 @@ public class CookieOAuth2AuthorizationRequestRepository implements Authorization
         byte[] serialized = SerializationUtils.serialize(authorizationRequest);
         String encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(serialized);
         addCookie(request, response, encoded + "." + sign(encoded), COOKIE_MAX_AGE);
+        addCookie(request, response, OAUTH2_REMEMBER_COOKIE_NAME, rememberFromRequest(request) ? "true" : "false", COOKIE_MAX_AGE);
     }
 
     @Override
@@ -80,14 +82,31 @@ public class CookieOAuth2AuthorizationRequestRepository implements Authorization
 
     private void deleteCookie(HttpServletRequest request, HttpServletResponse response) {
         addCookie(request, response, "", Duration.ZERO);
+        addCookie(request, response, OAUTH2_REMEMBER_COOKIE_NAME, "", Duration.ZERO);
+    }
+
+    boolean resolveRemember(HttpServletRequest request) {
+        Cookie cookie = WebUtils.getCookie(request, OAUTH2_REMEMBER_COOKIE_NAME);
+        if (cookie == null) {
+            return false;
+        }
+        return "true".equalsIgnoreCase(cookie.getValue());
     }
 
     private void addCookie(HttpServletRequest request,
                            HttpServletResponse response,
                            String value,
                            Duration maxAge) {
+        addCookie(request, response, OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME, value, maxAge);
+    }
+
+    private void addCookie(HttpServletRequest request,
+                           HttpServletResponse response,
+                           String name,
+                           String value,
+                           Duration maxAge) {
         // OAuth2 callbacks are top-level GET redirects, so SameSite=Lax preserves the state cookie.
-        ResponseCookie cookie = ResponseCookie.from(OAUTH2_AUTHORIZATION_REQUEST_COOKIE_NAME, value)
+        ResponseCookie cookie = ResponseCookie.from(name, value)
                 .httpOnly(true)
                 .secure(isSecureRequest(request))
                 .sameSite("Lax")
@@ -95,6 +114,14 @@ public class CookieOAuth2AuthorizationRequestRepository implements Authorization
                 .maxAge(maxAge)
                 .build();
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+    }
+
+    private boolean rememberFromRequest(HttpServletRequest request) {
+        String remember = request.getParameter("remember");
+        return "true".equalsIgnoreCase(remember)
+                || "1".equals(remember)
+                || "yes".equalsIgnoreCase(remember)
+                || "on".equalsIgnoreCase(remember);
     }
 
     private boolean isSecureRequest(HttpServletRequest request) {
