@@ -1,12 +1,10 @@
 package community.game.nothanks.service;
 
-import community.chat.entity.ChatRoom;
-import community.chat.entity.ChatRoomMember;
 import community.chat.repository.ChatRoomMemberRepository;
-import community.chat.repository.ChatRoomRepository;
 import community.chat.service.ChatService;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
+import community.game.chat.service.GameRoomChatService;
 import community.game.nothanks.dto.NoThanksGameWsDto;
 import community.game.nothanks.dto.NoThanksRoomDto;
 import community.game.nothanks.entity.NoThanksRoom;
@@ -63,9 +61,9 @@ public class NoThanksGameService {
     private final NoThanksRoomRepository roomRepository;
     private final NoThanksRoomMemberRepository roomMemberRepository;
     private final MemberService memberService;
-    private final ChatRoomRepository chatRoomRepository;
     private final ChatRoomMemberRepository chatRoomMemberRepository;
     private final ChatService chatService;
+    private final GameRoomChatService gameRoomChatService;
     private final SimpMessagingTemplate messagingTemplate;
 
     private final Map<Long, RuntimeState> runtimeByRoom = new ConcurrentHashMap<>();
@@ -93,18 +91,11 @@ public class NoThanksGameService {
             title = title.substring(0, 120);
         }
 
-        ChatRoom chatRoom = chatRoomRepository.save(ChatRoom.builder()
-                .title(title + " 채팅")
-                .type(ChatRoom.ChatRoomType.GROUP)
-                .build());
-        chatRoomMemberRepository.save(ChatRoomMember.builder().chatRoom(chatRoom).member(me).build());
-        chatService.enterChatRoom(chatRoom.getChatRoomId());
-
         NoThanksRoom room = roomRepository.save(NoThanksRoom.builder()
                 .roomCode(UUID.randomUUID().toString().substring(0, 8).toUpperCase())
                 .title(title)
                 .hostMemberId(me.getMemberId())
-                .chatRoomId(chatRoom.getChatRoomId())
+                .chatRoomId(0L)
                 .minPlayers(MIN_PLAYERS)
                 .maxPlayers(MAX_PLAYERS)
                 .startChipCount(startChipCount)
@@ -170,7 +161,6 @@ public class NoThanksGameService {
                     .seatNo(nextSeat)
                     .ready(false)
                     .build());
-            ensureChatMember(room.getChatRoomId(), me);
         }
         room.touchActivity();
         roomRepository.save(room);
@@ -200,15 +190,15 @@ public class NoThanksGameService {
         NoThanksRoomMember target = roomMemberRepository.findByRoomNoThanksRoomIdAndMemberMemberId(roomId, me.getMemberId())
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.ACCESS_DENIED));
         roomMemberRepository.delete(target);
-        chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(room.getChatRoomId(), me.getMemberId())
-                .ifPresent(chatRoomMemberRepository::delete);
+        deleteLegacyChatMember(room.getChatRoomId(), me.getMemberId());
         List<NoThanksRoomMember> remains = roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(roomId);
         if (remains.isEmpty()) {
             room.markCancelled();
             cancelTimeout(roomId);
             runtimeByRoom.remove(roomId);
             lockByRoom.remove(roomId);
-            chatService.releaseTopicIfRoomUnused(room.getChatRoomId());
+            releaseLegacyChatTopic(room.getChatRoomId());
+            gameRoomChatService.clearRoom("no-thanks", roomId);
             roomRepository.delete(room);
             return summary(room);
         }
@@ -292,6 +282,7 @@ public class NoThanksGameService {
         resetReadyStates(roomId);
         room.reopenWaiting();
         roomRepository.save(room);
+        gameRoomChatService.clearRoom("no-thanks", roomId);
         broadcast(roomId, "game_forced_finished", "현재 게임이 강제 종료되어 방이 대기 상태로 돌아왔습니다.");
         return summary(room);
     }
@@ -316,6 +307,7 @@ public class NoThanksGameService {
 
         cancelTimeout(roomId);
         runtimeByRoom.remove(roomId);
+        gameRoomChatService.clearRoom("no-thanks", roomId);
         broadcast(roomId, "room_updated", "같은 방에서 다시 준비합니다.");
         return summary(room);
     }
@@ -405,6 +397,7 @@ public class NoThanksGameService {
         room.markFinished();
         roomRepository.save(room);
         cancelTimeout(roomId);
+        gameRoomChatService.clearRoom("no-thanks", roomId);
         broadcast(roomId, "game_finished", "노땡스 게임이 종료되었습니다.");
     }
 
@@ -487,16 +480,6 @@ public class NoThanksGameService {
         }
     }
 
-    private void ensureChatMember(Long chatRoomId, Member member) {
-        if (chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(chatRoomId, member.getMemberId()).isPresent()) {
-            return;
-        }
-        ChatRoom chatRoom = chatRoomRepository.findById(chatRoomId)
-                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
-        chatRoomMemberRepository.save(ChatRoomMember.builder().chatRoom(chatRoom).member(member).build());
-        chatService.enterChatRoom(chatRoomId);
-    }
-
     private NoThanksRoom findRoom(Long roomId) {
         return roomRepository.findById(roomId)
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
@@ -526,6 +509,31 @@ public class NoThanksGameService {
         if (room.getRoomStatus() != NoThanksRoom.RoomStatus.WAITING
                 && room.getRoomStatus() != NoThanksRoom.RoomStatus.FINISHED) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private boolean hasLegacyChatRoom(Long chatRoomId) {
+        return chatRoomId != null && chatRoomId > 0;
+    }
+
+    private void deleteLegacyChatMember(Long chatRoomId, Long memberId) {
+        if (!hasLegacyChatRoom(chatRoomId)) {
+            return;
+        }
+        chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(chatRoomId, memberId)
+                .ifPresent(chatRoomMemberRepository::delete);
+    }
+
+    private void releaseLegacyChatTopic(Long chatRoomId) {
+        if (hasLegacyChatRoom(chatRoomId)) {
+            chatService.releaseTopicIfRoomUnused(chatRoomId);
+        }
+    }
+
+    private void deleteLegacyChatMembers(Long chatRoomId) {
+        if (hasLegacyChatRoom(chatRoomId)) {
+            chatRoomMemberRepository.deleteByChatRoomChatRoomId(chatRoomId);
+            chatService.releaseTopicIfRoomUnused(chatRoomId);
         }
     }
 
@@ -574,8 +582,8 @@ public class NoThanksGameService {
             runtimeByRoom.remove(roomId);
             lockByRoom.remove(roomId);
             roomMemberRepository.deleteByRoomNoThanksRoomId(roomId);
-            chatRoomMemberRepository.deleteByChatRoomChatRoomId(room.getChatRoomId());
-            chatService.releaseTopicIfRoomUnused(room.getChatRoomId());
+            deleteLegacyChatMembers(room.getChatRoomId());
+            gameRoomChatService.clearRoom("no-thanks", roomId);
         });
         roomRepository.deleteAll(rooms);
         return rooms.size();

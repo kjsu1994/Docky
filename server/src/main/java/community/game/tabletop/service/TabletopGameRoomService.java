@@ -2,13 +2,11 @@ package community.game.tabletop.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import community.chat.entity.ChatRoom;
-import community.chat.entity.ChatRoomMember;
 import community.chat.repository.ChatRoomMemberRepository;
-import community.chat.repository.ChatRoomRepository;
 import community.chat.service.ChatService;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
+import community.game.chat.service.GameRoomChatService;
 import community.game.tabletop.dto.TabletopGameRoomDto;
 import community.game.tabletop.entity.TabletopGameCode;
 import community.game.tabletop.entity.TabletopGameRoom;
@@ -48,9 +46,9 @@ public class TabletopGameRoomService {
     private final TabletopGameRoomRepository roomRepository;
     private final TabletopGameRoomMemberRepository roomMemberRepository;
     private final MemberService memberService;
-    private final ChatRoomRepository chatRoomRepository;
     private final ChatRoomMemberRepository chatRoomMemberRepository;
     private final ChatService chatService;
+    private final GameRoomChatService gameRoomChatService;
     private final SimpMessagingTemplate messagingTemplate;
     private final ObjectMapper objectMapper;
     private final BlokusRules blokusRules;
@@ -79,20 +77,13 @@ public class TabletopGameRoomService {
         String title = sanitizeTitle(request == null ? null : request.getTitle(), me, gameCode);
         int turnSeconds = sanitizeTurnSeconds(request == null ? null : request.getTurnTimeSeconds());
 
-        ChatRoom chatRoom = chatRoomRepository.save(ChatRoom.builder()
-                .title(title + " 채팅")
-                .type(ChatRoom.ChatRoomType.GROUP)
-                .build());
-        chatRoomMemberRepository.save(ChatRoomMember.builder().chatRoom(chatRoom).member(me).build());
-        chatService.enterChatRoom(chatRoom.getChatRoomId());
-
         TabletopGameRoom room = roomRepository.save(TabletopGameRoom.builder()
                 .gameCode(gameCode)
                 .variantCode(variant)
                 .roomCode(newRoomCode())
                 .title(title)
                 .hostMemberId(me.getMemberId())
-                .chatRoomId(chatRoom.getChatRoomId())
+                .chatRoomId(0L)
                 .minPlayers(variant.getMinPlayers())
                 .maxPlayers(variant.getMaxPlayers())
                 .turnTimeSeconds(turnSeconds)
@@ -153,7 +144,6 @@ public class TabletopGameRoomService {
         if (!roomMemberRepository.existsByRoomTabletopGameRoomIdAndMemberMemberId(roomId, me.getMemberId())) {
             int nextSeat = nextAvailableSeatNo(members, room.getMaxPlayers());
             roomMemberRepository.save(TabletopGameRoomMember.builder().room(room).member(me).seatNo(nextSeat).ready(false).build());
-            ensureChatMember(room.getChatRoomId(), me);
         }
         room.touchActivity();
         roomRepository.save(room);
@@ -185,13 +175,13 @@ public class TabletopGameRoomService {
                 .findByRoomTabletopGameRoomIdAndMemberMemberId(roomId, me.getMemberId())
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.ACCESS_DENIED));
         roomMemberRepository.delete(target);
-        chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(room.getChatRoomId(), me.getMemberId())
-                .ifPresent(chatRoomMemberRepository::delete);
+        deleteLegacyChatMember(room.getChatRoomId(), me.getMemberId());
 
         List<TabletopGameRoomMember> remains = roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(roomId);
         if (remains.isEmpty()) {
             room.markCancelled();
-            chatService.releaseTopicIfRoomUnused(room.getChatRoomId());
+            releaseLegacyChatTopic(room.getChatRoomId());
+            gameRoomChatService.clearRoom(gameCode.getPath(), roomId);
             roomRepository.delete(room);
             return summary(room);
         }
@@ -293,6 +283,7 @@ public class TabletopGameRoomService {
         resetReadyStates(roomId);
         room.reopenWaiting();
         roomRepository.save(room);
+        gameRoomChatService.clearRoom(gameCode.getPath(), roomId);
         broadcast(room, "game_forced_finished", "게임을 종료하고 대기방으로 돌아왔습니다.");
         return summary(room);
     }
@@ -309,6 +300,7 @@ public class TabletopGameRoomService {
         resetReadyStates(roomId);
         room.reopenWaiting();
         roomRepository.save(room);
+        gameRoomChatService.clearRoom(gameCode.getPath(), roomId);
         broadcast(room, "room_updated", "같은 방에서 다시 준비합니다.");
         return summary(room);
     }
@@ -434,6 +426,9 @@ public class TabletopGameRoomService {
                 }
             }
         }
+        if (room.getRoomStatus() == TabletopGameRoom.RoomStatus.FINISHED) {
+            gameRoomChatService.clearRoom(gameCode.getPath(), roomId);
+        }
         roomRepository.save(room);
         sixNimmtResolutionSteps.forEach(step -> broadcastSixNimmtResolutionStep(room, step));
         broadcast(room, "game_action", message);
@@ -467,8 +462,8 @@ public class TabletopGameRoomService {
         );
         rooms.forEach(room -> {
             roomMemberRepository.deleteByRoomTabletopGameRoomId(room.getTabletopGameRoomId());
-            chatRoomMemberRepository.deleteByChatRoomChatRoomId(room.getChatRoomId());
-            chatService.releaseTopicIfRoomUnused(room.getChatRoomId());
+            deleteLegacyChatMembers(room.getChatRoomId());
+            gameRoomChatService.clearRoom(room.getGameCode().getPath(), room.getTabletopGameRoomId());
         });
         roomRepository.deleteAll(rooms);
         return rooms.size();
@@ -525,14 +520,29 @@ public class TabletopGameRoomService {
         }
     }
 
-    private void ensureChatMember(Long chatRoomId, Member member) {
-        if (chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(chatRoomId, member.getMemberId()).isPresent()) {
+    private boolean hasLegacyChatRoom(Long chatRoomId) {
+        return chatRoomId != null && chatRoomId > 0;
+    }
+
+    private void deleteLegacyChatMember(Long chatRoomId, Long memberId) {
+        if (!hasLegacyChatRoom(chatRoomId)) {
             return;
         }
-        ChatRoom chatRoom = chatRoomRepository.findById(chatRoomId)
-                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
-        chatRoomMemberRepository.save(ChatRoomMember.builder().chatRoom(chatRoom).member(member).build());
-        chatService.enterChatRoom(chatRoomId);
+        chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(chatRoomId, memberId)
+                .ifPresent(chatRoomMemberRepository::delete);
+    }
+
+    private void releaseLegacyChatTopic(Long chatRoomId) {
+        if (hasLegacyChatRoom(chatRoomId)) {
+            chatService.releaseTopicIfRoomUnused(chatRoomId);
+        }
+    }
+
+    private void deleteLegacyChatMembers(Long chatRoomId) {
+        if (hasLegacyChatRoom(chatRoomId)) {
+            chatRoomMemberRepository.deleteByChatRoomChatRoomId(chatRoomId);
+            chatService.releaseTopicIfRoomUnused(chatRoomId);
+        }
     }
 
     TabletopGameRoomMember requireRoomMember(Long roomId, Long memberId) {

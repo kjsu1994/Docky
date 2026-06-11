@@ -37,10 +37,10 @@ import java.util.regex.Pattern;
 public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
     private static final String BEARER_PREFIX = "Bearer ";
     private static final Pattern CHAT_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/chat/room/(\\d+)$");
-    private static final Pattern LAS_VEGAS_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/game/las-vegas/room/(\\d+)$");
-    private static final Pattern NO_THANKS_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/game/no-thanks/room/(\\d+)$");
+    private static final Pattern LAS_VEGAS_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/game/las-vegas/room/(\\d+)(?:/chat)?$");
+    private static final Pattern NO_THANKS_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/game/no-thanks/room/(\\d+)(?:/chat)?$");
     private static final Pattern VIDEO_GAME_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/game/video/[a-z0-9-]+/room/(\\d+)(?:/signal)?$");
-    private static final Pattern TABLETOP_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/game/([a-z0-9-]+)/room/(\\d+)$");
+    private static final Pattern TABLETOP_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/game/([a-z0-9-]+)/room/(\\d+)(?:/chat)?$");
     private static final String AUTHENTICATION_REQUIRED_MESSAGE = "채팅 연결 인증이 필요합니다.";
     private static final String SUBSCRIPTION_DESTINATION_REQUIRED_MESSAGE = "실시간 구독 대상이 필요합니다.";
     private static final String SUBSCRIPTION_NOT_ALLOWED_MESSAGE = "이 방의 실시간 구독 권한이 없습니다.";
@@ -137,7 +137,12 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
                         || lasVegasRoomId != null && lasVegasRoomMemberRepository.existsByRoomLasVegasRoomIdAndMemberMemberId(lasVegasRoomId, memberId)
                         || noThanksRoomId != null && noThanksRoomMemberRepository.existsByRoomNoThanksRoomIdAndMemberMemberId(noThanksRoomId, memberId)
                         || videoGameRoomId != null && videoGameRoomMemberRepository.existsByRoomVideoGameRoomIdAndMemberMemberId(videoGameRoomId, memberId)
-                        || tabletopRoomId != null && tabletopGameRoomMemberRepository.existsByRoomTabletopGameRoomIdAndMemberMemberId(tabletopRoomId, memberId);
+                        || tabletopSubscription != null
+                        && tabletopGameRoomMemberRepository.existsByRoomTabletopGameRoomIdAndRoomGameCodeAndMemberMemberId(
+                        tabletopRoomId,
+                        tabletopSubscription.gameCode,
+                        memberId
+                );
         if (!authorized) {
             throw new AccessDeniedException(SUBSCRIPTION_NOT_ALLOWED_MESSAGE);
         }
@@ -171,23 +176,21 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
             return null;
         }
         String gamePath = matcher.group(1);
-        if (!isKnownTabletopGamePath(gamePath)) {
-            throw new AccessDeniedException(SUBSCRIPTION_NOT_ALLOWED_MESSAGE);
-        }
+        TabletopGameCode gameCode = resolveTabletopGamePath(gamePath);
         try {
-            return new TabletopSubscription(Long.parseLong(matcher.group(2)));
+            return new TabletopSubscription(gameCode, Long.parseLong(matcher.group(2)));
         } catch (NumberFormatException ex) {
             throw new AccessDeniedException(SUBSCRIPTION_NOT_ALLOWED_MESSAGE, ex);
         }
     }
 
-    private boolean isKnownTabletopGamePath(String gamePath) {
+    private TabletopGameCode resolveTabletopGamePath(String gamePath) {
         for (TabletopGameCode code : TabletopGameCode.values()) {
             if (code.getPath().equals(gamePath)) {
-                return true;
+                return code;
             }
         }
-        return false;
+        throw new AccessDeniedException(SUBSCRIPTION_NOT_ALLOWED_MESSAGE);
     }
 
     private List<String> extractRoleNames(Object rolesClaim) {
@@ -201,9 +204,11 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
     }
 
     private static class TabletopSubscription {
+        private final TabletopGameCode gameCode;
         private final Long roomId;
 
-        private TabletopSubscription(Long roomId) {
+        private TabletopSubscription(TabletopGameCode gameCode, Long roomId) {
+            this.gameCode = gameCode;
             this.roomId = roomId;
         }
     }

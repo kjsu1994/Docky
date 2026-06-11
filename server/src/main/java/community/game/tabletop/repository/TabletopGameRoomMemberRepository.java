@@ -18,6 +18,12 @@ public interface TabletopGameRoomMemberRepository extends JpaRepository<Tabletop
 
     boolean existsByRoomTabletopGameRoomIdAndMemberMemberId(Long roomId, Long memberId);
 
+    boolean existsByRoomTabletopGameRoomIdAndRoomGameCodeAndMemberMemberId(
+            Long roomId,
+            TabletopGameCode gameCode,
+            Long memberId
+    );
+
     List<TabletopGameRoomMember> findByMemberMemberIdAndRoomGameCodeAndRoomRoomStatusInOrderByModifiedAtDescTabletopGameRoomMemberIdDesc(
             Long memberId,
             TabletopGameCode gameCode,

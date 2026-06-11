@@ -1,12 +1,10 @@
 package community.game.lasvegas.service;
 
-import community.chat.entity.ChatRoom;
-import community.chat.entity.ChatRoomMember;
 import community.chat.repository.ChatRoomMemberRepository;
-import community.chat.repository.ChatRoomRepository;
 import community.chat.service.ChatService;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
+import community.game.chat.service.GameRoomChatService;
 import community.game.lasvegas.dto.LasVegasGameWsDto;
 import community.game.lasvegas.dto.LasVegasRoomDto;
 import community.game.lasvegas.entity.LasVegasRoom;
@@ -73,9 +71,9 @@ public class LasVegasGameService {
     private final LasVegasRoomRepository roomRepository;
     private final LasVegasRoomMemberRepository roomMemberRepository;
     private final MemberService memberService;
-    private final ChatRoomRepository chatRoomRepository;
     private final ChatRoomMemberRepository chatRoomMemberRepository;
     private final ChatService chatService;
+    private final GameRoomChatService gameRoomChatService;
     private final SimpMessagingTemplate messagingTemplate;
 
     private final Map<Long, RuntimeState> runtimeByRoom = new ConcurrentHashMap<>();
@@ -101,15 +99,11 @@ public class LasVegasGameService {
             title = title.substring(0, 120);
         }
 
-        ChatRoom chatRoom = chatRoomRepository.save(ChatRoom.builder().title(title + " 채팅").type(ChatRoom.ChatRoomType.GROUP).build());
-        chatRoomMemberRepository.save(ChatRoomMember.builder().chatRoom(chatRoom).member(me).build());
-        chatService.enterChatRoom(chatRoom.getChatRoomId());
-
         LasVegasRoom room = roomRepository.save(LasVegasRoom.builder()
                 .roomCode(UUID.randomUUID().toString().substring(0, 8).toUpperCase())
                 .title(title)
                 .hostMemberId(me.getMemberId())
-                .chatRoomId(chatRoom.getChatRoomId())
+                .chatRoomId(0L)
                 .minPlayers(2)
                 .maxPlayers(6)
                 .roundCount(roundCount)
@@ -163,7 +157,6 @@ public class LasVegasGameService {
         if (!roomMemberRepository.existsByRoomLasVegasRoomIdAndMemberMemberId(roomId, me.getMemberId())) {
             int nextSeat = members.stream().map(LasVegasRoomMember::getSeatNo).max(Integer::compareTo).orElse(0) + 1;
             roomMemberRepository.save(LasVegasRoomMember.builder().room(room).member(me).seatNo(nextSeat).ready(false).build());
-            ensureChatMember(room.getChatRoomId(), me);
         }
         room.touchActivity();
         roomRepository.save(room);
@@ -193,15 +186,15 @@ public class LasVegasGameService {
         LasVegasRoomMember target = roomMemberRepository.findByRoomLasVegasRoomIdAndMemberMemberId(roomId, me.getMemberId())
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.ACCESS_DENIED));
         roomMemberRepository.delete(target);
-        chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(room.getChatRoomId(), me.getMemberId())
-                .ifPresent(chatRoomMemberRepository::delete);
+        deleteLegacyChatMember(room.getChatRoomId(), me.getMemberId());
         List<LasVegasRoomMember> remains = roomMemberRepository.findByRoomLasVegasRoomIdOrderBySeatNoAsc(roomId);
         if (remains.isEmpty()) {
             room.markCancelled();
             cancelTimeout(roomId);
             runtimeByRoom.remove(roomId);
             lockByRoom.remove(roomId);
-            chatService.releaseTopicIfRoomUnused(room.getChatRoomId());
+            releaseLegacyChatTopic(room.getChatRoomId());
+            gameRoomChatService.clearRoom("las-vegas", roomId);
             roomRepository.delete(room);
             return summary(room);
         }
@@ -285,6 +278,7 @@ public class LasVegasGameService {
         resetReadyStates(roomId);
         room.reopenWaiting();
         roomRepository.save(room);
+        gameRoomChatService.clearRoom("las-vegas", roomId);
         broadcast(roomId, "game_forced_finished", "게임이 강제 종료되어 같은 방의 대기 상태로 돌아갔습니다.");
         return summary(room);
     }
@@ -310,6 +304,7 @@ public class LasVegasGameService {
 
         cancelTimeout(roomId);
         runtimeByRoom.remove(roomId);
+        gameRoomChatService.clearRoom("las-vegas", roomId);
         broadcast(roomId, "room_updated", "한 판 더 하기를 위해 방이 다시 대기 상태가 되었습니다.");
         return summary(room);
     }
@@ -365,6 +360,7 @@ public class LasVegasGameService {
                 room.markFinished();
                 roomRepository.save(room);
                 cancelTimeout(roomId);
+                gameRoomChatService.clearRoom("las-vegas", roomId);
                 broadcast(roomId, "game_finished", "게임이 종료되었습니다.");
             } else {
                 rt.roundNo += 1;
@@ -521,14 +517,6 @@ public class LasVegasGameService {
         }).map(Map.Entry::getKey).findFirst().orElse(1);
     }
 
-    private void ensureChatMember(Long chatRoomId, Member member) {
-        if (chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(chatRoomId, member.getMemberId()).isPresent()) return;
-        ChatRoom chatRoom = chatRoomRepository.findById(chatRoomId)
-                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
-        chatRoomMemberRepository.save(ChatRoomMember.builder().chatRoom(chatRoom).member(member).build());
-        chatService.enterChatRoom(chatRoomId);
-    }
-
     private LasVegasRoom findRoom(Long roomId) {
         return roomRepository.findById(roomId).orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
     }
@@ -545,6 +533,31 @@ public class LasVegasGameService {
         if (room.getRoomStatus() != LasVegasRoom.RoomStatus.WAITING
                 && room.getRoomStatus() != LasVegasRoom.RoomStatus.FINISHED) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private boolean hasLegacyChatRoom(Long chatRoomId) {
+        return chatRoomId != null && chatRoomId > 0;
+    }
+
+    private void deleteLegacyChatMember(Long chatRoomId, Long memberId) {
+        if (!hasLegacyChatRoom(chatRoomId)) {
+            return;
+        }
+        chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(chatRoomId, memberId)
+                .ifPresent(chatRoomMemberRepository::delete);
+    }
+
+    private void releaseLegacyChatTopic(Long chatRoomId) {
+        if (hasLegacyChatRoom(chatRoomId)) {
+            chatService.releaseTopicIfRoomUnused(chatRoomId);
+        }
+    }
+
+    private void deleteLegacyChatMembers(Long chatRoomId) {
+        if (hasLegacyChatRoom(chatRoomId)) {
+            chatRoomMemberRepository.deleteByChatRoomChatRoomId(chatRoomId);
+            chatService.releaseTopicIfRoomUnused(chatRoomId);
         }
     }
 
@@ -587,8 +600,8 @@ public class LasVegasGameService {
             runtimeByRoom.remove(roomId);
             lockByRoom.remove(roomId);
             roomMemberRepository.deleteByRoomLasVegasRoomId(roomId);
-            chatRoomMemberRepository.deleteByChatRoomChatRoomId(room.getChatRoomId());
-            chatService.releaseTopicIfRoomUnused(room.getChatRoomId());
+            deleteLegacyChatMembers(room.getChatRoomId());
+            gameRoomChatService.clearRoom("las-vegas", roomId);
         });
         roomRepository.deleteAll(rooms);
         return rooms.size();
