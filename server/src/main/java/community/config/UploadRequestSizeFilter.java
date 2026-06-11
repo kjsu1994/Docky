@@ -63,7 +63,9 @@ public class UploadRequestSizeFilter extends OncePerRequestFilter {
         String method = request.getMethod();
         String path = normalizedPath(request);
 
-        if (isMultipartWrite(request) && "POST".equalsIgnoreCase(method) && ("/image/upload".equals(path) || "/members/uploadProfile".equals(path))) {
+        if (isMultipartWrite(request) && "POST".equalsIgnoreCase(method) && ("/image/upload".equals(path)
+                || "/members/uploadProfile".equals(path)
+                || "/admin/banners/image".equals(path))) {
             return INLINE_IMAGE_REQUEST_MAX_BYTES;
         }
         if (isMultipartWrite(request) && "POST".equalsIgnoreCase(method) && path.matches("/chat/room/\\d+/file")) {

@@ -14,6 +14,7 @@ import community.admin.role.controller.AdminRoleController;
 import community.admin.role.service.AdminRoleService;
 import community.admin.sanction.controller.AdminSanctionController;
 import community.admin.sanction.service.AdminSanctionService;
+import community.board.service.S3Service;
 import community.common.web.ClientIpResolver;
 import community.exception.ExceptionController;
 import community.stats.admin.AdminAnomalyService;
@@ -75,7 +76,7 @@ class AdminOperationalControllerValidationTest {
     @Test
     void bannerDeleteRejectsNonPositiveBannerIdBeforeServiceCall() throws Exception {
         AdminBannerService service = mock(AdminBannerService.class);
-        MockMvc mockMvc = mockMvc(new AdminBannerController(service), "adminBannerController");
+        MockMvc mockMvc = mockMvc(new AdminBannerController(service, mock(S3Service.class)), "adminBannerController");
 
         mockMvc.perform(delete("/admin/banners/0"))
                 .andExpect(status().isBadRequest());

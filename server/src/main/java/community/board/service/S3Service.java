@@ -163,6 +163,25 @@ public class S3Service {
         return amazonS3Client.getUrl(S3Bucket, fileName).toString();
     }
 
+    public String uploadBannerImage(MultipartFile file) throws Exception {
+        String contentType = normalizeContentType(file == null ? null : file.getContentType());
+        validateRasterImageContentType(contentType, "배너 이미지는 JPG, PNG, GIF, WebP, BMP 형식만 업로드할 수 있습니다.");
+        validateImageSize(file, "배너 이미지는 5MB 이하로 업로드할 수 있습니다.");
+        validateRasterImageSignature(file, contentType);
+
+        String objectKey = "banners/" + UUID.randomUUID() + resolveRasterImageExtension(contentType, file.getOriginalFilename());
+
+        ObjectMetadata objectMetaData = new ObjectMetadata();
+        objectMetaData.setContentType(contentType);
+        objectMetaData.setContentLength(file.getSize());
+
+        amazonS3Client.putObject(
+                new PutObjectRequest(S3Bucket, objectKey, file.getInputStream(), objectMetaData)
+        );
+
+        return "/api/image/view?path=" + URLEncoder.encode(objectKey, StandardCharsets.UTF_8);
+    }
+
     public ChatAttachmentInfo uploadChatAttachment(Long roomId, MultipartFile file) throws Exception {
         if (file == null || file.isEmpty()) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "empty file cannot be uploaded.");

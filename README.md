@@ -188,6 +188,7 @@ STOMP 메시지:
 | 관리자 제재 | `/admin/sanctions/*` |
 | 관리자 알림 | `/admin/notifications/*` |
 | 관리자 배너 | `/admin/banners/*` |
+| 관리자 배너 이미지 업로드 | `POST /admin/banners/image` |
 | 관리자 모더레이션 | `/admin/moderation/*` |
 | 관리자 회원 | `/admin/members/*` |
 | 관리자 권한 | `/admin/roles/*` |

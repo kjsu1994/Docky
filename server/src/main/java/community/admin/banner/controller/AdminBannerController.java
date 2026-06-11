@@ -2,12 +2,15 @@ package community.admin.banner.controller;
 
 import community.admin.banner.dto.AdminBannerDto;
 import community.admin.banner.service.AdminBannerService;
+import community.board.service.S3Service;
 import community.common.dto.SingleResponseDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import javax.validation.Valid;
 import javax.validation.constraints.Max;
@@ -21,6 +24,7 @@ import javax.validation.constraints.Positive;
 public class AdminBannerController {
 
     private final AdminBannerService adminBannerService;
+    private final S3Service s3Service;
 
     @GetMapping
     public ResponseEntity<?> getBanners(@RequestParam(required = false) String placement,
@@ -35,6 +39,12 @@ public class AdminBannerController {
     @PostMapping
     public ResponseEntity<?> createBanner(@Valid @RequestBody AdminBannerDto.CreateRequest request) {
         AdminBannerDto.Response response = adminBannerService.createBanner(request);
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.CREATED);
+    }
+
+    @PostMapping(value = "/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<?> uploadBannerImage(@RequestParam("file") MultipartFile file) throws Exception {
+        AdminBannerDto.ImageUploadResponse response = new AdminBannerDto.ImageUploadResponse(s3Service.uploadBannerImage(file));
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.CREATED);
     }
 

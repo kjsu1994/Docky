@@ -28,7 +28,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class ImageController {
     private static final int OBJECT_KEY_MAX_LENGTH = 512;
-    private static final List<String> PUBLIC_IMAGE_PREFIXES = List.of("editor/", "profile/");
+    private static final List<String> PUBLIC_IMAGE_PREFIXES = List.of("editor/", "profile/", "banners/");
 
     private final S3Service s3Service;
     private final AmazonS3Client amazonS3Client;

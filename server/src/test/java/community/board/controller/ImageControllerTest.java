@@ -10,6 +10,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.io.ByteArrayInputStream;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -44,6 +46,26 @@ class ImageControllerTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         verify(amazonS3Client, never()).getObject(anyString(), anyString());
+    }
+
+    @Test
+    void viewEditorImageAllowsBannerImagePrefix() {
+        S3Service s3Service = mock(S3Service.class);
+        AmazonS3Client amazonS3Client = mock(AmazonS3Client.class);
+        ImageController controller = new ImageController(s3Service, amazonS3Client);
+        ReflectionTestUtils.setField(controller, "s3Bucket", "upload-files");
+        S3Object s3Object = new S3Object();
+        ObjectMetadata metadata = new ObjectMetadata();
+        metadata.setContentType("image/png");
+        metadata.setContentLength(8);
+        s3Object.setObjectMetadata(metadata);
+        s3Object.setObjectContent(new ByteArrayInputStream(new byte[]{(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'}));
+        when(amazonS3Client.getObject("upload-files", "banners/main.png")).thenReturn(s3Object);
+
+        ResponseEntity<?> response = controller.viewEditorImage("banners/main.png");
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        verify(amazonS3Client).getObject("upload-files", "banners/main.png");
     }
 
     @Test

@@ -1,15 +1,18 @@
 package community.board.service;
 
 import com.amazonaws.services.s3.AmazonS3Client;
+import com.amazonaws.services.s3.model.PutObjectRequest;
 import community.board.repository.BoardRepository;
 import community.board.repository.UploadFileRepository;
 import community.exception.BusinessLogicException;
 import community.member.entity.Member;
 import community.member.service.MemberService;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -57,6 +60,33 @@ class S3ServiceImageContentTypeTest {
         assertThatThrownBy(() -> s3Service.uploadEditorImage(file))
                 .isInstanceOf(BusinessLogicException.class)
                 .hasMessage("image file content does not match its declared type.");
+        verify(amazonS3Client, never()).putObject(any());
+    }
+
+    @Test
+    void uploadBannerImageStoresUnderBannerPrefixAndReturnsProxyUrl() throws Exception {
+        AmazonS3Client amazonS3Client = mock(AmazonS3Client.class);
+        S3Service s3Service = service(amazonS3Client, mock(MemberService.class));
+        MockMultipartFile file = png("main.png");
+
+        String imageUrl = s3Service.uploadBannerImage(file);
+
+        ArgumentCaptor<PutObjectRequest> requestCaptor = ArgumentCaptor.forClass(PutObjectRequest.class);
+        verify(amazonS3Client).putObject(requestCaptor.capture());
+        assertThat(requestCaptor.getValue().getBucketName()).isEqualTo("upload-files");
+        assertThat(requestCaptor.getValue().getKey()).startsWith("banners/").endsWith(".png");
+        assertThat(imageUrl).startsWith("/api/image/view?path=banners%2F").endsWith(".png");
+    }
+
+    @Test
+    void uploadBannerImageRejectsSvgBeforeStorageUpload() throws Exception {
+        AmazonS3Client amazonS3Client = mock(AmazonS3Client.class);
+        S3Service s3Service = service(amazonS3Client, mock(MemberService.class));
+        MockMultipartFile file = new MockMultipartFile("file", "banner.svg", "image/svg+xml", "<svg/>".getBytes());
+
+        assertThatThrownBy(() -> s3Service.uploadBannerImage(file))
+                .isInstanceOf(BusinessLogicException.class)
+                .hasMessage("배너 이미지는 JPG, PNG, GIF, WebP, BMP 형식만 업로드할 수 있습니다.");
         verify(amazonS3Client, never()).putObject(any());
     }
 

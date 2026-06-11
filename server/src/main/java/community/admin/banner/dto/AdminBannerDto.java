@@ -196,6 +196,12 @@ public class AdminBannerDto {
     }
 
     @Getter
+    @AllArgsConstructor
+    public static class ImageUploadResponse {
+        private String imageUrl;
+    }
+
+    @Getter
     @Setter
     @NoArgsConstructor
     public static class EventCreateRequest {

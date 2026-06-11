@@ -29,6 +29,20 @@ class UploadRequestSizeFilterTest {
     }
 
     @Test
+    void oversizedAdminBannerImageMultipartRequestIsRejectedBeforeControllerChain() throws Exception {
+        UploadRequestSizeFilter filter = new UploadRequestSizeFilter();
+        MockHttpServletRequest request = multipart("POST", "/admin/banners/image", 7 * MIB);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        FilterChain chain = mock(FilterChain.class);
+
+        filter.doFilter(request, response, chain);
+
+        assertThat(response.getStatus()).isEqualTo(413);
+        assertThat(response.getContentAsString()).contains("upload request is too large");
+        verify(chain, never()).doFilter(request, response);
+    }
+
+    @Test
     void streamingMultipartUploadIsLeftToStreamingAndGlobalLimits() throws Exception {
         UploadRequestSizeFilter filter = new UploadRequestSizeFilter();
         MockHttpServletRequest request = multipart("POST", "/admin/streaming/videos", 7 * MIB);
