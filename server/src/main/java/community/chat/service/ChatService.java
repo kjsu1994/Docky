@@ -59,8 +59,8 @@ public class ChatService {
     private static final String AI_REPLY_BUSY_MESSAGE = "이전 질문에 답변 중입니다. 답변이 도착한 뒤 다시 보내주세요.";
     private static final String AI_REPLY_QUEUE_FULL_MESSAGE = "AI 요청이 많아 응답을 시작하지 못했습니다. 잠시 후 다시 보내주세요.";
     private static final List<String> ALLOWED_PUBLIC_ATTACHMENT_HOSTS = List.of(
-            "ctfmon.shop",
-            "www.ctfmon.shop",
+            "docky.co.kr",
+            "www.docky.co.kr",
             "localhost",
             "127.0.0.1",
             "host.docker.internal"

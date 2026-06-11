@@ -47,7 +47,7 @@ class CookieOAuth2AuthorizationRequestRepositoryTest {
 
         assertThat(loaded).isNotNull();
         assertThat(loaded.getState()).isEqualTo("state-value");
-        assertThat(loaded.getRedirectUri()).isEqualTo("https://ctfmon.shop/login/oauth2/code/google");
+        assertThat(loaded.getRedirectUri()).isEqualTo("https://docky.co.kr/login/oauth2/code/google");
     }
 
     @Test
@@ -117,7 +117,7 @@ class CookieOAuth2AuthorizationRequestRepositoryTest {
         return OAuth2AuthorizationRequest.authorizationCode()
                 .authorizationUri("https://accounts.google.com/o/oauth2/v2/auth")
                 .clientId("client-id")
-                .redirectUri("https://ctfmon.shop/login/oauth2/code/google")
+                .redirectUri("https://docky.co.kr/login/oauth2/code/google")
                 .state("state-value")
                 .scope("email", "profile")
                 .build();

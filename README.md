@@ -1,6 +1,6 @@
-# CTFMON CommunityServer API
+# Docky CommunityServer API
 
-CTFMON 백엔드 API 서버입니다. Spring Boot 기반으로 인증, 커뮤니티, 채팅, 게임, 시설 검색, 투자 도구, 통계, 스트리밍, 관리자 운영 API를 제공합니다.
+Docky 백엔드 API 서버입니다. Spring Boot 기반으로 인증, 커뮤니티, 채팅, 게임, 시설 검색, 투자 도구, 통계, 스트리밍, 관리자 운영 API를 제공합니다.
 
 이 README는 GitHub 메인에 표시되는 API 개요 문서입니다. 날짜별 작업 로그, 검증 명령 누적 기록, 임시 운영 메모, PR 요약은 이 파일에 남기지 않습니다. 상세 요청/응답 스키마는 실행 중인 OpenAPI 문서를 기준으로 확인합니다.
 
@@ -9,7 +9,7 @@ CTFMON 백엔드 API 서버입니다. Spring Boot 기반으로 인증, 커뮤니
 - Swagger UI: `http://localhost:8080/swagger-ui/index.html`
 - OpenAPI JSON: `http://localhost:8080/v3/api-docs`
 - 로컬 백엔드 기본 URL: `http://localhost:8080`
-- 운영 도메인: `https://ctfmon.shop`
+- 운영 도메인: `https://docky.co.kr`
 - 프론트엔드 프록시: 브라우저 요청 `/api/*`는 백엔드 `/*`로 rewrite됩니다.
 
 ## 공통 계약

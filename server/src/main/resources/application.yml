@@ -1,6 +1,6 @@
-﻿app:
+app:
   cors:
-    allowed-origin-patterns: ${APP_CORS_ALLOWED_ORIGIN_PATTERNS:https://ctfmon.shop,https://www.ctfmon.shop,http://localhost,http://localhost:*,http://127.0.0.1,http://127.0.0.1:*}
+    allowed-origin-patterns: ${APP_CORS_ALLOWED_ORIGIN_PATTERNS:https://docky.co.kr,https://www.docky.co.kr,http://localhost,http://localhost:*,http://127.0.0.1,http://127.0.0.1:*}
 
 queue:
   admission:
@@ -265,7 +265,7 @@ invest:
     sec:
       data-base-url: ${SEC_EDGAR_DATA_BASE_URL:https://data.sec.gov}
       tickers-url: ${SEC_EDGAR_TICKERS_URL:https://www.sec.gov/files/company_tickers.json}
-      user-agent: ${SEC_EDGAR_USER_AGENT:CommunityServer contact@ctfmon.shop}
+      user-agent: ${SEC_EDGAR_USER_AGENT:CommunityServer contact@docky.co.kr}
 
 ollama:
   enabled: ${OLLAMA_ENABLED:false}

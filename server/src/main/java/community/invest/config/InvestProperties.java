@@ -33,7 +33,7 @@ public class InvestProperties {
     public static class Sec {
         private String dataBaseUrl = "https://data.sec.gov";
         private String tickersUrl = "https://www.sec.gov/files/company_tickers.json";
-        private String userAgent = "CommunityServer contact@ctfmon.shop";
+        private String userAgent = "CommunityServer contact@docky.co.kr";
     }
 
     @Getter

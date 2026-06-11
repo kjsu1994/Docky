@@ -107,8 +107,8 @@ public final class ProfileUrlNormalizer {
     private static boolean isTrustedProfileStorageUrl(URI uri) {
         String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
         return isInternalStorageUrl(uri)
-                || "ctfmon.shop".equals(host)
-                || "www.ctfmon.shop".equals(host);
+                || "docky.co.kr".equals(host)
+                || "www.docky.co.kr".equals(host);
     }
 
     private static boolean isValidProfileObjectKey(String objectKey) {

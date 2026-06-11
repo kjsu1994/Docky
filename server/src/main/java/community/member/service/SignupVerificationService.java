@@ -43,7 +43,7 @@ public class SignupVerificationService {
     private final JavaMailSender javaMailSender;
     private final RedisTemplate<String, String> redisTemplate;
 
-    @Value("${mail.address.master:${mail.address.admin:no-reply@ctfmon.shop}}")
+    @Value("${mail.address.master:${mail.address.admin:no-reply@docky.co.kr}}")
     private String senderAddress;
 
     @Value("${signup.email-verification.expire-minutes:30}")
@@ -163,7 +163,7 @@ public class SignupVerificationService {
             message.setFrom(senderAddress);
         }
         message.setTo(email);
-        message.setSubject("[CTFMON] 이메일 인증 코드");
+        message.setSubject("[Docky] 이메일 인증 코드");
         message.setText(buildMailBody(code, expiresAt));
 
         try {
@@ -186,7 +186,7 @@ public class SignupVerificationService {
     }
 
     private String buildMailBody(String code, LocalDateTime expiresAt) {
-        return "CTFMON 이메일 인증발송\n\n"
+        return "Docky 이메일 인증발송\n\n"
                 + "인증코드: " + code + "\n"
                 + "인증만료시간: " + expiresAt + "\n\n"
                 + "이 이메일을 요청하지 않으셨다면 무시하셔도 됩니다.";

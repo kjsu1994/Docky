@@ -57,7 +57,7 @@ public class SecurityConfiguration {
     private final RefreshTokenRepository refreshTokenRepository;
     private final VisitorTrackingFilter visitorTrackingFilter;
 
-    @Value("${app.cors.allowed-origin-patterns:https://ctfmon.shop,https://www.ctfmon.shop,http://localhost,http://localhost:*,http://127.0.0.1,http://127.0.0.1:*}")
+    @Value("${app.cors.allowed-origin-patterns:https://docky.co.kr,https://www.docky.co.kr,http://localhost,http://localhost:*,http://127.0.0.1,http://127.0.0.1:*}")
     private String[] allowedOriginPatterns;
 
     @Bean

@@ -13,10 +13,10 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 public final class BoardContentSanitizer {
-    private static final String SAFE_BASE_URI = "https://ctfmon.shop/";
+    private static final String SAFE_BASE_URI = "https://docky.co.kr/";
     private static final int IMAGE_OBJECT_KEY_MAX_LENGTH = 512;
     private static final List<String> PUBLIC_IMAGE_PREFIXES = List.of("editor/", "profile/");
-    private static final List<String> PUBLIC_IMAGE_HOSTS = List.of("ctfmon.shop", "www.ctfmon.shop");
+    private static final List<String> PUBLIC_IMAGE_HOSTS = List.of("docky.co.kr", "www.docky.co.kr");
     private static final List<String> RASTER_IMAGE_EXTENSIONS = List.of(
             ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"
     );

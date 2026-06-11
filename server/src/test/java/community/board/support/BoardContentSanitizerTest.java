@@ -27,11 +27,11 @@ class BoardContentSanitizerTest {
     @Test
     void sanitizeKeepsSafeLinksAndImagesWithRuntimeGuards() {
         String sanitized = BoardContentSanitizer.sanitize(
-                "<a href=\"https://ctfmon.shop/path\">링크</a>" +
+                "<a href=\"https://docky.co.kr/path\">링크</a>" +
                         "<img src=\"/api/image/view?path=editor%2Fimage.png\" onerror=\"alert(1)\" alt=\"사진\">"
         );
 
-        assertThat(sanitized).contains("href=\"https://ctfmon.shop/path\"");
+        assertThat(sanitized).contains("href=\"https://docky.co.kr/path\"");
         assertThat(sanitized).contains("target=\"_blank\"");
         assertThat(sanitized).contains("rel=\"noopener noreferrer\"");
         assertThat(sanitized).contains("src=\"/api/image/view?path=editor%2Fimage.png\"");

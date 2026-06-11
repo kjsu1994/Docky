@@ -36,7 +36,7 @@ class SecuritySecretsValidatorTest {
         environment.setProperty("spring.security.oauth2.client.registration.google.clientSecret", "google-client-secret");
         environment.setProperty("cloud.aws.s3.credentials.access-key", "minio-user");
         environment.setProperty("cloud.aws.s3.credentials.secret-key", "minio-secret-value");
-        environment.setProperty("app.cors.allowed-origin-patterns", "https://ctfmon.shop,https://www.ctfmon.shop");
+        environment.setProperty("app.cors.allowed-origin-patterns", "https://docky.co.kr,https://www.docky.co.kr");
         SecuritySecretsValidator validator = new SecuritySecretsValidator(environment);
 
         assertThatCode(validator::validateStrictProfileSecrets).doesNotThrowAnyException();
@@ -45,7 +45,7 @@ class SecuritySecretsValidatorTest {
     @Test
     void dockerProfileRejectsLocalhostCorsOrigins() {
         MockEnvironment environment = secureStrictEnvironment();
-        environment.setProperty("app.cors.allowed-origin-patterns", "https://ctfmon.shop,http://localhost:*");
+        environment.setProperty("app.cors.allowed-origin-patterns", "https://docky.co.kr,http://localhost:*");
         SecuritySecretsValidator validator = new SecuritySecretsValidator(environment);
 
         assertThatThrownBy(validator::validateStrictProfileSecrets)
@@ -60,7 +60,7 @@ class SecuritySecretsValidatorTest {
         environment.setProperty("spring.security.oauth2.client.registration.google.clientSecret", "local-google-client-secret");
         environment.setProperty("cloud.aws.s3.credentials.access-key", "local-minio-access");
         environment.setProperty("cloud.aws.s3.credentials.secret-key", "local-minio-secret-change-me");
-        environment.setProperty("app.cors.allowed-origin-patterns", "https://ctfmon.shop,http://localhost:*");
+        environment.setProperty("app.cors.allowed-origin-patterns", "https://docky.co.kr,http://localhost:*");
         return environment;
     }
 
@@ -72,7 +72,7 @@ class SecuritySecretsValidatorTest {
         environment.setProperty("spring.security.oauth2.client.registration.google.clientSecret", "google-client-secret");
         environment.setProperty("cloud.aws.s3.credentials.access-key", "minio-user");
         environment.setProperty("cloud.aws.s3.credentials.secret-key", "minio-secret-value");
-        environment.setProperty("app.cors.allowed-origin-patterns", "https://ctfmon.shop");
+        environment.setProperty("app.cors.allowed-origin-patterns", "https://docky.co.kr");
         return environment;
     }
 }

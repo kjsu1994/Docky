@@ -49,7 +49,7 @@ class MemberMapperProfileUrlTest {
     void normalizeProfileUrlConvertsOnlyInternalProfileObjectsToImageProxy() {
         assertThat(ProfileUrlNormalizer.normalize("http://localhost:9000/upload-files/profile/avatar.png"))
                 .isEqualTo("/api/image/view?path=profile%2Favatar.png");
-        assertThat(ProfileUrlNormalizer.normalize("https://ctfmon.shop/upload-files/profile/avatar.webp"))
+        assertThat(ProfileUrlNormalizer.normalize("https://docky.co.kr/upload-files/profile/avatar.webp"))
                 .isEqualTo("/api/image/view?path=profile%2Favatar.webp");
         assertThat(ProfileUrlNormalizer.normalize("/upload-files/profile/avatar.jpg"))
                 .isEqualTo("/api/image/view?path=profile%2Favatar.jpg");
@@ -72,7 +72,7 @@ class MemberMapperProfileUrlTest {
         assertThat(ProfileUrlNormalizer.normalize("/api/image/view?path=profile%2F..%2Fsecret.png")).isNull();
         assertThat(ProfileUrlNormalizer.normalize("http://localhost:9000/upload-files/boards/1/avatar.png"))
                 .isNull();
-        assertThat(ProfileUrlNormalizer.normalize("https://ctfmon.shop/api/image/view?path=boards%2F1%2Favatar.png"))
+        assertThat(ProfileUrlNormalizer.normalize("https://docky.co.kr/api/image/view?path=boards%2F1%2Favatar.png"))
                 .isNull();
     }
 

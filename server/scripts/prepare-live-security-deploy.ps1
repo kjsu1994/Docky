@@ -284,7 +284,7 @@ $updatedKeys = New-Object System.Collections.Generic.List[string]
 
 $cors = Get-EnvValue -Map $envMap -Key "APP_CORS_ALLOWED_ORIGIN_PATTERNS"
 if (-not $cors -or $cors -match '\*|localhost|127\.0\.0\.1' -or -not ($cors -match '^https://')) {
-    Set-EnvValue -Lines $envLines -Map $envMap -Key "APP_CORS_ALLOWED_ORIGIN_PATTERNS" -Value "https://ctfmon.shop,https://www.ctfmon.shop" -UpdatedKeys $updatedKeys
+    Set-EnvValue -Lines $envLines -Map $envMap -Key "APP_CORS_ALLOWED_ORIGIN_PATTERNS" -Value "https://docky.co.kr,https://www.docky.co.kr" -UpdatedKeys $updatedKeys
 }
 
 $jwt = Get-EnvValue -Map $envMap -Key "JWT_SECRET_KEY"

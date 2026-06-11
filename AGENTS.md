@@ -6,7 +6,7 @@
 - 백엔드 루트: `CommunityServer\server`
 - 클라이언트 저장소: `C:\Users\honeybadger\Desktop\ctfmon_project\client`
 - 운영 compose: `C:\compose`
-- 운영 도메인: `https://ctfmon.shop`
+- 운영 도메인: `https://docky.co.kr`
 
 ## 작업 원칙
 
