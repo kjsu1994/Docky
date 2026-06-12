@@ -14,13 +14,18 @@ import community.member.entity.Member;
 import community.member.service.LevelService;
 import community.member.service.MemberService;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.data.domain.PageRequest;
 
 import java.lang.reflect.Field;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -93,6 +98,40 @@ class VideoGameRoomServiceTest {
         verify(levelService).grantGameCompleteExp(guest, "VIDEO:arena:10");
         verify(roomMemberRepository).saveAll(members);
         verify(roomRepository).save(room);
+    }
+
+    @Test
+    void cleanupInactiveRoomsDeletesRoomMembersAndChatMembersBeforeRooms() {
+        VideoGameRoom room = VideoGameRoom.builder()
+                .gameCode(VideoGameCode.ARENA)
+                .roomCode("ABCDEFGH")
+                .title("Arena room")
+                .hostMemberId(100L)
+                .chatRoomId(1L)
+                .minPlayers(1)
+                .maxPlayers(8)
+                .turnTimeSeconds(30)
+                .roomStatus(VideoGameRoom.RoomStatus.PLAYING)
+                .build();
+        setRoomIdUnchecked(room, 10L);
+        LocalDateTime cutoff = LocalDateTime.of(2026, 5, 31, 0, 0);
+        List<VideoGameRoom.RoomStatus> statuses = List.of(
+                VideoGameRoom.RoomStatus.WAITING,
+                VideoGameRoom.RoomStatus.PLAYING,
+                VideoGameRoom.RoomStatus.FINISHED
+        );
+        PageRequest cleanupBatch = PageRequest.of(0, 100);
+        when(roomRepository.findInactiveRooms(eq(cutoff), eq(statuses), eq(cleanupBatch))).thenReturn(List.of(room));
+
+        int deletedCount = service.cleanupInactiveRooms(cutoff);
+
+        assertThat(deletedCount).isEqualTo(1);
+        InOrder inOrder = inOrder(roomRepository, roomMemberRepository, chatRoomMemberRepository, chatService);
+        inOrder.verify(roomRepository).findInactiveRooms(cutoff, statuses, cleanupBatch);
+        inOrder.verify(roomMemberRepository).deleteByRoomVideoGameRoomId(10L);
+        inOrder.verify(chatRoomMemberRepository).deleteByChatRoomChatRoomId(1L);
+        inOrder.verify(chatService).releaseTopicIfRoomUnused(1L);
+        inOrder.verify(roomRepository).deleteAll(List.of(room));
     }
 
     private Member member(Long memberId, String name) {

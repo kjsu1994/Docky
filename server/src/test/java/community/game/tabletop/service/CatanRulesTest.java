@@ -175,6 +175,11 @@ class CatanRulesTest {
     void resourceProductionPaysEveryoneWhenBankHasEnoughCards() {
         CatanRules rules = fixedDiceRules(2, 3);
         CatanRules.State state = rules.newGame(TabletopGameVariant.CATAN_BASE, 3);
+        state.hexes.forEach(hex -> {
+            if (hex.numberToken != null) {
+                hex.numberToken = 9;
+            }
+        });
         CatanRules.Hex hill = landHexByTerrain(state, "HILL");
         hill.numberToken = 5;
         CatanRules.Vertex first = vertex(state, hill.vertexIds.get(0));
@@ -199,6 +204,11 @@ class CatanRulesTest {
     void resourceProductionSkipsAResourceWhenBankCannotPayEveryAward() {
         CatanRules rules = fixedDiceRules(2, 3);
         CatanRules.State state = rules.newGame(TabletopGameVariant.CATAN_BASE, 3);
+        state.hexes.forEach(hex -> {
+            if (hex.numberToken != null) {
+                hex.numberToken = 9;
+            }
+        });
         CatanRules.Hex hill = landHexByTerrain(state, "HILL");
         hill.numberToken = 5;
         CatanRules.Vertex first = vertex(state, hill.vertexIds.get(0));

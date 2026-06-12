@@ -992,6 +992,39 @@ class TabletopGameRoomServiceTest {
     }
 
     @Test
+    void sanitizeCatanStateHidesStolenResourceFromUninvolvedPlayers() throws Exception {
+        TabletopGameRoom room = mock(TabletopGameRoom.class);
+        when(room.getTabletopGameRoomId()).thenReturn(10L);
+        when(roomMemberRepository.findByRoomTabletopGameRoomIdAndMemberMemberId(10L, 300L))
+                .thenReturn(Optional.of(member(3, 300L)));
+        CatanRules.State source = catanStateWithRobberStealEvent();
+
+        CatanRules.State visible = sanitizeCatanState(room, source, 300L);
+
+        assertThat(visible.events.get(0).eventType).isEqualTo("MOVE_ROBBER");
+        assertThat(visible.events.get(0).seatNo).isEqualTo(1);
+        assertThat(visible.events.get(0).targetSeatNo).isEqualTo(2);
+        assertThat(visible.events.get(0).resourceType).isNull();
+    }
+
+    @Test
+    void sanitizeCatanStateShowsStolenResourceToActorAndTarget() throws Exception {
+        TabletopGameRoom room = mock(TabletopGameRoom.class);
+        when(room.getTabletopGameRoomId()).thenReturn(10L);
+        when(roomMemberRepository.findByRoomTabletopGameRoomIdAndMemberMemberId(10L, 100L))
+                .thenReturn(Optional.of(member(1, 100L)));
+        when(roomMemberRepository.findByRoomTabletopGameRoomIdAndMemberMemberId(10L, 200L))
+                .thenReturn(Optional.of(member(2, 200L)));
+        CatanRules.State source = catanStateWithRobberStealEvent();
+
+        CatanRules.State actorVisible = sanitizeCatanState(room, source, 100L);
+        CatanRules.State targetVisible = sanitizeCatanState(room, source, 200L);
+
+        assertThat(actorVisible.events.get(0).resourceType).isEqualTo("ORE");
+        assertThat(targetVisible.events.get(0).resourceType).isEqualTo("ORE");
+    }
+
+    @Test
     void sanitizeDalmutiStateHidesTaxReturnCardIdsFromOtherPlayers() throws Exception {
         TabletopGameRoom room = mock(TabletopGameRoom.class);
         when(room.getTabletopGameRoomId()).thenReturn(10L);
@@ -1076,6 +1109,24 @@ class TabletopGameRoomServiceTest {
         first.developmentCards.add(victoryPoint);
         state.players.add(first);
         state.players.add(catanPlayer(2, 4, 4, 0));
+        return state;
+    }
+
+    private CatanRules.State catanStateWithRobberStealEvent() {
+        CatanRules.State state = new CatanRules.State();
+        state.game = "CATAN";
+        state.players.add(catanPlayer(1, 2, 2, 0));
+        state.players.add(catanPlayer(2, 2, 2, 0));
+        state.players.add(catanPlayer(3, 2, 2, 0));
+
+        CatanRules.Event event = new CatanRules.Event();
+        event.eventNo = 1;
+        event.eventType = "MOVE_ROBBER";
+        event.seatNo = 1;
+        event.hexId = 7;
+        event.targetSeatNo = 2;
+        event.resourceType = "ORE";
+        state.events.add(event);
         return state;
     }
 

@@ -47,6 +47,12 @@ public class TabletopGameRoomService {
     private static final int WAITING_ROOM_LIST_LIMIT = 50;
     private static final int MY_ACTIVE_ROOM_LIST_LIMIT = 20;
     private static final int INACTIVE_ROOM_CLEANUP_BATCH_SIZE = 100;
+    private static final Set<String> CATAN_PRIVATE_EVENT_RESOURCE_TYPES = Set.of(
+            "MOVE_ROBBER",
+            "MOVE_PIRATE",
+            "SPEND_FISH_STEAL_RESOURCE",
+            "PROGRESS_SPY"
+    );
 
     private final TabletopGameRoomRepository roomRepository;
     private final TabletopGameRoomMemberRepository roomMemberRepository;
@@ -897,7 +903,9 @@ public class TabletopGameRoomService {
         target.fishingGrounds = source.fishingGrounds;
         target.clothVillages = source.clothVillages;
         target.camelBids = source.camelBids;
-        target.events = source.events;
+        target.events = source.events.stream()
+                .map(event -> sanitizeCatanEvent(event, viewerSeatNo))
+                .collect(Collectors.toList());
         for (CatanRules.PlayerState player : source.players) {
             CatanRules.PlayerState nextPlayer = new CatanRules.PlayerState();
             nextPlayer.seatNo = player.seatNo;
@@ -1051,6 +1059,32 @@ public class TabletopGameRoomService {
 
     private boolean isCatanProgressVictoryPoint(CatanRules.ProgressCard card) {
         return card != null && ("PRINTER".equals(card.type) || "CONSTITUTION".equals(card.type));
+    }
+
+    private CatanRules.Event sanitizeCatanEvent(CatanRules.Event source, Integer viewerSeatNo) {
+        CatanRules.Event target = new CatanRules.Event();
+        target.eventNo = source.eventNo;
+        target.eventType = source.eventType;
+        target.seatNo = source.seatNo;
+        target.vertexId = source.vertexId;
+        target.edgeId = source.edgeId;
+        target.hexId = source.hexId;
+        target.targetSeatNo = source.targetSeatNo;
+        target.value = source.value;
+        if (!isPrivateCatanEventResource(source, viewerSeatNo)) {
+            target.resourceType = source.resourceType;
+        }
+        return target;
+    }
+
+    private boolean isPrivateCatanEventResource(CatanRules.Event event, Integer viewerSeatNo) {
+        if (event == null
+                || event.resourceType == null
+                || !CATAN_PRIVATE_EVENT_RESOURCE_TYPES.contains(event.eventType)) {
+            return false;
+        }
+        return viewerSeatNo == null
+                || (viewerSeatNo != event.seatNo && !Objects.equals(viewerSeatNo, event.targetSeatNo));
     }
 
     private DalmutiRules.State sanitizeDalmutiState(TabletopGameRoom room,
