@@ -12,6 +12,7 @@ import community.game.lasvegas.entity.LasVegasRoomMember;
 import community.game.lasvegas.repository.LasVegasRoomMemberRepository;
 import community.game.lasvegas.repository.LasVegasRoomRepository;
 import community.member.entity.Member;
+import community.member.service.LevelService;
 import community.member.service.MemberService;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
@@ -47,7 +48,8 @@ class LasVegasGameServiceTest {
             chatRoomMemberRepository,
             chatService,
             gameRoomChatService,
-            mock(SimpMessagingTemplate.class)
+            mock(SimpMessagingTemplate.class),
+            mock(LevelService.class)
     );
 
     @Test

@@ -6,6 +6,7 @@ import community.like.entity.BoardLike;
 import community.like.repository.BoardLikeRepository;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
+import community.member.service.LevelService;
 import community.member.service.MemberService;
 import community.stats.service.AnomalyDetectionService;
 import org.junit.jupiter.api.Test;
@@ -30,7 +31,8 @@ class BoardLikeServiceTest {
                 boardService,
                 memberService,
                 memberRepository,
-                anomalyDetectionService
+                anomalyDetectionService,
+                mock(LevelService.class)
         );
         Member actor = member(1L, 0);
         Member author = member(2L, 100);
@@ -63,7 +65,8 @@ class BoardLikeServiceTest {
                 boardService,
                 memberService,
                 memberRepository,
-                anomalyDetectionService
+                anomalyDetectionService,
+                mock(LevelService.class)
         );
         Member actor = member(1L, 0);
         Member author = member(2L, 100);

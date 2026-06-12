@@ -57,6 +57,9 @@ public class NoThanksRoomDto {
         private Long memberId;
         private String nickname;
         private String profileUrl;
+        private Integer level;
+        private String rewardTier;
+        private String frameCode;
         private Integer seatNo;
         private Boolean ready;
     }

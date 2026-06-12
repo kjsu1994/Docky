@@ -390,7 +390,7 @@ public class ChatRoomController {
 
         List<ChatRoomMember> roomMembers = chatRoomMemberRepository.findMembersForRoom(roomId);
         List<MemberDto.Response> responses = roomMembers.stream()
-                .map(rm -> memberMapper.memberToMemberResponse(rm.getMember(), null))
+                .map(rm -> memberMapper.memberToMemberResponse(rm.getMember(), memberMapper.memberLevelToLevelResponse(rm.getMember())))
                 .collect(Collectors.toList());
 
         return new ResponseEntity<>(responses, HttpStatus.OK);

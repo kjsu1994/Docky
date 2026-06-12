@@ -74,6 +74,7 @@ public class GameRoomChatService {
                 .senderId(sender.getMemberId())
                 .senderName(sender.getName())
                 .senderProfileUrl(ProfileUrlNormalizer.normalize(sender.getProfileUrl()))
+                .senderLevel(resolveMemberLevel(sender))
                 .message(message)
                 .type(MESSAGE_TYPE_TALK)
                 .createdAt(OffsetDateTime.now(KST).format(TIME_FORMATTER))
@@ -147,5 +148,12 @@ public class GameRoomChatService {
 
     private GameChatMessageDto toMessageDto(Object value) {
         return objectMapper.convertValue(value, GameChatMessageDto.class);
+    }
+
+    private Integer resolveMemberLevel(Member member) {
+        if (member == null || member.getLevel() == null) {
+            return null;
+        }
+        return member.getLevel().getLevel();
     }
 }

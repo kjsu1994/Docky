@@ -24,6 +24,12 @@ public class LevelExperienceLedger extends AuditingFields {
     public enum ExperienceEventType {
         BOARD_CREATE,
         COMMENT_CREATE,
+        BOARD_LIKE_RECEIVED,
+        COMMENT_LIKE_RECEIVED,
+        GAME_WIN,
+        GAME_LOSS,
+        GAME_DRAW,
+        GAME_COMPLETE,
         MANUAL_ADJUST
     }
 

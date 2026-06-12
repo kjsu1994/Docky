@@ -100,6 +100,7 @@ public class ChatService {
                 .senderId(member.getMemberId())
                 .senderName(member.getName())
                 .senderProfileUrl(ProfileUrlNormalizer.normalize(member.getProfileUrl()))
+                .senderLevel(resolveMemberLevel(member))
                 .message(member.getName() + "님이 나갔습니다.")
                 .type(ChatMessage.MessageType.LEAVE)
                 .createdAt(OffsetDateTime.now(CHAT_ZONE_ID).format(CHAT_TIME_FORMATTER))
@@ -121,6 +122,7 @@ public class ChatService {
                 .senderId(msg.getSender().getMemberId())
                 .senderName(msg.getSender().getName())
                 .senderProfileUrl(ProfileUrlNormalizer.normalize(msg.getSender().getProfileUrl()))
+                .senderLevel(resolveMemberLevel(msg.getSender()))
                 .message(msg.getMessage())
                 .type(msg.getType())
                 .createdAt(formatChatCreatedAt(msg.getCreatedAt()))
@@ -429,6 +431,7 @@ public class ChatService {
         messageDto.setCreatedAt(formatChatCreatedAt(chatMessage.getCreatedAt()));
         messageDto.setSenderName(sender.getName());
         messageDto.setSenderProfileUrl(ProfileUrlNormalizer.normalize(sender.getProfileUrl()));
+        messageDto.setSenderLevel(resolveMemberLevel(sender));
         messageDto.setMessage(chatMessage.getMessage());
         messageDto.setFileUrl(chatMessage.getAttachmentUrl());
         messageDto.setFileName(chatMessage.getAttachmentName());
@@ -447,6 +450,13 @@ public class ChatService {
             }
         }
         return messageDto.getMessage();
+    }
+
+    private Integer resolveMemberLevel(Member member) {
+        if (member == null || member.getLevel() == null) {
+            return null;
+        }
+        return member.getLevel().getLevel();
     }
 
     private boolean isRasterImageAttachment(String contentType, String fileName) {

@@ -6,6 +6,7 @@ import community.like.entity.BoardLike;
 import community.like.repository.BoardLikeRepository;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
+import community.member.service.LevelService;
 import community.member.service.MemberService;
 import community.stats.service.AnomalyDetectionService;
 import lombok.RequiredArgsConstructor;
@@ -23,6 +24,7 @@ public class BoardLikeService {
     private final MemberService memberService;
     private final MemberRepository memberRepository;
     private final AnomalyDetectionService anomalyDetectionService;
+    private final LevelService levelService;
 
     public Board boardLikeUP(long boardId) {
         Member member = memberService.loginMemberFindByToken();
@@ -42,6 +44,7 @@ public class BoardLikeService {
         Member boardMember = memberService.findVerifiedMemberForUpdate(board.getMember().getMemberId());
         BoardLike boardLike = boardLikeRepository.findByMemberAndBoard(member, board);
 
+        boolean liked;
         if (boardLike == null) {
             boardLike = new BoardLike();
             boardLike.setBoard(board);
@@ -49,16 +52,20 @@ public class BoardLikeService {
             boardLike.setBLikeStatus(true);
             board.setLikeCount(board.getLikeCount() + 1);
             boardMember.setPoint(boardMember.getPoint() + 50);
+            liked = true;
         } else if (boardLike.getBLikeStatus()) {
             boardLike.setBLikeStatus(false);
             board.setLikeCount(board.getLikeCount() - 1);
             boardMember.setPoint(boardMember.getPoint() - 50);
+            liked = false;
         } else {
             boardLike.setBLikeStatus(true);
             board.setLikeCount(board.getLikeCount() + 1);
             boardMember.setPoint(boardMember.getPoint() + 50);
+            liked = true;
         }
 
+        levelService.grantBoardLikeReceivedExp(boardMember, boardId, member.getMemberId(), liked);
         boardLikeRepository.save(boardLike);
         memberRepository.save(boardMember);
         boardService.clearBoardReadCaches();

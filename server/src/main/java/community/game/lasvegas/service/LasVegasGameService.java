@@ -11,7 +11,10 @@ import community.game.lasvegas.entity.LasVegasRoom;
 import community.game.lasvegas.entity.LasVegasRoomMember;
 import community.game.lasvegas.repository.LasVegasRoomMemberRepository;
 import community.game.lasvegas.repository.LasVegasRoomRepository;
+import community.member.dto.LevelDto;
+import community.member.entity.Level;
 import community.member.entity.Member;
+import community.member.service.LevelService;
 import community.member.service.MemberService;
 import community.member.support.ProfileUrlNormalizer;
 import lombok.RequiredArgsConstructor;
@@ -75,6 +78,7 @@ public class LasVegasGameService {
     private final ChatService chatService;
     private final GameRoomChatService gameRoomChatService;
     private final SimpMessagingTemplate messagingTemplate;
+    private final LevelService levelService;
 
     private final Map<Long, RuntimeState> runtimeByRoom = new ConcurrentHashMap<>();
     private final Map<Long, ScheduledFuture<?>> timeoutByRoom = new ConcurrentHashMap<>();
@@ -358,6 +362,7 @@ public class LasVegasGameService {
             if (rt.roundNo >= rt.roundCount) {
                 resetReadyStates(roomId);
                 room.markFinished();
+                awardGameCompletion(rt, roomId);
                 roomRepository.save(room);
                 cancelTimeout(roomId);
                 gameRoomChatService.clearRoom("las-vegas", roomId);
@@ -425,6 +430,31 @@ public class LasVegasGameService {
             for (int i = 0; i < ranking.size() && i < money.size(); i++) {
                 RuntimePlayer winner = rt.players.get(ranking.get(i).getKey());
                 if (winner != null) winner.totalMoney += money.get(i);
+            }
+        }
+    }
+
+    private void awardGameCompletion(RuntimeState rt, Long roomId) {
+        int bestMoney = rt.players.values().stream()
+                .mapToInt(player -> player.totalMoney)
+                .max()
+                .orElse(0);
+        List<Long> winnerIds = rt.players.values().stream()
+                .filter(player -> player.totalMoney == bestMoney)
+                .map(player -> player.memberId)
+                .collect(Collectors.toList());
+        String gameKey = "LAS_VEGAS:" + roomId;
+        boolean draw = winnerIds.size() > 1;
+        for (RuntimePlayer player : rt.players.values()) {
+            Member member = memberService.findVerifiedMemberForUpdate(player.memberId);
+            if (winnerIds.contains(player.memberId)) {
+                if (draw) {
+                    levelService.grantGameDrawExp(member, gameKey);
+                } else {
+                    levelService.grantGameWinExp(member, gameKey);
+                }
+            } else {
+                levelService.grantGameLossExp(member, gameKey);
             }
         }
     }
@@ -625,13 +655,9 @@ public class LasVegasGameService {
 
     private LasVegasRoomDto.RoomSummary summary(LasVegasRoom room) {
         List<LasVegasRoomMember> members = roomMemberRepository.findByRoomLasVegasRoomIdOrderBySeatNoAsc(room.getLasVegasRoomId());
-        List<LasVegasRoomDto.PlayerSummary> players = members.stream().map(m -> LasVegasRoomDto.PlayerSummary.builder()
-                .memberId(m.getMember().getMemberId())
-                .nickname(m.getMember().getName())
-                .profileUrl(ProfileUrlNormalizer.normalize(m.getMember().getProfileUrl()))
-                .seatNo(m.getSeatNo())
-                .ready(m.isReady())
-                .build()).collect(Collectors.toList());
+        List<LasVegasRoomDto.PlayerSummary> players = members.stream()
+                .map(this::playerSummary)
+                .collect(Collectors.toList());
         return LasVegasRoomDto.RoomSummary.builder()
                 .roomId(room.getLasVegasRoomId())
                 .roomCode(room.getRoomCode())
@@ -648,21 +674,50 @@ public class LasVegasGameService {
                 .build();
     }
 
+    private LasVegasRoomDto.PlayerSummary playerSummary(LasVegasRoomMember roomMember) {
+        Member member = roomMember.getMember();
+        LevelDto level = levelSnapshot(member);
+        return LasVegasRoomDto.PlayerSummary.builder()
+                .memberId(member.getMemberId())
+                .nickname(member.getName())
+                .profileUrl(ProfileUrlNormalizer.normalize(member.getProfileUrl()))
+                .level(level == null ? null : level.getLevel())
+                .rewardTier(level == null ? null : level.getRewardTier())
+                .frameCode(level == null ? null : level.getFrameCode())
+                .seatNo(roomMember.getSeatNo())
+                .ready(roomMember.isReady())
+                .build();
+    }
+
+    private LasVegasGameWsDto.PlayerState waitingPlayerState(LasVegasRoomMember roomMember) {
+        Member member = roomMember.getMember();
+        LevelDto level = levelSnapshot(member);
+        return LasVegasGameWsDto.PlayerState.builder()
+                .memberId(member.getMemberId())
+                .nickname(member.getName())
+                .profileUrl(ProfileUrlNormalizer.normalize(member.getProfileUrl()))
+                .level(level == null ? null : level.getLevel())
+                .rewardTier(level == null ? null : level.getRewardTier())
+                .frameCode(level == null ? null : level.getFrameCode())
+                .seatNo(roomMember.getSeatNo())
+                .ready(roomMember.isReady())
+                .totalMoney(0)
+                .remainingDice(DICE_PER_PLAYER)
+                .build();
+    }
+
+    private LevelDto levelSnapshot(Member member) {
+        Level level = member == null ? null : member.getLevel();
+        return level == null ? null : levelService.toLevelDto(level);
+    }
+
     private LasVegasGameWsDto.StatePayload payload(LasVegasRoom room, RuntimeState rt, String eventType, String message) {
         if (rt == null) {
             // 게임 시작 전에도 입장자 목록이 즉시 보이도록 대기방 멤버 상태를 payload에 포함한다.
             List<LasVegasGameWsDto.PlayerState> waitingPlayers = roomMemberRepository
                     .findByRoomLasVegasRoomIdOrderBySeatNoAsc(room.getLasVegasRoomId())
                     .stream()
-                    .map(member -> LasVegasGameWsDto.PlayerState.builder()
-                            .memberId(member.getMember().getMemberId())
-                            .nickname(member.getMember().getName())
-                            .profileUrl(ProfileUrlNormalizer.normalize(member.getMember().getProfileUrl()))
-                            .seatNo(member.getSeatNo())
-                            .ready(member.isReady())
-                            .totalMoney(0)
-                            .remainingDice(DICE_PER_PLAYER)
-                            .build())
+                    .map(this::waitingPlayerState)
                     .collect(Collectors.toList());
             return LasVegasGameWsDto.StatePayload.builder()
                     .eventType(eventType)
@@ -693,6 +748,9 @@ public class LasVegasGameService {
                         .memberId(p.memberId)
                         .nickname(p.nickname)
                         .profileUrl(p.profileUrl)
+                        .level(p.level)
+                        .rewardTier(null)
+                        .frameCode(null)
                         .seatNo(p.seatNo)
                         .ready(false)
                         .totalMoney(p.totalMoney)
@@ -773,6 +831,7 @@ public class LasVegasGameService {
                         member.getMemberId(),
                         member.getName(),
                         ProfileUrlNormalizer.normalize(member.getProfileUrl()),
+                        member.getLevel() == null ? null : member.getLevel().getLevel(),
                         m.getSeatNo()
                 );
                 order.add(member.getMemberId());
@@ -786,14 +845,16 @@ public class LasVegasGameService {
         private final Long memberId;
         private final String nickname;
         private final String profileUrl;
+        private final Integer level;
         private final int seatNo;
         private int totalMoney;
         private int remainingDice;
 
-        private RuntimePlayer(Long memberId, String nickname, String profileUrl, int seatNo) {
+        private RuntimePlayer(Long memberId, String nickname, String profileUrl, Integer level, int seatNo) {
             this.memberId = memberId;
             this.nickname = nickname;
             this.profileUrl = profileUrl;
+            this.level = level;
             this.seatNo = seatNo;
             this.totalMoney = 0;
             this.remainingDice = DICE_PER_PLAYER;

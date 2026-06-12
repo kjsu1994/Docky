@@ -6,6 +6,7 @@ import community.member.entity.LevelExperienceLedger;
 import community.member.entity.Member;
 import community.member.repository.LevelExperienceLedgerRepository;
 import community.member.repository.LevelRepository;
+import community.member.support.ProfileUrlNormalizer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -22,10 +23,17 @@ import java.util.Optional;
 @Transactional
 @Service
 public class LevelService {
-    private static final int LEVEL_CAP = 50;
+    private static final int LEVEL_CAP = 100;
     private static final int LEVEL_ONE_REQUIRED_EXP = 100;
-    private static final int BOARD_CREATE_EXP = 10;
-    private static final int COMMENT_CREATE_EXP = 3;
+    private static final int BOARD_CREATE_EXP = 18;
+    private static final int COMMENT_CREATE_EXP = 8;
+    private static final int SELF_BOARD_COMMENT_PENALTY = 4;
+    private static final int BOARD_LIKE_RECEIVED_EXP = 6;
+    private static final int COMMENT_LIKE_RECEIVED_EXP = 3;
+    private static final int GAME_WIN_EXP = 50;
+    private static final int GAME_DRAW_EXP = 38;
+    private static final int GAME_LOSS_EXP = 24;
+    private static final int GAME_COMPLETE_EXP = 22;
 
     private final LevelRepository levelRepository;
     private final LevelExperienceLedgerRepository levelExperienceLedgerRepository;
@@ -55,7 +63,7 @@ public class LevelService {
 
     public Level grantCommentCreationExp(Member member, long commentId, boolean selfBoardComment) {
         // 자기 글 반복 댓글은 보상을 낮춰 경험치 악용을 줄인다.
-        int extraPenalty = selfBoardComment ? 1 : 0;
+        int extraPenalty = selfBoardComment ? SELF_BOARD_COMMENT_PENALTY : 0;
         return grantExperience(
                 member,
                 LevelExperienceLedger.ExperienceEventType.COMMENT_CREATE,
@@ -71,25 +79,104 @@ public class LevelService {
         );
     }
 
+    public Level grantBoardLikeReceivedExp(Member boardAuthor, long boardId, long likerMemberId, boolean liked) {
+        if (boardAuthor == null || boardAuthor.getMemberId() == likerMemberId) {
+            return boardAuthor == null ? null : memberlevel(boardAuthor);
+        }
+        return grantExperience(
+                boardAuthor,
+                LevelExperienceLedger.ExperienceEventType.BOARD_LIKE_RECEIVED,
+                null,
+                "BOARD_LIKE",
+                boardId + ":" + likerMemberId,
+                liked ? BOARD_LIKE_RECEIVED_EXP : -BOARD_LIKE_RECEIVED_EXP,
+                0,
+                liked ? "게시글 좋아요 보상 / board like reward" : "게시글 좋아요 취소 반영 / board like reversal",
+                null,
+                false
+        );
+    }
+
+    public Level grantCommentLikeReceivedExp(Member commentAuthor, long commentId, long likerMemberId, boolean liked) {
+        if (commentAuthor == null || commentAuthor.getMemberId() == likerMemberId) {
+            return commentAuthor == null ? null : memberlevel(commentAuthor);
+        }
+        return grantExperience(
+                commentAuthor,
+                LevelExperienceLedger.ExperienceEventType.COMMENT_LIKE_RECEIVED,
+                null,
+                "COMMENT_LIKE",
+                commentId + ":" + likerMemberId,
+                liked ? COMMENT_LIKE_RECEIVED_EXP : -COMMENT_LIKE_RECEIVED_EXP,
+                0,
+                liked ? "댓글 좋아요 보상 / comment like reward" : "댓글 좋아요 취소 반영 / comment like reversal",
+                null,
+                false
+        );
+    }
+
+    public Level grantGameWinExp(Member member, String gameKey) {
+        return grantGameResultExp(
+                member,
+                LevelExperienceLedger.ExperienceEventType.GAME_WIN,
+                gameKey,
+                GAME_WIN_EXP,
+                "게임 승리 보상 / game win reward"
+        );
+    }
+
+    public Level grantGameLossExp(Member member, String gameKey) {
+        return grantGameResultExp(
+                member,
+                LevelExperienceLedger.ExperienceEventType.GAME_LOSS,
+                gameKey,
+                GAME_LOSS_EXP,
+                "게임 패배 완료 보상 / game loss completion reward"
+        );
+    }
+
+    public Level grantGameDrawExp(Member member, String gameKey) {
+        return grantGameResultExp(
+                member,
+                LevelExperienceLedger.ExperienceEventType.GAME_DRAW,
+                gameKey,
+                GAME_DRAW_EXP,
+                "게임 무승부 보상 / game draw reward"
+        );
+    }
+
+    public Level grantGameCompleteExp(Member member, String gameKey) {
+        return grantGameResultExp(
+                member,
+                LevelExperienceLedger.ExperienceEventType.GAME_COMPLETE,
+                gameKey,
+                GAME_COMPLETE_EXP,
+                "게임 완료 보상 / game completion reward"
+        );
+    }
+
     public Level grantManualAdjustment(Member member, int deltaExp, String reason, String sourceIp) {
-        int baseExp = Math.max(deltaExp, 0);
-        int extraPenalty = deltaExp < 0 ? Math.abs(deltaExp) : 0;
         return grantExperience(
                 member,
                 LevelExperienceLedger.ExperienceEventType.MANUAL_ADJUST,
                 null,
                 "ADMIN_ADJUST",
                 String.valueOf(member.getMemberId()),
-                baseExp,
-                extraPenalty,
+                deltaExp,
+                0,
                 reason == null || reason.isBlank() ? "운영자 수동 보정 / admin manual adjustment" : reason,
-                sourceIp
+                sourceIp,
+                false
         );
     }
 
     public LevelDto toLevelDto(Level level) {
         LevelDto dto = new LevelDto();
+        Member member = level.getMember();
+        dto.setLevelId(level.getLevelId());
+        dto.setMemberId(member == null ? null : member.getMemberId());
         dto.setUserName(level.getUserName());
+        dto.setProfileUrl(member == null ? null : ProfileUrlNormalizer.normalize(member.getProfileUrl()));
         dto.setLevel(level.getLevel());
         dto.setLevelExp(level.getLevelExp());
         dto.setTotalExp(level.getTotalExp());
@@ -105,8 +192,14 @@ public class LevelService {
         dto.setNextLevelExp(nextLevelExp);
         dto.setRemainingExp(remainingExp);
         dto.setProgressPercent(Math.max(0, Math.min(100, level.getLevelExp())));
-        dto.setRewardTier(resolveRewardTier(level.getLevel()));
-        dto.setBadgeCode(resolveBadgeCode(level.getLevel()));
+        TierMeta tier = resolveTier(level.getLevel());
+        dto.setRewardTier(tier.code);
+        dto.setTierName(tier.name);
+        dto.setTierMinLevel(tier.minLevel);
+        dto.setTierMaxLevel(tier.maxLevel);
+        dto.setFrameCode("FRAME_" + tier.code);
+        dto.setFrameLabel(tier.name + " 프레임");
+        dto.setBadgeCode("BADGE_" + tier.code);
         return dto;
     }
 
@@ -144,6 +237,21 @@ public class LevelService {
             String reason,
             String sourceIp
     ) {
+        return grantExperience(member, eventType, eventKey, referenceType, referenceId, baseExp, extraPenalty, reason, sourceIp, true);
+    }
+
+    private Level grantExperience(
+            Member member,
+            LevelExperienceLedger.ExperienceEventType eventType,
+            String eventKey,
+            String referenceType,
+            String referenceId,
+            int expDelta,
+            int extraPenalty,
+            String reason,
+            String sourceIp,
+            boolean applyRateLimitPenalty
+    ) {
         Level level = ensureLevel(member);
         if (eventKey != null && !eventKey.isBlank()
                 && levelExperienceLedgerRepository.existsByMemberMemberIdAndEventKey(member.getMemberId(), eventKey)) {
@@ -152,8 +260,11 @@ public class LevelService {
             return level;
         }
 
-        int penalty = Math.max(extraPenalty, 0) + calculateRateLimitPenalty(member.getMemberId(), eventType, baseExp);
-        int grantedExp = Math.max(baseExp - penalty, 0);
+        int baseExp = Math.abs(expDelta);
+        int penalty = expDelta > 0
+                ? Math.max(extraPenalty, 0) + (applyRateLimitPenalty ? calculateRateLimitPenalty(member.getMemberId(), eventType, baseExp) : 0)
+                : 0;
+        int grantedExp = expDelta >= 0 ? Math.max(expDelta - penalty, 0) : -baseExp;
 
         LevelExperienceLedger ledger = new LevelExperienceLedger();
         ledger.setMember(member);
@@ -195,8 +306,8 @@ public class LevelService {
         int ledgerExp = levelExperienceLedgerRepository.sumGrantedExpByMemberId(member.getMemberId());
 
         // 기존 카운트 기반 XP만 가진 사용자는 원장 기반 점수로 한 번 동기화한다.
-        if (legacyFallbackExp > ledgerExp) {
-            int delta = legacyFallbackExp - ledgerExp;
+        if (legacyFallbackExp > 0 && levelExperienceLedgerRepository.countByMemberMemberId(member.getMemberId()) == 0) {
+            int delta = legacyFallbackExp;
             String syncEventKey = "LEGACY_SYNC:" + member.getMemberId() + ":" + legacyFallbackExp;
             if (!levelExperienceLedgerRepository.existsByMemberMemberIdAndEventKey(member.getMemberId(), syncEventKey)) {
                 LevelExperienceLedger syncLedger = new LevelExperienceLedger();
@@ -214,7 +325,7 @@ public class LevelService {
             }
         }
 
-        int totalExp = ledgerExp;
+        int totalExp = Math.max(ledgerExp, 0);
 
         int currentLevel = 1;
         int prevThreshold = 0;
@@ -263,20 +374,39 @@ public class LevelService {
         refreshLevelFromLedger(member, level);
     }
 
-    private String resolveRewardTier(int level) {
-        if (level >= 40) return "LEGEND";
-        if (level >= 30) return "MASTER";
-        if (level >= 20) return "ELITE";
-        if (level >= 10) return "ADVANCED";
-        return "ROOKIE";
+    private Level grantGameResultExp(
+            Member member,
+            LevelExperienceLedger.ExperienceEventType eventType,
+            String gameKey,
+            int exp,
+            String reason
+    ) {
+        return grantExperience(
+                member,
+                eventType,
+                null,
+                "GAME",
+                gameKey,
+                exp,
+                0,
+                reason,
+                null,
+                false
+        );
     }
 
-    private String resolveBadgeCode(int level) {
-        if (level >= 40) return "BADGE_LEGEND";
-        if (level >= 30) return "BADGE_MASTER";
-        if (level >= 20) return "BADGE_ELITE";
-        if (level >= 10) return "BADGE_ADVANCED";
-        return "BADGE_ROOKIE";
+    private TierMeta resolveTier(int level) {
+        int safeLevel = Math.max(1, Math.min(LEVEL_CAP, level));
+        if (safeLevel >= 90) return new TierMeta("CHALLENGER", "챌린저", 90, 100);
+        if (safeLevel >= 80) return new TierMeta("GRANDMASTER", "그랜드마스터", 80, 89);
+        if (safeLevel >= 70) return new TierMeta("MASTER", "마스터", 70, 79);
+        if (safeLevel >= 60) return new TierMeta("DIAMOND", "다이아몬드", 60, 69);
+        if (safeLevel >= 50) return new TierMeta("EMERALD", "에메랄드", 50, 59);
+        if (safeLevel >= 40) return new TierMeta("PLATINUM", "플래티넘", 40, 49);
+        if (safeLevel >= 30) return new TierMeta("GOLD", "골드", 30, 39);
+        if (safeLevel >= 20) return new TierMeta("SILVER", "실버", 20, 29);
+        if (safeLevel >= 10) return new TierMeta("BRONZE", "브론즈", 10, 19);
+        return new TierMeta("IRON", "아이언", 1, 9);
     }
 
     private LevelDto.HistoryResponse toHistoryDto(LevelExperienceLedger ledger) {
@@ -291,5 +421,19 @@ public class LevelService {
         dto.setReferenceId(ledger.getReferenceId());
         dto.setCreatedAt(ledger.getCreatedAt());
         return dto;
+    }
+
+    private static final class TierMeta {
+        private final String code;
+        private final String name;
+        private final int minLevel;
+        private final int maxLevel;
+
+        private TierMeta(String code, String name, int minLevel, int maxLevel) {
+            this.code = code;
+            this.name = name;
+            this.minLevel = minLevel;
+            this.maxLevel = maxLevel;
+        }
     }
 }

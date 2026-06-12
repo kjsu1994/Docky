@@ -10,7 +10,10 @@ import java.time.LocalDateTime;
 @Setter
 @NoArgsConstructor
 public class LevelDto {
+    private Long levelId;
+    private Long memberId;
     private String userName;
+    private String profileUrl;
     private int level;
     private int levelExp;
     private int totalExp;
@@ -20,6 +23,11 @@ public class LevelDto {
     private int remainingExp;
     private int progressPercent;
     private String rewardTier;
+    private String tierName;
+    private int tierMinLevel;
+    private int tierMaxLevel;
+    private String frameCode;
+    private String frameLabel;
     private String badgeCode;
 
     @Getter

@@ -38,6 +38,10 @@ public class GameChatMessageDto {
     @JsonAlias("sender_profile_url")
     private String senderProfileUrl;
 
+    @JsonProperty("senderLevel")
+    @JsonAlias("sender_level")
+    private Integer senderLevel;
+
     private String message;
     private String type;
     private String createdAt;

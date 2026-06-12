@@ -64,7 +64,7 @@ class LevelServiceTest {
                 7L,
                 LevelExperienceLedger.ExperienceEventType.BOARD_CREATE
         )).thenReturn(Optional.empty());
-        when(ledgerRepository.sumGrantedExpByMemberId(7L)).thenReturn(10);
+        when(ledgerRepository.sumGrantedExpByMemberId(7L)).thenReturn(18);
 
         levelService.grantBoardCreationExp(member, 99L);
 
@@ -75,7 +75,7 @@ class LevelServiceTest {
                 LevelExperienceLedger.ExperienceEventType.BOARD_CREATE
         );
         assertThat(ledgerCaptor.getValue().getEventKey()).isEqualTo("BOARD_CREATE:99");
-        assertThat(ledgerCaptor.getValue().getGrantedExp()).isEqualTo(10);
-        assertThat(level.getTotalExp()).isEqualTo(10);
+        assertThat(ledgerCaptor.getValue().getGrantedExp()).isEqualTo(18);
+        assertThat(level.getTotalExp()).isEqualTo(18);
     }
 }

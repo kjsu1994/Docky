@@ -182,7 +182,9 @@ public class MemberController {
             @PageableDefault(size = 10, sort = {"totalExp", "level", "levelId"}, direction = Sort.Direction.DESC) Pageable pageable
     ) {
         Page<Level> levelPage = levelService.levelRanks(clampPageable(pageable, RANK_PAGE_SIZE_MAX, LEVEL_RANK_SORT));
-        List<LevelDto> response = mapper.levelsToLevelResponseList(levelPage.getContent());
+        List<LevelDto> response = levelPage.getContent().stream()
+                .map(levelService::toLevelDto)
+                .collect(Collectors.toList());
         return new ResponseEntity<>(response, HttpStatus.OK);
     }
 

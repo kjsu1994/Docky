@@ -11,7 +11,10 @@ import community.game.nothanks.entity.NoThanksRoom;
 import community.game.nothanks.entity.NoThanksRoomMember;
 import community.game.nothanks.repository.NoThanksRoomMemberRepository;
 import community.game.nothanks.repository.NoThanksRoomRepository;
+import community.member.dto.LevelDto;
+import community.member.entity.Level;
 import community.member.entity.Member;
+import community.member.service.LevelService;
 import community.member.service.MemberService;
 import community.member.support.ProfileUrlNormalizer;
 import lombok.RequiredArgsConstructor;
@@ -65,6 +68,7 @@ public class NoThanksGameService {
     private final ChatService chatService;
     private final GameRoomChatService gameRoomChatService;
     private final SimpMessagingTemplate messagingTemplate;
+    private final LevelService levelService;
 
     private final Map<Long, RuntimeState> runtimeByRoom = new ConcurrentHashMap<>();
     private final Map<Long, ScheduledFuture<?>> timeoutByRoom = new ConcurrentHashMap<>();
@@ -395,6 +399,7 @@ public class NoThanksGameService {
         calculateScores(rt);
         resetReadyStates(roomId);
         room.markFinished();
+        awardGameCompletion(rt, roomId);
         roomRepository.save(room);
         cancelTimeout(roomId);
         gameRoomChatService.clearRoom("no-thanks", roomId);
@@ -439,6 +444,29 @@ public class NoThanksGameService {
             }
             player.score = score - player.chips;
         }
+    }
+
+    private void awardGameCompletion(RuntimeState rt, Long roomId) {
+        RuntimePlayer winner = findWinner(rt);
+        String gameKey = "NO_THANKS:" + roomId;
+        for (RuntimePlayer player : rt.players.values()) {
+            Member member = memberService.findVerifiedMemberForUpdate(player.memberId);
+            if (winner != null && Objects.equals(winner.memberId, player.memberId)) {
+                levelService.grantGameWinExp(member, gameKey);
+            } else {
+                levelService.grantGameLossExp(member, gameKey);
+            }
+        }
+    }
+
+    private RuntimePlayer findWinner(RuntimeState rt) {
+        return rt.players.values().stream()
+                .filter(player -> player.score != null)
+                .min(Comparator
+                        .comparingInt((RuntimePlayer player) -> player.score)
+                        .thenComparing(Comparator.comparingInt((RuntimePlayer player) -> player.chips).reversed())
+                        .thenComparingInt(player -> player.seatNo))
+                .orElse(null);
     }
 
     private void moveNextTurn(RuntimeState rt) {
@@ -610,13 +638,7 @@ public class NoThanksGameService {
     private NoThanksRoomDto.RoomSummary summary(NoThanksRoom room) {
         List<NoThanksRoomMember> members = roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(room.getNoThanksRoomId());
         List<NoThanksRoomDto.PlayerSummary> players = members.stream()
-                .map(member -> NoThanksRoomDto.PlayerSummary.builder()
-                        .memberId(member.getMember().getMemberId())
-                        .nickname(member.getMember().getName())
-                        .profileUrl(ProfileUrlNormalizer.normalize(member.getMember().getProfileUrl()))
-                        .seatNo(member.getSeatNo())
-                        .ready(member.isReady())
-                        .build())
+                .map(this::playerSummary)
                 .collect(Collectors.toList());
         return NoThanksRoomDto.RoomSummary.builder()
                 .roomId(room.getNoThanksRoomId())
@@ -633,21 +655,50 @@ public class NoThanksGameService {
                 .build();
     }
 
+    private NoThanksRoomDto.PlayerSummary playerSummary(NoThanksRoomMember roomMember) {
+        Member member = roomMember.getMember();
+        LevelDto level = levelSnapshot(member);
+        return NoThanksRoomDto.PlayerSummary.builder()
+                .memberId(member.getMemberId())
+                .nickname(member.getName())
+                .profileUrl(ProfileUrlNormalizer.normalize(member.getProfileUrl()))
+                .level(level == null ? null : level.getLevel())
+                .rewardTier(level == null ? null : level.getRewardTier())
+                .frameCode(level == null ? null : level.getFrameCode())
+                .seatNo(roomMember.getSeatNo())
+                .ready(roomMember.isReady())
+                .build();
+    }
+
+    private NoThanksGameWsDto.PlayerState waitingPlayerState(NoThanksRoomMember roomMember, int startChipCount) {
+        Member member = roomMember.getMember();
+        LevelDto level = levelSnapshot(member);
+        return NoThanksGameWsDto.PlayerState.builder()
+                .memberId(member.getMemberId())
+                .nickname(member.getName())
+                .profileUrl(ProfileUrlNormalizer.normalize(member.getProfileUrl()))
+                .level(level == null ? null : level.getLevel())
+                .rewardTier(level == null ? null : level.getRewardTier())
+                .frameCode(level == null ? null : level.getFrameCode())
+                .seatNo(roomMember.getSeatNo())
+                .ready(roomMember.isReady())
+                .chips(startChipCount)
+                .cards(List.of())
+                .score(null)
+                .build();
+    }
+
+    private LevelDto levelSnapshot(Member member) {
+        Level level = member == null ? null : member.getLevel();
+        return level == null ? null : levelService.toLevelDto(level);
+    }
+
     private NoThanksGameWsDto.StatePayload payload(NoThanksRoom room, RuntimeState rt, String eventType, String message) {
         if (rt == null) {
             List<NoThanksGameWsDto.PlayerState> waitingPlayers = roomMemberRepository
                     .findByRoomNoThanksRoomIdOrderBySeatNoAsc(room.getNoThanksRoomId())
                     .stream()
-                    .map(member -> NoThanksGameWsDto.PlayerState.builder()
-                            .memberId(member.getMember().getMemberId())
-                            .nickname(member.getMember().getName())
-                            .profileUrl(ProfileUrlNormalizer.normalize(member.getMember().getProfileUrl()))
-                            .seatNo(member.getSeatNo())
-                            .ready(member.isReady())
-                            .chips(room.getStartChipCount())
-                            .cards(List.of())
-                            .score(null)
-                            .build())
+                    .map(member -> waitingPlayerState(member, room.getStartChipCount()))
                     .collect(Collectors.toList());
             return NoThanksGameWsDto.StatePayload.builder()
                     .eventType(eventType)
@@ -675,6 +726,9 @@ public class NoThanksGameService {
                         .memberId(player.memberId)
                         .nickname(player.nickname)
                         .profileUrl(player.profileUrl)
+                        .level(player.level)
+                        .rewardTier(null)
+                        .frameCode(null)
                         .seatNo(player.seatNo)
                         .ready(false)
                         .chips(player.chips)
@@ -743,6 +797,7 @@ public class NoThanksGameService {
                         loginMember.getMemberId(),
                         loginMember.getName(),
                         ProfileUrlNormalizer.normalize(loginMember.getProfileUrl()),
+                        loginMember.getLevel() == null ? null : loginMember.getLevel().getLevel(),
                         member.getSeatNo(),
                         startChipCount
                 );
@@ -757,15 +812,17 @@ public class NoThanksGameService {
         private final Long memberId;
         private final String nickname;
         private final String profileUrl;
+        private final Integer level;
         private final int seatNo;
         private int chips;
         private final List<Integer> cards;
         private Integer score;
 
-        private RuntimePlayer(Long memberId, String nickname, String profileUrl, int seatNo, int chips) {
+        private RuntimePlayer(Long memberId, String nickname, String profileUrl, Integer level, int seatNo, int chips) {
             this.memberId = memberId;
             this.nickname = nickname;
             this.profileUrl = profileUrl;
+            this.level = level;
             this.seatNo = seatNo;
             this.chips = chips;
             this.cards = new ArrayList<>();

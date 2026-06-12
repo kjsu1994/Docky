@@ -6,6 +6,7 @@ import community.like.entity.CommentLike;
 import community.like.repository.CommentLikeRepository;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
+import community.member.service.LevelService;
 import community.member.service.MemberService;
 import org.junit.jupiter.api.Test;
 
@@ -26,7 +27,8 @@ class CommentLikeServiceTest {
                 commentService,
                 memberService,
                 commentLikeRepository,
-                memberRepository
+                memberRepository,
+                mock(LevelService.class)
         );
         Member actor = member(1L, 0);
         Member author = member(2L, 100);
@@ -54,7 +56,8 @@ class CommentLikeServiceTest {
                 commentService,
                 memberService,
                 commentLikeRepository,
-                memberRepository
+                memberRepository,
+                mock(LevelService.class)
         );
         Member actor = member(1L, 0);
         Member author = member(2L, 100);

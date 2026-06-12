@@ -6,6 +6,7 @@ import community.like.entity.CommentLike;
 import community.like.repository.CommentLikeRepository;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
+import community.member.service.LevelService;
 import community.member.service.MemberService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -21,6 +22,7 @@ public class CommentLikeService {
     private final MemberService memberService;
     private final CommentLikeRepository commentLikeRepository;
     private final MemberRepository memberRepository;
+    private final LevelService levelService;
 
 
     public Comment commentLikeUp(long commentId) {
@@ -32,6 +34,7 @@ public class CommentLikeService {
 
         CommentLike commentLike = commentLikeRepository.findByMemberAndComment(member, comment);
 
+        boolean liked;
         if (commentLike == null) {
             commentLike = new CommentLike();
             commentLike.setComment(comment);
@@ -39,18 +42,24 @@ public class CommentLikeService {
             commentLike.setCLikeStatus(true);
             comment.setLikeCount(comment.getLikeCount() + 1);
             commentMember.setPoint(commentMember.getPoint() + 10);// 포인트 적립 로직
+            liked = true;
         }
         else if (commentLike.getCLikeStatus()) {
             commentLike.setCLikeStatus(false);
             comment.setLikeCount(comment.getLikeCount() - 1);
             commentMember.setPoint(commentMember.getPoint() - 10);// 포인트 적립 로직
+            liked = false;
         }
         else if (!commentLike.getCLikeStatus()) {
             commentLike.setCLikeStatus(true);
             comment.setLikeCount(comment.getLikeCount() + 1);
             commentMember.setPoint(commentMember.getPoint() + 10);// 포인트 적립 로직
+            liked = true;
+        } else {
+            liked = false;
         }
 
+        levelService.grantCommentLikeReceivedExp(commentMember, commentId, member.getMemberId(), liked);
         commentLikeRepository.save(commentLike);
         memberRepository.save(commentMember);
 

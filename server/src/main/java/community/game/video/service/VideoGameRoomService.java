@@ -15,7 +15,10 @@ import community.game.video.entity.VideoGameRoom;
 import community.game.video.entity.VideoGameRoomMember;
 import community.game.video.repository.VideoGameRoomMemberRepository;
 import community.game.video.repository.VideoGameRoomRepository;
+import community.member.dto.LevelDto;
+import community.member.entity.Level;
 import community.member.entity.Member;
+import community.member.service.LevelService;
 import community.member.service.MemberService;
 import community.member.support.ProfileUrlNormalizer;
 import lombok.RequiredArgsConstructor;
@@ -48,6 +51,7 @@ public class VideoGameRoomService {
     private final ChatRoomMemberRepository chatRoomMemberRepository;
     private final ChatService chatService;
     private final SimpMessagingTemplate messagingTemplate;
+    private final LevelService levelService;
     private final ObjectMapper objectMapper;
 
     @Transactional(readOnly = true)
@@ -254,6 +258,7 @@ public class VideoGameRoomService {
         if (room.getRoomStatus() != VideoGameRoom.RoomStatus.PLAYING) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
+        awardVideoGameCompletion(room);
         resetReadyStates(roomId);
         room.reopenWaiting();
         roomRepository.save(room);
@@ -376,6 +381,15 @@ public class VideoGameRoomService {
         roomMemberRepository.saveAll(members);
     }
 
+    private void awardVideoGameCompletion(VideoGameRoom room) {
+        String gameKey = "VIDEO:" + room.getGameCode().getPath() + ":" + room.getVideoGameRoomId();
+        roomMemberRepository.findByRoomVideoGameRoomIdOrderBySeatNoAsc(room.getVideoGameRoomId())
+                .forEach(roomMember -> {
+                    Member member = memberService.findVerifiedMemberForUpdate(roomMember.getMember().getMemberId());
+                    levelService.grantGameCompleteExp(member, gameKey);
+                });
+    }
+
     int nextAvailableSeatNo(List<VideoGameRoomMember> members, int maxPlayers) {
         for (int seatNo = 1; seatNo <= maxPlayers; seatNo++) {
             int candidate = seatNo;
@@ -488,12 +502,21 @@ public class VideoGameRoomService {
     private VideoGameRoomDto.PlayerSummary playerSummary(VideoGameRoomMember roomMember) {
         Member member = roomMember.getMember();
         String profileUrl = ProfileUrlNormalizer.normalize(member.getProfileUrl());
+        LevelDto level = levelSnapshot(member);
         return VideoGameRoomDto.PlayerSummary.builder()
                 .memberId(member.getMemberId())
                 .nickname(member.getName())
                 .profileUrl(profileUrl)
+                .level(level == null ? null : level.getLevel())
+                .rewardTier(level == null ? null : level.getRewardTier())
+                .frameCode(level == null ? null : level.getFrameCode())
                 .seatNo(roomMember.getSeatNo())
                 .ready(roomMember.isReady())
                 .build();
+    }
+
+    private LevelDto levelSnapshot(Member member) {
+        Level level = member == null ? null : member.getLevel();
+        return level == null ? null : levelService.toLevelDto(level);
     }
 }

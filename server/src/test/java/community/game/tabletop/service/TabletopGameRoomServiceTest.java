@@ -15,6 +15,7 @@ import community.game.tabletop.entity.TabletopGameVariant;
 import community.game.tabletop.repository.TabletopGameRoomMemberRepository;
 import community.game.tabletop.repository.TabletopGameRoomRepository;
 import community.member.entity.Member;
+import community.member.service.LevelService;
 import community.member.service.MemberService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -60,6 +61,7 @@ class TabletopGameRoomServiceTest {
             chatService,
             gameRoomChatService,
             messagingTemplate,
+            mock(LevelService.class),
             new ObjectMapper(),
             new BlokusRules(),
             new MaheRules(),

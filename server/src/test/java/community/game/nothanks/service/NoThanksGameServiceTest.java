@@ -12,6 +12,7 @@ import community.game.nothanks.entity.NoThanksRoomMember;
 import community.game.nothanks.repository.NoThanksRoomMemberRepository;
 import community.game.nothanks.repository.NoThanksRoomRepository;
 import community.member.entity.Member;
+import community.member.service.LevelService;
 import community.member.service.MemberService;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
@@ -47,7 +48,8 @@ class NoThanksGameServiceTest {
             chatRoomMemberRepository,
             chatService,
             gameRoomChatService,
-            mock(SimpMessagingTemplate.class)
+            mock(SimpMessagingTemplate.class),
+            mock(LevelService.class)
     );
 
     @Test

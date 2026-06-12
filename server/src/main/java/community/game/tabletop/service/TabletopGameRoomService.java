@@ -14,7 +14,10 @@ import community.game.tabletop.entity.TabletopGameRoomMember;
 import community.game.tabletop.entity.TabletopGameVariant;
 import community.game.tabletop.repository.TabletopGameRoomMemberRepository;
 import community.game.tabletop.repository.TabletopGameRoomRepository;
+import community.member.dto.LevelDto;
+import community.member.entity.Level;
 import community.member.entity.Member;
+import community.member.service.LevelService;
 import community.member.service.MemberService;
 import community.member.support.ProfileUrlNormalizer;
 import lombok.RequiredArgsConstructor;
@@ -27,11 +30,13 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -50,6 +55,7 @@ public class TabletopGameRoomService {
     private final ChatService chatService;
     private final GameRoomChatService gameRoomChatService;
     private final SimpMessagingTemplate messagingTemplate;
+    private final LevelService levelService;
     private final ObjectMapper objectMapper;
     private final BlokusRules blokusRules;
     private final MaheRules maheRules;
@@ -329,6 +335,7 @@ public class TabletopGameRoomService {
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.ACCESS_DENIED));
 
         String message;
+        Object finishedState = null;
         List<SixNimmtRules.State> sixNimmtResolutionSteps = new ArrayList<>();
         if (gameCode == TabletopGameCode.CATAN) {
             CatanRules.State catanState = readCatanState(room);
@@ -336,6 +343,7 @@ public class TabletopGameRoomService {
             room.updateGameStateJson(writeCatanState(catanState));
             message = "FINISHED".equals(catanState.phase) ? "카탄 게임이 종료되었습니다." : "카탄 액션이 적용되었습니다.";
             if ("FINISHED".equals(catanState.phase)) {
+                finishedState = catanState;
                 room.markFinished();
                 resetReadyStates(roomId);
             }
@@ -345,6 +353,7 @@ public class TabletopGameRoomService {
             room.updateGameStateJson(writeBlokusState(blokusState));
             message = "FINISHED".equals(blokusState.phase) ? "블로커스 게임이 종료되었습니다." : "블로커스 수가 적용되었습니다.";
             if ("FINISHED".equals(blokusState.phase)) {
+                finishedState = blokusState;
                 room.markFinished();
                 resetReadyStates(roomId);
             }
@@ -354,6 +363,7 @@ public class TabletopGameRoomService {
             room.updateGameStateJson(writeCitadelsState(citadelsState));
             message = "FINISHED".equals(citadelsState.phase) ? "Citadels game finished." : "Citadels action applied.";
             if ("FINISHED".equals(citadelsState.phase)) {
+                finishedState = citadelsState;
                 room.markFinished();
                 resetReadyStates(roomId);
             }
@@ -367,6 +377,7 @@ public class TabletopGameRoomService {
             room.updateGameStateJson(writeSixNimmtState(sixNimmtState));
             message = "FINISHED".equals(sixNimmtState.phase) ? "6 nimmt! game finished." : "6 nimmt! action applied.";
             if ("FINISHED".equals(sixNimmtState.phase)) {
+                finishedState = sixNimmtState;
                 room.markFinished();
                 resetReadyStates(roomId);
             }
@@ -375,6 +386,7 @@ public class TabletopGameRoomService {
             telestrationsRules.applyAction(telestrationsState, roomMember.getSeatNo(), request);
             message = "FINISHED".equals(telestrationsState.phase) ? "텔레스트레이션 데이터가 삭제되었습니다." : "텔레스트레이션 입력이 반영되었습니다.";
             if ("FINISHED".equals(telestrationsState.phase)) {
+                finishedState = telestrationsState;
                 room.updateGameStateJson(null);
                 room.markFinished();
                 resetReadyStates(roomId);
@@ -387,6 +399,7 @@ public class TabletopGameRoomService {
             room.updateGameStateJson(writePokerState(pokerState));
             message = "FINISHED".equals(pokerState.phase) ? "Poker game finished." : "Poker action applied.";
             if ("FINISHED".equals(pokerState.phase)) {
+                finishedState = pokerState;
                 room.markFinished();
                 resetReadyStates(roomId);
             }
@@ -402,6 +415,7 @@ public class TabletopGameRoomService {
             room.updateGameStateJson(writeMafiaState(mafiaState));
             message = "FINISHED".equals(mafiaState.phase) ? "마피아 게임이 종료되었습니다." : "마피아 진행이 반영되었습니다.";
             if ("FINISHED".equals(mafiaState.phase)) {
+                finishedState = mafiaState;
                 room.markFinished();
                 resetReadyStates(roomId);
             }
@@ -412,6 +426,7 @@ public class TabletopGameRoomService {
                 room.updateGameStateJson(writeMaheState(maheState));
                 message = "FINISHED".equals(maheState.phase) ? "마헤 게임이 종료되었습니다." : "마헤 액션이 적용되었습니다.";
                 if ("FINISHED".equals(maheState.phase)) {
+                    finishedState = maheState;
                     room.markFinished();
                     resetReadyStates(roomId);
                 }
@@ -421,18 +436,125 @@ public class TabletopGameRoomService {
                 room.updateGameStateJson(writeDalmutiState(dalmutiState));
                 message = "FINISHED".equals(dalmutiState.phase) ? "달무티 한 판이 종료되었습니다." : "달무티 액션이 적용되었습니다.";
                 if ("FINISHED".equals(dalmutiState.phase)) {
+                    finishedState = dalmutiState;
                     room.markFinished();
                     resetReadyStates(roomId);
                 }
             }
         }
         if (room.getRoomStatus() == TabletopGameRoom.RoomStatus.FINISHED) {
+            awardTabletopGameCompletion(room, finishedState);
             gameRoomChatService.clearRoom(gameCode.getPath(), roomId);
         }
         roomRepository.save(room);
         sixNimmtResolutionSteps.forEach(step -> broadcastSixNimmtResolutionStep(room, step));
         broadcast(room, "game_action", message);
         return state(room, "game_action", message, me.getMemberId());
+    }
+
+    private void awardTabletopGameCompletion(TabletopGameRoom room, Object finishedState) {
+        List<TabletopGameRoomMember> members = roomMemberRepository
+                .findByRoomTabletopGameRoomIdOrderBySeatNoAsc(room.getTabletopGameRoomId());
+        if (members.isEmpty()) {
+            return;
+        }
+
+        Set<Integer> winnerSeatNos = tabletopWinnerSeatNos(room.getGameCode(), finishedState);
+        String gameKey = "TABLETOP:" + room.getGameCode().getPath() + ":" + room.getTabletopGameRoomId();
+        boolean noExplicitWinner = winnerSeatNos.isEmpty();
+        boolean allWinners = !noExplicitWinner && members.stream().allMatch(member -> winnerSeatNos.contains(member.getSeatNo()));
+
+        for (TabletopGameRoomMember roomMember : members) {
+            Member member = memberService.findVerifiedMemberForUpdate(roomMember.getMember().getMemberId());
+            if (noExplicitWinner) {
+                levelService.grantGameCompleteExp(member, gameKey);
+            } else if (winnerSeatNos.contains(roomMember.getSeatNo())) {
+                if (allWinners) {
+                    levelService.grantGameDrawExp(member, gameKey);
+                } else {
+                    levelService.grantGameWinExp(member, gameKey);
+                }
+            } else {
+                levelService.grantGameLossExp(member, gameKey);
+            }
+        }
+    }
+
+    private Set<Integer> tabletopWinnerSeatNos(TabletopGameCode gameCode, Object state) {
+        Set<Integer> winnerSeatNos = new HashSet<>();
+        if (gameCode == TabletopGameCode.CATAN && state instanceof CatanRules.State) {
+            addSeatIfPresent(winnerSeatNos, ((CatanRules.State) state).winnerSeatNo);
+        } else if (gameCode == TabletopGameCode.CITADELS && state instanceof CitadelsRules.State) {
+            addSeatIfPresent(winnerSeatNos, ((CitadelsRules.State) state).winnerSeatNo);
+        } else if (gameCode == TabletopGameCode.POKER && state instanceof PokerRules.State) {
+            PokerRules.State pokerState = (PokerRules.State) state;
+            pokerState.winners.forEach(seatNo -> addSeatIfPresent(winnerSeatNos, seatNo));
+            addSeatIfPresent(winnerSeatNos, pokerState.winnerSeatNo);
+        } else if (gameCode == TabletopGameCode.MAFIA && state instanceof MafiaRules.State) {
+            ((MafiaRules.State) state).players.stream()
+                    .filter(player -> player.winner)
+                    .forEach(player -> addSeatIfPresent(winnerSeatNos, player.seatNo));
+        } else if (gameCode == TabletopGameCode.SIX_NIMMT && state instanceof SixNimmtRules.State) {
+            ((SixNimmtRules.State) state).players.stream()
+                    .filter(player -> player.winner)
+                    .forEach(player -> addSeatIfPresent(winnerSeatNos, player.seatNo));
+        } else if (gameCode == TabletopGameCode.MAHE && state instanceof MaheRules.State) {
+            ((MaheRules.State) state).scores.stream()
+                    .filter(score -> score.winner)
+                    .forEach(score -> addSeatIfPresent(winnerSeatNos, score.seatNo));
+        } else if (gameCode == TabletopGameCode.BLOKUS && state instanceof BlokusRules.State) {
+            addBlokusWinnerSeats(winnerSeatNos, (BlokusRules.State) state);
+        } else if (gameCode == TabletopGameCode.DALMUTI && state instanceof DalmutiRules.State) {
+            addDalmutiWinnerSeats(winnerSeatNos, (DalmutiRules.State) state);
+        }
+        return winnerSeatNos;
+    }
+
+    private void addBlokusWinnerSeats(Set<Integer> winnerSeatNos, BlokusRules.State state) {
+        for (BlokusRules.ScoreSummary score : state.scores) {
+            if (!score.winner) {
+                continue;
+            }
+            if (score.scoreKey != null && score.scoreKey.startsWith("SEAT_")) {
+                addSeatIfPresent(winnerSeatNos, parseSeatNo(score.scoreKey.substring("SEAT_".length())));
+            }
+            for (String color : score.colors) {
+                state.colors.stream()
+                        .filter(colorState -> Objects.equals(colorState.color, color))
+                        .findFirst()
+                        .ifPresent(colorState -> {
+                            addSeatIfPresent(winnerSeatNos, colorState.ownerSeatNo);
+                            colorState.controllerSeatNos.forEach(seatNo -> addSeatIfPresent(winnerSeatNos, seatNo));
+                        });
+            }
+        }
+    }
+
+    private void addDalmutiWinnerSeats(Set<Integer> winnerSeatNos, DalmutiRules.State state) {
+        state.players.stream()
+                .filter(player -> player.outOrder != null && player.outOrder == 1)
+                .forEach(player -> addSeatIfPresent(winnerSeatNos, player.seatNo));
+        if (!winnerSeatNos.isEmpty()) {
+            return;
+        }
+        int bestScore = state.players.stream().mapToInt(player -> player.score).max().orElse(0);
+        state.players.stream()
+                .filter(player -> player.score == bestScore)
+                .forEach(player -> addSeatIfPresent(winnerSeatNos, player.seatNo));
+    }
+
+    private int parseSeatNo(String value) {
+        try {
+            return Integer.parseInt(value);
+        } catch (NumberFormatException ex) {
+            return 0;
+        }
+    }
+
+    private void addSeatIfPresent(Set<Integer> winnerSeatNos, Integer seatNo) {
+        if (seatNo != null && seatNo > 0) {
+            winnerSeatNos.add(seatNo);
+        }
     }
 
     @Transactional(readOnly = true)
@@ -1253,13 +1375,7 @@ public class TabletopGameRoomService {
         List<TabletopGameRoomDto.PlayerSummary> players = roomMemberRepository
                 .findByRoomTabletopGameRoomIdOrderBySeatNoAsc(room.getTabletopGameRoomId())
                 .stream()
-                .map(member -> TabletopGameRoomDto.PlayerSummary.builder()
-                        .memberId(member.getMember().getMemberId())
-                        .nickname(member.getMember().getName())
-                        .profileUrl(ProfileUrlNormalizer.normalize(member.getMember().getProfileUrl()))
-                        .seatNo(member.getSeatNo())
-                        .ready(member.isReady())
-                        .build())
+                .map(this::playerSummary)
                 .collect(Collectors.toList());
         return TabletopGameRoomDto.RoomSummary.builder()
                 .roomId(room.getTabletopGameRoomId())
@@ -1279,6 +1395,26 @@ public class TabletopGameRoomService {
                 .turnTimeSeconds(room.getTurnTimeSeconds())
                 .players(players)
                 .build();
+    }
+
+    private TabletopGameRoomDto.PlayerSummary playerSummary(TabletopGameRoomMember roomMember) {
+        Member member = roomMember.getMember();
+        LevelDto level = levelSnapshot(member);
+        return TabletopGameRoomDto.PlayerSummary.builder()
+                .memberId(member.getMemberId())
+                .nickname(member.getName())
+                .profileUrl(ProfileUrlNormalizer.normalize(member.getProfileUrl()))
+                .level(level == null ? null : level.getLevel())
+                .rewardTier(level == null ? null : level.getRewardTier())
+                .frameCode(level == null ? null : level.getFrameCode())
+                .seatNo(roomMember.getSeatNo())
+                .ready(roomMember.isReady())
+                .build();
+    }
+
+    private LevelDto levelSnapshot(Member member) {
+        Level level = member == null ? null : member.getLevel();
+        return level == null ? null : levelService.toLevelDto(level);
     }
 
     private TabletopGameRoomDto.VariantSummary variantSummary(TabletopGameVariant variant) {
