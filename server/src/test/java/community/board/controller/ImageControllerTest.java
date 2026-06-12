@@ -11,6 +11,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.ByteArrayInputStream;
+import java.util.Date;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -58,6 +59,9 @@ class ImageControllerTest {
         ObjectMetadata metadata = new ObjectMetadata();
         metadata.setContentType("image/png");
         metadata.setContentLength(8);
+        metadata.setHeader("ETag", "banner-etag");
+        Date lastModified = new Date(1_700_000_000_000L);
+        metadata.setLastModified(lastModified);
         s3Object.setObjectMetadata(metadata);
         s3Object.setObjectContent(new ByteArrayInputStream(new byte[]{(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'}));
         when(amazonS3Client.getObject("upload-files", "banners/main.png")).thenReturn(s3Object);
@@ -65,6 +69,11 @@ class ImageControllerTest {
         ResponseEntity<?> response = controller.viewEditorImage("banners/main.png");
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getHeaders().getCacheControl()).isEqualTo("public, max-age=31536000, immutable");
+        assertThat(response.getHeaders().getETag()).isEqualTo("\"banner-etag\"");
+        assertThat(response.getHeaders().getLastModified()).isEqualTo(lastModified.getTime());
+        assertThat(response.getHeaders().getContentLength()).isEqualTo(8L);
+        assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
         verify(amazonS3Client).getObject("upload-files", "banners/main.png");
     }
 

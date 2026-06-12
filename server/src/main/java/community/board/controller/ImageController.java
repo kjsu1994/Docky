@@ -2,11 +2,13 @@ package community.board.controller;
 
 import community.board.service.S3Service;
 import com.amazonaws.services.s3.AmazonS3Client;
+import com.amazonaws.services.s3.model.ObjectMetadata;
 import com.amazonaws.services.s3.model.S3Object;
 import com.amazonaws.services.s3.model.S3ObjectInputStream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -29,6 +31,7 @@ import java.util.Map;
 public class ImageController {
     private static final int OBJECT_KEY_MAX_LENGTH = 512;
     private static final List<String> PUBLIC_IMAGE_PREFIXES = List.of("editor/", "profile/", "banners/");
+    private static final String PUBLIC_IMAGE_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
     private final S3Service s3Service;
     private final AmazonS3Client amazonS3Client;
@@ -63,24 +66,45 @@ public class ImageController {
 
         try {
             S3Object s3Object = amazonS3Client.getObject(s3Bucket, safeObjectKey);
-            if (s3Object.getObjectMetadata().getContentLength() > S3Service.INLINE_IMAGE_MAX_SIZE) {
+            ObjectMetadata metadata = s3Object.getObjectMetadata();
+            long contentLength = metadata.getContentLength();
+            if (contentLength > S3Service.INLINE_IMAGE_MAX_SIZE) {
                 s3Object.close();
                 return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).build();
             }
-            String contentType = resolveRasterImageContentType(s3Object.getObjectMetadata().getContentType(), safeObjectKey);
+            String contentType = resolveRasterImageContentType(metadata.getContentType(), safeObjectKey);
             if (contentType == null) {
                 s3Object.close();
                 return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).build();
             }
             S3ObjectInputStream inputStream = s3Object.getObjectContent();
-
-            return ResponseEntity.ok()
+            ResponseEntity.BodyBuilder responseBuilder = ResponseEntity.ok()
+                    .header(HttpHeaders.CACHE_CONTROL, PUBLIC_IMAGE_CACHE_CONTROL)
                     .header("X-Content-Type-Options", "nosniff")
-                    .contentType(MediaType.parseMediaType(contentType))
-                    .body(new InputStreamResource(inputStream));
+                    .contentType(MediaType.parseMediaType(contentType));
+
+            if (contentLength >= 0) {
+                responseBuilder.contentLength(contentLength);
+            }
+            String eTag = normalizeETag(metadata.getETag());
+            if (eTag != null) {
+                responseBuilder.eTag(eTag);
+            }
+            if (metadata.getLastModified() != null) {
+                responseBuilder.lastModified(metadata.getLastModified().getTime());
+            }
+
+            return responseBuilder.body(new InputStreamResource(inputStream));
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
         }
+    }
+
+    private String normalizeETag(String eTag) {
+        if (eTag == null || eTag.isBlank()) {
+            return null;
+        }
+        return eTag.trim();
     }
 
     private String resolveRasterImageContentType(String storedContentType, String objectKey) {

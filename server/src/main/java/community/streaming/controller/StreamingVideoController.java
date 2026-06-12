@@ -31,6 +31,8 @@ public class StreamingVideoController {
 
     private static final MediaType HLS_PLAYLIST = MediaType.parseMediaType("application/vnd.apple.mpegurl");
     private static final MediaType MPEG_TS = MediaType.parseMediaType("video/mp2t");
+    private static final int STREAMING_THUMBNAIL_CACHE_SECONDS = 365 * 24 * 60 * 60;
+    private static final String IMMUTABLE_PUBLIC_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
     private final StreamingVideoService streamingVideoService;
     private final StreamingStorageService streamingStorageService;
@@ -73,7 +75,7 @@ public class StreamingVideoController {
 
     @GetMapping("/{video-id}/thumbnail")
     public ResponseEntity<Resource> getThumbnail(@PathVariable("video-id") @Positive Long videoId) {
-        return fileResponse(streamingVideoService.resolveThumbnailPath(videoId), MediaType.IMAGE_JPEG, 300);
+        return fileResponse(streamingVideoService.resolveThumbnailPath(videoId), MediaType.IMAGE_JPEG, STREAMING_THUMBNAIL_CACHE_SECONDS);
     }
 
     private ResponseEntity<Resource> fileResponse(Path path, MediaType mediaType, int cacheSeconds) {
@@ -84,11 +86,22 @@ public class StreamingVideoController {
         if (!resource.exists()) {
             return ResponseEntity.notFound().build();
         }
-        return ResponseEntity.ok()
+        ResponseEntity.BodyBuilder responseBuilder = ResponseEntity.ok()
                 .contentType(mediaType)
-                .cacheControl(CacheControl.maxAge(cacheSeconds, TimeUnit.SECONDS).cachePublic())
-                .header(HttpHeaders.ACCEPT_RANGES, "bytes")
-                .body(resource);
+                .header(HttpHeaders.ACCEPT_RANGES, "bytes");
+        if (cacheSeconds >= STREAMING_THUMBNAIL_CACHE_SECONDS) {
+            responseBuilder.header(HttpHeaders.CACHE_CONTROL, IMMUTABLE_PUBLIC_CACHE_CONTROL);
+        } else {
+            responseBuilder.cacheControl(CacheControl.maxAge(cacheSeconds, TimeUnit.SECONDS).cachePublic());
+        }
+        try {
+            responseBuilder
+                    .contentLength(Files.size(path))
+                    .lastModified(Files.getLastModifiedTime(path, LinkOption.NOFOLLOW_LINKS).toMillis());
+        } catch (Exception ignored) {
+            // FileSystemResource can still stream the resource even if optional metadata lookup fails.
+        }
+        return responseBuilder.body(resource);
     }
 
     private MediaType detectMediaType(String fileName) {
