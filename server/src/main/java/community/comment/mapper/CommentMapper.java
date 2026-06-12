@@ -59,7 +59,9 @@ public interface CommentMapper {
                 member.getProfileUrl(),
                 member.getMemberStatus(),
                 member.getAuthProvider(),
-                null
+                null,
+                member.isPasswordResetRequired(),
+                member.getTemporaryPasswordExpiresAt()
         );
     }
 

@@ -1,7 +1,11 @@
 package community.auth.filter;
 
 import community.auth.jwt.JwtTokenizer;
+import community.auth.utils.ErrorResponder;
 import community.auth.utils.CustomAuthorityUtils;
+import community.exception.ExceptionCode;
+import community.member.entity.Member;
+import community.member.repository.MemberRepository;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.Jws;
@@ -20,6 +24,8 @@ import javax.servlet.ServletException;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Date;
 import java.util.List;
 
@@ -28,14 +34,17 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
     private final CustomAuthorityUtils customAuthorityUtils;
 
     private final RedisTemplate<String, String> redisTemplate;
+    private final MemberRepository memberRepository;
 
     public JwtVerificationFilter(JwtTokenizer jwtTokenizer,
                                  CustomAuthorityUtils customAuthorityUtils,
-                                 RedisTemplate<String, String> redisTemplate) {
+                                 RedisTemplate<String, String> redisTemplate,
+                                 MemberRepository memberRepository) {
 
         this.jwtTokenizer = jwtTokenizer;
         this.customAuthorityUtils = customAuthorityUtils;
         this.redisTemplate = redisTemplate;
+        this.memberRepository = memberRepository;
     }
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) throws ServletException {
@@ -53,7 +62,9 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
 
 //            isExpired(claims);
 
-            setAuthenticationToContext(jws);
+            if (!setAuthenticationToContext(request, response, jws, claims.getBody())) {
+                return;
+            }
         } catch (SignatureException signatureException) {
             request.setAttribute("exception", signatureException);
         } catch (ExpiredJwtException expiredJwtException) {
@@ -81,14 +92,30 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
         }
     }
 
-    private void setAuthenticationToContext(String jws) {
+    private boolean setAuthenticationToContext(HttpServletRequest request,
+                                               HttpServletResponse response,
+                                               String jws,
+                                               Claims claimsBody) throws IOException {
         String tokenFromRedis = redisTemplate.opsForValue().get(jws);
 
         if (ObjectUtils.isEmpty(tokenFromRedis)) {
-            String encodeBase64SecretKey = jwtTokenizer.encodeBase64SecretKey(jwtTokenizer.getSecretKey());
-            Claims claimsBody = jwtTokenizer.getClaims(jws, encodeBase64SecretKey).getBody();
-
             String username = (String) claimsBody.get("username");
+            if (!StringUtils.hasText(username)) {
+                return true;
+            }
+            Member member = memberRepository.findByEmail(username).orElse(null);
+            if (member == null || member.getMemberStatus() == Member.MemberStatus.MEMBER_QUIT) {
+                ErrorResponder.sendErrorResponse(response, ExceptionCode.NOT_VALIDATE);
+                return false;
+            }
+            if (isIssuedBeforeInvalidation(claimsBody.getIssuedAt(), member.getCredentialsInvalidatedAt())) {
+                ErrorResponder.sendErrorResponse(response, ExceptionCode.CREDENTIALS_EXPIRED);
+                return false;
+            }
+            if (member.isPasswordResetRequired() && !isPasswordResetAllowedPath(request)) {
+                ErrorResponder.sendErrorResponse(response, ExceptionCode.PASSWORD_RESET_REQUIRED);
+                return false;
+            }
 
             List<GrantedAuthority> authorities =
                     customAuthorityUtils.createAuthorities(extractRoleNames(claimsBody.get("roles")));
@@ -97,6 +124,22 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
                     = new UsernamePasswordAuthenticationToken(username, null, authorities);
             SecurityContextHolder.getContext().setAuthentication(authentication);
         }
+        return true;
+    }
+
+    private boolean isPasswordResetAllowedPath(HttpServletRequest request) {
+        String path = request.getRequestURI();
+        String method = request.getMethod();
+        return ("GET".equalsIgnoreCase(method) && "/members".equals(path))
+                || ("POST".equalsIgnoreCase(method) && "/members/password/change-required".equals(path))
+                || ("POST".equalsIgnoreCase(method) && "/members/logout".equals(path));
+    }
+
+    private boolean isIssuedBeforeInvalidation(Date issuedAt, LocalDateTime invalidatedAt) {
+        if (issuedAt == null || invalidatedAt == null) {
+            return false;
+        }
+        return issuedAt.toInstant().isBefore(invalidatedAt.atZone(ZoneId.systemDefault()).toInstant());
     }
 
     // JWT claim roles can come back as a raw List<?> from the parser, so validate and normalize first.

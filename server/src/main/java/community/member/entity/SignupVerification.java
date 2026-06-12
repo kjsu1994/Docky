@@ -7,18 +7,27 @@ import lombok.Setter;
 
 import javax.persistence.Column;
 import javax.persistence.Entity;
+import javax.persistence.EnumType;
+import javax.persistence.Enumerated;
 import javax.persistence.GeneratedValue;
 import javax.persistence.GenerationType;
 import javax.persistence.Id;
 import javax.persistence.SequenceGenerator;
 import javax.persistence.Table;
+import javax.persistence.UniqueConstraint;
 import java.time.LocalDateTime;
 
 @Getter
 @Setter
 @NoArgsConstructor
 @Entity
-@Table(name = "signup_verification")
+@Table(
+        name = "signup_verification",
+        uniqueConstraints = @UniqueConstraint(
+                name = "UK_SIGNUP_VERIFICATION_EMAIL_PURPOSE",
+                columnNames = {"email", "purpose"}
+        )
+)
 @SequenceGenerator(
         name = "signup_verification_seq_gen",
         sequenceName = "signup_verification_seq",
@@ -30,8 +39,12 @@ public class SignupVerification extends AuditingFields {
     @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "signup_verification_seq_gen")
     private Long signupVerificationId;
 
-    @Column(nullable = false, unique = true, length = 255)
+    @Column(nullable = false, length = 255)
     private String email;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    private Purpose purpose = Purpose.SIGNUP;
 
     @Column(name = "verification_code_hash", nullable = false, length = 255)
     private String verificationCodeHash;
@@ -57,5 +70,11 @@ public class SignupVerification extends AuditingFields {
     public void markVerified(LocalDateTime verifiedAt) {
         this.verified = true;
         this.verifiedAt = verifiedAt;
+    }
+
+    public enum Purpose {
+        SIGNUP,
+        FIND_ID,
+        RESET_PASSWORD
     }
 }

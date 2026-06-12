@@ -6,6 +6,7 @@ import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
+import org.springframework.security.authentication.CredentialsExpiredException;
 import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.core.GrantedAuthority;
@@ -19,6 +20,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import java.time.LocalDateTime;
 
 import static community.exception.ExceptionCode.*;
 
@@ -46,6 +48,11 @@ public class MemberDetailsService implements UserDetailsService { // 계정정�
         }
         if (adminSanctionService.isMemberSanctionActive(findMember.getMemberId())) {
             throw new LockedException(ExceptionCode.ACCOUNT_LOCKED.getMessage());
+        }
+        if (findMember.isPasswordResetRequired()
+                && findMember.getTemporaryPasswordExpiresAt() != null
+                && findMember.getTemporaryPasswordExpiresAt().isBefore(LocalDateTime.now())) {
+            throw new CredentialsExpiredException(ExceptionCode.TEMPORARY_PASSWORD_EXPIRED.getMessage());
         }
 
         // 일반 로그인에서도 master 메일 계정은 ROLE_MASTER를 항상 보장한다.
@@ -80,6 +87,11 @@ public class MemberDetailsService implements UserDetailsService { // 계정정�
             setName(member.getName());
             setLevel(member.getLevel());
             setPoint(member.getPoint());
+            setAuthProvider(member.getAuthProvider());
+            setMemberStatus(member.getMemberStatus());
+            setPasswordResetRequired(member.isPasswordResetRequired());
+            setTemporaryPasswordExpiresAt(member.getTemporaryPasswordExpiresAt());
+            setCredentialsInvalidatedAt(member.getCredentialsInvalidatedAt());
         }
 
         @Override

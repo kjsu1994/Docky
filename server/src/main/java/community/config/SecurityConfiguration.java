@@ -84,6 +84,11 @@ public class SecurityConfiguration {
                         .antMatchers(HttpMethod.POST, "/members", "/members/login").permitAll()
                         .antMatchers(HttpMethod.GET, "/members/check-email", "/members/levelRanks").permitAll()
                         .antMatchers(HttpMethod.POST, "/members/email-verification/send", "/members/email-verification/confirm").permitAll()
+                        .antMatchers(HttpMethod.POST,
+                                "/members/account-recovery/find-id",
+                                "/members/account-recovery/password-reset/send",
+                                "/members/account-recovery/password-reset/confirm",
+                                "/members/account-recovery/password-reset/temporary-password").permitAll()
                         .antMatchers(HttpMethod.POST, "/auth/reissue").permitAll()
                         .antMatchers(HttpMethod.DELETE, "/auth/deleteRefreshToken").permitAll()
                         .antMatchers("/oauth2/**", "/login/oauth2/**").permitAll()
@@ -184,7 +189,7 @@ public class SecurityConfiguration {
             jwtAuthenticationFilter.setAuthenticationSuccessHandler(new MemberAuthenticationSuccessHandler());
             jwtAuthenticationFilter.setAuthenticationFailureHandler(memberAuthenticationFailureHandler);
 
-            JwtVerificationFilter jwtVerificationFilter = new JwtVerificationFilter(jwtTokenizer, authorityUtils, redisTemplate);
+            JwtVerificationFilter jwtVerificationFilter = new JwtVerificationFilter(jwtTokenizer, authorityUtils, redisTemplate, memberRepository);
 
             JwtLogoutFilter jwtLogoutFilter =
                     new JwtLogoutFilter(

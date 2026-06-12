@@ -35,6 +35,9 @@ public class MemberAuthenticationSuccessHandler implements AuthenticationSuccess
         loginResponse.put("level", member.getLevel().getLevel()); //추가
         loginResponse.put("name", member.getName());
         loginResponse.put("point", member.getPoint());
+        loginResponse.put("passwordResetRequired", member.isPasswordResetRequired());
+        loginResponse.put("temporaryPasswordExpiresAt",
+                member.getTemporaryPasswordExpiresAt() == null ? null : member.getTemporaryPasswordExpiresAt().toString());
 
 
         ObjectMapper objectMapper = new ObjectMapper();

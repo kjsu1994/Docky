@@ -3,6 +3,8 @@ package community.admin.audit.service;
 import community.admin.audit.dto.AdminAuditDto;
 import community.admin.moderation.entity.AdminModerationAction;
 import community.admin.moderation.repository.AdminModerationActionRepository;
+import community.admin.notification.entity.AdminNotification;
+import community.admin.notification.repository.AdminNotificationRepository;
 import community.admin.role.entity.AdminRoleAudit;
 import community.admin.role.repository.AdminRoleAuditRepository;
 import community.admin.sanction.entity.AdminSanction;
@@ -45,6 +47,7 @@ public class AdminAuditService {
     private final AdminSanctionRepository adminSanctionRepository;
     private final ContentReportRepository contentReportRepository;
     private final AnomalyActionLogRepository anomalyActionLogRepository;
+    private final AdminNotificationRepository adminNotificationRepository;
 
     public AdminAuditDto.PageResponse getAudits(String type, int page, int size) {
         String auditType = type == null ? "ALL" : type.toUpperCase();
@@ -64,6 +67,7 @@ public class AdminAuditService {
         merged.addAll(mapSanctions(adminSanctionRepository.findAllByOrderByCreatedAtDescSanctionIdDesc(poolPageable).getContent()));
         merged.addAll(mapReports(contentReportRepository.findByHandledAtIsNotNullOrderByHandledAtDescReportIdDesc(poolPageable).getContent()));
         merged.addAll(mapAnomaly(anomalyActionLogRepository.findAllByOrderByCreatedAtDescActionLogIdDesc(poolPageable).getContent()));
+        merged.addAll(mapAccountRecovery(adminNotificationRepository.findByNotificationTypeOrderByCreatedAtDescNotificationIdDesc("ACCOUNT_RECOVERY", poolPageable).getContent()));
 
         merged.sort(AUDIT_ITEM_ORDER);
         int fromIndex = Math.min((safePage - 1) * safeSize, merged.size());
@@ -90,6 +94,9 @@ public class AdminAuditService {
             case "ANOMALY":
                 Page<AnomalyActionLog> anomalyPage = anomalyActionLogRepository.findAllByOrderByCreatedAtDescActionLogIdDesc(pageable);
                 return new AdminAuditDto.PageResponse(mapAnomaly(anomalyPage.getContent()), page, size, anomalyPage.getTotalElements(), anomalyPage.getTotalPages());
+            case "ACCOUNT_RECOVERY":
+                Page<AdminNotification> recoveryPage = adminNotificationRepository.findByNotificationTypeOrderByCreatedAtDescNotificationIdDesc("ACCOUNT_RECOVERY", pageable);
+                return new AdminAuditDto.PageResponse(mapAccountRecovery(recoveryPage.getContent()), page, size, recoveryPage.getTotalElements(), recoveryPage.getTotalPages());
             default:
                 return new AdminAuditDto.PageResponse(List.of(), page, size, 0, 0);
         }
@@ -155,6 +162,19 @@ public class AdminAuditService {
                         row.getActor(),
                         "incidentId=" + (row.getIncident() == null ? null : row.getIncident().getIncidentId()),
                         row.getDescription(),
+                        row.getCreatedAt()
+                ))
+                .collect(Collectors.toList());
+    }
+
+    private List<AdminAuditDto.ItemResponse> mapAccountRecovery(List<AdminNotification> rows) {
+        return rows.stream()
+                .map(row -> new AdminAuditDto.ItemResponse(
+                        "ACCOUNT_RECOVERY",
+                        row.getTitle(),
+                        "system",
+                        row.getNotificationType(),
+                        row.getMessage(),
                         row.getCreatedAt()
                 ))
                 .collect(Collectors.toList());

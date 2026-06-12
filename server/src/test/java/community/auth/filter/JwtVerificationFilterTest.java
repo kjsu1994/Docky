@@ -2,6 +2,7 @@ package community.auth.filter;
 
 import community.auth.jwt.JwtTokenizer;
 import community.auth.utils.CustomAuthorityUtils;
+import community.member.repository.MemberRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -15,7 +16,8 @@ class JwtVerificationFilterTest {
     private final JwtVerificationFilter filter = new JwtVerificationFilter(
             mock(JwtTokenizer.class),
             mock(CustomAuthorityUtils.class),
-            mock(RedisTemplate.class)
+            mock(RedisTemplate.class),
+            mock(MemberRepository.class)
     );
 
     @Test

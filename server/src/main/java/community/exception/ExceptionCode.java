@@ -24,6 +24,9 @@ public enum ExceptionCode {
     CREDENTIALS_EXPIRED(401, "인증 정보 유효기간이 만료되었습니다."),
     ACCESS_DENIED(403, "접근 권한이 없습니다."),
 
+    PASSWORD_RESET_REQUIRED(403, "비밀번호 변경이 필요합니다."),
+    TEMPORARY_PASSWORD_EXPIRED(401, "임시 비밀번호가 만료되었습니다. 비밀번호 찾기를 다시 진행해주세요."),
+
     // Legacy auth codes used in current services
     NOT_LOGIN(401, "로그인이 필요합니다."),
     REFRESH_TOKEN_NOT_FOUND(404, "재발급 토큰을 찾을 수 없습니다."),

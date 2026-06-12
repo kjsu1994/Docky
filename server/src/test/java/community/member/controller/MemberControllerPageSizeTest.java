@@ -10,6 +10,7 @@ import community.member.dto.LevelDto;
 import community.member.entity.Member;
 import community.member.mapper.MemberMapper;
 import community.member.service.LevelService;
+import community.member.service.AccountRecoveryService;
 import community.member.service.MemberService;
 import community.member.service.SignupVerificationService;
 import org.junit.jupiter.api.AfterEach;
@@ -164,6 +165,7 @@ class MemberControllerPageSizeTest {
                 mock(LevelService.class),
                 mock(MemberMapper.class),
                 signupVerificationService,
+                mock(AccountRecoveryService.class),
                 clientIpResolver
         );
         MockHttpServletRequest request = new MockHttpServletRequest();
@@ -188,6 +190,7 @@ class MemberControllerPageSizeTest {
                 mock(LevelService.class),
                 mock(MemberMapper.class),
                 signupVerificationService,
+                mock(AccountRecoveryService.class),
                 clientIpResolver
         );
         MockHttpServletRequest request = new MockHttpServletRequest();
@@ -207,6 +210,7 @@ class MemberControllerPageSizeTest {
                 levelService,
                 mapper,
                 mock(SignupVerificationService.class),
+                mock(AccountRecoveryService.class),
                 mock(ClientIpResolver.class)
         );
     }
@@ -215,6 +219,7 @@ class MemberControllerPageSizeTest {
                                         LevelService levelService,
                                         MemberMapper mapper,
                                         SignupVerificationService signupVerificationService,
+                                        AccountRecoveryService accountRecoveryService,
                                         ClientIpResolver clientIpResolver) {
         return new MemberController(
                 memberService,
@@ -222,6 +227,7 @@ class MemberControllerPageSizeTest {
                 levelService,
                 mock(S3Service.class),
                 signupVerificationService,
+                accountRecoveryService,
                 clientIpResolver
         );
     }

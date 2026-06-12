@@ -34,6 +34,7 @@ public class SignupVerificationService {
     private static final String EMAIL_HOURLY_KEY_PREFIX = "signup:email-verification:email-hourly:";
     private static final String IP_HOURLY_KEY_PREFIX = "signup:email-verification:ip-hourly:";
     private static final String VERIFY_FAILURE_KEY_PREFIX = "signup:email-verification:verify-fail:";
+    private static final String RECOVERY_VERIFICATION_KEY_PREFIX = "account-recovery:email-verification:";
     private static final String EMAIL_CHECK_EMAIL_HOURLY_KEY_PREFIX = "signup:email-check:email-hourly:";
     private static final String EMAIL_CHECK_IP_HOURLY_KEY_PREFIX = "signup:email-check:ip-hourly:";
 
@@ -68,44 +69,72 @@ public class SignupVerificationService {
     private long maxEmailChecksPerIpPerHour;
 
     public MemberDto.EmailVerificationSendResponse sendVerificationCode(String rawEmail, String clientIp) {
+        return sendVerificationCode(rawEmail, clientIp, SignupVerification.Purpose.SIGNUP);
+    }
+
+    public MemberDto.EmailVerificationSendResponse sendVerificationCode(String rawEmail,
+                                                                        String clientIp,
+                                                                        SignupVerification.Purpose purpose) {
+        SignupVerification.Purpose normalizedPurpose = normalizePurpose(purpose);
         String email = normalizeEmail(rawEmail);
-        verifyEmailAvailable(email);
-        enforceRequestRateLimit(email, normalizeClientIp(clientIp));
+        String normalizedClientIp = normalizeClientIp(clientIp);
+        if (normalizedPurpose == SignupVerification.Purpose.SIGNUP) {
+            verifyEmailAvailable(email);
+        }
+        enforceRequestRateLimit(email, normalizedClientIp, normalizedPurpose);
 
         String code = generateVerificationCode();
         LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(verificationExpireMinutes);
 
-        SignupVerification signupVerification = signupVerificationRepository.findByEmail(email)
+        SignupVerification signupVerification = signupVerificationRepository.findByEmailAndPurpose(email, normalizedPurpose)
                 .orElseGet(SignupVerification::new);
         signupVerification.setEmail(email);
+        signupVerification.setPurpose(normalizedPurpose);
         signupVerification.issueNewCode(passwordEncoder.encode(code), expiresAt);
 
         signupVerificationRepository.save(signupVerification);
-        sendVerificationMail(email, code, expiresAt);
-        recordRequestRateLimit(email, normalizeClientIp(clientIp));
-        clearVerificationFailures(email);
+        sendVerificationMail(email, code, expiresAt, normalizedPurpose);
+        recordRequestRateLimit(email, normalizedClientIp, normalizedPurpose);
+        clearVerificationFailures(email, normalizedPurpose);
 
         return new MemberDto.EmailVerificationSendResponse(email, true, expiresAt);
     }
 
+    public void recordVerificationRequestAttempt(String rawEmail,
+                                                 String clientIp,
+                                                 SignupVerification.Purpose purpose) {
+        SignupVerification.Purpose normalizedPurpose = normalizePurpose(purpose);
+        String email = normalizeEmail(rawEmail);
+        String normalizedClientIp = normalizeClientIp(clientIp);
+        enforceRequestRateLimit(email, normalizedClientIp, normalizedPurpose);
+        recordRequestRateLimit(email, normalizedClientIp, normalizedPurpose);
+    }
+
     public MemberDto.EmailVerificationConfirmResponse confirmVerificationCode(String rawEmail, String rawCode) {
+        return confirmVerificationCode(rawEmail, rawCode, SignupVerification.Purpose.SIGNUP);
+    }
+
+    public MemberDto.EmailVerificationConfirmResponse confirmVerificationCode(String rawEmail,
+                                                                             String rawCode,
+                                                                             SignupVerification.Purpose purpose) {
+        SignupVerification.Purpose normalizedPurpose = normalizePurpose(purpose);
         String email = normalizeEmail(rawEmail);
         String code = rawCode == null ? "" : rawCode.trim();
 
-        SignupVerification signupVerification = findByEmail(email);
+        SignupVerification signupVerification = findByEmail(email, normalizedPurpose);
         if (signupVerification.getExpiresAt().isBefore(LocalDateTime.now())) {
             throw new BusinessLogicException(ExceptionCode.EMAIL_VERIFICATION_CODE_EXPIRED);
         }
 
-        enforceVerificationFailureLimit(email, signupVerification.getExpiresAt());
+        enforceVerificationFailureLimit(email, normalizedPurpose, signupVerification.getExpiresAt(), signupVerification);
 
         if (!passwordEncoder.matches(code, signupVerification.getVerificationCodeHash())) {
-            recordVerificationFailure(email, signupVerification.getExpiresAt());
+            recordVerificationFailure(email, normalizedPurpose, signupVerification.getExpiresAt());
             throw new BusinessLogicException(ExceptionCode.EMAIL_VERIFICATION_CODE_INVALID);
         }
 
         signupVerification.markVerified(LocalDateTime.now());
-        clearVerificationFailures(email);
+        clearVerificationFailures(email, normalizedPurpose);
 
         return new MemberDto.EmailVerificationConfirmResponse(
                 email,
@@ -120,9 +149,9 @@ public class SignupVerificationService {
         String normalizedClientIp = normalizeClientIp(clientIp);
 
         ensureWindowAllowance(EMAIL_CHECK_EMAIL_HOURLY_KEY_PREFIX + emailRateLimitKey, maxEmailChecksPerEmailPerHour,
-                "이메일 중복 확인 요청이 너무 잦습니다. 잠시 후 다시 시도해주세요.");
+                "?대찓??以묐났 ?뺤씤 ?붿껌???덈Т ??뒿?덈떎. ?좎떆 ???ㅼ떆 ?쒕룄?댁＜?몄슂.");
         ensureWindowAllowance(EMAIL_CHECK_IP_HOURLY_KEY_PREFIX + normalizedClientIp, maxEmailChecksPerIpPerHour,
-                "현재 접속 위치에서 이메일 중복 확인 요청이 너무 잦습니다. 잠시 후 다시 시도해주세요.");
+                "?꾩옱 ?묒냽 ?꾩튂?먯꽌 ?대찓??以묐났 ?뺤씤 ?붿껌???덈Т ??뒿?덈떎. ?좎떆 ???ㅼ떆 ?쒕룄?댁＜?몄슂.");
 
         incrementWithTtl(EMAIL_CHECK_EMAIL_HOURLY_KEY_PREFIX + emailRateLimitKey, Duration.ofHours(1));
         incrementWithTtl(EMAIL_CHECK_IP_HOURLY_KEY_PREFIX + normalizedClientIp, Duration.ofHours(1));
@@ -130,7 +159,13 @@ public class SignupVerificationService {
 
     @Transactional(readOnly = true)
     public void assertVerifiedEmailForSignup(String rawEmail) {
-        SignupVerification signupVerification = signupVerificationRepository.findByEmail(normalizeEmail(rawEmail))
+        assertVerifiedEmail(rawEmail, SignupVerification.Purpose.SIGNUP);
+    }
+
+    @Transactional(readOnly = true)
+    public void assertVerifiedEmail(String rawEmail, SignupVerification.Purpose purpose) {
+        SignupVerification signupVerification = signupVerificationRepository
+                .findByEmailAndPurpose(normalizeEmail(rawEmail), normalizePurpose(purpose))
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.EMAIL_VERIFICATION_REQUIRED));
         if (signupVerification.getExpiresAt().isBefore(LocalDateTime.now())) {
             throw new BusinessLogicException(ExceptionCode.EMAIL_VERIFICATION_CODE_EXPIRED);
@@ -141,12 +176,16 @@ public class SignupVerificationService {
     }
 
     public void consumeVerifiedEmail(String rawEmail) {
-        signupVerificationRepository.findByEmail(normalizeEmail(rawEmail))
+        consumeVerifiedEmail(rawEmail, SignupVerification.Purpose.SIGNUP);
+    }
+
+    public void consumeVerifiedEmail(String rawEmail, SignupVerification.Purpose purpose) {
+        signupVerificationRepository.findByEmailAndPurpose(normalizeEmail(rawEmail), normalizePurpose(purpose))
                 .ifPresent(signupVerificationRepository::delete);
     }
 
-    private SignupVerification findByEmail(String email) {
-        return signupVerificationRepository.findByEmail(email)
+    private SignupVerification findByEmail(String email, SignupVerification.Purpose purpose) {
+        return signupVerificationRepository.findByEmailAndPurpose(email, purpose)
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.EMAIL_VERIFICATION_NOT_FOUND));
     }
 
@@ -157,21 +196,37 @@ public class SignupVerificationService {
         }
     }
 
-    private void sendVerificationMail(String email, String code, LocalDateTime expiresAt) {
+    private void sendVerificationMail(String email,
+                                      String code,
+                                      LocalDateTime expiresAt,
+                                      SignupVerification.Purpose purpose) {
         SimpleMailMessage message = new SimpleMailMessage();
         if (senderAddress != null && !senderAddress.isBlank()) {
             message.setFrom(senderAddress);
         }
         message.setTo(email);
-        message.setSubject("[Docky] 이메일 인증 코드");
-        message.setText(buildMailBody(code, expiresAt));
+        message.setSubject(mailSubject(purpose));
+        message.setText(buildMailBody(code, expiresAt, purpose));
 
         try {
             javaMailSender.send(message);
         } catch (MailException exception) {
-            log.error("Failed to send signup verification email. emailDomain={}", emailDomain(email), exception);
-            throw new BusinessLogicException(ExceptionCode.INTERNAL_SERVER_ERROR, "인증 메일 발송에 실패했습니다. 잠시 후 다시 시도해주세요.");
+            log.error("Failed to send signup verification email. emailDomain={}, purpose={}",
+                    emailDomain(email),
+                    purpose,
+                    exception);
+            throw new BusinessLogicException(ExceptionCode.INTERNAL_SERVER_ERROR, "?몄쬆 硫붿씪 諛쒖넚???ㅽ뙣?덉뒿?덈떎. ?좎떆 ???ㅼ떆 ?쒕룄?댁＜?몄슂.");
         }
+    }
+
+    private String mailSubject(SignupVerification.Purpose purpose) {
+        if (purpose == SignupVerification.Purpose.RESET_PASSWORD) {
+            return "[Docky] 비밀번호 찾기 인증 코드";
+        }
+        if (purpose == SignupVerification.Purpose.FIND_ID) {
+            return "[Docky] 아이디 찾기 인증 코드";
+        }
+        return "[Docky] 이메일 인증 코드";
     }
 
     private String emailDomain(String email) {
@@ -185,11 +240,14 @@ public class SignupVerificationService {
         return email.substring(atIndex + 1);
     }
 
-    private String buildMailBody(String code, LocalDateTime expiresAt) {
-        return "Docky 이메일 인증발송\n\n"
-                + "인증코드: " + code + "\n"
-                + "인증만료시간: " + expiresAt + "\n\n"
-                + "이 이메일을 요청하지 않으셨다면 무시하셔도 됩니다.";
+    private String buildMailBody(String code, LocalDateTime expiresAt, SignupVerification.Purpose purpose) {
+        String title = purpose == SignupVerification.Purpose.RESET_PASSWORD
+                ? "Docky 비밀번호 찾기 인증"
+                : "Docky 이메일 인증";
+        return title + "\n\n"
+                + "인증번호: " + code + "\n"
+                + "인증 만료 시간: " + expiresAt + "\n\n"
+                + "본인이 요청하지 않았다면 이 메일을 무시해주세요.";
     }
 
     private String generateVerificationCode() {
@@ -207,21 +265,25 @@ public class SignupVerificationService {
         return clientIp.trim();
     }
 
-    private void enforceRequestRateLimit(String email, String clientIp) {
-        String cooldownKey = EMAIL_COOLDOWN_KEY_PREFIX + email;
+    private SignupVerification.Purpose normalizePurpose(SignupVerification.Purpose purpose) {
+        return purpose == null ? SignupVerification.Purpose.SIGNUP : purpose;
+    }
+
+    private void enforceRequestRateLimit(String email, String clientIp, SignupVerification.Purpose purpose) {
+        String cooldownKey = cooldownKey(email, purpose);
         if (Boolean.TRUE.equals(redisTemplate.hasKey(cooldownKey))) {
             Long remainingSeconds = redisTemplate.getExpire(cooldownKey);
             long waitSeconds = (remainingSeconds == null || remainingSeconds < 1L) ? requestCooldownSeconds : remainingSeconds;
             throw new BusinessLogicException(
                     ExceptionCode.EMAIL_VERIFICATION_REQUEST_RATE_LIMITED,
-                    "다음 인증 코드는 " + waitSeconds + "초 후에 다시 요청할 수 있습니다."
+                    "?ㅼ쓬 ?몄쬆 肄붾뱶??" + waitSeconds + "珥??꾩뿉 ?ㅼ떆 ?붿껌?????덉뒿?덈떎."
             );
         }
 
-        ensureWindowAllowance(EMAIL_HOURLY_KEY_PREFIX + email, maxRequestsPerEmailPerHour,
-                "이 이메일은 시간당 인증 요청 한도를 초과했습니다.");
-        ensureWindowAllowance(IP_HOURLY_KEY_PREFIX + clientIp, maxRequestsPerIpPerHour,
-                "현재 접속 위치에서 시간당 인증 요청 한도를 초과했습니다.");
+        ensureWindowAllowance(emailHourlyKey(email, purpose), maxRequestsPerEmailPerHour,
+                "???대찓?쇱? ?쒓컙???몄쬆 ?붿껌 ?쒕룄瑜?珥덇낵?덉뒿?덈떎.");
+        ensureWindowAllowance(ipHourlyKey(clientIp, purpose), maxRequestsPerIpPerHour,
+                "?꾩옱 ?묒냽 ?꾩튂?먯꽌 ?쒓컙???몄쬆 ?붿껌 ?쒕룄瑜?珥덇낵?덉뒿?덈떎.");
     }
 
     private void ensureWindowAllowance(String key, long maxAllowed, String message) {
@@ -232,10 +294,10 @@ public class SignupVerificationService {
         }
     }
 
-    private void recordRequestRateLimit(String email, String clientIp) {
-        incrementWithTtl(EMAIL_COOLDOWN_KEY_PREFIX + email, Duration.ofSeconds(requestCooldownSeconds));
-        incrementWithTtl(EMAIL_HOURLY_KEY_PREFIX + email, Duration.ofHours(1));
-        incrementWithTtl(IP_HOURLY_KEY_PREFIX + clientIp, Duration.ofHours(1));
+    private void recordRequestRateLimit(String email, String clientIp, SignupVerification.Purpose purpose) {
+        incrementWithTtl(cooldownKey(email, purpose), Duration.ofSeconds(requestCooldownSeconds));
+        incrementWithTtl(emailHourlyKey(email, purpose), Duration.ofHours(1));
+        incrementWithTtl(ipHourlyKey(clientIp, purpose), Duration.ofHours(1));
     }
 
     private void incrementWithTtl(String key, Duration ttl) {
@@ -245,21 +307,26 @@ public class SignupVerificationService {
         }
     }
 
-    private void enforceVerificationFailureLimit(String email, LocalDateTime expiresAt) {
-        String key = VERIFY_FAILURE_KEY_PREFIX + email;
+    private void enforceVerificationFailureLimit(String email,
+                                                 SignupVerification.Purpose purpose,
+                                                 LocalDateTime expiresAt,
+                                                 SignupVerification signupVerification) {
+        String key = verificationFailureKey(email, purpose);
         String currentValue = redisTemplate.opsForValue().get(key);
         long currentCount = currentValue == null ? 0L : Long.parseLong(currentValue);
         if (currentCount >= maxVerificationFailures) {
+            signupVerificationRepository.delete(signupVerification);
+            clearVerificationFailures(email, purpose);
             long remainingMinutes = Math.max(1L, Duration.between(LocalDateTime.now(), expiresAt).toMinutes());
             throw new BusinessLogicException(
                     ExceptionCode.EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED,
-                    "인증 실패 횟수를 초과했습니다. 새 코드를 요청하거나 " + remainingMinutes + "분 후 다시 시도해주세요."
+                    "?몄쬆 ?ㅽ뙣 ?잛닔瑜?珥덇낵?덉뒿?덈떎. ??肄붾뱶瑜??붿껌?섍굅??" + remainingMinutes + "遺????ㅼ떆 ?쒕룄?댁＜?몄슂."
             );
         }
     }
 
-    private void recordVerificationFailure(String email, LocalDateTime expiresAt) {
-        String key = VERIFY_FAILURE_KEY_PREFIX + email;
+    private void recordVerificationFailure(String email, SignupVerification.Purpose purpose, LocalDateTime expiresAt) {
+        String key = verificationFailureKey(email, purpose);
         Long updated = redisTemplate.opsForValue().increment(key);
         if (updated != null && updated == 1L) {
             Duration ttl = Duration.between(LocalDateTime.now(), expiresAt);
@@ -267,7 +334,41 @@ public class SignupVerificationService {
         }
     }
 
-    private void clearVerificationFailures(String email) {
-        redisTemplate.delete(VERIFY_FAILURE_KEY_PREFIX + email);
+    private void clearVerificationFailures(String email, SignupVerification.Purpose purpose) {
+        redisTemplate.delete(verificationFailureKey(email, purpose));
+    }
+
+    private String cooldownKey(String email, SignupVerification.Purpose purpose) {
+        if (purpose == SignupVerification.Purpose.SIGNUP) {
+            return EMAIL_COOLDOWN_KEY_PREFIX + email;
+        }
+        return purposePrefix(purpose) + "cooldown:" + email;
+    }
+
+    private String emailHourlyKey(String email, SignupVerification.Purpose purpose) {
+        if (purpose == SignupVerification.Purpose.SIGNUP) {
+            return EMAIL_HOURLY_KEY_PREFIX + email;
+        }
+        return purposePrefix(purpose) + "email-hourly:" + email;
+    }
+
+    private String ipHourlyKey(String clientIp, SignupVerification.Purpose purpose) {
+        if (purpose == SignupVerification.Purpose.SIGNUP) {
+            return IP_HOURLY_KEY_PREFIX + clientIp;
+        }
+        return purposePrefix(purpose) + "ip-hourly:" + clientIp;
+    }
+
+    private String verificationFailureKey(String email, SignupVerification.Purpose purpose) {
+        if (purpose == SignupVerification.Purpose.SIGNUP) {
+            return VERIFY_FAILURE_KEY_PREFIX + email;
+        }
+        return purposePrefix(purpose) + "verify-fail:" + email;
+    }
+
+    private String purposePrefix(SignupVerification.Purpose purpose) {
+        return RECOVERY_VERIFICATION_KEY_PREFIX
+                + purpose.name().toLowerCase(Locale.ROOT).replace('_', '-')
+                + ":";
     }
 }

@@ -10,12 +10,14 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
 import javax.persistence.LockModeType;
+import java.util.List;
 import java.util.Optional;
 
 // DB에서 email로 사용자 정보 모두 조회
 public interface MemberRepository extends JpaRepository<Member, Long> {
     Optional<Member> findByEmail(String email);
     boolean existsByEmail(String email);
+    List<Member> findByNameAndPhoneAndMemberStatus(String name, String phone, Member.MemberStatus memberStatus);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select m from Member m where m.memberId = :memberId")

@@ -66,6 +66,9 @@ public class MemberAuthenticationFailureHandler implements AuthenticationFailure
             return ExceptionCode.ACCOUNT_EXPIRED;
         }
         if (exception instanceof CredentialsExpiredException) {
+            if (ExceptionCode.TEMPORARY_PASSWORD_EXPIRED.getMessage().equals(exception.getMessage())) {
+                return ExceptionCode.TEMPORARY_PASSWORD_EXPIRED;
+            }
             return ExceptionCode.CREDENTIALS_EXPIRED;
         }
         return ExceptionCode.AUTHENTICATION_FAILED;

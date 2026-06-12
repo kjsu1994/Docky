@@ -15,6 +15,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Date;
 import java.util.Base64;
 import java.util.HashMap;
@@ -64,6 +67,9 @@ public class AuthService {
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));
         if (member.getMemberStatus() == Member.MemberStatus.MEMBER_QUIT) {
             throw new BusinessLogicException(ExceptionCode.ACCOUNT_DISABLED);
+        }
+        if (isIssuedBeforeInvalidation(payload.get("iat"), member.getCredentialsInvalidatedAt())) {
+            throw new BusinessLogicException(ExceptionCode.CREDENTIALS_EXPIRED);
         }
 
         String accessToken = oauth2MemberSuccessHandler.delegateAccessToken(member);
@@ -138,6 +144,15 @@ public class AuthService {
         long totalMillis = TimeUnit.MINUTES.toMillis(refreshExpirationMinutes);
         long thresholdMillis = Math.min(TimeUnit.HOURS.toMillis(24), Math.max(TimeUnit.MINUTES.toMillis(5), totalMillis / 4));
         return remainingMillis <= thresholdMillis;
+    }
+
+    private boolean isIssuedBeforeInvalidation(Object issuedAtValue, LocalDateTime invalidatedAt) {
+        if (!(issuedAtValue instanceof Number) || invalidatedAt == null) {
+            return false;
+        }
+        Instant issuedAt = Instant.ofEpochSecond(((Number) issuedAtValue).longValue());
+        Instant invalidated = invalidatedAt.atZone(ZoneId.systemDefault()).toInstant();
+        return issuedAt.isBefore(invalidated);
     }
 
     private String createRefreshToken(Member member, boolean remember, int refreshExpirationMinutes) {

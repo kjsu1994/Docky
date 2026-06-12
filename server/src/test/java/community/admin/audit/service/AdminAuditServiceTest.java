@@ -3,6 +3,7 @@ package community.admin.audit.service;
 import community.admin.audit.dto.AdminAuditDto;
 import community.admin.moderation.entity.AdminModerationAction;
 import community.admin.moderation.repository.AdminModerationActionRepository;
+import community.admin.notification.repository.AdminNotificationRepository;
 import community.admin.report.repository.ContentReportRepository;
 import community.admin.role.entity.AdminRoleAudit;
 import community.admin.role.repository.AdminRoleAuditRepository;
@@ -36,7 +37,8 @@ class AdminAuditServiceTest {
                 mock(AdminModerationActionRepository.class),
                 mock(AdminSanctionRepository.class),
                 mock(ContentReportRepository.class),
-                mock(AnomalyActionLogRepository.class)
+                mock(AnomalyActionLogRepository.class),
+                mock(AdminNotificationRepository.class)
         );
         when(roleAuditRepository.findAllByOrderByCreatedAtDescRoleAuditIdDesc(any(Pageable.class))).thenReturn(Page.empty());
 
@@ -54,12 +56,14 @@ class AdminAuditServiceTest {
         AdminSanctionRepository sanctionRepository = mock(AdminSanctionRepository.class);
         ContentReportRepository reportRepository = mock(ContentReportRepository.class);
         AnomalyActionLogRepository anomalyActionLogRepository = mock(AnomalyActionLogRepository.class);
+        AdminNotificationRepository notificationRepository = mock(AdminNotificationRepository.class);
         AdminAuditService service = new AdminAuditService(
                 roleAuditRepository,
                 moderationActionRepository,
                 sanctionRepository,
                 reportRepository,
-                anomalyActionLogRepository
+                anomalyActionLogRepository,
+                notificationRepository
         );
 
         when(roleAuditRepository.findAllByOrderByCreatedAtDescRoleAuditIdDesc(any(Pageable.class))).thenReturn(Page.empty());
@@ -67,6 +71,7 @@ class AdminAuditServiceTest {
         when(sanctionRepository.findAllByOrderByCreatedAtDescSanctionIdDesc(any(Pageable.class))).thenReturn(Page.empty());
         when(reportRepository.findByHandledAtIsNotNullOrderByHandledAtDescReportIdDesc(any(Pageable.class))).thenReturn(Page.empty());
         when(anomalyActionLogRepository.findAllByOrderByCreatedAtDescActionLogIdDesc(any(Pageable.class))).thenReturn(Page.empty());
+        when(notificationRepository.findByNotificationTypeOrderByCreatedAtDescNotificationIdDesc(any(), any(Pageable.class))).thenReturn(Page.empty());
 
         service.getAudits("ALL", 1, 200);
 
@@ -75,6 +80,10 @@ class AdminAuditServiceTest {
         verify(sanctionRepository).findAllByOrderByCreatedAtDescSanctionIdDesc(argThat(AdminAuditServiceTest::isCappedPoolPage));
         verify(reportRepository).findByHandledAtIsNotNullOrderByHandledAtDescReportIdDesc(argThat(AdminAuditServiceTest::isCappedPoolPage));
         verify(anomalyActionLogRepository).findAllByOrderByCreatedAtDescActionLogIdDesc(argThat(AdminAuditServiceTest::isCappedPoolPage));
+        verify(notificationRepository).findByNotificationTypeOrderByCreatedAtDescNotificationIdDesc(
+                org.mockito.ArgumentMatchers.eq("ACCOUNT_RECOVERY"),
+                argThat(AdminAuditServiceTest::isCappedPoolPage)
+        );
     }
 
     @Test
@@ -84,12 +93,14 @@ class AdminAuditServiceTest {
         AdminSanctionRepository sanctionRepository = mock(AdminSanctionRepository.class);
         ContentReportRepository reportRepository = mock(ContentReportRepository.class);
         AnomalyActionLogRepository anomalyActionLogRepository = mock(AnomalyActionLogRepository.class);
+        AdminNotificationRepository notificationRepository = mock(AdminNotificationRepository.class);
         AdminAuditService service = new AdminAuditService(
                 roleAuditRepository,
                 moderationActionRepository,
                 sanctionRepository,
                 reportRepository,
-                anomalyActionLogRepository
+                anomalyActionLogRepository,
+                notificationRepository
         );
 
         LocalDateTime sameTime = LocalDateTime.of(2026, 6, 2, 12, 0);
@@ -101,6 +112,7 @@ class AdminAuditServiceTest {
                 .thenReturn(new PageImpl<>(List.of(sanction(sameTime))));
         when(reportRepository.findByHandledAtIsNotNullOrderByHandledAtDescReportIdDesc(any(Pageable.class))).thenReturn(Page.empty());
         when(anomalyActionLogRepository.findAllByOrderByCreatedAtDescActionLogIdDesc(any(Pageable.class))).thenReturn(Page.empty());
+        when(notificationRepository.findByNotificationTypeOrderByCreatedAtDescNotificationIdDesc(any(), any(Pageable.class))).thenReturn(Page.empty());
 
         AdminAuditDto.PageResponse response = service.getAudits("ALL", 1, 10);
 

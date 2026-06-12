@@ -23,6 +23,7 @@ import javax.persistence.JoinColumn;
 import javax.persistence.OneToMany;
 import javax.persistence.OneToOne;
 import javax.persistence.Table;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -56,6 +57,15 @@ public class Member extends AuditingFields {
 
     @Column
     String password;
+
+    @Column(nullable = false)
+    private boolean passwordResetRequired;
+
+    @Column
+    private LocalDateTime temporaryPasswordExpiresAt;
+
+    @Column
+    private LocalDateTime credentialsInvalidatedAt;
 
     String profileUrl;
 

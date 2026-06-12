@@ -12,6 +12,7 @@ import community.member.entity.Level;
 import community.member.entity.Member;
 import community.member.mapper.MemberMapper;
 import community.member.service.LevelService;
+import community.member.service.AccountRecoveryService;
 import community.member.service.MemberService;
 import community.member.service.SignupVerificationService;
 import community.member.support.ProfileUrlNormalizer;
@@ -70,6 +71,7 @@ public class MemberController {
     private final LevelService levelService;
     private final S3Service s3Service;
     private final SignupVerificationService signupVerificationService;
+    private final AccountRecoveryService accountRecoveryService;
     private final ClientIpResolver clientIpResolver;
 
     @PostMapping
@@ -111,6 +113,53 @@ public class MemberController {
     public ResponseEntity<?> confirmEmailVerification(@Valid @RequestBody MemberDto.EmailVerificationConfirmRequest requestBody) {
         MemberDto.EmailVerificationConfirmResponse response =
                 signupVerificationService.confirmVerificationCode(requestBody.getEmail(), requestBody.getCode());
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
+    @PostMapping("/account-recovery/find-id")
+    public ResponseEntity<?> findId(@Valid @RequestBody MemberDto.FindIdRequest requestBody,
+                                    HttpServletRequest httpServletRequest) {
+        MemberDto.FindIdResponse response = accountRecoveryService.findIds(
+                requestBody,
+                clientIpResolver.resolve(httpServletRequest)
+        );
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
+    @PostMapping("/account-recovery/password-reset/send")
+    public ResponseEntity<?> sendPasswordResetVerification(@Valid @RequestBody MemberDto.PasswordResetSendRequest requestBody,
+                                                           HttpServletRequest httpServletRequest) {
+        MemberDto.AccountRecoveryAcceptedResponse response =
+                accountRecoveryService.sendPasswordResetVerification(
+                        requestBody.getEmail(),
+                        clientIpResolver.resolve(httpServletRequest)
+                );
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
+    @PostMapping("/account-recovery/password-reset/confirm")
+    public ResponseEntity<?> confirmPasswordResetVerification(@Valid @RequestBody MemberDto.PasswordResetConfirmRequest requestBody) {
+        MemberDto.PasswordResetConfirmResponse response =
+                accountRecoveryService.confirmPasswordResetVerification(requestBody.getEmail(), requestBody.getCode());
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
+    @PostMapping("/account-recovery/password-reset/temporary-password")
+    public ResponseEntity<?> issueTemporaryPassword(@Valid @RequestBody MemberDto.TemporaryPasswordIssueRequest requestBody,
+                                                    HttpServletRequest httpServletRequest) {
+        MemberDto.TemporaryPasswordIssueResponse response =
+                accountRecoveryService.issueTemporaryPassword(
+                        requestBody.getEmail(),
+                        clientIpResolver.resolve(httpServletRequest)
+                );
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
+    @PostMapping("/password/change-required")
+    public ResponseEntity<?> changeRequiredPassword(@Valid @RequestBody MemberDto.RequiredPasswordChangeRequest requestBody) {
+        Member member = memberService.loginMemberFindByToken();
+        MemberDto.RequiredPasswordChangeResponse response =
+                accountRecoveryService.changeRequiredPassword(member.getMemberId(), requestBody);
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
 

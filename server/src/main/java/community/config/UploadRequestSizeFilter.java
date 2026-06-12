@@ -101,7 +101,12 @@ public class UploadRequestSizeFilter extends OncePerRequestFilter {
         }
         if ("POST".equalsIgnoreCase(method) && ("/banners/events".equals(path)
                 || "/members/email-verification/send".equals(path)
-                || "/members/email-verification/confirm".equals(path))) {
+                || "/members/email-verification/confirm".equals(path)
+                || "/members/account-recovery/find-id".equals(path)
+                || "/members/account-recovery/password-reset/send".equals(path)
+                || "/members/account-recovery/password-reset/confirm".equals(path)
+                || "/members/account-recovery/password-reset/temporary-password".equals(path)
+                || "/members/password/change-required".equals(path))) {
             return SMALL_JSON_REQUEST_MAX_BYTES;
         }
         if ("POST".equalsIgnoreCase(method) && ("/members".equals(path)

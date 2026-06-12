@@ -79,6 +79,9 @@ public class MemberService {
         quitMember.setPhone(requestMember.getPhone());
         quitMember.setAddress(requestMember.getAddress());
         quitMember.setAuthProvider(Member.AuthProvider.LOCAL);
+        quitMember.setPasswordResetRequired(false);
+        quitMember.setTemporaryPasswordExpiresAt(null);
+        quitMember.setCredentialsInvalidatedAt(null);
 
         String rawPassword = requestMember.getPassword();
         if (rawPassword != null && !rawPassword.isBlank()) {

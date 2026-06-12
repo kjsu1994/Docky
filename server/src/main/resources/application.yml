@@ -140,6 +140,16 @@ signup:
     confirm:
       max-failures: ${SIGNUP_EMAIL_VERIFICATION_CONFIRM_MAX_FAILURES:5}
 
+account-recovery:
+  find-id:
+    max-per-ip-per-hour: ${ACCOUNT_RECOVERY_FIND_ID_MAX_PER_IP_PER_HOUR:20}
+    max-per-subject-per-hour: ${ACCOUNT_RECOVERY_FIND_ID_MAX_PER_SUBJECT_PER_HOUR:5}
+  password-reset:
+    temporary-password-expire-minutes: ${ACCOUNT_RECOVERY_TEMP_PASSWORD_EXPIRE_MINUTES:15}
+    temporary-password:
+      max-per-email-per-hour: ${ACCOUNT_RECOVERY_TEMP_PASSWORD_MAX_PER_EMAIL_PER_HOUR:3}
+      max-per-ip-per-hour: ${ACCOUNT_RECOVERY_TEMP_PASSWORD_MAX_PER_IP_PER_HOUR:10}
+
 jwt:
   secret-key: ${JWT_SECRET_KEY:local-development-jwt-secret-change-me-32bytes-minimum}
   access-token-expiration-minutes: ${JWT_ACCESS_TOKEN_EXPIRATION_MINUTES:30}

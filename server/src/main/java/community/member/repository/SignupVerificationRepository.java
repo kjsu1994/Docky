@@ -7,4 +7,5 @@ import java.util.Optional;
 
 public interface SignupVerificationRepository extends JpaRepository<SignupVerification, Long> {
     Optional<SignupVerification> findByEmail(String email);
+    Optional<SignupVerification> findByEmailAndPurpose(String email, SignupVerification.Purpose purpose);
 }
