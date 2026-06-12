@@ -387,8 +387,9 @@ public class SixNimmtRules {
         target.eventNo = source.eventNo;
         target.eventType = source.eventType;
         target.seatNo = source.seatNo;
-        target.cardValue = source.cardValue;
-        target.cardBulls = source.cardBulls;
+        boolean hiddenSelection = "SELECT_CARD".equals(source.eventType);
+        target.cardValue = hiddenSelection ? null : source.cardValue;
+        target.cardBulls = hiddenSelection ? null : source.cardBulls;
         target.rowIndexes = new ArrayList<>(source.rowIndexes);
         target.value = source.value;
         return target;

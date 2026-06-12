@@ -30,6 +30,15 @@ public class ChatRoomDto {
 
     @Getter
     @Setter
+    @AllArgsConstructor
+    @NoArgsConstructor
+    public static class Patch {
+        @Size(max = 120)
+        private String title;
+    }
+
+    @Getter
+    @Setter
     @Builder
     @AllArgsConstructor
     @NoArgsConstructor

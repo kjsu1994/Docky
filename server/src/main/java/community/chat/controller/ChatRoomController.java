@@ -370,6 +370,29 @@ public class ChatRoomController {
     }
 
     /**
+     * Rename a room after verifying the current member still belongs to it.
+     */
+    @Transactional
+    @PatchMapping("/room/{roomId}")
+    public ResponseEntity<?> updateRoom(@Positive @PathVariable("roomId") Long roomId,
+                                        @Valid @RequestBody ChatRoomDto.Patch patch) {
+        Member loginMember = memberService.loginMemberFindByToken();
+        findCurrentRoomMember(roomId, loginMember);
+
+        ChatRoom room = chatRoomRepository.findByIdForUpdate(roomId)
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.CHAT_ROOM_NOT_FOUND));
+        String title = normalizeRoomTitle(patch == null ? null : patch.getTitle());
+        room.setTitle(title);
+        ChatRoom savedRoom = chatRoomRepository.save(room);
+
+        return ResponseEntity.ok(ChatRoomDto.Response.builder()
+                .chatRoomId(savedRoom.getChatRoomId())
+                .title(savedRoom.getTitle())
+                .type(savedRoom.getType())
+                .build());
+    }
+
+    /**
      * Leave the room and broadcast a leave system message.
      */
     @DeleteMapping("/room/{roomId}/leave")

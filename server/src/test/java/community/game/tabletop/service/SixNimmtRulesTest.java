@@ -224,6 +224,28 @@ class SixNimmtRulesTest {
     }
 
     @Test
+    void sanitizerHidesSelectedCardValuesUntilReveal() {
+        SixNimmtRules rules = new SixNimmtRules();
+        SixNimmtRules.State state = controlledState(2);
+        setRows(state, row(10), row(40), row(60), row(80));
+        state.players.get(0).hand = cards(25, 26);
+        state.players.get(1).hand = cards(90, 91);
+
+        rules.applyAction(state, 1, select("C25"));
+        SixNimmtRules.State visible = rules.sanitize(state, 2);
+        List<SixNimmtRules.Event> selectionEvents = visible.events.stream()
+                .filter(event -> "SELECT_CARD".equals(event.eventType))
+                .collect(Collectors.toList());
+
+        assertThat(selectionEvents).hasSize(1);
+        assertThat(selectionEvents.get(0).seatNo).isEqualTo(1);
+        assertThat(selectionEvents.get(0).cardValue).isNull();
+        assertThat(selectionEvents.get(0).cardBulls).isNull();
+        assertThat(visible.players.get(0).selected).isTrue();
+        assertThat(visible.players.get(0).hand).isEmpty();
+    }
+
+    @Test
     void sixthCardTakesTheExistingFiveCardsAndCanFinishAtSixtySixPenalty() {
         SixNimmtRules rules = new SixNimmtRules();
         SixNimmtRules.State state = controlledState(2);
