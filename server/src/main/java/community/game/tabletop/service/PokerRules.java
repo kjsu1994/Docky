@@ -411,35 +411,52 @@ public class PokerRules {
         }
     }
 
-    private String chooseBotAction(State state, PlayerState bot) {
+    String chooseBotAction(State state, PlayerState bot) {
         int toCall = Math.max(0, state.currentBet - bot.currentBet);
         boolean canRaise = toCall + fixedBetAmount(state) <= bot.chips;
+        int strength = botHandStrength(state, bot);
+        BotProfile profile = BotProfile.forSeat(bot.seatNo);
+        int noise = botDecisionNoise(state, bot);
+        int adjustedStrength = clamp(strength + profile.patience + noise, 0, 100);
+        int potOdds = toCall <= 0 ? 0 : toCall * 100 / Math.max(1, state.pot + toCall);
+        int stackPressure = toCall <= 0 ? 0 : toCall * 100 / Math.max(1, bot.chips + toCall);
+        int callLine = profile.callLine + potOdds + stackPressure / 2;
+        int raiseLine = profile.raiseLine - (state.communityCards.size() >= 4 ? 4 : 0);
+        int bluffChance = profile.bluffChance + (remainingContenders(state).size() <= 2 ? 4 : 0);
+
+        if (toCall == 0) {
+            if (canRaise && (adjustedStrength >= raiseLine || noise < bluffChance)) {
+                return "RAISE";
+            }
+            return "CHECK";
+        }
+        if (canRaise && adjustedStrength >= raiseLine + Math.max(0, potOdds - 18)) {
+            return "RAISE";
+        }
+        if (adjustedStrength >= callLine) {
+            return "CALL";
+        }
+        if (canRaise && adjustedStrength >= callLine - 6 && noise < profile.semiBluffChance && hasDrawPotential(state, bot)) {
+            return "RAISE";
+        }
+        return "FOLD";
+    }
+
+    private int botHandStrength(State state, PlayerState bot) {
         if (isFiveCardDraw(state)) {
             HandValue value = bestHand(bot.holeCards);
-            if (toCall == 0) {
-                return value.category >= 2 && canRaise ? "RAISE" : "CHECK";
-            }
-            if (value.category >= 2 && canRaise) return "RAISE";
-            if (value.category >= 1 || toCall <= Math.max(1, bot.chips / 10)) return "CALL";
-            return "FOLD";
+            int made = madeHandScore(value);
+            return clamp(made + fiveCardDrawPotential(bot), 0, 100);
         }
         if (state.communityCards.isEmpty()) {
-            int strength = preflopStrength(bot);
-            if (toCall == 0) {
-                return strength >= 7 && canRaise ? "RAISE" : "CHECK";
-            }
-            if (strength >= 8 && canRaise) return "RAISE";
-            if (strength >= 5 || toCall <= Math.max(1, bot.chips / 10)) return "CALL";
-            return "FOLD";
+            return preflopStrengthScore(bot);
         }
         HandValue value = bestHand(visibleCards(bot, state.communityCards));
-        if (toCall == 0) {
-            return value.category >= 2 && canRaise ? "RAISE" : "CHECK";
+        int score = madeHandScore(value);
+        if (state.communityCards.size() < 5) {
+            score += drawPotential(visibleCards(bot, state.communityCards), state.communityCards.size());
         }
-        int pressure = toCall * 100 / Math.max(1, bot.chips + toCall);
-        if (value.category >= 3 && canRaise) return "RAISE";
-        if (value.category >= 1 || pressure <= 15) return "CALL";
-        return "FOLD";
+        return clamp(score, 0, 100);
     }
 
     private void advanceStreetOrShowdown(State state) {
@@ -871,18 +888,154 @@ public class PokerRules {
                 .collect(Collectors.toList());
     }
 
-    private int preflopStrength(PlayerState player) {
+    private int madeHandScore(HandValue value) {
+        if (value == null) return 0;
+        int topRank = value.ranks.isEmpty() ? 0 : value.ranks.get(0);
+        if (value.category == 8) return 100;
+        if (value.category == 7) return 96;
+        if (value.category == 6) return 90;
+        if (value.category == 5) return 82;
+        if (value.category == 4) return 76;
+        if (value.category == 3) return 66 + Math.min(8, Math.max(0, topRank - 8));
+        if (value.category == 2) return 54 + Math.min(8, Math.max(0, topRank - 8));
+        if (value.category == 1) return 38 + Math.min(12, Math.max(0, topRank - 2));
+        return 16 + Math.min(18, Math.max(0, topRank - 2));
+    }
+
+    private int fiveCardDrawPotential(PlayerState player) {
+        if (player.holeCards.size() < 5) return 0;
+        int potential = drawPotential(player.holeCards, 0);
+        Map<Integer, Long> counts = player.holeCards.stream()
+                .collect(Collectors.groupingBy(card -> card.value, Collectors.counting()));
+        if (counts.containsValue(2L)) {
+            potential += 10;
+        }
+        return Math.min(24, potential);
+    }
+
+    private int drawPotential(List<Card> cards, int communityCount) {
+        if (cards.isEmpty()) return 0;
+        int potential = 0;
+        Map<String, Long> suitCounts = cards.stream()
+                .collect(Collectors.groupingBy(card -> card.suit, Collectors.counting()));
+        long maxSuitCount = suitCounts.values().stream().mapToLong(Long::longValue).max().orElse(0);
+        if (maxSuitCount >= 4) {
+            potential += communityCount >= 4 ? 10 : 16;
+        } else if (maxSuitCount == 3 && communityCount <= 3) {
+            potential += 5;
+        }
+        potential += straightDrawPotential(cards, communityCount);
+        return potential;
+    }
+
+    private int straightDrawPotential(List<Card> cards, int communityCount) {
+        Set<Integer> values = cards.stream()
+                .map(card -> card.value)
+                .filter(value -> value > 0)
+                .collect(Collectors.toSet());
+        if (values.contains(14)) {
+            values.add(1);
+        }
+        int bestRun = 0;
+        boolean openEnded = false;
+        for (int start = 1; start <= 10; start++) {
+            int present = 0;
+            for (int value = start; value < start + 5; value++) {
+                if (values.contains(value)) {
+                    present += 1;
+                }
+            }
+            if (present > bestRun) {
+                bestRun = present;
+                openEnded = values.contains(start + 1) && values.contains(start + 2) && values.contains(start + 3)
+                        && (start > 1 || start + 4 < 14);
+            }
+        }
+        if (bestRun >= 4) {
+            return openEnded || communityCount <= 3 ? 14 : 9;
+        }
+        if (bestRun == 3 && communityCount <= 3) {
+            return 5;
+        }
+        return 0;
+    }
+
+    private boolean hasDrawPotential(State state, PlayerState bot) {
+        if (isFiveCardDraw(state)) {
+            return fiveCardDrawPotential(bot) >= 12;
+        }
+        return !state.communityCards.isEmpty()
+                && state.communityCards.size() < 5
+                && drawPotential(visibleCards(bot, state.communityCards), state.communityCards.size()) >= 10;
+    }
+
+    private int preflopStrengthScore(PlayerState player) {
         if (player.holeCards.size() < 2) return 0;
         Card a = player.holeCards.get(0);
         Card b = player.holeCards.get(1);
         int high = Math.max(a.value, b.value);
         int low = Math.min(a.value, b.value);
-        if (a.value == b.value) return high >= 10 ? 10 : 7;
-        int score = high >= 14 ? 6 : high >= 12 ? 5 : high >= 10 ? 4 : 2;
-        if (a.suit.equals(b.suit)) score += 1;
-        if (Math.abs(a.value - b.value) <= 2) score += 1;
-        if (low <= 7 && high <= 11) score -= 1;
-        return score;
+        if (a.value == b.value) {
+            return high >= 10 ? 88 + (high - 10) * 2 : 66 + high;
+        }
+        int score = high >= 14 ? 58 : high >= 13 ? 52 : high >= 12 ? 46 : high >= 10 ? 38 : 24;
+        score += Math.max(0, low - 7) * 3;
+        if (a.suit.equals(b.suit)) score += 7;
+        int gap = Math.abs(a.value - b.value);
+        if (gap == 1) score += 8;
+        else if (gap == 2) score += 4;
+        else if (gap >= 5) score -= 8;
+        if (low <= 7 && high <= 11) score -= 10;
+        return clamp(score, 0, 100);
+    }
+
+    private int botDecisionNoise(State state, PlayerState bot) {
+        int hash = Objects.hash(
+                state.handNo,
+                state.phase,
+                bot.seatNo,
+                bot.chips,
+                bot.currentBet,
+                state.currentBet,
+                state.pot,
+                cardFingerprint(bot.holeCards),
+                cardFingerprint(state.communityCards)
+        );
+        return Math.floorMod(hash, 17) - 8;
+    }
+
+    private String cardFingerprint(List<Card> cards) {
+        return cards.stream()
+                .map(card -> card.id == null ? card.rank + "-" + card.suit : card.id)
+                .collect(Collectors.joining("|"));
+    }
+
+    private int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static class BotProfile {
+        final int patience;
+        final int callLine;
+        final int raiseLine;
+        final int bluffChance;
+        final int semiBluffChance;
+
+        private BotProfile(int patience, int callLine, int raiseLine, int bluffChance, int semiBluffChance) {
+            this.patience = patience;
+            this.callLine = callLine;
+            this.raiseLine = raiseLine;
+            this.bluffChance = bluffChance;
+            this.semiBluffChance = semiBluffChance;
+        }
+
+        static BotProfile forSeat(int seatNo) {
+            int profileNo = Math.floorMod(seatNo - 1, 4);
+            if (profileNo == 0) return new BotProfile(2, 38, 73, 4, 12);
+            if (profileNo == 1) return new BotProfile(-4, 32, 66, 11, 18);
+            if (profileNo == 2) return new BotProfile(6, 44, 80, 2, 8);
+            return new BotProfile(0, 36, 70, 7, 14);
+        }
     }
 
     HandValue bestHand(List<Card> cards) {

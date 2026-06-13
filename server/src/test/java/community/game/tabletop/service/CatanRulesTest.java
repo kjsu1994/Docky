@@ -91,6 +91,48 @@ class CatanRulesTest {
     }
 
     @Test
+    void botSetupRunsUntilTheNextHumanSetupStep() {
+        CatanRules rules = fixedDiceRules(2, 3);
+        CatanRules.State state = rules.newGame(TabletopGameVariant.CATAN_BASE, 3, List.of(2, 3));
+
+        setupAtFirstLegalSpot(rules, state, 1);
+
+        assertThat(state.phase).isEqualTo("SETUP");
+        assertThat(state.activeSeatNo).isEqualTo(1);
+        assertThat(state.setupStepIndex).isEqualTo(5);
+        assertThat(player(state, 1).setupSettlements).isEqualTo(1);
+        assertThat(player(state, 2).setupSettlements).isEqualTo(2);
+        assertThat(player(state, 3).setupSettlements).isEqualTo(2);
+
+        setupAtFirstLegalSpot(rules, state, 1);
+
+        assertThat(state.phase).isEqualTo("ROLL");
+        assertThat(state.activeSeatNo).isEqualTo(1);
+    }
+
+    @Test
+    void botTurnsRollActAndReturnToTheHumanRollPhase() {
+        CatanRules rules = fixedDiceRules(2, 3);
+        CatanRules.State state = rules.newGame(TabletopGameVariant.CATAN_BASE, 3, List.of(2, 3));
+        setupAtFirstLegalSpot(rules, state, 1);
+        setupAtFirstLegalSpot(rules, state, 1);
+
+        rules.applyAction(state, 1, action("ROLL_DICE", null, null, null, null, null));
+        rules.applyAction(state, 1, action("END_TURN", null, null, null, null, null));
+
+        assertThat(state.phase).isEqualTo("ROLL");
+        assertThat(state.activeSeatNo).isEqualTo(1);
+        assertThat(state.events).anySatisfy(event -> {
+            assertThat(event.eventType).isEqualTo("END_TURN");
+            assertThat(event.seatNo).isEqualTo(2);
+        });
+        assertThat(state.events).anySatisfy(event -> {
+            assertThat(event.eventType).isEqualTo("END_TURN");
+            assertThat(event.seatNo).isEqualTo(3);
+        });
+    }
+
+    @Test
     void settlementDistanceRuleRejectsAdjacentSetup() {
         CatanRules rules = fixedDiceRules(3, 4);
         CatanRules.State state = rules.newGame(TabletopGameVariant.CATAN_BASE, 3);

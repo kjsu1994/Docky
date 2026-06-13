@@ -54,6 +54,38 @@ class CitadelsRulesTest {
     }
 
     @Test
+    void botCharacterSelectionRunsUntilTheNextHumanChoice() {
+        CitadelsRules.State state = rules.newGame(TabletopGameVariant.CITADELS_BASE, 2, List.of(2));
+
+        rules.applyAction(state, 1, action("CHOOSE_CHARACTER", state.availableCharacters.get(0).code));
+
+        assertThat(state.phase).isEqualTo("CHARACTER_SELECTION");
+        assertThat(state.chooserSeatNo).isEqualTo(1);
+        assertThat(state.selectionStep).isEqualTo("CHOOSE");
+        assertThat(state.players.get(1).characterCodes).hasSize(1);
+        assertThat(state.faceDownDiscardedCharacters).hasSize(1);
+    }
+
+    @Test
+    void botTurnTakesMainActionAndReturnsToHumanSelection() {
+        CitadelsRules.State state = playingState("ASSASSIN", 1, "MERCHANT", 2);
+        state.botSeatNos.add(2);
+
+        rules.applyAction(state, 1, action("TAKE_GOLD", null));
+        rules.applyAction(state, 1, action("END_TURN", null));
+
+        assertThat(state.phase).isEqualTo("CHARACTER_SELECTION");
+        assertThat(state.events).anySatisfy(event -> {
+            assertThat(event.seatNo).isEqualTo(2);
+            assertThat(event.eventType).isIn("TAKE_GOLD", "DRAW_DISTRICTS");
+        });
+        assertThat(state.events).anySatisfy(event -> {
+            assertThat(event.seatNo).isEqualTo(2);
+            assertThat(event.eventType).isEqualTo("END_TURN");
+        });
+    }
+
+    @Test
     void assassinTargetSkipsThatCharacterWhenCalled() {
         CitadelsRules.State state = playingState("ASSASSIN", 1, "THIEF", 2);
 

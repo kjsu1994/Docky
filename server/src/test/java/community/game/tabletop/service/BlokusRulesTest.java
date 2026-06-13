@@ -5,6 +5,8 @@ import community.game.tabletop.dto.TabletopGameRoomDto;
 import community.game.tabletop.entity.TabletopGameVariant;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -263,6 +265,24 @@ class BlokusRulesTest {
                 .extracting(score -> score.scoreKey)
                 .containsExactlyInAnyOrder("SEAT_1", "SEAT_2");
         assertThat(state.scores).extracting(score -> score.score).containsExactly(20, 20);
+    }
+
+    @Test
+    void botSeatPlacesALegalMoveAndReturnsTheTurnToTheHuman() {
+        BlokusRules.State state = rules.newGame(TabletopGameVariant.BLOKUS_DUO, 2, List.of(2));
+
+        rules.applyAction(state, 1, place("I1", 4, 4));
+
+        assertThat(state.botSeatNos).containsExactly(2);
+        assertThat(state.phase).isEqualTo("PLAYING");
+        assertThat(state.currentSeatNo).isEqualTo(1);
+        assertThat(state.currentColor).isEqualTo("BLUE");
+        assertThat(state.moveHistory).extracting(move -> move.seatNo).contains(2);
+        assertThat(state.board).anySatisfy(cell -> {
+            assertThat(cell.seatNo).isEqualTo(2);
+            assertThat(cell.color).isEqualTo("YELLOW");
+        });
+        assertThat(color(state, "YELLOW").remainingPieceCodes).hasSizeLessThan(21);
     }
 
     private BlokusRules.State startedFourPlayerGame() {

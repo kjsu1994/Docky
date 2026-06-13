@@ -370,6 +370,45 @@ class DalmutiRulesTest {
         assertThat(state.phase).isEqualTo("PLAYING");
     }
 
+    @Test
+    void botSeatsPlayRespondingCardsAndStopAtTheNextHumanDecision() {
+        DalmutiRules.State state = playingState();
+        state.botSeatNos = new java.util.ArrayList<>(List.of(2, 3, 4));
+        player(state, 1).hand = cards(card("H1", 12, false), card("H2", 12, false));
+        player(state, 2).hand = cards(card("B1", 11, false));
+        player(state, 3).hand = cards(card("C1", 12, false));
+        player(state, 4).hand = cards(card("D1", 12, false));
+
+        rules.applyAction(state, 1, action("PLAY", List.of("H1")));
+
+        assertThat(state.phase).isEqualTo("PLAYING");
+        assertThat(state.activeSeatNo).isEqualTo(1);
+        assertThat(state.currentTrick.seatNo).isEqualTo(2);
+        assertThat(player(state, 2).outOrder).isEqualTo(1);
+        assertThat(state.events).extracting(event -> event.eventType).contains("PLAY", "PASS", "OUT");
+    }
+
+    @Test
+    void botDalmutiReturnsTaxAfterTheHumanTaxReturn() {
+        DalmutiRules.State state = playingState();
+        state.botSeatNos = new java.util.ArrayList<>(List.of(2, 3, 4));
+        state.phase = "TAX_RETURN";
+        player(state, 1).hand = cards(card("D1", 10, false), card("D2", 12, false));
+        player(state, 2).hand = cards(card("LD1", 9, false), card("LD2", 12, false));
+        player(state, 3).hand = cards(card("LP1", 1, false), card("LP2", 12, false));
+        player(state, 4).hand = cards(card("GP1", 1, false), card("GP2", 12, false));
+        state.taxExchanges.clear();
+        state.taxExchanges.add(taxExchange(1, 4, 1, "GP1"));
+        state.taxExchanges.add(taxExchange(2, 3, 1, "LP1"));
+
+        rules.applyAction(state, 1, action("RETURN_TAX", List.of("D2")));
+
+        assertThat(state.phase).isEqualTo("PLAYING");
+        assertThat(state.taxExchanges).allSatisfy(exchange -> assertThat(exchange.completed).isTrue());
+        assertThat(player(state, 2).hand).extracting(card -> card.id).containsExactly("LP1", "LD1");
+        assertThat(player(state, 3).hand).extracting(card -> card.id).containsExactly("LD2", "LP2");
+    }
+
     private DalmutiRules.State playingState() {
         DalmutiRules.State state = new DalmutiRules.State();
         state.game = "DALMUTI";

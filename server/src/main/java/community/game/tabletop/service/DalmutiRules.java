@@ -35,6 +35,13 @@ public class DalmutiRules {
         return state;
     }
 
+    public State newGame(TabletopGameVariant variant, int playerCount, List<Integer> botSeatNos) {
+        State state = newGame(variant, playerCount);
+        state.botSeatNos = sanitizedBotSeatNos(playerCount, botSeatNos);
+        playBots(state);
+        return state;
+    }
+
     public State nextRound(State previousState, int playerCount) {
         return nextRound(previousState, playerCount, TabletopGameVariant.DALMUTI_BASE);
     }
@@ -52,6 +59,13 @@ public class DalmutiRules {
         }
         State state = createRound(playerCount, new ArrayList<>(previousState.outSeatNos), previousState.roundNo + 1, previousState, effectiveVariant);
         beginRound(state);
+        return state;
+    }
+
+    public State nextRound(State previousState, int playerCount, TabletopGameVariant variant, List<Integer> botSeatNos) {
+        State state = nextRound(previousState, playerCount, variant);
+        state.botSeatNos = sanitizedBotSeatNos(playerCount, botSeatNos);
+        playBots(state);
         return state;
     }
 
@@ -112,21 +126,72 @@ public class DalmutiRules {
         switch (actionType) {
             case "DECLARE_REVOLUTION":
                 declareRevolution(state, seatNo);
+                playBots(state);
                 return state;
             case "SKIP_REVOLUTION":
                 skipRevolution(state, seatNo);
+                playBots(state);
                 return state;
             case "RETURN_TAX":
                 returnTax(state, seatNo, request == null ? null : request.getCardIds());
+                playBots(state);
                 return state;
             case "PLAY":
                 playCards(state, seatNo, request == null ? null : request.getCardIds());
+                playBots(state);
                 return state;
             case "PASS":
                 pass(state, seatNo);
+                playBots(state);
                 return state;
             default:
                 throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    public void playBots(State state) {
+        if (state == null || state.botSeatNos == null || state.botSeatNos.isEmpty()) {
+            return;
+        }
+        int guard = 0;
+        while (!"FINISHED".equals(state.phase) && guard++ < 500) {
+            if ("REVOLUTION_DECISION".equals(state.phase)) {
+                Integer seatNo = state.revolutionEligibleSeatNos.stream()
+                        .filter(seat -> isBot(state, seat))
+                        .filter(seat -> !state.revolutionDeclinedSeatNos.contains(seat))
+                        .findFirst()
+                        .orElse(null);
+                if (seatNo == null) {
+                    return;
+                }
+                if (shouldBotDeclareRevolution(state, seatNo)) {
+                    declareRevolution(state, seatNo);
+                } else {
+                    skipRevolution(state, seatNo);
+                }
+                continue;
+            }
+            if ("TAX_RETURN".equals(state.phase)) {
+                TaxExchange exchange = state.taxExchanges.stream()
+                        .filter(item -> !item.completed)
+                        .filter(item -> isBot(state, item.dalmutiSeatNo))
+                        .findFirst()
+                        .orElse(null);
+                if (exchange == null) {
+                    return;
+                }
+                returnTax(state, exchange.dalmutiSeatNo, chooseBotTaxReturn(state, exchange));
+                continue;
+            }
+            if (!"PLAYING".equals(state.phase) || !isBot(state, state.activeSeatNo)) {
+                return;
+            }
+            BotPlay play = chooseBotPlay(state, state.activeSeatNo);
+            if (play == null) {
+                pass(state, state.activeSeatNo);
+            } else {
+                playCards(state, state.activeSeatNo, play.cardIds);
+            }
         }
     }
 
@@ -394,6 +459,119 @@ public class DalmutiRules {
         }
     }
 
+    private boolean shouldBotDeclareRevolution(State state, int seatNo) {
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("DALMUTI", seatNo);
+        boolean greaterPeon = greaterPeon(state).seatNo == seatNo;
+        double pressure = greaterPeon ? 0.72 : 0.48;
+        pressure += profile.riskTolerance * 0.18;
+        pressure += profile.disruption * 0.12;
+        return profile.noise("dalmuti-revolution", state.roundNo, state.events.size()) < pressure;
+    }
+
+    private List<String> chooseBotTaxReturn(State state, TaxExchange exchange) {
+        PlayerState dalmuti = player(state, exchange.dalmutiSeatNo);
+        return dalmuti.hand.stream()
+                .sorted(Comparator.comparingInt((Card card) -> card.rank).reversed().thenComparing(card -> card.id))
+                .limit(exchange.count)
+                .map(card -> card.id)
+                .collect(Collectors.toList());
+    }
+
+    private BotPlay chooseBotPlay(State state, int seatNo) {
+        PlayerState player = player(state, seatNo);
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("DALMUTI", seatNo);
+        List<BotPlay> candidates = state.currentTrick == null
+                ? leadingBotPlays(player)
+                : beatingBotPlays(player, state.currentTrick.count, state.currentTrick.rank);
+        if (candidates.isEmpty()) {
+            return null;
+        }
+        BotPlay best = null;
+        double bestScore = Double.NEGATIVE_INFINITY;
+        for (BotPlay candidate : candidates) {
+            double score = botPlayScore(candidate, state.currentTrick == null, profile, player.hand.size());
+            score += profile.noise("dalmuti-play", state.events.size(), candidate.rank * 31 + candidate.count) * 0.5;
+            if (score > bestScore) {
+                best = candidate;
+                bestScore = score;
+            }
+        }
+        if (state.currentTrick != null && best != null && best.rank <= 3) {
+            double conserve = profile.patience * 0.45 - profile.opportunism * 0.18;
+            if (profile.noise("dalmuti-pass", state.events.size(), best.rank) < conserve) {
+                return null;
+            }
+        }
+        return best;
+    }
+
+    private List<BotPlay> leadingBotPlays(PlayerState player) {
+        List<BotPlay> candidates = new ArrayList<>();
+        int maxCount = Math.min(4, player.hand.size());
+        for (int count = 1; count <= maxCount; count++) {
+            candidates.addAll(candidatePlays(player, count, JESTER_RANK + 1));
+        }
+        return candidates;
+    }
+
+    private List<BotPlay> beatingBotPlays(PlayerState player, int count, int currentRank) {
+        return candidatePlays(player, count, currentRank);
+    }
+
+    private List<BotPlay> candidatePlays(PlayerState player, int count, int maxExclusiveRank) {
+        List<Card> jesters = player.hand.stream().filter(card -> card.jester).collect(Collectors.toList());
+        Map<Integer, List<Card>> byRank = player.hand.stream()
+                .filter(card -> !card.jester)
+                .collect(Collectors.groupingBy(card -> card.rank, LinkedHashMap::new, Collectors.toList()));
+        List<BotPlay> candidates = new ArrayList<>();
+        for (Map.Entry<Integer, List<Card>> entry : byRank.entrySet()) {
+            int rank = entry.getKey();
+            if (rank >= maxExclusiveRank) {
+                continue;
+            }
+            List<Card> rankCards = entry.getValue().stream()
+                    .sorted(cardComparator())
+                    .collect(Collectors.toList());
+            int needJesters = Math.max(0, count - rankCards.size());
+            if (needJesters > jesters.size() || rankCards.isEmpty()) {
+                continue;
+            }
+            List<String> ids = new ArrayList<>();
+            rankCards.stream().limit(Math.min(count, rankCards.size())).map(card -> card.id).forEach(ids::add);
+            jesters.stream().limit(needJesters).map(card -> card.id).forEach(ids::add);
+            if (ids.size() == count) {
+                BotPlay play = new BotPlay();
+                play.cardIds = ids;
+                play.rank = rank;
+                play.count = count;
+                play.jesterCount = needJesters;
+                candidates.add(play);
+            }
+        }
+        if (maxExclusiveRank > JESTER_RANK && jesters.size() >= count) {
+            BotPlay play = new BotPlay();
+            play.cardIds = jesters.stream().limit(count).map(card -> card.id).collect(Collectors.toList());
+            play.rank = JESTER_RANK;
+            play.count = count;
+            play.jesterCount = count;
+            candidates.add(play);
+        }
+        return candidates;
+    }
+
+    private double botPlayScore(BotPlay play, boolean leading, TabletopBotProfile profile, int handSize) {
+        double shedWeakCards = play.rank * (leading ? 1.1 : 0.65);
+        double setPressure = play.count * (6.0 + profile.opportunism * 3.0);
+        double conserveStrongCards = (JESTER_RANK - play.rank) * profile.patience * (leading ? 0.7 : 1.2);
+        double finishPressure = handSize <= 4 ? play.count * 4.0 : 0.0;
+        double jesterPenalty = play.jesterCount * (2.0 + profile.patience * 2.0);
+        return shedWeakCards + setPressure + finishPressure - conserveStrongCards - jesterPenalty;
+    }
+
+    private boolean isBot(State state, int seatNo) {
+        return state.botSeatNos != null && state.botSeatNos.contains(seatNo);
+    }
+
     private void reverseRoles(State state) {
         List<Integer> reversed = new ArrayList<>(turnOrderSeatNos(state));
         Collections.reverse(reversed);
@@ -610,6 +788,17 @@ public class DalmutiRules {
         state.events.add(event);
     }
 
+    private List<Integer> sanitizedBotSeatNos(int playerCount, List<Integer> botSeatNos) {
+        if (botSeatNos == null || botSeatNos.isEmpty()) {
+            return new ArrayList<>();
+        }
+        return botSeatNos.stream()
+                .filter(seatNo -> seatNo != null && seatNo >= 1 && seatNo <= playerCount)
+                .distinct()
+                .sorted()
+                .collect(Collectors.toList());
+    }
+
     private List<Card> newDeck(List<Integer> removedRanks) {
         Set<Integer> removedRankSet = removedRanks == null ? Set.of() : new HashSet<>(removedRanks);
         List<Card> deck = new ArrayList<>();
@@ -675,6 +864,7 @@ public class DalmutiRules {
         public List<Integer> outSeatNos = new ArrayList<>();
         public List<Integer> turnOrderSeatNos = new ArrayList<>();
         public List<Integer> nextTurnOrderSeatNos = new ArrayList<>();
+        public List<Integer> botSeatNos = new ArrayList<>();
         public List<PlayerState> players = new ArrayList<>();
         public List<TaxExchange> taxExchanges = new ArrayList<>();
         public List<PlayedSet> playPile = new ArrayList<>();
@@ -728,5 +918,12 @@ public class DalmutiRules {
     private static class PlaySet {
         private int rank;
         private int count;
+    }
+
+    private static class BotPlay {
+        private List<String> cardIds = new ArrayList<>();
+        private int rank;
+        private int count;
+        private int jesterCount;
     }
 }

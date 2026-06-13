@@ -5,6 +5,8 @@ import community.game.tabletop.dto.TabletopGameRoomDto;
 import community.game.tabletop.entity.TabletopGameVariant;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -67,6 +69,33 @@ class TelestrationsRulesTest {
 
         assertThatThrownBy(() -> rules.applyAction(state, 1, text("SUBMIT_PROMPT", "두 번째 문장")))
                 .isInstanceOf(BusinessLogicException.class);
+    }
+
+    @Test
+    void botSeatsSubmitRelayEntriesAndWaitForTheHuman() {
+        TelestrationsRules.State state = rules.newGame(TabletopGameVariant.TELESTRATIONS_BASE, 3, List.of(2, 3));
+
+        assertThat(state.phase).isEqualTo("PROMPT");
+        assertThat(state.completedSeatNos).containsExactly(2, 3);
+
+        rules.applyAction(state, 1, text("SUBMIT_PROMPT", "human prompt"));
+
+        assertThat(state.phase).isEqualTo("DRAW");
+        assertThat(state.currentStep).isEqualTo(1);
+        assertThat(state.completedSeatNos).containsExactly(2, 3);
+        assertThat(state.books).flatExtracting(book -> book.entries).hasSize(5);
+
+        rules.applyAction(state, 1, image("SUBMIT_DRAWING"));
+
+        assertThat(state.phase).isEqualTo("GUESS");
+        assertThat(state.currentStep).isEqualTo(2);
+        assertThat(state.completedSeatNos).containsExactly(2, 3);
+        assertThat(state.books).flatExtracting(book -> book.entries).hasSize(8);
+
+        rules.applyAction(state, 1, text("SUBMIT_GUESS", "human guess"));
+
+        assertThat(state.phase).isEqualTo("REVEAL");
+        assertThat(state.books).allSatisfy(book -> assertThat(book.entries).hasSize(3));
     }
 
     private static TabletopGameRoomDto.ActionRequest text(String actionType, String text) {

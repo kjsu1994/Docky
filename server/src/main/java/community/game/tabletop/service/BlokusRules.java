@@ -100,6 +100,13 @@ public class BlokusRules {
         return state;
     }
 
+    public State newGame(TabletopGameVariant variant, int playerCount, List<Integer> botSeatNos) {
+        State state = newGame(variant, playerCount);
+        state.botSeatNos = sanitizedBotSeatNos(playerCount, botSeatNos);
+        playBots(state);
+        return state;
+    }
+
     public State applyAction(State state, int seatNo, TabletopGameRoomDto.ActionRequest request) {
         if (state == null || !"PLAYING".equals(state.phase)) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
@@ -113,10 +120,51 @@ public class BlokusRules {
                 : request.getActionType().trim().toUpperCase();
         if ("PASS".equals(actionType)) {
             pass(state, seatNo);
+            playBots(state);
             return state;
         }
         place(state, seatNo, request);
+        playBots(state);
         return state;
+    }
+
+    public void playBots(State state) {
+        if (state == null || state.botSeatNos == null || state.botSeatNos.isEmpty()) {
+            return;
+        }
+        int guard = 0;
+        while ("PLAYING".equals(state.phase) && guard++ < 300) {
+            refreshTurnController(state);
+            if (!isBot(state, state.currentSeatNo)) {
+                return;
+            }
+            ColorState colorState = colorState(state, state.currentColor);
+            BotMove move = chooseBotMove(state, colorState);
+            if (move == null) {
+                pass(state, state.currentSeatNo);
+                continue;
+            }
+            place(state, state.currentSeatNo, new TabletopGameRoomDto.ActionRequest(
+                    "PLACE",
+                    move.pieceCode,
+                    move.anchorX,
+                    move.anchorY,
+                    move.rotation,
+                    move.flipped,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null
+            ));
+        }
     }
 
     private void place(State state, int seatNo, TabletopGameRoomDto.ActionRequest request) {
@@ -225,6 +273,88 @@ public class BlokusRules {
             }
         }
         return false;
+    }
+
+    private BotMove chooseBotMove(State state, ColorState colorState) {
+        if (colorState == null || colorState.remainingPieceCodes == null || colorState.remainingPieceCodes.isEmpty()) {
+            return null;
+        }
+        BoardContext boardContext = boardContext(state);
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("BLOKUS", state.currentSeatNo);
+        BotMove best = null;
+        double bestScore = Double.NEGATIVE_INFINITY;
+        List<String> pieceCodes = colorState.remainingPieceCodes.stream()
+                .sorted(Comparator.comparingInt((String code) -> piece(code).cells.size()).reversed())
+                .collect(Collectors.toList());
+        for (String pieceCode : pieceCodes) {
+            PieceDef piece = piece(pieceCode);
+            for (Orientation orientation : orientations(piece)) {
+                for (int y = 0; y < state.boardSize; y++) {
+                    for (int x = 0; x < state.boardSize; x++) {
+                        List<Cell> cells = placeOrientation(orientation.cells, x, y);
+                        if (!isLegalPlacement(boardContext, colorState, cells)) {
+                            continue;
+                        }
+                        double score = botPlacementScore(state, colorState, piece, cells, profile);
+                        score += profile.noise("blokus", state.turnNumber, pieceCode.hashCode() + x * 31 + y) * 3.0;
+                        if (score > bestScore) {
+                            BotMove move = new BotMove();
+                            move.pieceCode = pieceCode;
+                            move.anchorX = x;
+                            move.anchorY = y;
+                            move.rotation = orientation.rotation;
+                            move.flipped = orientation.flipped;
+                            best = move;
+                            bestScore = score;
+                        }
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private double botPlacementScore(State state,
+                                     ColorState colorState,
+                                     PieceDef piece,
+                                     List<Cell> cells,
+                                     TabletopBotProfile profile) {
+        double center = (state.boardSize - 1) / 2.0;
+        double averageDistance = cells.stream()
+                .mapToDouble(cell -> Math.abs(cell.x - center) + Math.abs(cell.y - center))
+                .average()
+                .orElse(0.0);
+        boolean firstPiece = state.board.stream().noneMatch(cell -> Objects.equals(cell.color, colorState.color));
+        int diagonalContacts = diagonalContactCount(state, colorState.color, cells);
+        int edgePressure = cells.stream()
+                .mapToInt(cell -> cell.x == 0 || cell.y == 0 || cell.x == state.boardSize - 1 || cell.y == state.boardSize - 1 ? 1 : 0)
+                .sum();
+        return piece.cells.size() * (12.0 + profile.opportunism * 4.0)
+                - averageDistance * (0.45 + profile.patience * 0.2)
+                + diagonalContacts * (4.0 + profile.disruption * 2.0)
+                + edgePressure * (profile.riskTolerance - 0.4)
+                + (firstPiece ? piece.cells.size() * 3.0 : 0.0);
+    }
+
+    private int diagonalContactCount(State state, String color, List<Cell> cells) {
+        Set<String> colorCells = state.board.stream()
+                .filter(cell -> Objects.equals(color, cell.color))
+                .map(cell -> key(cell.x, cell.y))
+                .collect(Collectors.toSet());
+        int count = 0;
+        for (Cell cell : cells) {
+            int[][] diagonal = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+            for (int[] delta : diagonal) {
+                if (colorCells.contains(key(cell.x + delta[0], cell.y + delta[1]))) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    private boolean isBot(State state, int seatNo) {
+        return state.botSeatNos != null && state.botSeatNos.contains(seatNo);
     }
 
     private boolean isLegalPlacement(State state, ColorState colorState, List<Cell> cells) {
@@ -496,6 +626,17 @@ public class BlokusRules {
         state.moveHistory.add(record);
     }
 
+    private List<Integer> sanitizedBotSeatNos(int playerCount, List<Integer> botSeatNos) {
+        if (botSeatNos == null || botSeatNos.isEmpty()) {
+            return new ArrayList<>();
+        }
+        return botSeatNos.stream()
+                .filter(seatNo -> seatNo != null && seatNo >= 1 && seatNo <= playerCount)
+                .distinct()
+                .sorted()
+                .collect(Collectors.toList());
+    }
+
     private static PieceDef piece(String code, String name, Cell... cells) {
         PieceDef piece = new PieceDef();
         piece.code = code;
@@ -530,6 +671,7 @@ public class BlokusRules {
         public int currentSeatNo;
         public int turnNumber;
         public int sharedGreenTurnIndex;
+        public List<Integer> botSeatNos = new ArrayList<>();
         public List<String> colorOrder = new ArrayList<>();
         public List<StartPoint> startPoints = new ArrayList<>();
         public List<ColorState> colors = new ArrayList<>();
@@ -624,6 +766,14 @@ public class BlokusRules {
         private int rotation;
         private boolean flipped;
         private List<Cell> cells = new ArrayList<>();
+    }
+
+    private static class BotMove {
+        private String pieceCode;
+        private int anchorX;
+        private int anchorY;
+        private int rotation;
+        private boolean flipped;
     }
 
     private static class BoardContext {

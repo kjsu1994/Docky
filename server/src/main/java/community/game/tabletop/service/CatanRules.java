@@ -200,6 +200,10 @@ public class CatanRules {
     }
 
     public State newGame(TabletopGameVariant variant, int playerCount) {
+        return newGame(variant, playerCount, List.of());
+    }
+
+    public State newGame(TabletopGameVariant variant, int playerCount, List<Integer> botSeatNos) {
         if (playerCount < variant.getMinPlayers() || playerCount > variant.getMaxPlayers()) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
@@ -208,6 +212,7 @@ public class CatanRules {
         state.variantCode = variant.getCode();
         state.variantName = variant.getDisplayName();
         state.playerCount = playerCount;
+        state.botSeatNos = sanitizedBotSeatNos(botSeatNos, playerCount);
         state.phase = "SETUP";
         state.setupStepIndex = 0;
         state.activeSeatNo = 1;
@@ -282,6 +287,7 @@ public class CatanRules {
         state.setupOrder = clothForCatanScenario(state) ? clothSetupOrder(playerCount) : setupOrder(playerCount);
         state.activeSeatNo = state.setupOrder.get(0);
         refreshVictoryPoints(state);
+        playBots(state);
         return state;
     }
 
@@ -292,199 +298,820 @@ public class CatanRules {
         String actionType = request == null || request.getActionType() == null
                 ? ""
                 : request.getActionType().trim().toUpperCase();
-        switch (actionType) {
-            case "SETUP_BUILD":
-                setupBuild(state, seatNo, request);
-                return state;
-            case "ROLL_DICE":
-                rollDice(state, seatNo);
-                return state;
-            case "DISCARD_RESOURCES":
-                discardResources(state, seatNo, request);
-                return state;
-            case "DISCARD_PROGRESS_CARD":
-                discardProgressCard(state, seatNo, request);
-                return state;
-            case "CHOOSE_GOLD_RESOURCE":
-                chooseGoldResources(state, seatNo, request);
-                return state;
-            case "CHOOSE_AQUEDUCT_RESOURCE":
-                chooseAqueductResource(state, seatNo, request);
-                return state;
-            case "MOVE_ROBBER":
-                moveRobber(state, seatNo, request);
-                return state;
-            case "MOVE_PIRATE":
-                movePirate(state, seatNo, request);
-                return state;
-            case "BUY_DEVELOPMENT_CARD":
-                buyDevelopmentCard(state, seatNo);
-                return state;
-            case "PLAY_DEVELOPMENT_CARD":
-                playDevelopmentCard(state, seatNo, request);
-                return state;
-            case "BUILD_ROAD":
-                buildRoad(state, seatNo, request == null ? null : request.getEdgeId());
-                return state;
-            case "BUILD_BRIDGE":
-                buildBridge(state, seatNo, request == null ? null : request.getEdgeId());
-                return state;
-            case "BUILD_SHIP":
-                buildShip(state, seatNo, request == null ? null : request.getEdgeId());
-                return state;
-            case "MOVE_SHIP":
-                moveShip(state, seatNo, request == null ? null : request.getEdgeIds());
-                return state;
-            case "BUILD_SETTLER":
-                buildSettler(state, seatNo, request);
-                return state;
-            case "LOAD_SETTLER":
-                loadSettler(state, seatNo, request);
-                return state;
-            case "BUILD_CREW":
-                buildCrew(state, seatNo, request);
-                return state;
-            case "UNLOAD_CREW_TO_PIRATE_LAIR":
-                unloadCrewToPirateLair(state, seatNo, request);
-                return state;
-            case "ROLL_FISH_HAUL":
-                rollFishHaul(state, seatNo);
-                return state;
-            case "CATCH_FISH":
-                catchFish(state, seatNo, request);
-                return state;
-            case "COLLECT_SPICE":
-                collectSpice(state, seatNo, request);
-                return state;
-            case "SELL_RESOURCE_FOR_GOLD":
-                sellResourceForGold(state, seatNo, request);
-                return state;
-            case "CHASE_AWAY_PIRATE":
-                chaseAwayPirate(state, seatNo, request);
-                return state;
-            case "TRANSFER_CARGO":
-                transferCargo(state, seatNo, request);
-                return state;
-            case "DELIVER_CARGO":
-                deliverCargo(state, seatNo, request);
-                return state;
-            case "FOUND_SETTLEMENT_FROM_SHIP":
-                foundSettlementFromShip(state, seatNo, request);
-                return state;
-            case "SPEND_FISH_MOVE_ROBBER":
-                spendFishMoveRobber(state, seatNo);
-                return state;
-            case "SPEND_FISH_STEAL_RESOURCE":
-                spendFishStealResource(state, seatNo, request == null ? null : request.getTargetSeatNo());
-                return state;
-            case "SPEND_FISH_TAKE_RESOURCE":
-                spendFishTakeResource(state, seatNo, request == null ? null : request.getResourceType());
-                return state;
-            case "SPEND_FISH_BUILD_ROAD":
-                spendFishBuildRoad(state, seatNo, request == null ? null : request.getEdgeId());
-                return state;
-            case "SPEND_FISH_DRAW_DEVELOPMENT":
-                spendFishDrawDevelopment(state, seatNo);
-                return state;
-            case "GIVE_OLD_BOOT":
-                giveOldBoot(state, seatNo, request == null ? null : request.getTargetSeatNo());
-                return state;
-            case "SPEND_GOLD_FOR_RESOURCE":
-                spendRiverGoldForResource(state, seatNo, request == null ? null : request.getResourceType());
-                return state;
-            case "BID_CAMEL":
-                bidCamel(state, seatNo, request);
-                return state;
-            case "PLACE_CAMEL":
-                placeCamel(state, seatNo, request == null ? null : request.getEdgeId());
-                return state;
-            case "RECRUIT_BARBARIAN_KNIGHT":
-                recruitBarbarianKnight(state, seatNo, request);
-                return state;
-            case "EXPEL_BARBARIANS":
-                expelBarbarians(state, seatNo, request == null ? null : request.getHexId());
-                return state;
-            case "BUILD_KNIGHT":
-                buildKnight(state, seatNo, request == null ? null : request.getVertexId());
-                return state;
-            case "ACTIVATE_KNIGHT":
-                activateKnight(state, seatNo, request == null ? null : request.getVertexId());
-                return state;
-            case "PROMOTE_KNIGHT":
-                promoteKnight(state, seatNo, request == null ? null : request.getVertexId());
-                return state;
-            case "MOVE_KNIGHT":
-                moveKnight(state, seatNo, request);
-                return state;
-            case "CHASE_ROBBER_WITH_KNIGHT":
-                chaseRobberWithKnight(state, seatNo, request);
-                return state;
-            case "BUILD_CITY_IMPROVEMENT":
-                buildCityImprovement(state, seatNo, request);
-                return state;
-            case "BUILD_CITY_WALL":
-                buildCityWall(state, seatNo, request == null ? null : request.getVertexId());
-                return state;
-            case "PLAY_PROGRESS_CARD":
-                playProgressCard(state, seatNo, request);
-                return state;
-            case "REMOVE_DESERTER_KNIGHT":
-                removeDeserterKnight(state, seatNo, request == null ? null : request.getVertexId());
-                return state;
-            case "PLACE_DESERTER_KNIGHT":
-                placeDeserterKnight(state, seatNo, request == null ? null : request.getVertexId());
-                return state;
-            case "MOVE_INTRIGUE_KNIGHT":
-                moveIntrigueKnight(state, seatNo, request == null ? null : request.getVertexId());
-                return state;
-            case "MOVE_DISPLACED_KNIGHT":
-                moveDisplacedKnight(state, seatNo, request == null ? null : request.getVertexId());
-                return state;
-            case "RESPOND_COMMERCIAL_HARBOR":
-                respondCommercialHarbor(state, seatNo, request == null ? null : request.getResourceType());
-                return state;
-            case "CHOOSE_MASTER_MERCHANT_CARDS":
-                chooseMasterMerchantCards(state, seatNo, request);
-                return state;
-            case "CHOOSE_SPY_PROGRESS_CARD":
-                chooseSpyProgressCard(state, seatNo, request);
-                return state;
-            case "CHOOSE_DEFENDER_PROGRESS_CARD":
-                chooseDefenderProgressCard(state, seatNo, request == null ? null : request.getImprovementType());
-                return state;
-            case "RESPOND_WEDDING_CARDS":
-                respondWeddingCards(state, seatNo, request);
-                return state;
-            case "BUILD_SETTLEMENT":
-                buildSettlement(state, seatNo, request == null ? null : request.getVertexId());
-                return state;
-            case "BUILD_HARBOR_SETTLEMENT":
-                buildHarborSettlement(state, seatNo, request == null ? null : request.getVertexId());
-                return state;
-            case "BUILD_CITY":
-                buildCity(state, seatNo, request == null ? null : request.getVertexId());
-                return state;
-            case "MARITIME_TRADE":
-                maritimeTrade(state, seatNo, request);
-                return state;
-            case "PROPOSE_TRADE":
-                proposeDomesticTrade(state, seatNo, request);
-                return state;
-            case "ACCEPT_TRADE":
-                acceptDomesticTrade(state, seatNo);
-                return state;
-            case "REJECT_TRADE":
-                rejectDomesticTrade(state, seatNo);
-                return state;
-            case "CANCEL_TRADE":
-                cancelDomesticTrade(state, seatNo);
-                return state;
-            case "END_TURN":
-                endTurn(state, seatNo);
-                return state;
-            default:
-                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        boolean applied = false;
+        try {
+            switch (actionType) {
+                case "SETUP_BUILD":
+                    setupBuild(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "ROLL_DICE":
+                    rollDice(state, seatNo);
+                    applied = true;
+                    return state;
+                case "DISCARD_RESOURCES":
+                    discardResources(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "DISCARD_PROGRESS_CARD":
+                    discardProgressCard(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "CHOOSE_GOLD_RESOURCE":
+                    chooseGoldResources(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "CHOOSE_AQUEDUCT_RESOURCE":
+                    chooseAqueductResource(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "MOVE_ROBBER":
+                    moveRobber(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "MOVE_PIRATE":
+                    movePirate(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "BUY_DEVELOPMENT_CARD":
+                    buyDevelopmentCard(state, seatNo);
+                    applied = true;
+                    return state;
+                case "PLAY_DEVELOPMENT_CARD":
+                    playDevelopmentCard(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "BUILD_ROAD":
+                    buildRoad(state, seatNo, request == null ? null : request.getEdgeId());
+                    applied = true;
+                    return state;
+                case "BUILD_BRIDGE":
+                    buildBridge(state, seatNo, request == null ? null : request.getEdgeId());
+                    applied = true;
+                    return state;
+                case "BUILD_SHIP":
+                    buildShip(state, seatNo, request == null ? null : request.getEdgeId());
+                    applied = true;
+                    return state;
+                case "MOVE_SHIP":
+                    moveShip(state, seatNo, request == null ? null : request.getEdgeIds());
+                    applied = true;
+                    return state;
+                case "BUILD_SETTLER":
+                    buildSettler(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "LOAD_SETTLER":
+                    loadSettler(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "BUILD_CREW":
+                    buildCrew(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "UNLOAD_CREW_TO_PIRATE_LAIR":
+                    unloadCrewToPirateLair(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "ROLL_FISH_HAUL":
+                    rollFishHaul(state, seatNo);
+                    applied = true;
+                    return state;
+                case "CATCH_FISH":
+                    catchFish(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "COLLECT_SPICE":
+                    collectSpice(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "SELL_RESOURCE_FOR_GOLD":
+                    sellResourceForGold(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "CHASE_AWAY_PIRATE":
+                    chaseAwayPirate(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "TRANSFER_CARGO":
+                    transferCargo(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "DELIVER_CARGO":
+                    deliverCargo(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "FOUND_SETTLEMENT_FROM_SHIP":
+                    foundSettlementFromShip(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "SPEND_FISH_MOVE_ROBBER":
+                    spendFishMoveRobber(state, seatNo);
+                    applied = true;
+                    return state;
+                case "SPEND_FISH_STEAL_RESOURCE":
+                    spendFishStealResource(state, seatNo, request == null ? null : request.getTargetSeatNo());
+                    applied = true;
+                    return state;
+                case "SPEND_FISH_TAKE_RESOURCE":
+                    spendFishTakeResource(state, seatNo, request == null ? null : request.getResourceType());
+                    applied = true;
+                    return state;
+                case "SPEND_FISH_BUILD_ROAD":
+                    spendFishBuildRoad(state, seatNo, request == null ? null : request.getEdgeId());
+                    applied = true;
+                    return state;
+                case "SPEND_FISH_DRAW_DEVELOPMENT":
+                    spendFishDrawDevelopment(state, seatNo);
+                    applied = true;
+                    return state;
+                case "GIVE_OLD_BOOT":
+                    giveOldBoot(state, seatNo, request == null ? null : request.getTargetSeatNo());
+                    applied = true;
+                    return state;
+                case "SPEND_GOLD_FOR_RESOURCE":
+                    spendRiverGoldForResource(state, seatNo, request == null ? null : request.getResourceType());
+                    applied = true;
+                    return state;
+                case "BID_CAMEL":
+                    bidCamel(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "PLACE_CAMEL":
+                    placeCamel(state, seatNo, request == null ? null : request.getEdgeId());
+                    applied = true;
+                    return state;
+                case "RECRUIT_BARBARIAN_KNIGHT":
+                    recruitBarbarianKnight(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "EXPEL_BARBARIANS":
+                    expelBarbarians(state, seatNo, request == null ? null : request.getHexId());
+                    applied = true;
+                    return state;
+                case "BUILD_KNIGHT":
+                    buildKnight(state, seatNo, request == null ? null : request.getVertexId());
+                    applied = true;
+                    return state;
+                case "ACTIVATE_KNIGHT":
+                    activateKnight(state, seatNo, request == null ? null : request.getVertexId());
+                    applied = true;
+                    return state;
+                case "PROMOTE_KNIGHT":
+                    promoteKnight(state, seatNo, request == null ? null : request.getVertexId());
+                    applied = true;
+                    return state;
+                case "MOVE_KNIGHT":
+                    moveKnight(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "CHASE_ROBBER_WITH_KNIGHT":
+                    chaseRobberWithKnight(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "BUILD_CITY_IMPROVEMENT":
+                    buildCityImprovement(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "BUILD_CITY_WALL":
+                    buildCityWall(state, seatNo, request == null ? null : request.getVertexId());
+                    applied = true;
+                    return state;
+                case "PLAY_PROGRESS_CARD":
+                    playProgressCard(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "REMOVE_DESERTER_KNIGHT":
+                    removeDeserterKnight(state, seatNo, request == null ? null : request.getVertexId());
+                    applied = true;
+                    return state;
+                case "PLACE_DESERTER_KNIGHT":
+                    placeDeserterKnight(state, seatNo, request == null ? null : request.getVertexId());
+                    applied = true;
+                    return state;
+                case "MOVE_INTRIGUE_KNIGHT":
+                    moveIntrigueKnight(state, seatNo, request == null ? null : request.getVertexId());
+                    applied = true;
+                    return state;
+                case "MOVE_DISPLACED_KNIGHT":
+                    moveDisplacedKnight(state, seatNo, request == null ? null : request.getVertexId());
+                    applied = true;
+                    return state;
+                case "RESPOND_COMMERCIAL_HARBOR":
+                    respondCommercialHarbor(state, seatNo, request == null ? null : request.getResourceType());
+                    applied = true;
+                    return state;
+                case "CHOOSE_MASTER_MERCHANT_CARDS":
+                    chooseMasterMerchantCards(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "CHOOSE_SPY_PROGRESS_CARD":
+                    chooseSpyProgressCard(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "CHOOSE_DEFENDER_PROGRESS_CARD":
+                    chooseDefenderProgressCard(state, seatNo, request == null ? null : request.getImprovementType());
+                    applied = true;
+                    return state;
+                case "RESPOND_WEDDING_CARDS":
+                    respondWeddingCards(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "BUILD_SETTLEMENT":
+                    buildSettlement(state, seatNo, request == null ? null : request.getVertexId());
+                    applied = true;
+                    return state;
+                case "BUILD_HARBOR_SETTLEMENT":
+                    buildHarborSettlement(state, seatNo, request == null ? null : request.getVertexId());
+                    applied = true;
+                    return state;
+                case "BUILD_CITY":
+                    buildCity(state, seatNo, request == null ? null : request.getVertexId());
+                    applied = true;
+                    return state;
+                case "MARITIME_TRADE":
+                    maritimeTrade(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "PROPOSE_TRADE":
+                    proposeDomesticTrade(state, seatNo, request);
+                    applied = true;
+                    return state;
+                case "ACCEPT_TRADE":
+                    acceptDomesticTrade(state, seatNo);
+                    applied = true;
+                    return state;
+                case "REJECT_TRADE":
+                    rejectDomesticTrade(state, seatNo);
+                    applied = true;
+                    return state;
+                case "CANCEL_TRADE":
+                    cancelDomesticTrade(state, seatNo);
+                    applied = true;
+                    return state;
+                case "END_TURN":
+                    endTurn(state, seatNo);
+                    applied = true;
+                    return state;
+                default:
+                    throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+            }
+        } finally {
+            if (applied) {
+                playBots(state);
+            }
         }
+    }
+
+    private void playBots(State state) {
+        int guard = 0;
+        while (guard++ < 500 && state != null && !"FINISHED".equals(state.phase)) {
+            if ("ACTION".equals(state.phase)
+                    && state.pendingDomesticTrade != null
+                    && isBot(state, state.pendingDomesticTrade.targetSeatNo)) {
+                rejectDomesticTrade(state, state.pendingDomesticTrade.targetSeatNo);
+                continue;
+            }
+            if ("SETUP".equals(state.phase)) {
+                if (!isBot(state, state.activeSeatNo)) {
+                    return;
+                }
+                if (!playBotSetup(state, state.activeSeatNo)) {
+                    return;
+                }
+                continue;
+            }
+            if ("ROLL".equals(state.phase)) {
+                if (!isBot(state, state.activeSeatNo)) {
+                    return;
+                }
+                rollDice(state, state.activeSeatNo);
+                continue;
+            }
+            if ("DISCARD".equals(state.phase)) {
+                Integer seatNo = firstPendingBot(state, state.pendingDiscardSeatNos);
+                if (seatNo == null) {
+                    return;
+                }
+                discardBotResources(state, seatNo);
+                continue;
+            }
+            if ("PROGRESS_DISCARD".equals(state.phase)) {
+                Integer seatNo = firstPendingBot(state, state.pendingProgressDiscardSeatNos);
+                if (seatNo == null) {
+                    return;
+                }
+                discardBotProgressCard(state, seatNo);
+                continue;
+            }
+            if ("GOLD_CHOICE".equals(state.phase)) {
+                GoldChoice choice = state.pendingGoldChoices.stream()
+                        .filter(item -> isBot(state, item.seatNo))
+                        .findFirst()
+                        .orElse(null);
+                if (choice == null) {
+                    return;
+                }
+                chooseGoldResources(state, choice.seatNo, botResourceChoiceRequest("CHOOSE_GOLD_RESOURCE", state, choice.seatNo, choice.amount));
+                continue;
+            }
+            if ("AQUEDUCT_CHOICE".equals(state.phase)) {
+                AqueductChoice choice = state.pendingAqueductChoices.stream()
+                        .filter(item -> isBot(state, item.seatNo))
+                        .findFirst()
+                        .orElse(null);
+                if (choice == null) {
+                    return;
+                }
+                chooseAqueductResource(state, choice.seatNo, botSimpleRequest("CHOOSE_AQUEDUCT_RESOURCE", null, null, null, null, chooseBotResource(state, player(state, choice.seatNo))));
+                continue;
+            }
+            if ("ROBBER".equals(state.phase)) {
+                if (!isBot(state, state.activeSeatNo)) {
+                    return;
+                }
+                if (state.explorersPiratesRule) {
+                    moveBotPirate(state, state.activeSeatNo);
+                } else {
+                    moveBotRobber(state, state.activeSeatNo);
+                }
+                continue;
+            }
+            if ("ACTION".equals(state.phase)) {
+                if (!isBot(state, state.activeSeatNo)) {
+                    return;
+                }
+                playBotAction(state, state.activeSeatNo);
+                continue;
+            }
+            return;
+        }
+    }
+
+    private boolean playBotSetup(State state, int seatNo) {
+        List<SetupChoice> choices = new ArrayList<>();
+        for (Vertex vertex : state.vertices) {
+            if (vertex.ownerSeatNo != null || vertex.knightOwnerSeatNo != null) {
+                continue;
+            }
+            for (Integer edgeId : vertex.edgeIds) {
+                Edge edge = edge(state, edgeId);
+                if (edge.ownerSeatNo != null) {
+                    continue;
+                }
+                SetupChoice choice = new SetupChoice();
+                choice.vertexId = vertex.id;
+                choice.edgeId = edge.id;
+                choice.score = setupChoiceScore(state, seatNo, vertex, edge);
+                choices.add(choice);
+            }
+        }
+        choices.sort(Comparator.comparingDouble((SetupChoice choice) -> choice.score).reversed());
+        for (SetupChoice choice : choices) {
+            try {
+                setupBuild(state, seatNo, botSimpleRequest("SETUP_BUILD", choice.vertexId, choice.edgeId, null, null, null));
+                return true;
+            } catch (BusinessLogicException ignored) {
+            }
+        }
+        return false;
+    }
+
+    private double setupChoiceScore(State state, int seatNo, Vertex vertex, Edge edge) {
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("CATAN", seatNo);
+        Set<String> resources = new HashSet<>();
+        double score = profile.noise("setup", state.setupStepIndex, vertex.id);
+        for (Integer hexId : vertex.hexIds) {
+            Hex hex = hex(state, hexId);
+            String resource = RESOURCE_BY_TERRAIN.get(hex.terrain);
+            if (resource == null || hex.numberToken == null) {
+                continue;
+            }
+            resources.add(resource);
+            score += productionWeight(hex.numberToken) * resourceSetupWeight(resource, profile);
+        }
+        score += resources.size() * 1.2;
+        if (vertex.portType != null) {
+            score += "ANY".equals(vertex.portType) ? 1.1 : 0.7;
+        }
+        if (state.riversRule && (touchesRiverHex(state, vertex) || touchesRiverHex(state, edge))) {
+            score += 0.8;
+        }
+        if (state.setupStepIndex >= state.playerCount && resources.isEmpty()) {
+            score -= 5.0;
+        }
+        return score;
+    }
+
+    private double productionWeight(int numberToken) {
+        int distance = Math.abs(7 - numberToken);
+        return Math.max(0, 6 - distance);
+    }
+
+    private double resourceSetupWeight(String resource, TabletopBotProfile profile) {
+        if ("ORE".equals(resource) || "GRAIN".equals(resource)) {
+            return 1.05 + profile.patience * 0.25;
+        }
+        if ("BRICK".equals(resource) || "LUMBER".equals(resource)) {
+            return 1.05 + profile.opportunism * 0.2;
+        }
+        return 0.95 + profile.riskTolerance * 0.1;
+    }
+
+    private void discardBotResources(State state, int seatNo) {
+        PlayerState player = player(state, seatNo);
+        int required = cardTotal(player) / 2;
+        CatanDiscardChoice choice = chooseBotDiscards(player, required);
+        discardResources(state, seatNo, botFullRequest("DISCARD_RESOURCES", null, null, null, null, null, null, null, choice.resources, choice.commodities));
+    }
+
+    private CatanDiscardChoice chooseBotDiscards(PlayerState player, int required) {
+        CatanDiscardChoice choice = new CatanDiscardChoice();
+        choice.resources = emptyResources();
+        choice.commodities = emptyCommodities();
+        int remaining = required;
+        while (remaining > 0) {
+            String selected = null;
+            boolean commodity = false;
+            double bestScore = Double.MAX_VALUE;
+            for (String resource : RESOURCE_LABELS.keySet()) {
+                int available = player.resources.getOrDefault(resource, 0) - choice.resources.getOrDefault(resource, 0);
+                if (available <= 0) {
+                    continue;
+                }
+                double score = botCardKeepScore(resource, false);
+                if (score < bestScore) {
+                    selected = resource;
+                    commodity = false;
+                    bestScore = score;
+                }
+            }
+            for (String item : COMMODITY_LABELS.keySet()) {
+                int available = player.commodities.getOrDefault(item, 0) - choice.commodities.getOrDefault(item, 0);
+                if (available <= 0) {
+                    continue;
+                }
+                double score = botCardKeepScore(item, true);
+                if (score < bestScore) {
+                    selected = item;
+                    commodity = true;
+                    bestScore = score;
+                }
+            }
+            if (selected == null) {
+                break;
+            }
+            if (commodity) {
+                choice.commodities.put(selected, choice.commodities.getOrDefault(selected, 0) + 1);
+            } else {
+                choice.resources.put(selected, choice.resources.getOrDefault(selected, 0) + 1);
+            }
+            remaining--;
+        }
+        return choice;
+    }
+
+    private double botCardKeepScore(String cardType, boolean commodity) {
+        if (commodity) {
+            return 4.0;
+        }
+        if ("ORE".equals(cardType)) {
+            return 3.4;
+        }
+        if ("GRAIN".equals(cardType)) {
+            return 3.2;
+        }
+        if ("LUMBER".equals(cardType) || "BRICK".equals(cardType)) {
+            return 2.6;
+        }
+        return 2.0;
+    }
+
+    private void discardBotProgressCard(State state, int seatNo) {
+        PlayerState player = player(state, seatNo);
+        if (player.progressCards.isEmpty()) {
+            return;
+        }
+        String cardId = player.progressCards.stream()
+                .min(Comparator.comparing((ProgressCard card) -> card.deckType).thenComparing(card -> card.type).thenComparing(card -> card.id))
+                .map(card -> card.id)
+                .orElse("");
+        discardProgressCard(state, seatNo, botFullRequest("DISCARD_PROGRESS_CARD", null, null, null, null, List.of(cardId), null, null, null, null));
+    }
+
+    private void moveBotRobber(State state, int seatNo) {
+        List<Hex> candidates = state.hexes.stream()
+                .filter(hex -> !"SEA".equals(hex.terrain))
+                .filter(hex -> hex.numberToken != null)
+                .filter(hex -> hex.id != state.robberHexId)
+                .sorted(Comparator.comparingDouble((Hex hex) -> robberHexScore(state, seatNo, hex)).reversed())
+                .collect(Collectors.toList());
+        for (Hex hex : candidates) {
+            Integer targetSeatNo = bestRobberTarget(state, seatNo, hex);
+            try {
+                moveRobber(state, seatNo, botSimpleRequest("MOVE_ROBBER", null, null, hex.id, targetSeatNo, null));
+                return;
+            } catch (BusinessLogicException ignored) {
+            }
+        }
+    }
+
+    private void moveBotPirate(State state, int seatNo) {
+        List<Hex> candidates = state.hexes.stream()
+                .filter(hex -> "SEA".equals(hex.terrain))
+                .filter(hex -> hex.id != state.pirateHexId)
+                .sorted(Comparator.comparingDouble((Hex hex) -> pirateHexScore(state, seatNo, hex)).reversed())
+                .collect(Collectors.toList());
+        for (Hex hex : candidates) {
+            Integer targetSeatNo = pirateTargets(state, seatNo, hex).stream()
+                    .filter(target -> pirateStealableTotal(state, player(state, target)) > 0)
+                    .max(Comparator.comparingInt(target -> pirateStealableTotal(state, player(state, target))))
+                    .orElse(null);
+            try {
+                movePirate(state, seatNo, botSimpleRequest("MOVE_PIRATE", null, null, hex.id, targetSeatNo, null));
+                return;
+            } catch (BusinessLogicException ignored) {
+            }
+        }
+    }
+
+    private double robberHexScore(State state, int seatNo, Hex hex) {
+        double score = productionWeight(Optional.ofNullable(hex.numberToken).orElse(7));
+        for (Integer vertexId : hex.vertexIds) {
+            Vertex vertex = vertex(state, vertexId);
+            if (vertex.ownerSeatNo == null) {
+                continue;
+            }
+            if (vertex.ownerSeatNo == seatNo) {
+                score -= 8.0;
+            } else {
+                score += 2.0 + cardTotal(player(state, vertex.ownerSeatNo)) * 0.15;
+            }
+        }
+        return score;
+    }
+
+    private double pirateHexScore(State state, int seatNo, Hex hex) {
+        double score = TabletopBotProfile.forSeat("CATAN", seatNo).noise("pirate", state.turnNo, hex.id);
+        for (Integer target : pirateTargets(state, seatNo, hex)) {
+            score += 1.0 + pirateStealableTotal(state, player(state, target)) * 0.2;
+        }
+        return score;
+    }
+
+    private Integer bestRobberTarget(State state, int seatNo, Hex hex) {
+        return robberTargets(state, seatNo, hex).stream()
+                .filter(target -> stealableTotal(state, player(state, target)) > 0)
+                .max(Comparator.comparingInt(target -> stealableTotal(state, player(state, target))))
+                .orElse(null);
+    }
+
+    private void playBotAction(State state, int seatNo) {
+        if (!"ACTION".equals(state.phase) || state.activeSeatNo != seatNo) {
+            return;
+        }
+        PlayerState player = player(state, seatNo);
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("CATAN", seatNo);
+        boolean built = false;
+        if (!state.caravansRule) {
+            built = tryBuildBotCity(state, seatNo)
+                    || tryBuildBotSettlement(state, seatNo)
+                    || tryBuildBotRoadOrShip(state, seatNo);
+        } else {
+            built = tryBuildBotRoadOrShip(state, seatNo);
+        }
+        if (!built && profile.patience > 0.45 && !state.citiesKnightsRule && !state.explorersPiratesRule && canPay(player, DEVELOPMENT_CARD_COST) && !state.developmentDeck.isEmpty()) {
+            buyDevelopmentCard(state, seatNo);
+        }
+        if ("ACTION".equals(state.phase) && state.activeSeatNo == seatNo) {
+            endTurn(state, seatNo);
+        }
+    }
+
+    private boolean tryBuildBotCity(State state, int seatNo) {
+        PlayerState player = player(state, seatNo);
+        if (state.explorersPiratesRule || !canPay(player, CITY_COST)) {
+            return false;
+        }
+        List<Vertex> candidates = state.vertices.stream()
+                .filter(vertex -> Objects.equals(vertex.ownerSeatNo, seatNo))
+                .filter(vertex -> "SETTLEMENT".equals(vertex.buildingType))
+                .sorted(Comparator.comparingDouble((Vertex vertex) -> vertexProductionScore(state, vertex)).reversed())
+                .collect(Collectors.toList());
+        for (Vertex vertex : candidates) {
+            try {
+                buildCity(state, seatNo, vertex.id);
+                return true;
+            } catch (BusinessLogicException ignored) {
+            }
+        }
+        return false;
+    }
+
+    private boolean tryBuildBotSettlement(State state, int seatNo) {
+        PlayerState player = player(state, seatNo);
+        if (!canPay(player, SETTLEMENT_COST)) {
+            return false;
+        }
+        List<Vertex> candidates = state.vertices.stream()
+                .filter(vertex -> vertex.ownerSeatNo == null)
+                .filter(vertex -> vertex.knightOwnerSeatNo == null)
+                .filter(vertex -> touchesOwnRoad(state, seatNo, vertex.id))
+                .sorted(Comparator.comparingDouble((Vertex vertex) -> vertexProductionScore(state, vertex)).reversed())
+                .collect(Collectors.toList());
+        for (Vertex vertex : candidates) {
+            try {
+                buildSettlement(state, seatNo, vertex.id);
+                return true;
+            } catch (BusinessLogicException ignored) {
+            }
+        }
+        return false;
+    }
+
+    private boolean tryBuildBotRoadOrShip(State state, int seatNo) {
+        PlayerState player = player(state, seatNo);
+        if (state.seafarersRule && canPay(player, SHIP_COST)) {
+            List<Edge> ships = state.edges.stream()
+                    .filter(edge -> edge.ownerSeatNo == null)
+                    .filter(edge -> isWaterEdge(state, edge))
+                    .sorted(Comparator.comparingDouble((Edge edge) -> routeExpansionScore(state, seatNo, edge)).reversed())
+                    .collect(Collectors.toList());
+            for (Edge edge : ships) {
+                try {
+                    buildShip(state, seatNo, edge.id);
+                    return true;
+                } catch (BusinessLogicException ignored) {
+                }
+            }
+        }
+        if (!canPay(player, ROAD_COST)) {
+            return false;
+        }
+        List<Edge> roads = state.edges.stream()
+                .filter(edge -> edge.ownerSeatNo == null)
+                .filter(edge -> !isWaterEdge(state, edge))
+                .sorted(Comparator.comparingDouble((Edge edge) -> routeExpansionScore(state, seatNo, edge)).reversed())
+                .collect(Collectors.toList());
+        for (Edge edge : roads) {
+            try {
+                buildRoad(state, seatNo, edge.id);
+                return true;
+            } catch (BusinessLogicException ignored) {
+            }
+        }
+        return false;
+    }
+
+    private double vertexProductionScore(State state, Vertex vertex) {
+        double score = 0;
+        Set<String> resources = new HashSet<>();
+        for (Integer hexId : vertex.hexIds) {
+            Hex hex = hex(state, hexId);
+            String resource = RESOURCE_BY_TERRAIN.get(hex.terrain);
+            if (resource != null) {
+                resources.add(resource);
+            }
+            if (hex.numberToken != null) {
+                score += productionWeight(hex.numberToken);
+            }
+        }
+        return score + resources.size();
+    }
+
+    private double routeExpansionScore(State state, int seatNo, Edge edge) {
+        double score = TabletopBotProfile.forSeat("CATAN", seatNo).noise("route", state.turnNo, edge.id);
+        for (Integer vertexId : List.of(edge.vertexAId, edge.vertexBId)) {
+            Vertex vertex = vertex(state, vertexId);
+            if (Objects.equals(vertex.ownerSeatNo, seatNo)) {
+                score += 1.2;
+            }
+            if (vertex.ownerSeatNo == null && distanceRulePasses(state, vertex.id)) {
+                score += vertexProductionScore(state, vertex);
+            }
+        }
+        return score;
+    }
+
+    private TabletopGameRoomDto.ActionRequest botResourceChoiceRequest(String actionType, State state, int seatNo, int amount) {
+        Map<String, Integer> resources = emptyResources();
+        PlayerState player = player(state, seatNo);
+        for (int index = 0; index < amount; index++) {
+            String resource = chooseBotResource(state, player, resources);
+            resources.put(resource, resources.getOrDefault(resource, 0) + 1);
+        }
+        return botFullRequest(actionType, null, null, null, null, null, null, null, resources, null);
+    }
+
+    private String chooseBotResource(State state, PlayerState player) {
+        return chooseBotResource(state, player, emptyResources());
+    }
+
+    private String chooseBotResource(State state, PlayerState player, Map<String, Integer> alreadyChosen) {
+        return RESOURCE_LABELS.keySet().stream()
+                .filter(resource -> availableResourceCards(state, resource) - alreadyChosen.getOrDefault(resource, 0) > 0)
+                .max(Comparator.comparingDouble(resource -> botResourceNeedScore(player, resource)))
+                .orElse("ORE");
+    }
+
+    private double botResourceNeedScore(PlayerState player, String resource) {
+        double score = 0;
+        score += Math.max(0, CITY_COST.getOrDefault(resource, 0) - player.resources.getOrDefault(resource, 0)) * 1.4;
+        score += Math.max(0, SETTLEMENT_COST.getOrDefault(resource, 0) - player.resources.getOrDefault(resource, 0)) * 1.1;
+        score += Math.max(0, ROAD_COST.getOrDefault(resource, 0) - player.resources.getOrDefault(resource, 0)) * 0.8;
+        score += Math.max(0, DEVELOPMENT_CARD_COST.getOrDefault(resource, 0) - player.resources.getOrDefault(resource, 0)) * 0.7;
+        if ("ORE".equals(resource) || "GRAIN".equals(resource)) {
+            score += 0.4;
+        }
+        return score;
+    }
+
+    private boolean canPay(PlayerState player, Map<String, Integer> cost) {
+        for (Map.Entry<String, Integer> entry : cost.entrySet()) {
+            if (player.resources.getOrDefault(entry.getKey(), 0) < entry.getValue()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private Integer firstPendingBot(State state, List<Integer> seatNos) {
+        return seatNos.stream()
+                .filter(seatNo -> isBot(state, seatNo))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private boolean isBot(State state, int seatNo) {
+        return seatNo > 0 && state.botSeatNos.contains(seatNo);
+    }
+
+    private List<Integer> sanitizedBotSeatNos(List<Integer> botSeatNos, int playerCount) {
+        if (botSeatNos == null || botSeatNos.isEmpty()) {
+            return new ArrayList<>();
+        }
+        return botSeatNos.stream()
+                .filter(Objects::nonNull)
+                .filter(seatNo -> seatNo >= 1 && seatNo <= playerCount)
+                .distinct()
+                .sorted()
+                .collect(Collectors.toCollection(ArrayList::new));
+    }
+
+    private TabletopGameRoomDto.ActionRequest botSimpleRequest(String actionType,
+                                                               Integer vertexId,
+                                                               Integer edgeId,
+                                                               Integer hexId,
+                                                               Integer targetSeatNo,
+                                                               String resourceType) {
+        return botFullRequest(actionType, vertexId, null, edgeId, null, null, hexId, targetSeatNo, resourceType, null, null);
+    }
+
+    private TabletopGameRoomDto.ActionRequest botFullRequest(String actionType,
+                                                             Integer vertexId,
+                                                             Integer targetVertexId,
+                                                             Integer edgeId,
+                                                             List<Integer> edgeIds,
+                                                             List<String> cardIds,
+                                                             Integer hexId,
+                                                             Integer targetSeatNo,
+                                                             Map<String, Integer> resources,
+                                                             Map<String, Integer> commodities) {
+        return botFullRequest(actionType, vertexId, targetVertexId, edgeId, edgeIds, cardIds, hexId, targetSeatNo, null, resources, commodities);
+    }
+
+    private TabletopGameRoomDto.ActionRequest botFullRequest(String actionType,
+                                                             Integer vertexId,
+                                                             Integer targetVertexId,
+                                                             Integer edgeId,
+                                                             List<Integer> edgeIds,
+                                                             List<String> cardIds,
+                                                             Integer hexId,
+                                                             Integer targetSeatNo,
+                                                             String resourceType,
+                                                             Map<String, Integer> resources,
+                                                             Map<String, Integer> commodities) {
+        return new TabletopGameRoomDto.ActionRequest(
+                actionType,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                cardIds,
+                vertexId,
+                targetVertexId,
+                edgeId,
+                edgeIds,
+                hexId,
+                targetSeatNo,
+                resourceType,
+                null,
+                null,
+                resources,
+                commodities
+        );
     }
 
     private void setupBuild(State state, int seatNo, TabletopGameRoomDto.ActionRequest request) {
@@ -6367,6 +6994,7 @@ public class CatanRules {
         public String variantCode;
         public String variantName;
         public int playerCount;
+        public List<Integer> botSeatNos = new ArrayList<>();
         public String phase;
         public int activeSeatNo;
         public int turnNo;
@@ -6706,6 +7334,17 @@ public class CatanRules {
         public Integer targetSeatNo;
         public String resourceType;
         public int value;
+    }
+
+    private static class SetupChoice {
+        private int vertexId;
+        private int edgeId;
+        private double score;
+    }
+
+    private static class CatanDiscardChoice {
+        private Map<String, Integer> resources = new LinkedHashMap<>();
+        private Map<String, Integer> commodities = new LinkedHashMap<>();
     }
 
     private static class FishermenAward {

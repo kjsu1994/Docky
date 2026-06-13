@@ -15,6 +15,7 @@
 - API/DB/배포 영향이 불확실하면 구현 전에 확인한다.
 - 사용자 변경으로 보이는 파일은 되돌리지 않는다.
 - 시크릿, 운영 자격 증명, 배포 파일은 명시 요청 없이 수정하지 않는다.
+- 목표는 현재 운영중인 다른 대규모서비스에 준하는 수준의 서비스 운영이므로 성능, 속도, 신뢰성, 사용자편의 외에도 다양한 관점에서 높은 구현을 제공하도록 고려한다.
   Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
 
 Tradeoff: These guidelines bias toward caution over speed. For trivial tasks, use judgment.

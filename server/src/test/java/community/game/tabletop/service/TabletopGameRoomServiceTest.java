@@ -538,6 +538,28 @@ class TabletopGameRoomServiceTest {
     }
 
     @Test
+    void startCatanBaseRoomWithOnlyHostFillsMinimumSeatsWithBots() throws Exception {
+        TabletopGameRoom room = waitingTabletopRoom(TabletopGameCode.CATAN, TabletopGameVariant.CATAN_BASE);
+        setRoomId(room, 10L);
+        Member host = memberEntity(100L);
+        List<TabletopGameRoomMember> members = List.of(member(1, 100L, false));
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(10L)).thenReturn(members);
+
+        service.startGame("catan", 10L);
+
+        CatanRules.State state = new ObjectMapper().readValue(room.getGameStateJson(), CatanRules.State.class);
+        assertThat(room.getRoomStatus()).isEqualTo(TabletopGameRoom.RoomStatus.PLAYING);
+        assertThat(room.getMinPlayers()).isEqualTo(3);
+        assertThat(state.playerCount).isEqualTo(3);
+        assertThat(state.botSeatNos).containsExactly(2, 3);
+        assertThat(state.phase).isEqualTo("SETUP");
+        assertThat(state.activeSeatNo).isEqualTo(1);
+        verify(roomRepository).save(room);
+    }
+
+    @Test
     void startCatanExpansionRoomCreatesStateForTheSelectedVariant() throws Exception {
         TabletopGameRoom room = waitingTabletopRoom(TabletopGameCode.CATAN, TabletopGameVariant.CATAN_SEAFARERS);
         setRoomId(room, 10L);

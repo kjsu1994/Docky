@@ -279,6 +279,44 @@ class SixNimmtRulesTest {
         assertThat(visible.players.get(1).handCount).isEqualTo(2);
     }
 
+    @Test
+    void botSeatsSelectCardsAfterTheHumanSelectionAndWaitForNextHumanTurn() {
+        SixNimmtRules rules = new SixNimmtRules();
+        SixNimmtRules.State state = controlledState(2);
+        state.botSeatNos = new ArrayList<>(List.of(2));
+        setRows(state, row(10), row(20), row(40), row(60));
+        state.players.get(0).hand = cards(25, 26);
+        state.players.get(1).hand = cards(35, 90);
+        List<SixNimmtRules.State> steps = new ArrayList<>();
+
+        rules.applyAction(state, 1, select("C25"), step -> steps.add(rules.sanitize(step, null)));
+
+        assertThat(state.phase).isEqualTo("SELECTING");
+        assertThat(state.turnNo).isEqualTo(2);
+        assertThat(state.selectedSeatNos).containsExactly(2);
+        assertThat(player(state, 1).hand).extracting(card -> card.value).containsExactly(26);
+        assertThat(player(state, 2).hand).isEmpty();
+        assertThat(player(state, 2).selectedCard).isNotNull();
+        assertThat(steps).isNotEmpty();
+        assertThat(state.events).extracting(event -> event.eventType).contains("SELECT_CARD", "REVEAL", "NEXT_TURN");
+    }
+
+    @Test
+    void botSeatChoosesTheLowestPenaltyRowWhenItsCardIsBelowAllRows() {
+        SixNimmtRules rules = new SixNimmtRules();
+        SixNimmtRules.State state = controlledState(2);
+        state.botSeatNos = new ArrayList<>(List.of(2));
+        setRows(state, row(55), row(41), row(60, 65), row(80));
+        state.players.get(0).hand = cards(90, 91);
+        state.players.get(1).hand = cards(10, 11);
+
+        rules.applyAction(state, 1, select("C90"));
+
+        assertThat(state.phase).isEqualTo("SELECTING");
+        assertThat(state.rows.get(1).cards).extracting(card -> card.value).containsExactly(10);
+        assertThat(player(state, 2).roundPenalty).isEqualTo(1);
+    }
+
     private SixNimmtRules.State controlledState(int playerCount) {
         SixNimmtRules.State state = new SixNimmtRules.State();
         state.game = "SIX_NIMMT";
@@ -294,6 +332,10 @@ class SixNimmtRulesTest {
             state.players.add(player);
         }
         return state;
+    }
+
+    private SixNimmtRules.PlayerState player(SixNimmtRules.State state, int seatNo) {
+        return state.players.stream().filter(player -> player.seatNo == seatNo).findFirst().orElseThrow();
     }
 
     private void setRows(SixNimmtRules.State state, SixNimmtRules.Row... rows) {

@@ -16,6 +16,7 @@ import java.util.stream.Collectors;
 public class TelestrationsRules {
     private static final int MAX_TEXT_LENGTH = 120;
     private static final int MAX_IMAGE_DATA_LENGTH = 160_000;
+    private static final String BOT_IMAGE_DATA = "data:image/png;base64,a";
 
     public State newGame(TabletopGameVariant variant, int playerCount) {
         TabletopGameVariant effectiveVariant = variant == null ? TabletopGameVariant.TELESTRATIONS_BASE : variant;
@@ -41,6 +42,13 @@ public class TelestrationsRules {
         return state;
     }
 
+    public State newGame(TabletopGameVariant variant, int playerCount, List<Integer> botSeatNos) {
+        State state = newGame(variant, playerCount);
+        state.botSeatNos = sanitizedBotSeatNos(playerCount, botSeatNos);
+        playBots(state);
+        return state;
+    }
+
     public State applyAction(State state, int seatNo, TabletopGameRoomDto.ActionRequest request) {
         if (state == null || "FINISHED".equals(state.phase)) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
@@ -54,17 +62,44 @@ public class TelestrationsRules {
         }
         if ("SUBMIT_PROMPT".equals(actionType)) {
             submitPrompt(state, seatNo, request == null ? null : request.getText());
+            playBots(state);
             return state;
         }
         if ("SUBMIT_DRAWING".equals(actionType)) {
             submitDrawing(state, seatNo, request == null ? null : request.getImageData());
+            playBots(state);
             return state;
         }
         if ("SUBMIT_GUESS".equals(actionType)) {
             submitGuess(state, seatNo, request == null ? null : request.getText());
+            playBots(state);
             return state;
         }
         throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+    }
+
+    public void playBots(State state) {
+        if (state == null || state.botSeatNos == null || state.botSeatNos.isEmpty()) {
+            return;
+        }
+        int guard = 0;
+        while (("PROMPT".equals(state.phase) || "DRAW".equals(state.phase) || "GUESS".equals(state.phase))
+                && guard++ < 200) {
+            Integer seatNo = state.botSeatNos.stream()
+                    .filter(seat -> !state.completedSeatNos.contains(seat))
+                    .findFirst()
+                    .orElse(null);
+            if (seatNo == null) {
+                return;
+            }
+            if ("PROMPT".equals(state.phase)) {
+                submitPrompt(state, seatNo, botText(state, seatNo, "prompt"));
+            } else if ("DRAW".equals(state.phase)) {
+                submitDrawing(state, seatNo, BOT_IMAGE_DATA);
+            } else if ("GUESS".equals(state.phase)) {
+                submitGuess(state, seatNo, botText(state, seatNo, "guess"));
+            }
+        }
     }
 
     public State sanitize(State source, Integer viewerSeatNo) {
@@ -219,6 +254,7 @@ public class TelestrationsRules {
         target.totalSteps = source.totalSteps;
         target.phase = source.phase;
         target.activeSeatNo = source.activeSeatNo;
+        target.botSeatNos = new ArrayList<>(source.botSeatNos);
         target.completedSeatNos = new ArrayList<>(source.completedSeatNos);
         target.events = source.events.stream().map(this::copyEvent).collect(Collectors.toList());
         return target;
@@ -290,6 +326,35 @@ public class TelestrationsRules {
         }
     }
 
+    private String botText(State state, int seatNo, String kind) {
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("TELESTRATIONS", seatNo);
+        int bucket = (int) Math.floor(profile.noise(kind, state.currentStep, state.events.size()) * 6);
+        List<String> subjects = List.of(
+                "rocket bakery",
+                "sleepy wizard",
+                "rainy market",
+                "tiny robot",
+                "golden bridge",
+                "moon picnic"
+        );
+        String subject = subjects.get(Math.max(0, Math.min(subjects.size() - 1, bucket)));
+        if ("guess".equals(kind)) {
+            return "Maybe " + subject;
+        }
+        return subject + " at seat " + seatNo;
+    }
+
+    private List<Integer> sanitizedBotSeatNos(int playerCount, List<Integer> botSeatNos) {
+        if (botSeatNos == null || botSeatNos.isEmpty()) {
+            return new ArrayList<>();
+        }
+        return botSeatNos.stream()
+                .filter(seatNo -> seatNo != null && seatNo >= 1 && seatNo <= playerCount)
+                .distinct()
+                .sorted()
+                .collect(Collectors.toList());
+    }
+
     public static class State {
         public String game;
         public String variantCode;
@@ -299,6 +364,7 @@ public class TelestrationsRules {
         public int totalSteps;
         public String phase;
         public int activeSeatNo;
+        public List<Integer> botSeatNos = new ArrayList<>();
         public List<Integer> completedSeatNos = new ArrayList<>();
         public List<Book> books = new ArrayList<>();
         public List<Event> events = new ArrayList<>();

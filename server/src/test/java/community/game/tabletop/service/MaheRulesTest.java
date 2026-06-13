@@ -258,6 +258,23 @@ class MaheRulesTest {
         assertThat(state.scores.get(0).winner).isTrue();
     }
 
+    @Test
+    void botSeatsPlayUntilTheNextHumanDecision() {
+        MaheRules rules = fixedDiceRules(3);
+        MaheRules.State state = rules.newGame(TabletopGameVariant.MAHE_BASE, 2, List.of(2));
+
+        rules.applyAction(state, 1, action("ROLL_DIE", null));
+        rules.applyAction(state, 1, action("STOP_ROLLING", null));
+
+        assertThat(state.botSeatNos).containsExactly(2);
+        assertThat(state.activeSeatNo).isEqualTo(1);
+        assertThat(state.phase).isEqualTo("ROLLING");
+        assertThat(state.moveHistory)
+                .extracting(record -> record.actorSeatNo)
+                .contains(2);
+        assertThat(turtlePosition(state, 2)).isGreaterThan(0);
+    }
+
     private MaheRules fixedDiceRules(int... values) {
         AtomicInteger index = new AtomicInteger();
         List<Integer> dice = java.util.Arrays.stream(values).boxed().collect(Collectors.toList());

@@ -70,6 +70,13 @@ public class MaheRules {
         return state;
     }
 
+    public State newGame(TabletopGameVariant variant, int playerCount, List<Integer> botSeatNos) {
+        State state = newGame(variant, playerCount);
+        state.botSeatNos = sanitizedBotSeatNos(playerCount, botSeatNos);
+        playBots(state);
+        return state;
+    }
+
     public State applyAction(State state, int seatNo, TabletopGameRoomDto.ActionRequest request) {
         if (state == null || "FINISHED".equals(state.phase)) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
@@ -79,6 +86,7 @@ public class MaheRules {
                 : request.getActionType().trim().toUpperCase();
         if ("CHOOSE_DICE_COUNT".equals(actionType)) {
             chooseDiceCount(state, seatNo, request == null ? null : request.getDiceCount());
+            playBots(state);
             return state;
         }
         if (seatNo != state.activeSeatNo || !"ROLLING".equals(state.phase)) {
@@ -86,13 +94,82 @@ public class MaheRules {
         }
         if ("ROLL_DIE".equals(actionType)) {
             rollDie(state);
+            playBots(state);
             return state;
         }
         if ("STOP_ROLLING".equals(actionType)) {
             stopRolling(state);
+            playBots(state);
             return state;
         }
         throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+    }
+
+    public void playBots(State state) {
+        if (state == null || state.botSeatNos == null || state.botSeatNos.isEmpty()) {
+            return;
+        }
+        int guard = 0;
+        while (!"FINISHED".equals(state.phase) && guard++ < 500) {
+            if ("CHOOSE_DICE_COUNT".equals(state.phase)) {
+                if (!isBot(state, state.decisionSeatNo)) {
+                    return;
+                }
+                chooseDiceCount(state, state.decisionSeatNo, chooseBotDiceCount(state, state.decisionSeatNo));
+                continue;
+            }
+            if (!"ROLLING".equals(state.phase) || !isBot(state, state.activeSeatNo)) {
+                return;
+            }
+            if (state.dice.isEmpty() || shouldBotRollAgain(state, state.activeSeatNo)) {
+                rollDie(state);
+            } else {
+                stopRolling(state);
+            }
+        }
+    }
+
+    private boolean isBot(State state, int seatNo) {
+        return state.botSeatNos != null && state.botSeatNos.contains(seatNo);
+    }
+
+    private int chooseBotDiceCount(State state, int seatNo) {
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("MAHE", seatNo);
+        int position = turtle(state, state.activeSeatNo).position;
+        int distance = TRACK_SIZE - position;
+        boolean highReward = state.currentEgg != null && state.currentEgg >= 5;
+        double urge = profile.riskTolerance
+                + (highReward ? 0.18 : 0.0)
+                + (distance <= 8 ? 0.12 : 0.0)
+                + profile.noise("mahe-choose", state.moveHistory.size(), state.currentEgg == null ? 0 : state.currentEgg) * 0.18;
+        if (distance <= 4 && urge < 0.92) {
+            return 1;
+        }
+        if (urge > 0.86) {
+            return 3;
+        }
+        if (urge > 0.54) {
+            return 2;
+        }
+        return 1;
+    }
+
+    private boolean shouldBotRollAgain(State state, int seatNo) {
+        if (state.dice.size() >= MAX_DICE || state.diceSum > MAX_SAFE_SUM) {
+            return false;
+        }
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("MAHE", seatNo);
+        int position = turtle(state, seatNo).position;
+        int distance = TRACK_SIZE - position;
+        boolean highReward = state.currentEgg != null && state.currentEgg >= 5;
+        double threshold = 0.42
+                + profile.riskTolerance * 0.26
+                + profile.opportunism * 0.12
+                + (highReward ? 0.12 : 0.0)
+                + (distance <= 8 ? 0.08 : 0.0);
+        double danger = state.diceSum / (double) MAX_SAFE_SUM + (state.dice.size() - 1) * 0.16;
+        double jitter = profile.noise("mahe-roll", state.moveHistory.size(), state.diceSum) * 0.16;
+        return danger < threshold + jitter;
     }
 
     private void chooseDiceCount(State state, int seatNo, Integer diceCount) {
@@ -344,6 +421,17 @@ public class MaheRules {
         state.moveHistory.add(record);
     }
 
+    private List<Integer> sanitizedBotSeatNos(int playerCount, List<Integer> botSeatNos) {
+        if (botSeatNos == null || botSeatNos.isEmpty()) {
+            return new ArrayList<>();
+        }
+        return botSeatNos.stream()
+                .filter(seatNo -> seatNo != null && seatNo >= 1 && seatNo <= playerCount)
+                .distinct()
+                .sorted()
+                .collect(Collectors.toList());
+    }
+
     public static class State {
         public String game;
         public String variantCode;
@@ -359,6 +447,7 @@ public class MaheRules {
         public List<Integer> dice = new ArrayList<>();
         public int diceSum;
         public Integer forcedDiceCount;
+        public List<Integer> botSeatNos = new ArrayList<>();
         public List<Turtle> turtles = new ArrayList<>();
         public List<PositionStack> stacks = new ArrayList<>();
         public List<ScoreSummary> scores = new ArrayList<>();

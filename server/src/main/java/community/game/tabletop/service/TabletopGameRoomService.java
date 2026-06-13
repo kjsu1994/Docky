@@ -248,9 +248,12 @@ public class TabletopGameRoomService {
         verifyWaiting(room);
         verifyHost(room, me.getMemberId());
         List<TabletopGameRoomMember> members = roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(roomId);
-        if (members.size() < room.getMinPlayers() || members.size() > room.getMaxPlayers()) {
+        boolean soloAiStart = members.size() == 1 && room.getMinPlayers() > 1 && supportsSoloAiStart(gameCode);
+        if ((members.size() < room.getMinPlayers() && !soloAiStart) || members.size() > room.getMaxPlayers()) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
+        int playerCount = soloAiStart ? room.getMinPlayers() : members.size();
+        List<Integer> botSeatNos = soloAiStart ? botSeatNos(members, playerCount) : List.of();
         boolean everyGuestReady = members.stream()
                 .filter(member -> !Objects.equals(member.getMember().getMemberId(), room.getHostMemberId()))
                 .allMatch(TabletopGameRoomMember::isReady);
@@ -258,21 +261,21 @@ public class TabletopGameRoomService {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
         if (gameCode == TabletopGameCode.CATAN) {
-            room.updateGameStateJson(writeCatanState(catanRules.newGame(room.getVariantCode(), members.size())));
+            room.updateGameStateJson(writeCatanState(catanRules.newGame(room.getVariantCode(), playerCount, botSeatNos)));
         } else if (gameCode == TabletopGameCode.BLOKUS) {
-            room.updateGameStateJson(writeBlokusState(blokusRules.newGame(room.getVariantCode(), members.size())));
+            room.updateGameStateJson(writeBlokusState(blokusRules.newGame(room.getVariantCode(), playerCount, botSeatNos)));
         } else if (gameCode == TabletopGameCode.MAHE) {
-            room.updateGameStateJson(writeMaheState(maheRules.newGame(room.getVariantCode(), members.size())));
+            room.updateGameStateJson(writeMaheState(maheRules.newGame(room.getVariantCode(), playerCount, botSeatNos)));
         } else if (gameCode == TabletopGameCode.DALMUTI) {
-            room.updateGameStateJson(writeDalmutiState(dalmutiRules.nextRound(readDalmutiStateOrNull(room), members.size(), room.getVariantCode())));
+            room.updateGameStateJson(writeDalmutiState(dalmutiRules.nextRound(readDalmutiStateOrNull(room), playerCount, room.getVariantCode(), botSeatNos)));
         } else if (gameCode == TabletopGameCode.CITADELS) {
-            room.updateGameStateJson(writeCitadelsState(citadelsRules.newGame(room.getVariantCode(), members.size())));
+            room.updateGameStateJson(writeCitadelsState(citadelsRules.newGame(room.getVariantCode(), playerCount, botSeatNos)));
         } else if (gameCode == TabletopGameCode.SIX_NIMMT) {
-            room.updateGameStateJson(writeSixNimmtState(sixNimmtRules.newGame(room.getVariantCode(), members.size())));
+            room.updateGameStateJson(writeSixNimmtState(sixNimmtRules.newGame(room.getVariantCode(), playerCount, botSeatNos)));
         } else if (gameCode == TabletopGameCode.TELESTRATIONS) {
-            room.updateGameStateJson(writeTelestrationsState(telestrationsRules.newGame(room.getVariantCode(), members.size())));
+            room.updateGameStateJson(writeTelestrationsState(telestrationsRules.newGame(room.getVariantCode(), playerCount, botSeatNos)));
         } else if (gameCode == TabletopGameCode.MAFIA) {
-            room.updateGameStateJson(writeMafiaState(mafiaRules.newGame(room.getVariantCode(), members.size(), room.getTurnTimeSeconds())));
+            room.updateGameStateJson(writeMafiaState(mafiaRules.newGame(room.getVariantCode(), playerCount, room.getTurnTimeSeconds(), botSeatNos)));
         } else if (gameCode == TabletopGameCode.POKER) {
             room.updateGameStateJson(writePokerState(pokerRules.newGame(room.getVariantCode(), members.size())));
         } else {
@@ -281,6 +284,30 @@ public class TabletopGameRoomService {
         room.markStarted();
         roomRepository.save(room);
         broadcast(room, "game_started", "게임이 시작되었습니다.");
+    }
+
+    private boolean supportsSoloAiStart(TabletopGameCode gameCode) {
+        return gameCode == TabletopGameCode.CATAN
+                || gameCode == TabletopGameCode.BLOKUS
+                || gameCode == TabletopGameCode.MAHE
+                || gameCode == TabletopGameCode.DALMUTI
+                || gameCode == TabletopGameCode.CITADELS
+                || gameCode == TabletopGameCode.SIX_NIMMT
+                || gameCode == TabletopGameCode.TELESTRATIONS
+                || gameCode == TabletopGameCode.MAFIA;
+    }
+
+    private List<Integer> botSeatNos(List<TabletopGameRoomMember> members, int playerCount) {
+        Set<Integer> humanSeatNos = members.stream()
+                .map(TabletopGameRoomMember::getSeatNo)
+                .collect(Collectors.toSet());
+        List<Integer> botSeatNos = new ArrayList<>();
+        for (int seatNo = 1; seatNo <= playerCount; seatNo++) {
+            if (!humanSeatNos.contains(seatNo)) {
+                botSeatNos.add(seatNo);
+            }
+        }
+        return botSeatNos;
     }
 
     @Transactional

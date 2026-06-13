@@ -122,6 +122,33 @@ class MafiaRulesTest {
                 .extracting(player -> player.revealedRole).isEqualTo("CITIZEN");
     }
 
+    @Test
+    void botNightActionAdvancesUntilTheNextHumanRoleDecision() {
+        MafiaRules.State state = controlledState();
+        state.phase = "NIGHT_MAFIA";
+        state.roundNo = 1;
+
+        rules.playBots(state);
+
+        assertThat(state.phase).isEqualTo("NIGHT_POLICE");
+        assertThat(state.mafiaVotes).containsKey(2);
+        assertThat(state.policeSeatNo).isEqualTo(1);
+        assertThat(state.completedSeatNos).isEmpty();
+    }
+
+    @Test
+    void botVotesAreSubmittedButHumanVoteIsStillRequired() {
+        MafiaRules.State state = controlledState();
+        state.phase = "VOTING";
+
+        rules.playBots(state);
+
+        assertThat(state.phase).isEqualTo("VOTING");
+        assertThat(state.votes).containsKeys(2, 3, 4, 5);
+        assertThat(state.votes).doesNotContainKey(1);
+        assertThat(state.completedSeatNos).containsExactly(2, 3, 4, 5);
+    }
+
     private int roleCount(MafiaRules.State state, String role) {
         return (int) state.players.stream().filter(player -> role.equals(player.role)).count();
     }
@@ -155,5 +182,38 @@ class MafiaRulesTest {
                 null,
                 null
         );
+    }
+
+    private MafiaRules.State controlledState() {
+        MafiaRules.State state = new MafiaRules.State();
+        state.game = "MAFIA";
+        state.variantCode = "BASE";
+        state.variantName = "Base";
+        state.playerCount = 5;
+        state.mafiaCount = 1;
+        state.alivePlayerCount = 5;
+        state.aliveMafiaCount = 1;
+        state.aliveTownCount = 4;
+        state.turnSeconds = 20;
+        state.policeEnabled = true;
+        state.doctorEnabled = true;
+        state.policeSeatNo = 1;
+        state.doctorSeatNo = 3;
+        state.botSeatNos = new java.util.ArrayList<>(List.of(2, 3, 4, 5));
+        state.players.add(player(1, "POLICE", "TOWN"));
+        state.players.add(player(2, "MAFIA", "MAFIA"));
+        state.players.add(player(3, "DOCTOR", "TOWN"));
+        state.players.add(player(4, "CITIZEN", "TOWN"));
+        state.players.add(player(5, "CITIZEN", "TOWN"));
+        return state;
+    }
+
+    private MafiaRules.PlayerState player(int seatNo, String role, String team) {
+        MafiaRules.PlayerState player = new MafiaRules.PlayerState();
+        player.seatNo = seatNo;
+        player.role = role;
+        player.team = team;
+        player.alive = true;
+        return player;
     }
 }

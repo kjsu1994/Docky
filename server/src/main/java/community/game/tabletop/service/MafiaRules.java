@@ -46,6 +46,13 @@ public class MafiaRules {
         return state;
     }
 
+    public State newGame(TabletopGameVariant variant, int playerCount, int turnSeconds, List<Integer> botSeatNos) {
+        State state = newGame(variant, playerCount, turnSeconds);
+        state.botSeatNos = sanitizedBotSeatNos(playerCount, botSeatNos);
+        playBots(state);
+        return state;
+    }
+
     public State applyAction(State state, int seatNo, TabletopGameRoomDto.ActionRequest request) {
         return applyAction(state, seatNo, request, true, state == null ? 30 : state.turnSeconds);
     }
@@ -64,6 +71,7 @@ public class MafiaRules {
                 : request.getActionType().trim().toUpperCase();
         if ("ADVANCE".equals(actionType)) {
             advance(state, host);
+            playBots(state);
             return state;
         }
         PlayerState actor = player(state, seatNo);
@@ -72,21 +80,45 @@ public class MafiaRules {
         }
         if ("MAFIA_KILL".equals(actionType)) {
             mafiaKill(state, actor, request == null ? null : request.getTargetSeatNo());
+            playBots(state);
             return state;
         }
         if ("POLICE_CHECK".equals(actionType)) {
             policeCheck(state, actor, request == null ? null : request.getTargetSeatNo());
+            playBots(state);
             return state;
         }
         if ("DOCTOR_SAVE".equals(actionType)) {
             doctorSave(state, actor, request == null ? null : request.getTargetSeatNo());
+            playBots(state);
             return state;
         }
         if ("VOTE".equals(actionType)) {
             vote(state, actor, request == null ? null : request.getTargetSeatNo());
+            playBots(state);
             return state;
         }
         throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+    }
+
+    public void playBots(State state) {
+        if (state == null || state.botSeatNos == null || state.botSeatNos.isEmpty()) {
+            return;
+        }
+        int guard = 0;
+        while (!"FINISHED".equals(state.phase) && guard++ < 200) {
+            boolean acted = playBotActionsForCurrentPhase(state);
+            if (hasHumanActionPending(state)) {
+                return;
+            }
+            if (isAutoAdvanceBotPhase(state) && isPhaseActionComplete(state)) {
+                advance(state, true);
+                continue;
+            }
+            if (!acted) {
+                return;
+            }
+        }
     }
 
     public State sanitize(State source, Integer viewerSeatNo) {
@@ -108,6 +140,7 @@ public class MafiaRules {
         target.turnSeconds = source.turnSeconds;
         target.policeEnabled = source.policeEnabled;
         target.doctorEnabled = source.doctorEnabled;
+        target.botSeatNos = new ArrayList<>(source.botSeatNos);
         target.winnerTeam = source.winnerTeam;
         target.outcomeMessage = source.outcomeMessage;
         target.narratorLine = source.narratorLine;
@@ -451,6 +484,155 @@ public class MafiaRules {
         }
     }
 
+    private boolean playBotActionsForCurrentPhase(State state) {
+        boolean acted = false;
+        if ("NIGHT_MAFIA".equals(state.phase)) {
+            for (PlayerState actor : state.players) {
+                if (!actor.alive || !"MAFIA".equals(actor.role) || !isBot(state, actor.seatNo) || state.mafiaVotes.containsKey(actor.seatNo)) {
+                    continue;
+                }
+                PlayerState target = chooseBotMafiaTarget(state, actor);
+                if (target != null) {
+                    mafiaKill(state, actor, target.seatNo);
+                    acted = true;
+                }
+            }
+        } else if ("NIGHT_POLICE".equals(state.phase)) {
+            PlayerState actor = player(state, state.policeSeatNo);
+            if (actor != null && actor.alive && isBot(state, actor.seatNo) && state.policeTargetSeatNo <= 0) {
+                PlayerState target = chooseBotInvestigationTarget(state, actor);
+                if (target != null) {
+                    policeCheck(state, actor, target.seatNo);
+                    acted = true;
+                }
+            }
+        } else if ("NIGHT_DOCTOR".equals(state.phase)) {
+            PlayerState actor = player(state, state.doctorSeatNo);
+            if (actor != null && actor.alive && isBot(state, actor.seatNo) && state.doctorTargetSeatNo <= 0) {
+                PlayerState target = chooseBotDoctorTarget(state, actor);
+                if (target != null) {
+                    doctorSave(state, actor, target.seatNo);
+                    acted = true;
+                }
+            }
+        } else if ("VOTING".equals(state.phase)) {
+            for (PlayerState actor : state.players) {
+                if (!actor.alive || !isBot(state, actor.seatNo) || state.votes.containsKey(actor.seatNo)) {
+                    continue;
+                }
+                PlayerState target = chooseBotVoteTarget(state, actor);
+                if (target != null) {
+                    vote(state, actor, target.seatNo);
+                    acted = true;
+                }
+            }
+        }
+        return acted;
+    }
+
+    private PlayerState chooseBotMafiaTarget(State state, PlayerState actor) {
+        return bestBotTarget(state, actor, state.players.stream()
+                .filter(player -> player.alive && !"MAFIA".equals(player.role))
+                .collect(Collectors.toList()), "mafia");
+    }
+
+    private PlayerState chooseBotInvestigationTarget(State state, PlayerState actor) {
+        return bestBotTarget(state, actor, state.players.stream()
+                .filter(player -> player.alive && player.seatNo != actor.seatNo)
+                .collect(Collectors.toList()), "police");
+    }
+
+    private PlayerState chooseBotDoctorTarget(State state, PlayerState actor) {
+        return bestBotTarget(state, actor, state.players.stream()
+                .filter(player -> player.alive)
+                .collect(Collectors.toList()), "doctor");
+    }
+
+    private PlayerState chooseBotVoteTarget(State state, PlayerState actor) {
+        return bestBotTarget(state, actor, state.players.stream()
+                .filter(player -> player.alive && player.seatNo != actor.seatNo)
+                .collect(Collectors.toList()), "vote");
+    }
+
+    private PlayerState bestBotTarget(State state, PlayerState actor, List<PlayerState> candidates, String context) {
+        if (candidates.isEmpty()) {
+            return null;
+        }
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("MAFIA", actor.seatNo);
+        PlayerState best = null;
+        double bestScore = Double.NEGATIVE_INFINITY;
+        for (PlayerState candidate : candidates) {
+            double score = profile.noise(context, state.roundNo, candidate.seatNo) * 2.0;
+            if ("mafia".equals(context)) {
+                if ("POLICE".equals(candidate.role)) score += 5.0 + profile.opportunism;
+                if ("DOCTOR".equals(candidate.role)) score += 3.0 + profile.disruption;
+                if (!isBot(state, candidate.seatNo)) score += 1.4 + profile.riskTolerance;
+            } else if ("police".equals(context)) {
+                if ("MAFIA".equals(candidate.role)) score += 2.0 + profile.opportunism;
+                if (!isBot(state, candidate.seatNo)) score += 0.4;
+            } else if ("doctor".equals(context)) {
+                if (candidate.seatNo == actor.seatNo) score += 1.0 + profile.patience;
+                if (!isBot(state, candidate.seatNo)) score += 1.2;
+                if ("POLICE".equals(candidate.role)) score += 1.5;
+            } else if ("vote".equals(context)) {
+                if ("MAFIA".equals(actor.role) && !"MAFIA".equals(candidate.role)) score += 2.4 + profile.disruption;
+                if (!"MAFIA".equals(actor.role) && "MAFIA".equals(candidate.role)) score += 0.9 + profile.opportunism;
+                if (!isBot(state, candidate.seatNo)) score += profile.riskTolerance * 0.7;
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    private boolean hasHumanActionPending(State state) {
+        return requiredActionSeatNos(state).stream()
+                .filter(seatNo -> !isBot(state, seatNo))
+                .anyMatch(seatNo -> !submittedForPhase(state, seatNo));
+    }
+
+    private boolean isPhaseActionComplete(State state) {
+        List<Integer> required = requiredActionSeatNos(state);
+        return !required.isEmpty() && required.stream().allMatch(seatNo -> submittedForPhase(state, seatNo));
+    }
+
+    private boolean isAutoAdvanceBotPhase(State state) {
+        return "NIGHT_MAFIA".equals(state.phase)
+                || "NIGHT_POLICE".equals(state.phase)
+                || "NIGHT_DOCTOR".equals(state.phase)
+                || "VOTING".equals(state.phase);
+    }
+
+    private List<Integer> requiredActionSeatNos(State state) {
+        if ("NIGHT_MAFIA".equals(state.phase)) {
+            return state.players.stream()
+                    .filter(player -> player.alive && "MAFIA".equals(player.role))
+                    .map(player -> player.seatNo)
+                    .collect(Collectors.toList());
+        }
+        if ("NIGHT_POLICE".equals(state.phase)) {
+            int seatNo = aliveRoleSeatNo(state, "POLICE");
+            return seatNo > 0 && state.policeEnabled ? List.of(seatNo) : List.of();
+        }
+        if ("NIGHT_DOCTOR".equals(state.phase)) {
+            int seatNo = aliveRoleSeatNo(state, "DOCTOR");
+            return seatNo > 0 && state.doctorEnabled ? List.of(seatNo) : List.of();
+        }
+        if ("VOTING".equals(state.phase)) {
+            return state.players.stream()
+                    .filter(player -> player.alive)
+                    .map(player -> player.seatNo)
+                    .collect(Collectors.toList());
+        }
+        return List.of();
+    }
+
+    private boolean isBot(State state, int seatNo) {
+        return state.botSeatNos != null && state.botSeatNos.contains(seatNo);
+    }
+
     private List<Integer> visibleCompletedSeatNos(State state, PlayerState viewer, boolean revealAll, boolean viewerMafia) {
         if (revealAll || "VOTING".equals(state.phase)) {
             return new ArrayList<>(state.completedSeatNos);
@@ -607,6 +789,17 @@ public class MafiaRules {
         }
     }
 
+    private List<Integer> sanitizedBotSeatNos(int playerCount, List<Integer> botSeatNos) {
+        if (botSeatNos == null || botSeatNos.isEmpty()) {
+            return new ArrayList<>();
+        }
+        return botSeatNos.stream()
+                .filter(seatNo -> seatNo != null && seatNo >= 1 && seatNo <= playerCount)
+                .distinct()
+                .sorted()
+                .collect(Collectors.toList());
+    }
+
     public static class State {
         public String game;
         public String variantCode;
@@ -643,6 +836,7 @@ public class MafiaRules {
         public List<String> availableActions = new ArrayList<>();
         public List<PlayerState> players = new ArrayList<>();
         public List<Integer> mafiaSeatNos = new ArrayList<>();
+        public List<Integer> botSeatNos = new ArrayList<>();
         public List<Integer> completedSeatNos = new ArrayList<>();
         public List<Integer> votedSeatNos = new ArrayList<>();
         public Map<Integer, Integer> mafiaVotes = new LinkedHashMap<>();

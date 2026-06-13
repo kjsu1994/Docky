@@ -33,12 +33,17 @@ public class CitadelsRules {
     );
 
     public State newGame(TabletopGameVariant variant, int playerCount) {
+        return newGame(variant, playerCount, List.of());
+    }
+
+    public State newGame(TabletopGameVariant variant, int playerCount, List<Integer> botSeatNos) {
         validatePlayerCount(variant, playerCount);
         State state = new State();
         state.game = "CITADELS";
         state.variantCode = variant.getCode();
         state.variantName = variant.getDisplayName();
         state.playerCount = playerCount;
+        state.botSeatNos = sanitizedBotSeatNos(botSeatNos, playerCount);
         state.crownSeatNo = 1;
         state.districtDeck = newDistrictDeck();
         Collections.shuffle(state.districtDeck);
@@ -50,6 +55,7 @@ public class CitadelsRules {
             state.players.add(player);
         }
         beginCharacterSelection(state);
+        playBots(state);
         return state;
     }
 
@@ -60,70 +66,87 @@ public class CitadelsRules {
         String actionType = normalize(request == null ? null : request.getActionType());
         if ("CHOOSE_CHARACTER".equals(actionType)) {
             chooseCharacter(state, seatNo, normalize(request == null ? null : request.getPieceCode()));
+            playBots(state);
             return;
         }
         if ("DISCARD_CHARACTER".equals(actionType)) {
             discardCharacter(state, seatNo, normalize(request == null ? null : request.getPieceCode()));
+            playBots(state);
             return;
         }
         if ("TAKE_GOLD".equals(actionType)) {
             takeGold(state, seatNo);
+            playBots(state);
             return;
         }
         if ("DRAW_DISTRICTS".equals(actionType)) {
             drawDistrictChoice(state, seatNo);
+            playBots(state);
             return;
         }
         if ("KEEP_DISTRICT_CARDS".equals(actionType)) {
             keepDistrictChoice(state, seatNo, request == null ? null : request.getCardIds());
+            playBots(state);
             return;
         }
         if ("BUILD_DISTRICT".equals(actionType)) {
             buildDistrict(state, seatNo, oneCardId(request == null ? null : request.getCardIds()));
+            playBots(state);
             return;
         }
         if ("ASSASSIN_TARGET".equals(actionType)) {
             useAssassin(state, seatNo, normalize(request == null ? null : request.getPieceCode()));
+            playBots(state);
             return;
         }
         if ("THIEF_TARGET".equals(actionType)) {
             useThief(state, seatNo, normalize(request == null ? null : request.getPieceCode()));
+            playBots(state);
             return;
         }
         if ("MAGICIAN_EXCHANGE".equals(actionType)) {
             useMagicianExchange(state, seatNo, request == null ? null : request.getTargetSeatNo());
+            playBots(state);
             return;
         }
         if ("MAGICIAN_REDRAW".equals(actionType)) {
             useMagicianRedraw(state, seatNo, request == null ? null : request.getCardIds());
+            playBots(state);
             return;
         }
         if ("COLLECT_COLOR_INCOME".equals(actionType)) {
             collectColorIncome(state, seatNo);
+            playBots(state);
             return;
         }
         if ("LABORATORY_DISCARD".equals(actionType)) {
             useLaboratory(state, seatNo, oneCardId(request == null ? null : request.getCardIds()));
+            playBots(state);
             return;
         }
         if ("SMITHY_DRAW".equals(actionType)) {
             useSmithy(state, seatNo);
+            playBots(state);
             return;
         }
         if ("WARLORD_DESTROY".equals(actionType)) {
             useWarlordDestroy(state, seatNo, request == null ? null : request.getTargetSeatNo(), oneCardId(request == null ? null : request.getCardIds()));
+            playBots(state);
             return;
         }
         if ("GRAVEYARD_KEEP".equals(actionType)) {
             resolveGraveyard(state, seatNo, true);
+            playBots(state);
             return;
         }
         if ("GRAVEYARD_DECLINE".equals(actionType)) {
             resolveGraveyard(state, seatNo, false);
+            playBots(state);
             return;
         }
         if ("END_TURN".equals(actionType)) {
             endTurn(state, seatNo);
+            playBots(state);
             return;
         }
         throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
@@ -135,6 +158,7 @@ public class CitadelsRules {
         target.variantCode = source.variantCode;
         target.variantName = source.variantName;
         target.playerCount = source.playerCount;
+        target.botSeatNos = new ArrayList<>(source.botSeatNos);
         target.roundNo = source.roundNo;
         target.phase = source.phase;
         target.crownSeatNo = source.crownSeatNo;
@@ -720,6 +744,321 @@ public class CitadelsRules {
         state.pendingGraveyardCard = null;
     }
 
+    private void playBots(State state) {
+        int guard = 0;
+        while (guard++ < 200 && state != null && !"FINISHED".equals(state.phase)) {
+            if ("CHARACTER_SELECTION".equals(state.phase)) {
+                if (!isBot(state, state.chooserSeatNo)) {
+                    return;
+                }
+                if ("CHOOSE".equals(state.selectionStep)) {
+                    chooseCharacter(state, state.chooserSeatNo, chooseBotCharacter(state, state.chooserSeatNo).code);
+                    continue;
+                }
+                if ("DISCARD".equals(state.selectionStep)) {
+                    discardCharacter(state, state.chooserSeatNo, chooseBotDiscardCharacter(state, state.chooserSeatNo).code);
+                    continue;
+                }
+                return;
+            }
+            if ("DISTRICT_CHOICE".equals(state.phase)) {
+                if (!isBot(state, state.pendingChoiceSeatNo)) {
+                    return;
+                }
+                keepDistrictChoice(state, state.pendingChoiceSeatNo, chooseBotDistrictKeeps(state, state.pendingChoiceSeatNo));
+                continue;
+            }
+            if ("GRAVEYARD_CHOICE".equals(state.phase)) {
+                if (!isBot(state, state.pendingGraveyardSeatNo)) {
+                    return;
+                }
+                resolveGraveyard(state, state.pendingGraveyardSeatNo, shouldBotKeepGraveyardCard(state));
+                continue;
+            }
+            if ("TURN_ACTION".equals(state.phase)) {
+                if (!isBot(state, state.activeSeatNo)) {
+                    return;
+                }
+                playBotTurn(state, state.activeSeatNo);
+                continue;
+            }
+            return;
+        }
+    }
+
+    private void playBotTurn(State state, int seatNo) {
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("CITADELS", seatNo);
+        PlayerState bot = player(state, seatNo);
+        useBotCharacterAbility(state, seatNo, profile);
+        if (!"TURN_ACTION".equals(state.phase) || state.activeSeatNo != seatNo) {
+            return;
+        }
+        if (!state.actionTaken) {
+            if (shouldBotDrawDistricts(state, bot, profile)) {
+                drawDistrictChoice(state, seatNo);
+                return;
+            }
+            takeGold(state, seatNo);
+        }
+        if (!"TURN_ACTION".equals(state.phase) || state.activeSeatNo != seatNo) {
+            return;
+        }
+        collectBotColorIncome(state, seatNo);
+        buildBotDistricts(state, seatNo);
+        useBotWarlordDestroy(state, seatNo, profile);
+        if ("TURN_ACTION".equals(state.phase) && state.activeSeatNo == seatNo && state.actionTaken) {
+            endTurn(state, seatNo);
+        }
+    }
+
+    private void useBotCharacterAbility(State state, int seatNo, TabletopBotProfile profile) {
+        if (state.characterAbilityUsed) {
+            return;
+        }
+        if ("ASSASSIN".equals(state.activeCharacterCode)) {
+            String target = chooseBotTargetCharacter(state, seatNo, List.of("ASSASSIN"));
+            if (target != null) {
+                useAssassin(state, seatNo, target);
+            }
+            return;
+        }
+        if ("THIEF".equals(state.activeCharacterCode)) {
+            String target = chooseBotTargetCharacter(state, seatNo, List.of("ASSASSIN", "THIEF", state.murderedCharacterCode));
+            if (target != null) {
+                useThief(state, seatNo, target);
+            }
+            return;
+        }
+        if ("MAGICIAN".equals(state.activeCharacterCode)) {
+            PlayerState bot = player(state, seatNo);
+            List<String> redrawIds = bot.hand.stream()
+                    .filter(card -> card.cost > bot.gold + 2 || !canBuildDuplicate(bot, card))
+                    .sorted(Comparator.comparingInt((DistrictCard card) -> districtValue(card, bot)).thenComparing(card -> card.id))
+                    .limit(profile.patience > 0.6 ? 2 : 1)
+                    .map(card -> card.id)
+                    .collect(Collectors.toList());
+            if (!redrawIds.isEmpty()) {
+                useMagicianRedraw(state, seatNo, redrawIds);
+            }
+        }
+    }
+
+    private CharacterCard chooseBotCharacter(State state, int seatNo) {
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("CITADELS", seatNo);
+        return availableCharactersForBot(state).stream()
+                .max(Comparator.comparingDouble(card -> botCharacterScore(state, seatNo, card, profile)))
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE));
+    }
+
+    private CharacterCard chooseBotDiscardCharacter(State state, int seatNo) {
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("CITADELS", seatNo);
+        return availableCharactersForBot(state).stream()
+                .min(Comparator.comparingDouble(card -> botCharacterScore(state, seatNo, card, profile)))
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE));
+    }
+
+    private List<CharacterCard> availableCharactersForBot(State state) {
+        List<CharacterCard> cards = new ArrayList<>(state.availableCharacters);
+        if (state.playerCount == 7
+                && state.selectionQueueIndex == state.selectionQueue.size() - 1
+                && state.faceDownRemovedCharacter != null) {
+            cards.add(state.faceDownRemovedCharacter);
+        }
+        return cards;
+    }
+
+    private double botCharacterScore(State state, int seatNo, CharacterCard card, TabletopBotProfile profile) {
+        PlayerState bot = player(state, seatNo);
+        int incomeCount = card.incomeColor == null ? 0 : colorIncomeCount(bot, card.incomeColor);
+        int affordableCount = affordableBuildCount(bot);
+        int biggestOpponentCity = state.players.stream()
+                .filter(player -> player.seatNo != seatNo)
+                .mapToInt(player -> player.city.size())
+                .max()
+                .orElse(0);
+        double score = card.rank * 0.15 + profile.noise("character", state.roundNo, card.rank);
+        if ("ASSASSIN".equals(card.code)) {
+            score += profile.disruption * 2.0 + biggestOpponentCity * 0.25;
+        } else if ("THIEF".equals(card.code)) {
+            score += profile.opportunism * 2.2;
+        } else if ("MAGICIAN".equals(card.code)) {
+            score += bot.hand.size() <= 2 ? 2.0 : Math.max(0, 5 - affordableCount) * 0.35;
+        } else if ("KING".equals(card.code)) {
+            score += seatNo == state.crownSeatNo ? 0.6 : 1.3;
+            score += incomeCount * 0.5;
+        } else if ("BISHOP".equals(card.code)) {
+            score += bot.city.size() * 0.3 + incomeCount * 0.5 + profile.patience;
+        } else if ("MERCHANT".equals(card.code)) {
+            score += 1.4 + incomeCount * 0.6 + (bot.gold <= 2 ? 1.2 : 0.2);
+        } else if ("ARCHITECT".equals(card.code)) {
+            score += 1.2 + (bot.gold >= 4 ? 1.2 : 0.3) + Math.max(0, 3 - bot.hand.size()) * 0.4;
+        } else if ("WARLORD".equals(card.code)) {
+            score += profile.disruption * 1.8 + biggestOpponentCity * 0.25;
+        }
+        return score;
+    }
+
+    private boolean shouldBotDrawDistricts(State state, PlayerState bot, TabletopBotProfile profile) {
+        int affordableCount = affordableBuildCount(bot);
+        if (bot.hand.isEmpty()) {
+            return true;
+        }
+        if (affordableCount == 0 && bot.gold >= 3) {
+            return true;
+        }
+        return bot.hand.size() <= 2 && profile.patience + profile.noise("draw", state.roundNo, bot.hand.size()) > 1.05;
+    }
+
+    private List<String> chooseBotDistrictKeeps(State state, int seatNo) {
+        PlayerState bot = player(state, seatNo);
+        return state.pendingDistrictChoices.stream()
+                .sorted(Comparator.comparingInt((DistrictCard card) -> districtValue(card, bot)).reversed().thenComparing(card -> card.id))
+                .limit(state.pendingKeepCount)
+                .map(card -> card.id)
+                .collect(Collectors.toList());
+    }
+
+    private boolean shouldBotKeepGraveyardCard(State state) {
+        PlayerState bot = player(state, state.pendingGraveyardSeatNo);
+        DistrictCard card = state.pendingGraveyardCard;
+        return card != null
+                && bot.gold > 1
+                && canBuildDuplicate(bot, card)
+                && districtValue(card, bot) >= 3;
+    }
+
+    private void collectBotColorIncome(State state, int seatNo) {
+        CharacterCard character = characterByCode(state.activeCharacterCode);
+        if (character.incomeColor == null || state.incomeTaken) {
+            return;
+        }
+        if (colorIncomeCount(player(state, seatNo), character.incomeColor) > 0) {
+            collectColorIncome(state, seatNo);
+        }
+    }
+
+    private void buildBotDistricts(State state, int seatNo) {
+        PlayerState bot = player(state, seatNo);
+        int buildLimit = "ARCHITECT".equals(state.activeCharacterCode) ? 3 : 1;
+        while (state.builtThisTurn < buildLimit) {
+            DistrictCard card = bestBuildableDistrict(bot);
+            if (card == null) {
+                return;
+            }
+            buildDistrict(state, seatNo, card.id);
+        }
+    }
+
+    private void useBotWarlordDestroy(State state, int seatNo, TabletopBotProfile profile) {
+        if (!"WARLORD".equals(state.activeCharacterCode)
+                || !state.actionTaken
+                || state.warlordDestroyed
+                || profile.disruption + profile.noise("warlord", state.roundNo, state.builtThisTurn) < 0.95) {
+            return;
+        }
+        PlayerState warlord = player(state, seatNo);
+        DestroyChoice choice = null;
+        for (PlayerState target : state.players) {
+            if (target.seatNo == seatNo || target.city.isEmpty() || target.city.size() >= COMPLETED_CITY_SIZE || protectedByBishop(state, target.seatNo)) {
+                continue;
+            }
+            for (DistrictCard card : target.city) {
+                if ("KEEP".equals(card.templateCode)) {
+                    continue;
+                }
+                int destroyCost = Math.max(0, card.cost - 1 + (hasDistrict(target, "GREAT_WALL") ? 1 : 0));
+                if (warlord.gold < destroyCost) {
+                    continue;
+                }
+                double score = card.cost + target.city.size() * 0.5 - destroyCost + profile.noise("destroy", state.roundNo, target.seatNo);
+                if (choice == null || score > choice.score) {
+                    choice = new DestroyChoice();
+                    choice.targetSeatNo = target.seatNo;
+                    choice.cardId = card.id;
+                    choice.score = score;
+                }
+            }
+        }
+        if (choice != null) {
+            useWarlordDestroy(state, seatNo, choice.targetSeatNo, choice.cardId);
+        }
+    }
+
+    private String chooseBotTargetCharacter(State state, int seatNo, List<String> excludedCodes) {
+        Set<String> excluded = excludedCodes.stream().filter(Objects::nonNull).collect(Collectors.toSet());
+        return CHARACTER_CARDS.stream()
+                .filter(card -> !excluded.contains(card.code))
+                .filter(card -> {
+                    Integer owner = state.selectedCharacterSeatNos.get(card.code);
+                    return owner == null || owner != seatNo;
+                })
+                .max(Comparator.comparingDouble(card -> botTargetCharacterScore(state, seatNo, card)))
+                .map(card -> card.code)
+                .orElse(null);
+    }
+
+    private double botTargetCharacterScore(State state, int seatNo, CharacterCard card) {
+        Integer owner = state.selectedCharacterSeatNos.get(card.code);
+        double score = card.rank * 0.2 + TabletopBotProfile.forSeat("CITADELS", seatNo).noise("target", state.roundNo, card.rank);
+        if (owner != null) {
+            PlayerState target = player(state, owner);
+            score += target.gold * 0.35 + target.city.size() * 0.45;
+        }
+        if ("MERCHANT".equals(card.code) || "ARCHITECT".equals(card.code) || "WARLORD".equals(card.code)) {
+            score += 0.8;
+        }
+        return score;
+    }
+
+    private DistrictCard bestBuildableDistrict(PlayerState player) {
+        return player.hand.stream()
+                .filter(card -> player.gold >= card.cost && canBuildDuplicate(player, card))
+                .max(Comparator.comparingInt((DistrictCard card) -> districtValue(card, player)).thenComparing(card -> card.id))
+                .orElse(null);
+    }
+
+    private int affordableBuildCount(PlayerState player) {
+        return (int) player.hand.stream()
+                .filter(card -> player.gold >= card.cost && canBuildDuplicate(player, card))
+                .count();
+    }
+
+    private int colorIncomeCount(PlayerState player, String color) {
+        return (int) player.city.stream()
+                .filter(card -> color.equals(card.color) || ("MAGIC_SCHOOL".equals(card.templateCode) && color != null))
+                .count();
+    }
+
+    private int districtValue(DistrictCard card, PlayerState player) {
+        int value = scoreValue(card);
+        if (!player.city.stream().map(item -> item.color).collect(Collectors.toSet()).contains(card.color)) {
+            value += 2;
+        }
+        if ("QUARRY".equals(card.templateCode) || "LABORATORY".equals(card.templateCode) || "SMITHY".equals(card.templateCode)) {
+            value += 2;
+        }
+        if (!canBuildDuplicate(player, card)) {
+            value -= 5;
+        }
+        return value;
+    }
+
+    private boolean isBot(State state, int seatNo) {
+        return seatNo > 0 && state.botSeatNos.contains(seatNo);
+    }
+
+    private List<Integer> sanitizedBotSeatNos(List<Integer> botSeatNos, int playerCount) {
+        if (botSeatNos == null || botSeatNos.isEmpty()) {
+            return new ArrayList<>();
+        }
+        return botSeatNos.stream()
+                .filter(Objects::nonNull)
+                .filter(seatNo -> seatNo >= 1 && seatNo <= playerCount)
+                .distinct()
+                .sorted()
+                .collect(Collectors.toCollection(ArrayList::new));
+    }
+
     private boolean protectedByBishop(State state, int targetSeatNo) {
         Integer bishopSeatNo = state.selectedCharacterSeatNos.get("BISHOP");
         return bishopSeatNo != null
@@ -1058,6 +1397,7 @@ public class CitadelsRules {
         public String variantCode;
         public String variantName;
         public int playerCount;
+        public List<Integer> botSeatNos = new ArrayList<>();
         public int roundNo;
         public String phase;
         public int crownSeatNo;
@@ -1147,5 +1487,11 @@ public class CitadelsRules {
         private int total;
         private int district;
         private int bonus;
+    }
+
+    private static class DestroyChoice {
+        private int targetSeatNo;
+        private String cardId;
+        private double score;
     }
 }

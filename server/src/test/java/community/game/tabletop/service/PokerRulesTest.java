@@ -82,6 +82,57 @@ class PokerRulesTest {
         assertThat(state.deck).hasSize(deckSizeBeforeDraw - 2);
     }
 
+    @Test
+    void botFoldsWeakHoldemHandWhenPotOddsAreBad() {
+        PokerRules.State state = holdemDecisionState("RIVER", 120, 90, 0, 100);
+        PokerRules.PlayerState bot = state.players.get(1);
+        bot.holeCards = List.of(card(2, "CLUBS"), card(7, "DIAMONDS"));
+        state.communityCards = List.of(
+                card(14, "SPADES"),
+                card(13, "HEARTS"),
+                card(10, "DIAMONDS"),
+                card(8, "CLUBS"),
+                card(3, "SPADES")
+        );
+
+        assertThat(rules.chooseBotAction(state, bot)).isEqualTo("FOLD");
+    }
+
+    @Test
+    void botRaisesPremiumHoldemHandInsteadOfOnlyCalling() {
+        PokerRules.State state = holdemDecisionState("PREFLOP", 6, 4, 0, 196);
+        PokerRules.PlayerState bot = state.players.get(1);
+        bot.holeCards = List.of(card(14, "CLUBS"), card(14, "DIAMONDS"));
+
+        assertThat(rules.chooseBotAction(state, bot)).isEqualTo("RAISE");
+    }
+
+    @Test
+    void botRaisesStrongFiveCardDrawHandAndFoldsNoPairUnderPressure() {
+        PokerRules.State strong = drawDecisionState(20, 4, 0, 196);
+        PokerRules.PlayerState strongBot = strong.players.get(1);
+        strongBot.holeCards = List.of(
+                card(10, "CLUBS"),
+                card(10, "DIAMONDS"),
+                card(10, "SPADES"),
+                card(4, "HEARTS"),
+                card(4, "CLUBS")
+        );
+
+        PokerRules.State weak = drawDecisionState(80, 60, 0, 100);
+        PokerRules.PlayerState weakBot = weak.players.get(1);
+        weakBot.holeCards = List.of(
+                card(2, "CLUBS"),
+                card(7, "DIAMONDS"),
+                card(9, "SPADES"),
+                card(11, "HEARTS"),
+                card(13, "CLUBS")
+        );
+
+        assertThat(rules.chooseBotAction(strong, strongBot)).isEqualTo("RAISE");
+        assertThat(rules.chooseBotAction(weak, weakBot)).isEqualTo("FOLD");
+    }
+
     private PokerRules.Card card(int value, String suit) {
         PokerRules.Card card = new PokerRules.Card();
         card.value = value;
@@ -93,6 +144,53 @@ class PokerRulesTest {
         card.suit = suit;
         card.id = card.rank + "-" + suit;
         return card;
+    }
+
+    private PokerRules.State holdemDecisionState(String phase, int pot, int currentBet, int botCurrentBet, int botChips) {
+        PokerRules.State state = new PokerRules.State();
+        state.mode = "TEXAS_HOLDEM";
+        state.variantCode = "TEXAS_HOLDEM";
+        state.phase = phase;
+        state.handNo = 7;
+        state.bigBlind = 4;
+        state.pot = pot;
+        state.currentBet = currentBet;
+        state.activeSeatNo = 2;
+        state.players = List.of(humanPlayer(), botPlayer(botCurrentBet, botChips));
+        return state;
+    }
+
+    private PokerRules.State drawDecisionState(int pot, int currentBet, int botCurrentBet, int botChips) {
+        PokerRules.State state = new PokerRules.State();
+        state.mode = "FIVE_CARD_DRAW";
+        state.variantCode = "FIVE_CARD_DRAW";
+        state.phase = "FINAL_BET";
+        state.handNo = 8;
+        state.bigBlind = 4;
+        state.pot = pot;
+        state.currentBet = currentBet;
+        state.activeSeatNo = 2;
+        state.players = List.of(humanPlayer(), botPlayer(botCurrentBet, botChips));
+        return state;
+    }
+
+    private PokerRules.PlayerState humanPlayer() {
+        PokerRules.PlayerState player = new PokerRules.PlayerState();
+        player.seatNo = 1;
+        player.name = "Human";
+        player.chips = 200;
+        player.holeCards = List.of(card(5, "SPADES"), card(6, "HEARTS"));
+        return player;
+    }
+
+    private PokerRules.PlayerState botPlayer(int currentBet, int chips) {
+        PokerRules.PlayerState player = new PokerRules.PlayerState();
+        player.seatNo = 2;
+        player.name = "Bot";
+        player.bot = true;
+        player.chips = chips;
+        player.currentBet = currentBet;
+        return player;
     }
 
     private TabletopGameRoomDto.ActionRequest action(String actionType) {

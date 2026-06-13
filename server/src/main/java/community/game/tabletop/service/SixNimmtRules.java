@@ -47,6 +47,13 @@ public class SixNimmtRules {
         return state;
     }
 
+    public State newGame(TabletopGameVariant variant, int playerCount, List<Integer> botSeatNos) {
+        State state = newGame(variant, playerCount);
+        state.botSeatNos = sanitizedBotSeatNos(playerCount, botSeatNos);
+        playBots(state, null);
+        return state;
+    }
+
     public State applyAction(State state, int seatNo, TabletopGameRoomDto.ActionRequest request) {
         return applyAction(state, seatNo, request, null);
     }
@@ -60,13 +67,42 @@ public class SixNimmtRules {
                 : request.getActionType().trim().toUpperCase();
         if ("SELECT_CARD".equals(actionType)) {
             selectCard(state, seatNo, request, resolutionStepSink);
+            playBots(state, resolutionStepSink);
             return state;
         }
         if ("CHOOSE_ROW".equals(actionType)) {
             chooseRow(state, seatNo, request == null ? null : request.getAnchorX(), resolutionStepSink);
+            playBots(state, resolutionStepSink);
             return state;
         }
         throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+    }
+
+    public void playBots(State state, Consumer<State> resolutionStepSink) {
+        if (state == null || state.botSeatNos == null || state.botSeatNos.isEmpty()) {
+            return;
+        }
+        int guard = 0;
+        while (!"FINISHED".equals(state.phase) && guard++ < 500) {
+            if ("ROW_CHOICE".equals(state.phase)) {
+                if (!isBot(state, state.activeSeatNo)) {
+                    return;
+                }
+                chooseRow(state, state.activeSeatNo, chooseBotRowIndex(state, state.activeSeatNo), resolutionStepSink);
+                continue;
+            }
+            if (!"SELECTING".equals(state.phase)) {
+                return;
+            }
+            Optional<PlayerState> nextBot = state.players.stream()
+                    .filter(player -> isBot(state, player.seatNo))
+                    .filter(player -> player.selectedCard == null)
+                    .findFirst();
+            if (nextBot.isEmpty()) {
+                return;
+            }
+            selectBotCard(state, nextBot.get(), resolutionStepSink);
+        }
     }
 
     public State sanitize(State source, Integer viewerSeatNo) {
@@ -80,6 +116,7 @@ public class SixNimmtRules {
         target.phase = source.phase;
         target.activeSeatNo = source.activeSeatNo;
         target.pendingCard = copyCard(source.pendingCard);
+        target.botSeatNos = new ArrayList<>(source.botSeatNos);
         target.selectedSeatNos = new ArrayList<>(source.selectedSeatNos);
         target.rows = source.rows.stream().map(this::copyRow).collect(Collectors.toList());
         target.events = source.events.stream().map(this::copyEvent).collect(Collectors.toList());
@@ -119,6 +156,25 @@ public class SixNimmtRules {
             state.selectedSeatNos.add(seatNo);
         }
         addEvent(state, "SELECT_CARD", seatNo, card, null, 0);
+        if (state.selectedSeatNos.size() == state.playerCount) {
+            revealSelectedCards(state);
+            resolveRevealedCards(state, resolutionStepSink);
+        }
+    }
+
+    private void selectBotCard(State state, PlayerState player, Consumer<State> resolutionStepSink) {
+        if (!"SELECTING".equals(state.phase) || player.selectedCard != null || player.hand.isEmpty()) {
+            return;
+        }
+        Card card = chooseBotCard(state, player);
+        player.hand.remove(card);
+        card.seatNo = player.seatNo;
+        card.selectedRowIndex = null;
+        player.selectedCard = card;
+        if (!state.selectedSeatNos.contains(player.seatNo)) {
+            state.selectedSeatNos.add(player.seatNo);
+        }
+        addEvent(state, "SELECT_CARD", player.seatNo, card, null, 0);
         if (state.selectedSeatNos.size() == state.playerCount) {
             revealSelectedCards(state);
             resolveRevealedCards(state, resolutionStepSink);
@@ -298,6 +354,60 @@ public class SixNimmtRules {
         return bestIndex;
     }
 
+    private Card chooseBotCard(State state, PlayerState player) {
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("SIX_NIMMT", player.seatNo);
+        Card bestCard = player.hand.get(0);
+        double bestScore = Double.MAX_VALUE;
+        for (Card card : player.hand) {
+            double score = projectedBotCardRisk(state, card, profile);
+            score += profile.noise("six-card", state.turnNo, card.value) * 0.35;
+            if (score < bestScore) {
+                bestScore = score;
+                bestCard = card;
+            }
+        }
+        return bestCard;
+    }
+
+    private double projectedBotCardRisk(State state, Card card, TabletopBotProfile profile) {
+        int rowIndex = bestRowIndex(state, card);
+        if (rowIndex < 0) {
+            int lowestPenalty = state.rows.stream()
+                    .mapToInt(row -> rowPenalty(row.cards))
+                    .min()
+                    .orElse(0);
+            return 90 + lowestPenalty * 8 - profile.riskTolerance * 8 + card.bulls;
+        }
+        Row row = state.rows.get(rowIndex);
+        int immediatePenalty = row.cards.size() >= ROW_LIMIT ? rowPenalty(row.cards) : 0;
+        int gap = card.value - tailValue(row);
+        double crowdingRisk = row.cards.size() * 3.2;
+        double closeFitBonus = Math.max(0, 12 - gap) * (0.45 + profile.patience * 0.25);
+        double disruptBonus = card.bulls >= 5 ? profile.disruption * 2.5 : 0;
+        return immediatePenalty * 12 + crowdingRisk - closeFitBonus - disruptBonus;
+    }
+
+    private int chooseBotRowIndex(State state, int seatNo) {
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("SIX_NIMMT", seatNo);
+        int bestIndex = 0;
+        double bestScore = Double.MAX_VALUE;
+        for (int i = 0; i < state.rows.size(); i++) {
+            Row row = state.rows.get(i);
+            double score = rowPenalty(row.cards) * (1.0 + profile.patience * 0.25)
+                    + row.cards.size() * 0.8
+                    + profile.noise("six-row", state.turnNo, i) * 0.5;
+            if (score < bestScore) {
+                bestScore = score;
+                bestIndex = i;
+            }
+        }
+        return bestIndex;
+    }
+
+    private boolean isBot(State state, int seatNo) {
+        return state.botSeatNos != null && state.botSeatNos.contains(seatNo);
+    }
+
     private int tailValue(Row row) {
         return row.cards.get(row.cards.size() - 1).value;
     }
@@ -364,6 +474,17 @@ public class SixNimmtRules {
         return source.stream().map(this::copyCard).collect(Collectors.toList());
     }
 
+    private List<Integer> sanitizedBotSeatNos(int playerCount, List<Integer> botSeatNos) {
+        if (botSeatNos == null || botSeatNos.isEmpty()) {
+            return new ArrayList<>();
+        }
+        return botSeatNos.stream()
+                .filter(seatNo -> seatNo != null && seatNo >= 1 && seatNo <= playerCount)
+                .distinct()
+                .sorted()
+                .collect(Collectors.toList());
+    }
+
     private Card copyCard(Card source) {
         if (source == null) return null;
         Card target = new Card();
@@ -405,6 +526,7 @@ public class SixNimmtRules {
         public String phase;
         public int activeSeatNo;
         public Card pendingCard;
+        public List<Integer> botSeatNos = new ArrayList<>();
         public List<Card> deck = new ArrayList<>();
         public List<Row> rows = new ArrayList<>();
         public List<PlayerState> players = new ArrayList<>();
