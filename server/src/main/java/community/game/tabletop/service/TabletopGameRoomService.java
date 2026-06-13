@@ -20,9 +20,9 @@ import community.member.entity.Member;
 import community.member.service.LevelService;
 import community.member.service.MemberService;
 import community.member.support.ProfileUrlNormalizer;
+import community.realtime.RealtimeFanoutPublisher;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -60,7 +60,7 @@ public class TabletopGameRoomService {
     private final ChatRoomMemberRepository chatRoomMemberRepository;
     private final ChatService chatService;
     private final GameRoomChatService gameRoomChatService;
-    private final SimpMessagingTemplate messagingTemplate;
+    private final RealtimeFanoutPublisher realtimeFanoutPublisher;
     private final LevelService levelService;
     private final ObjectMapper objectMapper;
     private final BlokusRules blokusRules;
@@ -708,14 +708,14 @@ public class TabletopGameRoomService {
     }
 
     private void broadcast(TabletopGameRoom room, String eventType, String message) {
-        runAfterCommit(() -> messagingTemplate.convertAndSend(
+        runAfterCommit(() -> realtimeFanoutPublisher.convertAndSend(
                 "/sub/game/" + room.getGameCode().getPath() + "/room/" + room.getTabletopGameRoomId(),
                 state(room, eventType, message)
         ));
     }
 
     private void broadcastSixNimmtResolutionStep(TabletopGameRoom room, SixNimmtRules.State visibleStep) {
-        runAfterCommit(() -> messagingTemplate.convertAndSend(
+        runAfterCommit(() -> realtimeFanoutPublisher.convertAndSend(
                 "/sub/game/" + room.getGameCode().getPath() + "/room/" + room.getTabletopGameRoomId(),
                 TabletopGameRoomDto.StatePayload.builder()
                         .eventType("six_nimmt_resolution_step")

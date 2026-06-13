@@ -3,8 +3,10 @@ package community.auth.oauth2;
 import community.admin.sanction.service.AdminSanctionService;
 import community.auth.jwt.JwtTokenizer;
 import community.auth.refreshtoken.RefreshToken;
+import community.auth.refreshtoken.RefreshTokenCookieService;
 import community.auth.refreshtoken.RefreshTokenHasher;
 import community.auth.refreshtoken.RefreshTokenRepository;
+import community.auth.session.AuthSessionService;
 import community.auth.support.OauthProfile;
 import community.auth.support.OauthProfileExtractor;
 import community.auth.utils.CustomAuthorityUtils;
@@ -49,6 +51,8 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
     private final AdminSanctionService adminSanctionService;
     private final RedisTemplate<String, String> redisTemplate;
     private final CookieOAuth2AuthorizationRequestRepository authorizationRequestRepository;
+    private final RefreshTokenCookieService refreshTokenCookieService;
+    private final AuthSessionService authSessionService;
 
     public Oauth2MemberSuccessHandler(JwtTokenizer jwtTokenizer,
                                       CustomAuthorityUtils customAuthorityUtils,
@@ -56,7 +60,9 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
                                       RefreshTokenRepository refreshTokenRepository,
                                       AdminSanctionService adminSanctionService,
                                       RedisTemplate<String, String> redisTemplate,
-                                      CookieOAuth2AuthorizationRequestRepository authorizationRequestRepository) {
+                                      CookieOAuth2AuthorizationRequestRepository authorizationRequestRepository,
+                                      RefreshTokenCookieService refreshTokenCookieService,
+                                      AuthSessionService authSessionService) {
         this.jwtTokenizer = jwtTokenizer;
         this.customAuthorityUtils = customAuthorityUtils;
         this.memberRepository = memberRepository;
@@ -64,6 +70,8 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
         this.adminSanctionService = adminSanctionService;
         this.redisTemplate = redisTemplate;
         this.authorizationRequestRepository = authorizationRequestRepository;
+        this.refreshTokenCookieService = refreshTokenCookieService;
+        this.authSessionService = authSessionService;
     }
 
     @Override
@@ -108,33 +116,40 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
         }
 
         boolean remember = authorizationRequestRepository.resolveRemember(request);
-        String accessToken = delegateAccessToken(member);
-        String refreshToken = delegateRefreshToken(member, remember);
+        String sessionId = authSessionService.newSessionId();
+        String accessToken = delegateAccessToken(member, sessionId);
+        String refreshToken = delegateRefreshToken(member, remember, sessionId);
+        int refreshExpirationMinutes = jwtTokenizer.getRefreshTokenExpirationMinutes(remember);
         redisTemplate.opsForValue().set(withdrawReauthKey(member.getMemberId()), "1", 5, TimeUnit.MINUTES);
 
-        RefreshToken savedRefreshToken = new RefreshToken();
-        savedRefreshToken.setRefreshToken(RefreshTokenHasher.hash(refreshToken));
-        refreshTokenRepository.save(savedRefreshToken);
+        authSessionService.createSession(member, refreshToken, remember, refreshExpirationMinutes, request, sessionId);
         redisTemplate.opsForValue().set(
                 member.getEmail(),
                 refreshToken,
-                jwtTokenizer.getRefreshTokenExpirationMinutes(remember),
+                refreshExpirationMinutes,
                 TimeUnit.MINUTES
         );
 
         setTokenResponseHeaders(response);
         response.setHeader("Authorization", "Bearer " + accessToken);
-        response.setHeader("RefreshToken", refreshToken);
+        refreshTokenCookieService.addRefreshTokenCookie(request, response, refreshToken, TimeUnit.MINUTES.toSeconds(refreshExpirationMinutes));
 
-        URI memberUri = memberCreateURI(request, accessToken, refreshToken);
+        URI memberUri = memberCreateURI(request, accessToken);
         log.info("OAuth2 success redirect prepared. memberId={}", member.getMemberId());
         getRedirectStrategy().sendRedirect(request, response, memberUri.toString());
     }
 
     public String delegateAccessToken(Member member) {
+        return delegateAccessToken(member, null);
+    }
+
+    public String delegateAccessToken(Member member, String sessionId) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("username", member.getEmail());
         claims.put("roles", member.getRoles());
+        if (StringUtils.hasText(sessionId)) {
+            claims.put(AuthSessionService.SESSION_ID_CLAIM, sessionId);
+        }
 
         String subject = member.getEmail();
         Date expiration = jwtTokenizer.getTokenExpiration(jwtTokenizer.getAccessTokenExpirationMinutes());
@@ -147,9 +162,16 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
     }
 
     public String delegateRefreshToken(Member member, boolean remember) {
+        return delegateRefreshToken(member, remember, null);
+    }
+
+    public String delegateRefreshToken(Member member, boolean remember, String sessionId) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("typ", "refresh");
         claims.put("remember", remember);
+        if (StringUtils.hasText(sessionId)) {
+            claims.put(AuthSessionService.SESSION_ID_CLAIM, sessionId);
+        }
 
         String subject = member.getEmail();
         Date expiration = jwtTokenizer.getTokenExpiration(jwtTokenizer.getRefreshTokenExpirationMinutes(remember));
@@ -157,13 +179,11 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
         return jwtTokenizer.generateRefreshToken(claims, subject, expiration, base64EncodedSecretKey);
     }
 
-    private URI memberCreateURI(HttpServletRequest request, String accessToken, String refreshToken) {
+    private URI memberCreateURI(HttpServletRequest request, String accessToken) {
         MultiValueMap<String, String> queryParams = new LinkedMultiValueMap<>();
         queryParams.add("accessToken", accessToken);
-        queryParams.add("refreshToken", refreshToken);
-        // 레거시 프론트 토큰 파싱 호환성을 위해 snake_case 파라미터도 함께 전달한다.
+        // 레거시 프론트 access token 파싱 호환성을 위해 snake_case 파라미터도 함께 전달한다.
         queryParams.add("access_token", accessToken);
-        queryParams.add("refresh_token", refreshToken);
 
         String tokenFragment = UriComponentsBuilder.newInstance()
                 .queryParams(queryParams)

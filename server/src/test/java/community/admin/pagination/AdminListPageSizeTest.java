@@ -81,6 +81,7 @@ class AdminListPageSizeTest {
                 mock(community.board.service.BoardService.class),
                 mock(community.comment.service.CommentService.class),
                 mock(AdminNotificationService.class),
+                mock(community.notification.service.MemberNotificationService.class),
                 mock(community.admin.report.service.ReportSubmissionRateLimiter.class)
         );
         when(reportRepository.findAllByOrderByCreatedAtDescReportIdDesc(any(Pageable.class))).thenReturn(Page.empty());

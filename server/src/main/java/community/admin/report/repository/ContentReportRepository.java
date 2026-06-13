@@ -15,6 +15,10 @@ public interface ContentReportRepository extends JpaRepository<ContentReport, Lo
     @EntityGraph(attributePaths = "reporter")
     Page<ContentReport> findByReporterMemberIdOrderByCreatedAtDescReportIdDesc(long reporterMemberId, Pageable pageable);
     @EntityGraph(attributePaths = "reporter")
+    Page<ContentReport> findByReporterMemberIdAndReportStatusOrderByCreatedAtDescReportIdDesc(long reporterMemberId,
+                                                                                              ContentReport.ReportStatus reportStatus,
+                                                                                              Pageable pageable);
+    @EntityGraph(attributePaths = "reporter")
     Page<ContentReport> findByReportStatusOrderByCreatedAtDescReportIdDesc(ContentReport.ReportStatus reportStatus, Pageable pageable);
     @EntityGraph(attributePaths = "reporter")
     Page<ContentReport> findAllByOrderByCreatedAtDescReportIdDesc(Pageable pageable);

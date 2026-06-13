@@ -57,12 +57,12 @@ public class Comment extends AuditingFields {
     @Column(length = 500)
     private String moderateReason;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "member_id")
     @JsonBackReference
     private Member member;
     @JsonIgnore // 순환참조 방지
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "board_id")
     private Board board;
 

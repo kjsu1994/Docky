@@ -25,7 +25,7 @@ class JwtAuthenticationFilterLoginBodyTest {
     @Test
     void oversizedLoginBodyIsRejectedBeforeAuthenticationManager() {
         AuthenticationManager authenticationManager = mock(AuthenticationManager.class);
-        JwtAuthenticationFilter filter = new JwtAuthenticationFilter(authenticationManager, null, null, null);
+        JwtAuthenticationFilter filter = new JwtAuthenticationFilter(authenticationManager, null, null, null, null);
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setContent("x".repeat(JwtAuthenticationFilter.LOGIN_REQUEST_MAX_BYTES + 1)
                 .getBytes(StandardCharsets.UTF_8));
@@ -41,7 +41,7 @@ class JwtAuthenticationFilterLoginBodyTest {
         LoginAttemptRateLimiter rateLimiter = mock(LoginAttemptRateLimiter.class);
         doThrow(new LoginRateLimitExceededException("too many attempts"))
                 .when(rateLimiter).assertAllowed(eq("blocked@example.com"), any());
-        JwtAuthenticationFilter filter = new JwtAuthenticationFilter(authenticationManager, null, null, null, rateLimiter);
+        JwtAuthenticationFilter filter = new JwtAuthenticationFilter(authenticationManager, null, null, null, null, rateLimiter, null);
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setContent("{\"email\":\"blocked@example.com\",\"password\":\"pw\"}".getBytes(StandardCharsets.UTF_8));
 
@@ -54,7 +54,7 @@ class JwtAuthenticationFilterLoginBodyTest {
     void rememberFlagIsParsedFromLoginBody() {
         AuthenticationManager authenticationManager = mock(AuthenticationManager.class);
         when(authenticationManager.authenticate(any())).thenReturn(mock(Authentication.class));
-        JwtAuthenticationFilter filter = new JwtAuthenticationFilter(authenticationManager, null, null, null);
+        JwtAuthenticationFilter filter = new JwtAuthenticationFilter(authenticationManager, null, null, null, null);
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setContent("{\"email\":\"member@example.com\",\"password\":\"pw\",\"remember\":true}".getBytes(StandardCharsets.UTF_8));
 

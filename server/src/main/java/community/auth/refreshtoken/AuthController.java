@@ -2,6 +2,7 @@ package community.auth.refreshtoken;
 
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
+import community.auth.session.AuthSessionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,37 +23,40 @@ public class AuthController {
     private static final int MAX_REFRESH_TOKEN_LENGTH = 4096;
 
     private final AuthService authService;
-    private final RefreshTokenRepository refreshTokenRepository;
+    private final RefreshTokenCookieService refreshTokenCookieService;
+    private final AuthSessionService authSessionService;
 
     @PostMapping("/reissue")
     public ResponseEntity<Map<String, String>> reIssueAccessToken(HttpServletRequest request, HttpServletResponse response) {
         String refreshToken = resolveRefreshToken(request);
-        Map<String, String> tokens = authService.refresh(refreshToken);
+        Map<String, String> tokens = authService.refresh(refreshToken, request);
         response.setHeader("Cache-Control", "no-store");
         response.setHeader("Pragma", "no-cache");
         response.setHeader("Authorization", tokens.get("Authorization"));
-        if(tokens.get("Refresh") != null) {
-            response.setHeader("Refresh", tokens.get("Refresh"));
-        }
+        String refreshTokenForCookie = StringUtils.hasText(tokens.get("Refresh")) ? tokens.get("Refresh") : refreshToken;
+        refreshTokenCookieService.addRefreshTokenCookie(
+                request,
+                response,
+                refreshTokenForCookie,
+                parseCookieMaxAgeSeconds(tokens.get(AuthService.REFRESH_COOKIE_MAX_AGE_SECONDS))
+        );
         return ResponseEntity.ok(null);
     }
 
     @DeleteMapping("deleteRefreshToken")
-    public ResponseEntity deleteRefreshToken(HttpServletRequest request){
-        String requestedRefreshToken = resolveRefreshToken(request);
-        RefreshToken refreshToken = findStoredRefreshToken(requestedRefreshToken);
-        refreshTokenRepository.delete(refreshToken);
+    public ResponseEntity deleteRefreshToken(HttpServletRequest request, HttpServletResponse response){
+        resolveRefreshToken(request);
+        authSessionService.revokeCurrentSession(request);
+        refreshTokenCookieService.clearRefreshTokenCookie(request, response);
         return new ResponseEntity<>(HttpStatus.NO_CONTENT);
     }
 
-    private RefreshToken findStoredRefreshToken(String refreshToken) {
-        String hashedRefreshToken = RefreshTokenHasher.hash(refreshToken);
-        return refreshTokenRepository.findByRefreshToken(hashedRefreshToken)
-                .or(() -> refreshTokenRepository.findByRefreshToken(refreshToken))
-                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.REFRESH_TOKEN_NOT_FOUND));
-    }
-
     private String resolveRefreshToken(HttpServletRequest request) {
+        String refreshCookie = refreshTokenCookieService.resolveRefreshToken(request).orElse(null);
+        if (StringUtils.hasText(refreshCookie)) {
+            return refreshCookie;
+        }
+
         String refreshHeader = stripBearerPrefix(request.getHeader("Refresh"));
         if (StringUtils.hasText(refreshHeader)) {
             return refreshHeader;
@@ -64,6 +68,17 @@ public class AuthController {
         }
 
         throw new BusinessLogicException(ExceptionCode.REFRESH_TOKEN_NOT_FOUND, "재발급 토큰이 없습니다.");
+    }
+
+    private long parseCookieMaxAgeSeconds(String value) {
+        if (!StringUtils.hasText(value)) {
+            return 0L;
+        }
+        try {
+            return Math.max(0L, Long.parseLong(value));
+        } catch (NumberFormatException ex) {
+            return 0L;
+        }
     }
 
     private String stripBearerPrefix(String value) {

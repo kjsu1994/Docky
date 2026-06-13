@@ -1,5 +1,9 @@
 package community.streaming;
 
+import com.amazonaws.services.s3.AmazonS3Client;
+import com.amazonaws.services.s3.model.GeneratePresignedUrlRequest;
+import com.amazonaws.services.s3.model.ObjectMetadata;
+import com.amazonaws.services.s3.model.S3Object;
 import community.config.StreamingProperties;
 import community.exception.BusinessLogicException;
 import community.member.entity.Member;
@@ -16,10 +20,14 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.multipart.MultipartFile;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.net.URL;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -51,6 +59,12 @@ class StreamingVideoServiceCacheTest {
 
     @Mock
     private StreamingProcessingService streamingProcessingService;
+
+    @Mock
+    private AmazonS3Client amazonS3Client;
+
+    @Mock
+    private AmazonS3Client publicPresignS3Client;
 
     @Test
     void readyVideosUseShortCache() {
@@ -151,6 +165,71 @@ class StreamingVideoServiceCacheTest {
     }
 
     @Test
+    void directUploadCreatesPresignedPutTicket() throws Exception {
+        StreamingVideoService service = service();
+        StreamingVideoDto.DirectUploadRequest request = new StreamingVideoDto.DirectUploadRequest();
+        request.setFileName("movie.mp4");
+        request.setContentType("video/mp4");
+        request.setFileSize(1024L);
+        when(streamingStorageService.detectExtension("movie.mp4")).thenReturn("mp4");
+        when(publicPresignS3Client.generatePresignedUrl(any(GeneratePresignedUrlRequest.class)))
+                .thenReturn(new URL("https://docky.co.kr/upload-files/streaming/direct/movie.mp4?signature=test"));
+
+        StreamingVideoDto.DirectUploadResponse response = service.createDirectUpload(request);
+
+        assertThat(response.getMethod()).isEqualTo("PUT");
+        assertThat(response.getUploadUrl()).startsWith("https://docky.co.kr/upload-files/");
+        assertThat(response.getObjectKey()).startsWith("streaming/direct/");
+        assertThat(response.getObjectKey()).endsWith(".mp4");
+        assertThat(response.getMaxBytes()).isEqualTo(new StreamingProperties().getUpload().getMaxBytes());
+        verify(publicPresignS3Client).generatePresignedUrl(any(GeneratePresignedUrlRequest.class));
+    }
+
+    @Test
+    void directUploadCompleteCopiesObjectAndQueuesProcessing() {
+        StreamingVideoService service = service();
+        Member admin = new Member();
+        admin.setEmail("stream-admin@test.com");
+        admin.setName("stream-admin");
+        Path root = Path.of(System.getProperty("java.io.tmpdir"), "streaming-direct-unit-test").toAbsolutePath();
+        Path rawPath = root.resolve("raw").resolve("77").resolve("source.mp4");
+        ObjectMetadata metadata = new ObjectMetadata();
+        metadata.setContentLength(4L);
+        metadata.setContentType("video/mp4");
+        S3Object object = new S3Object();
+        object.setObjectContent(new ByteArrayInputStream("data".getBytes()));
+        StreamingVideoDto.DirectUploadCompleteRequest request = new StreamingVideoDto.DirectUploadCompleteRequest();
+        request.setObjectKey("streaming/direct/uploaded.mp4");
+        request.setFileName("uploaded.mp4");
+        request.setTitle("Uploaded");
+        request.setContentType("video/mp4");
+        request.setFileSize(4L);
+
+        when(streamingStorageService.detectExtension("uploaded.mp4")).thenReturn("mp4");
+        when(amazonS3Client.doesObjectExist("upload-files", "streaming/direct/uploaded.mp4")).thenReturn(true);
+        when(amazonS3Client.getObjectMetadata("upload-files", "streaming/direct/uploaded.mp4")).thenReturn(metadata);
+        when(amazonS3Client.getObject("upload-files", "streaming/direct/uploaded.mp4")).thenReturn(object);
+        when(memberService.loginMemberFindByToken()).thenReturn(admin);
+        when(streamingStorageService.resolveRoot()).thenReturn(root);
+        when(streamingStorageService.saveSourceStream(eq(77L), eq("mp4"), any(InputStream.class))).thenReturn(rawPath);
+        when(streamingVideoRepository.save(any(StreamingVideo.class))).thenAnswer(invocation -> {
+            StreamingVideo video = invocation.getArgument(0);
+            if (video.getVideoId() == null) {
+                video.setVideoId(77L);
+            }
+            return video;
+        });
+
+        StreamingVideoDto.Response response = service.completeDirectUpload(request);
+
+        assertThat(response.getVideoId()).isEqualTo(77L);
+        assertThat(response.getStatus()).isEqualTo("PROCESSING");
+        verify(streamingStorageService).saveSourceStream(eq(77L), eq("mp4"), any(InputStream.class));
+        verify(streamingProcessingService).processVideoAsync(77L);
+        verify(amazonS3Client).deleteObject("upload-files", "streaming/direct/uploaded.mp4");
+    }
+
+    @Test
     void inboxImportRejectsMoreThanExecutorWindow() {
         StreamingVideoService service = service();
         List<String> fileNames = IntStream.range(0, 9)
@@ -223,13 +302,17 @@ class StreamingVideoServiceCacheTest {
     }
 
     private StreamingVideoService service() {
-        return new StreamingVideoService(
+        StreamingVideoService service = new StreamingVideoService(
                 streamingVideoRepository,
                 memberService,
                 streamingStorageService,
                 streamingProcessingService,
+                amazonS3Client,
+                publicPresignS3Client,
                 new StreamingProperties()
         );
+        ReflectionTestUtils.setField(service, "s3Bucket", "upload-files");
+        return service;
     }
 
     private StreamingVideo readyVideo(Long id) {

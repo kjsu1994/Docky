@@ -24,6 +24,15 @@ class ContentReportRepositoryFetchGraphTest {
         );
         assertEntityGraph(
                 ContentReportRepository.class.getMethod(
+                        "findByReporterMemberIdAndReportStatusOrderByCreatedAtDescReportIdDesc",
+                        long.class,
+                        ContentReport.ReportStatus.class,
+                        Pageable.class
+                ),
+                "reporter"
+        );
+        assertEntityGraph(
+                ContentReportRepository.class.getMethod(
                         "findByReportStatusOrderByCreatedAtDescReportIdDesc",
                         ContentReport.ReportStatus.class,
                         Pageable.class
@@ -46,4 +55,3 @@ class ContentReportRepositoryFetchGraphTest {
         assertThat(Arrays.asList(entityGraph.attributePaths())).containsExactlyInAnyOrder(attributePaths);
     }
 }
-

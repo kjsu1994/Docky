@@ -11,6 +11,7 @@ import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.member.entity.Member;
 import community.member.service.MemberService;
+import community.notification.service.MemberNotificationService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Page;
@@ -37,12 +38,14 @@ class ReportServiceTest {
         MemberService memberService = mock(MemberService.class);
         BoardService boardService = mock(BoardService.class);
         AdminNotificationService notificationService = mock(AdminNotificationService.class);
+        MemberNotificationService memberNotificationService = mock(MemberNotificationService.class);
         ReportService reportService = new ReportService(
                 reportRepository,
                 memberService,
                 boardService,
                 mock(CommentService.class),
                 notificationService,
+                memberNotificationService,
                 mock(ReportSubmissionRateLimiter.class)
         );
         Member reporter = member(3L);
@@ -73,6 +76,15 @@ class ReportServiceTest {
                 eq("/app/admin/anomalies"),
                 eq("{\"reportId\":99}")
         );
+        verify(memberNotificationService).createNotification(
+                eq(3L),
+                eq("REPORT"),
+                eq("INFO"),
+                eq("신고가 접수되었습니다"),
+                eq("현재 상태: 접수"),
+                eq("/app/support"),
+                eq("{\"reportId\":99,\"status\":\"OPEN\"}")
+        );
     }
 
     @Test
@@ -86,6 +98,7 @@ class ReportServiceTest {
                 boardService,
                 mock(CommentService.class),
                 mock(AdminNotificationService.class),
+                mock(MemberNotificationService.class),
                 mock(ReportSubmissionRateLimiter.class)
         );
         when(memberService.loginMemberFindByToken()).thenReturn(member(3L));
@@ -114,6 +127,7 @@ class ReportServiceTest {
                 boardService,
                 mock(CommentService.class),
                 mock(AdminNotificationService.class),
+                mock(MemberNotificationService.class),
                 rateLimiter
         );
         when(memberService.loginMemberFindByToken()).thenReturn(member(3L));
@@ -136,6 +150,7 @@ class ReportServiceTest {
                 mock(BoardService.class),
                 mock(CommentService.class),
                 mock(AdminNotificationService.class),
+                mock(MemberNotificationService.class),
                 mock(ReportSubmissionRateLimiter.class)
         );
 
@@ -152,6 +167,7 @@ class ReportServiceTest {
                 mock(BoardService.class),
                 mock(CommentService.class),
                 mock(AdminNotificationService.class),
+                mock(MemberNotificationService.class),
                 mock(ReportSubmissionRateLimiter.class)
         );
 
@@ -168,6 +184,7 @@ class ReportServiceTest {
                 mock(BoardService.class),
                 mock(CommentService.class),
                 mock(AdminNotificationService.class),
+                mock(MemberNotificationService.class),
                 mock(ReportSubmissionRateLimiter.class)
         );
 
@@ -184,6 +201,7 @@ class ReportServiceTest {
                 mock(BoardService.class),
                 mock(CommentService.class),
                 mock(AdminNotificationService.class),
+                mock(MemberNotificationService.class),
                 mock(ReportSubmissionRateLimiter.class)
         );
 
@@ -202,6 +220,7 @@ class ReportServiceTest {
                 mock(BoardService.class),
                 mock(CommentService.class),
                 mock(AdminNotificationService.class),
+                mock(MemberNotificationService.class),
                 mock(ReportSubmissionRateLimiter.class)
         );
 
@@ -222,6 +241,7 @@ class ReportServiceTest {
                 mock(BoardService.class),
                 mock(CommentService.class),
                 mock(AdminNotificationService.class),
+                mock(MemberNotificationService.class),
                 mock(ReportSubmissionRateLimiter.class)
         );
 
@@ -231,6 +251,74 @@ class ReportServiceTest {
         assertThat(response.getSize()).isEqualTo(50);
     }
 
+    @Test
+    void getMyReportsCanFilterByStatus() {
+        ContentReportRepository reportRepository = mock(ContentReportRepository.class);
+        MemberService memberService = mock(MemberService.class);
+        when(memberService.loginMemberFindByToken()).thenReturn(member(3L));
+        when(reportRepository.findByReporterMemberIdAndReportStatusOrderByCreatedAtDescReportIdDesc(
+                eq(3L),
+                eq(ContentReport.ReportStatus.RESOLVED),
+                any(Pageable.class)
+        )).thenReturn(Page.empty());
+        ReportService reportService = new ReportService(
+                reportRepository,
+                memberService,
+                mock(BoardService.class),
+                mock(CommentService.class),
+                mock(AdminNotificationService.class),
+                mock(MemberNotificationService.class),
+                mock(ReportSubmissionRateLimiter.class)
+        );
+
+        ReportDto.PageResponse response = reportService.getMyReports("resolved", 1, 20);
+
+        assertThat(response.getPage()).isEqualTo(1);
+        assertThat(response.getSize()).isEqualTo(20);
+        verify(reportRepository).findByReporterMemberIdAndReportStatusOrderByCreatedAtDescReportIdDesc(
+                eq(3L),
+                eq(ContentReport.ReportStatus.RESOLVED),
+                any(Pageable.class)
+        );
+    }
+
+    @Test
+    void updateAdminReportCreatesMemberStatusNotification() {
+        ContentReportRepository reportRepository = mock(ContentReportRepository.class);
+        MemberService memberService = mock(MemberService.class);
+        MemberNotificationService memberNotificationService = mock(MemberNotificationService.class);
+        ContentReport report = report(44L, member(3L), ContentReport.ReportStatus.OPEN);
+        when(memberService.loginMemberFindByToken()).thenReturn(member(9L));
+        when(reportRepository.findByReportId(44L)).thenReturn(Optional.of(report));
+        when(reportRepository.save(any(ContentReport.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        ReportService reportService = new ReportService(
+                reportRepository,
+                memberService,
+                mock(BoardService.class),
+                mock(CommentService.class),
+                mock(AdminNotificationService.class),
+                memberNotificationService,
+                mock(ReportSubmissionRateLimiter.class)
+        );
+        ReportDto.AdminUpdateRequest request = new ReportDto.AdminUpdateRequest();
+        request.setReportStatus("RESOLVED");
+        request.setAdminNote("처리했습니다");
+
+        ReportDto.Response response = reportService.updateAdminReport(44L, request);
+
+        assertThat(response.getReportStatus()).isEqualTo("RESOLVED");
+        assertThat(response.getAdminNote()).isEqualTo("처리했습니다");
+        verify(memberNotificationService).createNotification(
+                eq(3L),
+                eq("REPORT_STATUS"),
+                eq("INFO"),
+                eq("신고 상태가 변경되었습니다"),
+                eq("현재 상태: 처리 완료"),
+                eq("/app/support"),
+                eq("{\"reportId\":44,\"status\":\"RESOLVED\"}")
+        );
+    }
+
     private ReportDto.CreateRequest createRequest(String targetType, Long targetId, String reason, String detail) {
         ReportDto.CreateRequest request = new ReportDto.CreateRequest();
         request.setTargetType(targetType);
@@ -238,6 +326,17 @@ class ReportServiceTest {
         request.setReason(reason);
         request.setDetail(detail);
         return request;
+    }
+
+    private ContentReport report(long reportId, Member reporter, ContentReport.ReportStatus status) {
+        ContentReport report = new ContentReport();
+        report.setReportId(reportId);
+        report.setReporter(reporter);
+        report.setTargetType(ContentReport.ReportTargetType.BOARD);
+        report.setTargetId(7L);
+        report.setReason("스팸");
+        report.setReportStatus(status);
+        return report;
     }
 
     private Member member(long memberId) {

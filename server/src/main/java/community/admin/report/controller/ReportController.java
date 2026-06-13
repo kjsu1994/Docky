@@ -27,9 +27,10 @@ public class ReportController {
     }
 
     @GetMapping("/reports/my")
-    public ResponseEntity<?> getMyReports(@RequestParam(defaultValue = "1") @Min(1) int page,
+    public ResponseEntity<?> getMyReports(@RequestParam(defaultValue = "ALL") String status,
+                                          @RequestParam(defaultValue = "1") @Min(1) int page,
                                           @RequestParam(defaultValue = "20") @Min(1) @Max(200) int size) {
-        ReportDto.PageResponse response = reportService.getMyReports(page, size);
+        ReportDto.PageResponse response = reportService.getMyReports(status, page, size);
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
 }

@@ -7,6 +7,7 @@ import community.member.dto.MemberDto;
 import community.member.entity.Member;
 import community.member.entity.SignupVerification;
 import community.member.repository.MemberRepository;
+import community.notification.service.MemberNotificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -51,6 +52,8 @@ public class AccountRecoveryService {
     private final JavaMailSender javaMailSender;
     private final RedisTemplate<String, String> redisTemplate;
     private final AdminNotificationService adminNotificationService;
+    private final PasswordHistoryService passwordHistoryService;
+    private final MemberNotificationService memberNotificationService;
 
     @Value("${mail.address.master:${mail.address.admin:no-reply@docky.co.kr}}")
     private String senderAddress;
@@ -144,11 +147,22 @@ public class AccountRecoveryService {
         String temporaryPassword = generateTemporaryPassword();
         LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(temporaryPasswordExpireMinutes);
 
-        member.setPassword(passwordEncoder.encode(temporaryPassword));
+        String encodedTemporaryPassword = passwordEncoder.encode(temporaryPassword);
+        member.setPassword(encodedTemporaryPassword);
         member.setPasswordResetRequired(true);
         member.setTemporaryPasswordExpiresAt(expiresAt);
         member.setCredentialsInvalidatedAt(LocalDateTime.now().minusSeconds(1));
         memberRepository.save(member);
+        passwordHistoryService.recordPassword(member.getMemberId(), encodedTemporaryPassword);
+        memberNotificationService.createNotification(
+                member.getMemberId(),
+                "SECURITY",
+                "WARNING",
+                "임시 비밀번호가 발급되었습니다.",
+                "로그인 후 즉시 새 비밀번호로 변경해야 합니다.",
+                "/app/mypage",
+                null
+        );
 
         sendTemporaryPasswordMail(email, temporaryPassword, expiresAt);
         redisTemplate.delete(email);
@@ -178,12 +192,24 @@ public class AccountRecoveryService {
             throw new BusinessLogicException(ExceptionCode.BAD_CREDENTIALS);
         }
 
-        member.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        passwordHistoryService.assertNotRecentlyUsed(member.getMemberId(), request.getNewPassword(), member.getPassword());
+        String encodedPassword = passwordEncoder.encode(request.getNewPassword());
+        member.setPassword(encodedPassword);
         member.setPasswordResetRequired(false);
         member.setTemporaryPasswordExpiresAt(null);
         member.setCredentialsInvalidatedAt(LocalDateTime.now().minusSeconds(1));
         memberRepository.save(member);
+        passwordHistoryService.recordPassword(member.getMemberId(), encodedPassword);
         redisTemplate.delete(member.getEmail());
+        memberNotificationService.createNotification(
+                member.getMemberId(),
+                "SECURITY",
+                "INFO",
+                "비밀번호가 변경되었습니다.",
+                "임시 비밀번호 로그인 후 새 비밀번호로 변경되었습니다.",
+                "/app/mypage",
+                null
+        );
 
         recordRecoveryAudit(
                 "REQUIRED_PASSWORD_CHANGE_COMPLETED",

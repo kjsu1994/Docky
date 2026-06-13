@@ -13,9 +13,9 @@ import community.game.video.repository.VideoGameRoomRepository;
 import community.member.entity.Member;
 import community.member.service.LevelService;
 import community.member.service.MemberService;
+import community.realtime.RealtimeFanoutPublisher;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.data.domain.PageRequest;
 
 import java.lang.reflect.Field;
@@ -38,7 +38,7 @@ class VideoGameRoomServiceTest {
     private final ChatRoomRepository chatRoomRepository = mock(ChatRoomRepository.class);
     private final ChatRoomMemberRepository chatRoomMemberRepository = mock(ChatRoomMemberRepository.class);
     private final ChatService chatService = mock(ChatService.class);
-    private final SimpMessagingTemplate messagingTemplate = mock(SimpMessagingTemplate.class);
+    private final RealtimeFanoutPublisher realtimeFanoutPublisher = mock(RealtimeFanoutPublisher.class);
     private final LevelService levelService = mock(LevelService.class);
     private final VideoGameRoomService service = new VideoGameRoomService(
             roomRepository,
@@ -47,7 +47,7 @@ class VideoGameRoomServiceTest {
             chatRoomRepository,
             chatRoomMemberRepository,
             chatService,
-            messagingTemplate,
+            realtimeFanoutPublisher,
             levelService,
             new ObjectMapper()
     );

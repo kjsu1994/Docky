@@ -11,9 +11,9 @@ import community.game.tabletop.repository.TabletopGameRoomMemberRepository;
 import community.member.entity.Member;
 import community.member.service.MemberService;
 import community.member.support.ProfileUrlNormalizer;
+import community.realtime.RealtimeFanoutPublisher;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -42,7 +42,7 @@ public class GameRoomChatService {
     private final LasVegasRoomMemberRepository lasVegasRoomMemberRepository;
     private final NoThanksRoomMemberRepository noThanksRoomMemberRepository;
     private final TabletopGameRoomMemberRepository tabletopGameRoomMemberRepository;
-    private final SimpMessagingTemplate messagingTemplate;
+    private final RealtimeFanoutPublisher realtimeFanoutPublisher;
 
     public List<GameChatMessageDto> getMessages(String gameCode, Long roomId) {
         String normalizedGameCode = normalizeGameCode(gameCode);
@@ -84,7 +84,7 @@ public class GameRoomChatService {
         redisTemplate.opsForList().rightPush(key, payload);
         redisTemplate.opsForList().trim(key, -MAX_MESSAGES_PER_ROOM, -1);
         redisTemplate.expire(key, MESSAGE_TTL_HOURS, TimeUnit.HOURS);
-        messagingTemplate.convertAndSend(subscriptionDestination(normalizedGameCode, roomId), payload);
+        realtimeFanoutPublisher.convertAndSend(subscriptionDestination(normalizedGameCode, roomId), payload);
     }
 
     public void clearRoom(String gameCode, Long roomId) {

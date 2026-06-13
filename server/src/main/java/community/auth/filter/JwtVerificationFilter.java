@@ -1,6 +1,7 @@
 package community.auth.filter;
 
 import community.auth.jwt.JwtTokenizer;
+import community.auth.session.AuthSessionService;
 import community.auth.utils.ErrorResponder;
 import community.auth.utils.CustomAuthorityUtils;
 import community.exception.ExceptionCode;
@@ -115,6 +116,10 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
             if (member.isPasswordResetRequired() && !isPasswordResetAllowedPath(request)) {
                 ErrorResponder.sendErrorResponse(response, ExceptionCode.PASSWORD_RESET_REQUIRED);
                 return false;
+            }
+            Object sessionId = claimsBody.get(AuthSessionService.SESSION_ID_CLAIM);
+            if (sessionId instanceof String && StringUtils.hasText((String) sessionId)) {
+                request.setAttribute(AuthSessionService.SESSION_ID_REQUEST_ATTRIBUTE, sessionId);
             }
 
             List<GrantedAuthority> authorities =

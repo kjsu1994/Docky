@@ -1,6 +1,10 @@
 package community.member.controller;
 
 import community.board.service.S3Service;
+import community.auth.mfa.AdminMfaDto;
+import community.auth.mfa.AdminMfaService;
+import community.auth.session.AuthSessionDto;
+import community.auth.session.AuthSessionService;
 import community.common.dto.MultiResponseDto;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
@@ -72,6 +76,8 @@ public class MemberController {
     private final S3Service s3Service;
     private final SignupVerificationService signupVerificationService;
     private final AccountRecoveryService accountRecoveryService;
+    private final AuthSessionService authSessionService;
+    private final AdminMfaService adminMfaService;
     private final ClientIpResolver clientIpResolver;
 
     @PostMapping
@@ -160,6 +166,49 @@ public class MemberController {
         Member member = memberService.loginMemberFindByToken();
         MemberDto.RequiredPasswordChangeResponse response =
                 accountRecoveryService.changeRequiredPassword(member.getMemberId(), requestBody);
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
+    @GetMapping("/sessions")
+    public ResponseEntity<?> getLoginSessions(HttpServletRequest httpServletRequest) {
+        Member member = memberService.loginMemberFindByToken();
+        AuthSessionDto.SessionListResponse response = authSessionService.listSessions(member, httpServletRequest);
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
+    @PostMapping("/sessions/logout-others")
+    public ResponseEntity<?> logoutOtherSessions(HttpServletRequest httpServletRequest) {
+        Member member = memberService.loginMemberFindByToken();
+        AuthSessionDto.SessionMutationResponse response = authSessionService.logoutOtherSessions(member, httpServletRequest);
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
+    @DeleteMapping("/sessions/{sessionId}")
+    public ResponseEntity<?> revokeSession(@PathVariable String sessionId, HttpServletRequest httpServletRequest) {
+        Member member = memberService.loginMemberFindByToken();
+        AuthSessionDto.SessionMutationResponse response = authSessionService.revokeSession(member, sessionId, httpServletRequest);
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
+    @GetMapping("/admin-mfa/status")
+    public ResponseEntity<?> adminMfaStatus(HttpServletRequest httpServletRequest) {
+        Member member = memberService.loginMemberFindByToken();
+        AdminMfaDto.StatusResponse response = adminMfaService.status(member, httpServletRequest);
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
+    @PostMapping("/admin-mfa/send")
+    public ResponseEntity<?> sendAdminMfa(HttpServletRequest httpServletRequest) {
+        Member member = memberService.loginMemberFindByToken();
+        AdminMfaDto.SendResponse response = adminMfaService.send(member, httpServletRequest);
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
+    @PostMapping("/admin-mfa/confirm")
+    public ResponseEntity<?> confirmAdminMfa(@Valid @RequestBody AdminMfaDto.ConfirmRequest requestBody,
+                                             HttpServletRequest httpServletRequest) {
+        Member member = memberService.loginMemberFindByToken();
+        AdminMfaDto.ConfirmResponse response = adminMfaService.confirm(member, httpServletRequest, requestBody.getCode());
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
 

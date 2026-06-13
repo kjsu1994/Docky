@@ -1,6 +1,8 @@
 package community.auth.handler;
 
 import community.auth.jwt.JwtTokenizer;
+import community.auth.refreshtoken.RefreshTokenCookieService;
+import community.auth.session.AuthSessionService;
 import io.jsonwebtoken.Claims;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.security.core.Authentication;
@@ -17,10 +19,17 @@ public class MemberLogoutHandler implements LogoutHandler {
 
     private final RedisTemplate<String, String> redisTemplate;
 
+    private final RefreshTokenCookieService refreshTokenCookieService;
+    private final AuthSessionService authSessionService;
 
-    public MemberLogoutHandler(JwtTokenizer jwtTokenizer, RedisTemplate<String, String> redisTemplate) {
+    public MemberLogoutHandler(JwtTokenizer jwtTokenizer,
+                               RedisTemplate<String, String> redisTemplate,
+                               RefreshTokenCookieService refreshTokenCookieService,
+                               AuthSessionService authSessionService) {
         this.jwtTokenizer = jwtTokenizer;
         this.redisTemplate = redisTemplate;
+        this.refreshTokenCookieService = refreshTokenCookieService;
+        this.authSessionService = authSessionService;
     }
 
     @Override
@@ -43,6 +52,8 @@ public class MemberLogoutHandler implements LogoutHandler {
                     remainExpTime,
                     TimeUnit.MILLISECONDS);
         }
+        authSessionService.revokeCurrentSession(request);
+        refreshTokenCookieService.clearRefreshTokenCookie(request, response);
     }
 
     private String getAccessToken(HttpServletRequest request) {

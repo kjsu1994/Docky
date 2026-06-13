@@ -14,10 +14,10 @@ import community.game.nothanks.repository.NoThanksRoomRepository;
 import community.member.entity.Member;
 import community.member.service.LevelService;
 import community.member.service.MemberService;
+import community.realtime.RealtimeFanoutPublisher;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import java.lang.reflect.Field;
 import java.time.LocalDateTime;
@@ -48,7 +48,7 @@ class NoThanksGameServiceTest {
             chatRoomMemberRepository,
             chatService,
             gameRoomChatService,
-            mock(SimpMessagingTemplate.class),
+            mock(RealtimeFanoutPublisher.class),
             mock(LevelService.class)
     );
 

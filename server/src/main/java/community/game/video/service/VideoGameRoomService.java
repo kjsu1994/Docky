@@ -21,9 +21,9 @@ import community.member.entity.Member;
 import community.member.service.LevelService;
 import community.member.service.MemberService;
 import community.member.support.ProfileUrlNormalizer;
+import community.realtime.RealtimeFanoutPublisher;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -50,7 +50,7 @@ public class VideoGameRoomService {
     private final ChatRoomRepository chatRoomRepository;
     private final ChatRoomMemberRepository chatRoomMemberRepository;
     private final ChatService chatService;
-    private final SimpMessagingTemplate messagingTemplate;
+    private final RealtimeFanoutPublisher realtimeFanoutPublisher;
     private final LevelService levelService;
     private final ObjectMapper objectMapper;
 
@@ -442,7 +442,7 @@ public class VideoGameRoomService {
     }
 
     private void broadcast(VideoGameRoom room, String eventType, String message) {
-        messagingTemplate.convertAndSend(
+        realtimeFanoutPublisher.convertAndSend(
                 "/sub/game/video/" + room.getGameCode().getPath() + "/room/" + room.getVideoGameRoomId(),
                 state(room, eventType, message)
         );

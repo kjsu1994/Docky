@@ -10,8 +10,8 @@ import community.game.video.repository.VideoGameRoomMemberRepository;
 import community.game.video.repository.VideoGameRoomRepository;
 import community.member.entity.Member;
 import community.member.service.MemberService;
+import community.realtime.RealtimeFanoutPublisher;
 import lombok.RequiredArgsConstructor;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -30,7 +30,7 @@ public class VideoGameSignalService {
     private final VideoGameRoomRepository roomRepository;
     private final VideoGameRoomMemberRepository roomMemberRepository;
     private final MemberService memberService;
-    private final SimpMessagingTemplate messagingTemplate;
+    private final RealtimeFanoutPublisher realtimeFanoutPublisher;
 
     @Transactional(readOnly = true)
     public void relay(String gamePath, Long roomId, VideoGameSignalDto.Request request) {
@@ -62,7 +62,7 @@ public class VideoGameSignalService {
                 .sentAt(LocalDateTime.now())
                 .build();
 
-        messagingTemplate.convertAndSend(signalDestination(gameCode, roomId), payload);
+        realtimeFanoutPublisher.convertAndSend(signalDestination(gameCode, roomId), payload);
     }
 
     private String signalDestination(VideoGameCode gameCode, Long roomId) {

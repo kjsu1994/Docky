@@ -8,6 +8,8 @@ import com.amazonaws.services.s3.AmazonS3ClientBuilder;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
+import org.springframework.util.StringUtils;
 
 @Configuration
 public class AWSConfig {
@@ -23,13 +25,29 @@ public class AWSConfig {
     @Value("${cloud.aws.s3.endpoint:http://minio:9000}")
     private String s3Endpoint;
 
+    @Value("${cloud.aws.s3.presigned-public-endpoint:${cloud.aws.s3.endpoint:http://minio:9000}}")
+    private String s3PresignedPublicEndpoint;
+
     @Bean
+    @Primary
     public AmazonS3Client amazonS3Client() {
+        return buildS3Client(s3Endpoint);
+    }
+
+    @Bean(name = "publicPresignS3Client")
+    public AmazonS3Client publicPresignS3Client() {
+        String endpoint = StringUtils.hasText(s3PresignedPublicEndpoint)
+                ? s3PresignedPublicEndpoint
+                : s3Endpoint;
+        return buildS3Client(endpoint);
+    }
+
+    private AmazonS3Client buildS3Client(String endpoint) {
         BasicAWSCredentials basicAWSCredentials = new BasicAWSCredentials(iamAccessKey, iamSecretKey);
         return (AmazonS3Client) AmazonS3ClientBuilder.standard()
                 // 환경별 MinIO endpoint를 설정값으로 분리해 docker/local 모두 안전하게 대응한다.
                 // Split endpoint by config so docker/local can use the proper MinIO host.
-                .withEndpointConfiguration(new AwsClientBuilder.EndpointConfiguration(s3Endpoint, region))
+                .withEndpointConfiguration(new AwsClientBuilder.EndpointConfiguration(endpoint, region))
                 .withCredentials(new AWSStaticCredentialsProvider(basicAWSCredentials))
                 .withPathStyleAccessEnabled(true)
                 .build();

@@ -2,6 +2,7 @@ package community.auth.refreshtoken;
 
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
+import community.auth.session.AuthSessionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -13,11 +14,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import javax.servlet.http.Cookie;
 import java.util.Map;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -31,13 +33,13 @@ class AuthControllerTest {
     private AuthService authService;
 
     @Mock
-    private RefreshTokenRepository refreshTokenRepository;
+    private AuthSessionService authSessionService;
 
     private AuthController authController;
 
     @BeforeEach
     void setUp() {
-        authController = new AuthController(authService, refreshTokenRepository);
+        authController = new AuthController(authService, new RefreshTokenCookieService(), authSessionService);
     }
 
     @Test
@@ -45,7 +47,10 @@ class AuthControllerTest {
         MockHttpServletRequest request = new MockHttpServletRequest();
         MockHttpServletResponse response = new MockHttpServletResponse();
         request.addHeader("Authorization", "Bearer refresh-token");
-        when(authService.refresh("refresh-token")).thenReturn(Map.of("Authorization", "Bearer access-token"));
+        when(authService.refresh(eq("refresh-token"), eq(request))).thenReturn(Map.of(
+                "Authorization", "Bearer access-token",
+                AuthService.REFRESH_COOKIE_MAX_AGE_SECONDS, "3600"
+        ));
 
         ResponseEntity<Map<String, String>> result = authController.reIssueAccessToken(request, response);
 
@@ -53,25 +58,48 @@ class AuthControllerTest {
         assertThat(response.getHeader("Authorization")).isEqualTo("Bearer access-token");
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
         assertThat(response.getHeader("Pragma")).isEqualTo("no-cache");
-        verify(authService).refresh("refresh-token");
+        assertThat(response.getHeaders("Set-Cookie")).anySatisfy(cookie ->
+                assertThat(cookie).contains(RefreshTokenCookieService.REFRESH_TOKEN_COOKIE_NAME + "=refresh-token"));
+        verify(authService).refresh("refresh-token", request);
     }
 
     @Test
-    void reissuePrefersRefreshHeaderAndReturnsRotatedRefreshHeader() {
+    void reissuePrefersRefreshHeaderAndReturnsRotatedRefreshCookie() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         MockHttpServletResponse response = new MockHttpServletResponse();
         request.addHeader("Refresh", "Bearer refresh-token");
         request.addHeader("Authorization", "Bearer stale-token");
-        when(authService.refresh("refresh-token")).thenReturn(Map.of(
+        when(authService.refresh(eq("refresh-token"), eq(request))).thenReturn(Map.of(
                 "Authorization", "Bearer access-token",
-                "Refresh", "next-refresh-token"
+                "Refresh", "next-refresh-token",
+                AuthService.REFRESH_COOKIE_MAX_AGE_SECONDS, "3600"
         ));
 
         authController.reIssueAccessToken(request, response);
 
         assertThat(response.getHeader("Authorization")).isEqualTo("Bearer access-token");
-        assertThat(response.getHeader("Refresh")).isEqualTo("next-refresh-token");
-        verify(authService).refresh("refresh-token");
+        assertThat(response.getHeader("Refresh")).isNull();
+        assertThat(response.getHeaders("Set-Cookie")).anySatisfy(cookie ->
+                assertThat(cookie).contains(RefreshTokenCookieService.REFRESH_TOKEN_COOKIE_NAME + "=next-refresh-token")
+                        .contains("HttpOnly"));
+        verify(authService).refresh("refresh-token", request);
+    }
+
+    @Test
+    void reissuePrefersRefreshCookieBeforeLegacyHeaders() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        request.setCookies(new Cookie(RefreshTokenCookieService.REFRESH_TOKEN_COOKIE_NAME, "cookie-refresh-token"));
+        request.addHeader("Refresh", "Bearer header-refresh-token");
+        when(authService.refresh(eq("cookie-refresh-token"), eq(request))).thenReturn(Map.of(
+                "Authorization", "Bearer access-token",
+                AuthService.REFRESH_COOKIE_MAX_AGE_SECONDS, "3600"
+        ));
+
+        authController.reIssueAccessToken(request, response);
+
+        assertThat(response.getHeader("Authorization")).isEqualTo("Bearer access-token");
+        verify(authService).refresh("cookie-refresh-token", request);
     }
 
     @Test
@@ -86,8 +114,9 @@ class AuthControllerTest {
     @Test
     void deleteRefreshTokenReturnsStandardExceptionWhenTokenIsMissing() {
         MockHttpServletRequest request = new MockHttpServletRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
 
-        assertThatThrownBy(() -> authController.deleteRefreshToken(request))
+        assertThatThrownBy(() -> authController.deleteRefreshToken(request, response))
                 .isInstanceOf(BusinessLogicException.class)
                 .extracting("exceptionCode")
                 .isEqualTo(ExceptionCode.REFRESH_TOKEN_NOT_FOUND);
@@ -104,33 +133,34 @@ class AuthControllerTest {
                 .extracting("exceptionCode")
                 .isEqualTo(ExceptionCode.NOT_VALIDATE);
 
-        verify(authService, never()).refresh("a".repeat(4097));
+        verify(authService, never()).refresh(eq("a".repeat(4097)), eq(request));
     }
 
     @Test
-    void deleteRefreshTokenUsesResolvedTokenInsteadOfOptionalGet() {
+    void deleteRefreshTokenDelegatesCurrentSessionRevoke() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Refresh", "refresh-token");
-        when(refreshTokenRepository.findByRefreshToken(RefreshTokenHasher.hash("refresh-token"))).thenReturn(Optional.empty());
-        when(refreshTokenRepository.findByRefreshToken("refresh-token")).thenReturn(Optional.empty());
+        MockHttpServletResponse response = new MockHttpServletResponse();
 
-        assertThatThrownBy(() -> authController.deleteRefreshToken(request))
-                .isInstanceOf(BusinessLogicException.class)
-                .extracting("exceptionCode")
-                .isEqualTo(ExceptionCode.REFRESH_TOKEN_NOT_FOUND);
+        authController.deleteRefreshToken(request, response);
+
+        verify(authSessionService).revokeCurrentSession(request);
+        assertThat(response.getHeaders("Set-Cookie")).anySatisfy(cookie ->
+                assertThat(cookie).contains(RefreshTokenCookieService.REFRESH_TOKEN_COOKIE_NAME + "=")
+                        .contains("Max-Age=0"));
     }
 
     @Test
-    void deleteRefreshTokenUsesHashedTokenRecord() {
+    void deleteRefreshTokenAcceptsCookieRefreshToken() {
         MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader("Refresh", "refresh-token");
-        RefreshToken stored = new RefreshToken();
-        stored.setRefreshToken(RefreshTokenHasher.hash("refresh-token"));
-        when(refreshTokenRepository.findByRefreshToken(RefreshTokenHasher.hash("refresh-token"))).thenReturn(Optional.of(stored));
+        request.setCookies(new Cookie(RefreshTokenCookieService.REFRESH_TOKEN_COOKIE_NAME, "cookie-refresh-token"));
+        MockHttpServletResponse response = new MockHttpServletResponse();
 
-        authController.deleteRefreshToken(request);
+        authController.deleteRefreshToken(request, response);
 
-        verify(refreshTokenRepository).delete(stored);
-        verify(refreshTokenRepository, never()).findByRefreshToken("refresh-token");
+        verify(authSessionService).revokeCurrentSession(request);
+        assertThat(response.getHeaders("Set-Cookie")).anySatisfy(cookie ->
+                assertThat(cookie).contains(RefreshTokenCookieService.REFRESH_TOKEN_COOKIE_NAME + "=")
+                        .contains("Max-Age=0"));
     }
 }

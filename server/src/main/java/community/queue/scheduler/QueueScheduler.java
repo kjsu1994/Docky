@@ -1,11 +1,15 @@
 package community.queue.scheduler;
 
+import community.common.lock.DistributedSchedulerLock;
 import community.queue.config.QueueAdmissionProperties;
 import community.queue.service.QueueService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+
+import java.time.Duration;
 
 /**
  * 대기열 관리 스케줄러 (백그라운드 워커)
@@ -15,9 +19,14 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class QueueScheduler {
+    private static final String LOCK_NAME = "queue-admission-tick";
 
     private final QueueService queueService;
     private final QueueAdmissionProperties queueAdmissionProperties;
+    private final DistributedSchedulerLock distributedSchedulerLock;
+
+    @Value("${queue.scheduler.distributed-lock-ttl-ms:1000}")
+    private long distributedLockTtlMs;
 
     /**
      * 1초마다 실행 (fixedDelay = 1000ms)
@@ -25,6 +34,10 @@ public class QueueScheduler {
      */
     @Scheduled(fixedDelay = 1000)
     public void processQueue() {
-        queueService.allowEntry(queueAdmissionProperties.getEntryCountPerSecond());
+        distributedSchedulerLock.runOncePerLease(
+                LOCK_NAME,
+                Duration.ofMillis(Math.max(100L, distributedLockTtlMs)),
+                () -> queueService.allowEntry(queueAdmissionProperties.getEntryCountPerSecond())
+        );
     }
 }

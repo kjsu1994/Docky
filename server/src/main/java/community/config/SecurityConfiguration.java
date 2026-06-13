@@ -11,10 +11,14 @@ import community.auth.handler.MemberLogoutHandler;
 import community.auth.handler.MemberLogoutSuccessHandler;
 import community.auth.jwt.JwtTokenizer;
 import community.auth.login.LoginAttemptRateLimiter;
+import community.auth.mfa.AdminMfaFilter;
+import community.auth.mfa.AdminMfaService;
+import community.auth.refreshtoken.RefreshTokenCookieService;
 import community.auth.oauth2.CookieOAuth2AuthorizationRequestRepository;
 import community.auth.oauth2.CustomOauth2UserService;
 import community.auth.oauth2.Oauth2MemberSuccessHandler;
 import community.auth.refreshtoken.RefreshTokenRepository;
+import community.auth.session.AuthSessionService;
 import community.auth.utils.CustomAuthorityUtils;
 import community.member.repository.MemberRepository;
 import community.stats.filter.VisitorTrackingFilter;
@@ -55,6 +59,9 @@ public class SecurityConfiguration {
     private final LoginAttemptRateLimiter loginAttemptRateLimiter;
     private final MemberRepository memberRepository;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final RefreshTokenCookieService refreshTokenCookieService;
+    private final AuthSessionService authSessionService;
+    private final AdminMfaService adminMfaService;
     private final VisitorTrackingFilter visitorTrackingFilter;
 
     @Value("${app.cors.allowed-origin-patterns:https://docky.co.kr,https://www.docky.co.kr,http://localhost,http://localhost:*,http://127.0.0.1,http://127.0.0.1:*}")
@@ -95,10 +102,13 @@ public class SecurityConfiguration {
                         .antMatchers(HttpMethod.POST, "/sanctions/release-request").permitAll()
                         .antMatchers("/queue/**").permitAll()
                         .antMatchers("/api/queue/**").permitAll()
+                        .antMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
+                        .antMatchers(HttpMethod.GET, "/actuator/prometheus", "/actuator/metrics", "/actuator/metrics/**").hasAnyRole(ADMIN_ROLES)
+                        .antMatchers("/actuator/**").hasRole("MASTER")
                         .antMatchers(HttpMethod.GET, "/boards", "/boards/latest", "/boards/rankBoards").permitAll()
                         .antMatchers(HttpMethod.GET, "/boards/{board-id:[\\d]+}").permitAll()
                         .antMatchers(HttpMethod.GET, "/comments", "/comments/{comment-id:[\\d]+}").permitAll()
-                        .antMatchers(HttpMethod.GET, "/file/**", "/image/view").permitAll()
+                        .antMatchers(HttpMethod.GET, "/file/**", "/image/view", "/image/variant").permitAll()
                         .antMatchers(HttpMethod.GET, "/banners").permitAll()
                         .antMatchers(HttpMethod.POST, "/banners/events").permitAll()
                         .antMatchers(HttpMethod.GET, "/streaming/videos/*/thumbnail").permitAll()
@@ -164,8 +174,6 @@ public class SecurityConfiguration {
         corsConfiguration.setAllowedMethods(Arrays.asList("GET", "POST", "DELETE", "PATCH", "PUT", "OPTIONS"));
         corsConfiguration.setAllowedHeaders(Arrays.asList("*"));
         corsConfiguration.addExposedHeader("Authorization");
-        corsConfiguration.addExposedHeader("Refresh");
-        corsConfiguration.addExposedHeader("RefreshToken");
         corsConfiguration.addExposedHeader("X-Total-Count");
         corsConfiguration.addExposedHeader("X-Total-Pages");
         corsConfiguration.addExposedHeader("X-Page-Number");
@@ -183,24 +191,26 @@ public class SecurityConfiguration {
             AuthenticationManager authenticationManager = builder.getSharedObject(AuthenticationManager.class);
 
             JwtAuthenticationFilter jwtAuthenticationFilter =
-                    new JwtAuthenticationFilter(authenticationManager, jwtTokenizer, redisTemplate, refreshTokenRepository, loginAttemptRateLimiter);
+                    new JwtAuthenticationFilter(authenticationManager, jwtTokenizer, redisTemplate, refreshTokenRepository, refreshTokenCookieService, loginAttemptRateLimiter, authSessionService);
 
             jwtAuthenticationFilter.setFilterProcessesUrl("/members/login");
             jwtAuthenticationFilter.setAuthenticationSuccessHandler(new MemberAuthenticationSuccessHandler());
             jwtAuthenticationFilter.setAuthenticationFailureHandler(memberAuthenticationFailureHandler);
 
             JwtVerificationFilter jwtVerificationFilter = new JwtVerificationFilter(jwtTokenizer, authorityUtils, redisTemplate, memberRepository);
+            AdminMfaFilter adminMfaFilter = new AdminMfaFilter(adminMfaService, memberRepository);
 
             JwtLogoutFilter jwtLogoutFilter =
                     new JwtLogoutFilter(
-                            new MemberLogoutSuccessHandler(),
-                            new MemberLogoutHandler(jwtTokenizer, redisTemplate));
+                    new MemberLogoutSuccessHandler(),
+                    new MemberLogoutHandler(jwtTokenizer, redisTemplate, refreshTokenCookieService, authSessionService));
 
             jwtLogoutFilter.setFilterProcessesUrl("/members/logout");
 
             builder.addFilter(jwtAuthenticationFilter)
                     .addFilterAfter(jwtVerificationFilter, JwtAuthenticationFilter.class)
-                    .addFilterAfter(visitorTrackingFilter, JwtVerificationFilter.class)
+                    .addFilterAfter(adminMfaFilter, JwtVerificationFilter.class)
+                    .addFilterAfter(visitorTrackingFilter, AdminMfaFilter.class)
                     .addFilterAfter(jwtLogoutFilter, JwtLogoutFilter.class);
         }
     }

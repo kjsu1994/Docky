@@ -1,6 +1,8 @@
 package community.config;
 
 import community.chat.service.RedisSubscriber;
+import community.realtime.RealtimeFanoutPublisher;
+import community.realtime.RealtimeFanoutSubscriber;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.annotation.Bean;
@@ -11,6 +13,7 @@ import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactor
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.listener.PatternTopic;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
+import org.springframework.data.redis.listener.ChannelTopic;
 import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 
@@ -40,10 +43,12 @@ public class RedisConfig {
 
     @Bean
     public RedisMessageListenerContainer redisMessageListenerContainer(RedisConnectionFactory connectionFactory,
-                                                                       RedisSubscriber redisSubscriber) {
+                                                                       RedisSubscriber redisSubscriber,
+                                                                       RealtimeFanoutSubscriber realtimeFanoutSubscriber) {
         RedisMessageListenerContainer container = new RedisMessageListenerContainer();
         container.setConnectionFactory(connectionFactory);
         container.addMessageListener(redisSubscriber, new PatternTopic("room_*"));
+        container.addMessageListener(realtimeFanoutSubscriber, new ChannelTopic(RealtimeFanoutPublisher.CHANNEL));
         return container;
     }
 

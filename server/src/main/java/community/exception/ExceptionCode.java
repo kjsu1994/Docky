@@ -25,6 +25,9 @@ public enum ExceptionCode {
     ACCESS_DENIED(403, "접근 권한이 없습니다."),
 
     PASSWORD_RESET_REQUIRED(403, "비밀번호 변경이 필요합니다."),
+    PASSWORD_RECENTLY_USED(400, "최근 사용한 비밀번호는 다시 사용할 수 없습니다."),
+    ADMIN_MFA_REQUIRED(403, "관리자 인증이 필요합니다."),
+    ADMIN_MFA_CODE_INVALID(400, "관리자 인증 코드가 올바르지 않습니다."),
     TEMPORARY_PASSWORD_EXPIRED(401, "임시 비밀번호가 만료되었습니다. 비밀번호 찾기를 다시 진행해주세요."),
 
     // Legacy auth codes used in current services
@@ -44,6 +47,7 @@ public enum ExceptionCode {
     CHAT_ROOM_NOT_FOUND(404, "채팅방을 찾을 수 없습니다."),
     CONTENT_REPORT_NOT_FOUND(404, "신고를 찾을 수 없습니다."),
     ADMIN_NOTIFICATION_NOT_FOUND(404, "알림을 찾을 수 없습니다."),
+    MEMBER_NOTIFICATION_NOT_FOUND(404, "알림을 찾을 수 없습니다."),
     TODO_NOT_FOUND(404, "할 일을 찾을 수 없습니다."),
     UPLOAD_FILE_NOT_FOUND(404, "첨부파일을 찾을 수 없습니다."),
     TOKEN_NOT_FOUND(404, "토큰을 찾을 수 없습니다."),

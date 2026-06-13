@@ -9,9 +9,11 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import javax.validation.constraints.NotBlank;
+import javax.validation.constraints.Positive;
 import javax.validation.constraints.Size;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 public class StreamingVideoDto {
 
@@ -82,6 +84,55 @@ public class StreamingVideoDto {
         private String title;
         @Size(max = 1000)
         private String description;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class DirectUploadRequest {
+        @Size(max = 200)
+        private String title;
+        @Size(max = 1000)
+        private String description;
+        @NotBlank
+        @Size(max = 255)
+        private String fileName;
+        @Size(max = 255)
+        private String contentType;
+        @Positive
+        private Long fileSize;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class DirectUploadCompleteRequest {
+        @NotBlank
+        @Size(max = 1000)
+        private String objectKey;
+        @Size(max = 200)
+        private String title;
+        @Size(max = 1000)
+        private String description;
+        @NotBlank
+        @Size(max = 255)
+        private String fileName;
+        @Size(max = 255)
+        private String contentType;
+        @Positive
+        private Long fileSize;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class DirectUploadResponse {
+        private String uploadUrl;
+        private String method;
+        private String objectKey;
+        private LocalDateTime expiresAt;
+        private Long maxBytes;
+        private Map<String, String> headers;
     }
 
     @Getter

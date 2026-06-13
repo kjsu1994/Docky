@@ -39,11 +39,14 @@ public interface BoardRepository extends JpaRepository<Board, Long>,
     Page<Board> findVisibleListByKindWithMember(@Param("kindOfBoard") Board.KindOfBoard kindOfBoard, Pageable pageable);
     @EntityGraph(attributePaths = "member")
     Page<Board> findByKindOfBoardInAndHiddenYnFalse(List<Board.KindOfBoard> kindOfBoards, Pageable pageable);
+    @EntityGraph(attributePaths = "member")
     Page<Board> findAllByOrderByCreatedAtDescBoardIdDesc(Pageable pageable);
+    @EntityGraph(attributePaths = "member")
     Page<Board> findByHiddenYnOrderByCreatedAtDescBoardIdDesc(boolean hiddenYn, Pageable pageable);
 
     @EntityGraph(attributePaths = "member")
     Page<Board> findAllByMemberAndHiddenYnFalse(Member member, Pageable pageable);
+    Page<Board> findByMemberOrderByCreatedAtDescBoardIdDesc(Member member, Pageable pageable);
     List<Board> findTop10ByMemberOrderByCreatedAtDescBoardIdDesc(Member member);
 
     @EntityGraph(attributePaths = "member")

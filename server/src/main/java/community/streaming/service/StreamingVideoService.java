@@ -1,5 +1,10 @@
 package community.streaming.service;
 
+import com.amazonaws.HttpMethod;
+import com.amazonaws.services.s3.AmazonS3Client;
+import com.amazonaws.services.s3.model.GeneratePresignedUrlRequest;
+import com.amazonaws.services.s3.model.ObjectMetadata;
+import com.amazonaws.services.s3.model.S3Object;
 import community.config.StreamingProperties;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
@@ -8,7 +13,8 @@ import community.member.service.MemberService;
 import community.streaming.dto.StreamingVideoDto;
 import community.streaming.entity.StreamingVideo;
 import community.streaming.repository.StreamingVideoRepository;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -18,19 +24,25 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
 @Transactional
 public class StreamingVideoService {
 
@@ -45,15 +57,39 @@ public class StreamingVideoService {
     private static final int MAX_INBOX_LIST_FILES = 100;
     private static final int MAX_VIDEO_TITLE_LENGTH = 200;
     private static final int MAX_VIDEO_DESCRIPTION_LENGTH = 1000;
+    private static final String DIRECT_UPLOAD_OBJECT_PREFIX = "streaming/direct/";
+    private static final int MIN_PRESIGNED_EXPIRE_MINUTES = 1;
+    private static final int MAX_PRESIGNED_EXPIRE_MINUTES = 120;
+
+    @Value("${cloud.aws.s3.bucket}")
+    private String s3Bucket;
 
     private final StreamingVideoRepository streamingVideoRepository;
     private final MemberService memberService;
     private final StreamingStorageService streamingStorageService;
     private final StreamingProcessingService streamingProcessingService;
+    private final AmazonS3Client amazonS3Client;
+    private final AmazonS3Client publicPresignS3Client;
     private final StreamingProperties streamingProperties;
     private final Object readyVideosCacheLock = new Object();
     private final Map<String, CachedValue<StreamingVideoDto.ListResponse>> readyVideosCache = new ConcurrentHashMap<>();
     private final AtomicLong readyVideosCacheSequence = new AtomicLong();
+
+    public StreamingVideoService(StreamingVideoRepository streamingVideoRepository,
+                                 MemberService memberService,
+                                 StreamingStorageService streamingStorageService,
+                                 StreamingProcessingService streamingProcessingService,
+                                 AmazonS3Client amazonS3Client,
+                                 @Qualifier("publicPresignS3Client") AmazonS3Client publicPresignS3Client,
+                                 StreamingProperties streamingProperties) {
+        this.streamingVideoRepository = streamingVideoRepository;
+        this.memberService = memberService;
+        this.streamingStorageService = streamingStorageService;
+        this.streamingProcessingService = streamingProcessingService;
+        this.amazonS3Client = amazonS3Client;
+        this.publicPresignS3Client = publicPresignS3Client;
+        this.streamingProperties = streamingProperties;
+    }
 
     public StreamingVideoDto.Response createVideo(String title, String description, MultipartFile file) {
         if (!StringUtils.hasText(title)) {
@@ -82,6 +118,78 @@ public class StreamingVideoService {
             items.add(createVideoInternal(resolvedTitle, description, file, loginMember));
         }
         return new StreamingVideoDto.ListResponse(items);
+    }
+
+    public StreamingVideoDto.DirectUploadResponse createDirectUpload(StreamingVideoDto.DirectUploadRequest request) {
+        String fileName = request == null ? null : request.getFileName();
+        long fileSize = requireValidStreamingFileSize(request == null ? null : request.getFileSize());
+        String extension = streamingStorageService.detectExtension(fileName).toLowerCase(Locale.ROOT);
+        String objectKey = DIRECT_UPLOAD_OBJECT_PREFIX + UUID.randomUUID() + "." + extension;
+        int expireMinutes = safePresignedExpireMinutes();
+        LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(expireMinutes);
+        Date expiration = Date.from(expiresAt.atZone(ZoneId.systemDefault()).toInstant());
+
+        GeneratePresignedUrlRequest presignedRequest = new GeneratePresignedUrlRequest(s3Bucket, objectKey)
+                .withMethod(HttpMethod.PUT)
+                .withExpiration(expiration);
+        URL uploadUrl = publicPresignS3Client.generatePresignedUrl(presignedRequest);
+
+        StreamingVideoDto.DirectUploadResponse response = new StreamingVideoDto.DirectUploadResponse();
+        response.setUploadUrl(uploadUrl.toString());
+        response.setMethod("PUT");
+        response.setObjectKey(objectKey);
+        response.setExpiresAt(expiresAt);
+        response.setMaxBytes(streamingProperties.getUpload().getMaxBytes());
+        response.setHeaders(Map.of());
+        return response;
+    }
+
+    public StreamingVideoDto.Response completeDirectUpload(StreamingVideoDto.DirectUploadCompleteRequest request) {
+        String objectKey = normalizeDirectUploadObjectKey(request == null ? null : request.getObjectKey());
+        String fileName = request.getFileName();
+        String extension = streamingStorageService.detectExtension(fileName).toLowerCase(Locale.ROOT);
+        long declaredFileSize = requireValidStreamingFileSize(request.getFileSize());
+        ObjectMetadata metadata = requireDirectUploadMetadata(objectKey);
+        long actualFileSize = metadata.getContentLength() > 0 ? metadata.getContentLength() : declaredFileSize;
+        requireValidStreamingFileSize(actualFileSize);
+
+        Member loginMember = memberService.loginMemberFindByToken();
+        String resolvedTitle = StringUtils.hasText(request.getTitle())
+                ? request.getTitle()
+                : deriveTitleFromFilename(fileName);
+        StreamingVideo video = new StreamingVideo();
+        video.setCreatedBy(loginMember);
+        video.setTitle(normalizeVideoTitle(resolvedTitle));
+        video.setDescription(normalizeVideoDescription(request.getDescription()));
+        video.setStatus(StreamingVideo.Status.UPLOADING);
+        video.setSourceExtension(extension);
+        video.setContentType(resolveDirectContentType(metadata, request.getContentType()));
+        video.setFileSize(actualFileSize);
+        video.setSourcePath("pending");
+
+        StreamingVideo savedVideo = streamingVideoRepository.save(video);
+        S3Object uploadedObject = amazonS3Client.getObject(s3Bucket, objectKey);
+        if (uploadedObject == null || uploadedObject.getObjectContent() == null) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "direct upload object cannot be read.");
+        }
+        boolean copied = false;
+        try (InputStream inputStream = uploadedObject.getObjectContent()) {
+            Path sourcePath = streamingStorageService.saveSourceStream(savedVideo.getVideoId(), extension, inputStream);
+            savedVideo.setSourcePath(relativeStoragePath(sourcePath));
+            savedVideo.markProcessing();
+            streamingVideoRepository.save(savedVideo);
+            copied = true;
+        } catch (IOException e) {
+            throw new BusinessLogicException(ExceptionCode.INTERNAL_SERVER_ERROR, "failed to read direct upload object.");
+        } finally {
+            if (copied) {
+                deleteDirectUploadObject(objectKey);
+            }
+        }
+
+        clearReadyVideosCache();
+        queueVideoProcessing(savedVideo.getVideoId());
+        return StreamingVideoDto.fromEntity(savedVideo, true);
     }
 
     @Transactional(readOnly = true)
@@ -360,6 +468,62 @@ public class StreamingVideoService {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "video description exceeds 1000 characters.");
         }
         return normalized;
+    }
+
+    private long requireValidStreamingFileSize(Long fileSize) {
+        if (fileSize == null || fileSize <= 0) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "video file is required.");
+        }
+        if (fileSize > streamingProperties.getUpload().getMaxBytes()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "streaming video must be 3GB or smaller.");
+        }
+        return fileSize;
+    }
+
+    private int safePresignedExpireMinutes() {
+        int configured = streamingProperties.getUpload().getPresignedExpireMinutes();
+        return Math.min(Math.max(configured, MIN_PRESIGNED_EXPIRE_MINUTES), MAX_PRESIGNED_EXPIRE_MINUTES);
+    }
+
+    private String normalizeDirectUploadObjectKey(String objectKey) {
+        if (!StringUtils.hasText(objectKey)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "direct upload object key is required.");
+        }
+        String trimmed = objectKey.trim();
+        if (!trimmed.startsWith(DIRECT_UPLOAD_OBJECT_PREFIX)
+                || trimmed.contains("\\")
+                || trimmed.contains("..")
+                || trimmed.endsWith("/")
+                || trimmed.length() > 1000) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "invalid direct upload object key.");
+        }
+        return trimmed;
+    }
+
+    private ObjectMetadata requireDirectUploadMetadata(String objectKey) {
+        if (!amazonS3Client.doesObjectExist(s3Bucket, objectKey)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "direct upload object was not found.");
+        }
+        ObjectMetadata metadata = amazonS3Client.getObjectMetadata(s3Bucket, objectKey);
+        if (metadata == null) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "direct upload object metadata was not found.");
+        }
+        return metadata;
+    }
+
+    private String resolveDirectContentType(ObjectMetadata metadata, String requestedContentType) {
+        if (metadata != null && StringUtils.hasText(metadata.getContentType())) {
+            return metadata.getContentType();
+        }
+        return StringUtils.hasText(requestedContentType) ? requestedContentType.trim() : null;
+    }
+
+    private void deleteDirectUploadObject(String objectKey) {
+        try {
+            amazonS3Client.deleteObject(s3Bucket, objectKey);
+        } catch (Exception ignored) {
+            // Temporary upload cleanup is best-effort; the completed video source has already been copied.
+        }
     }
 
     private String probeContentType(Path sourcePath) {

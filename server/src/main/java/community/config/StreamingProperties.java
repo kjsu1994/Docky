@@ -26,6 +26,7 @@ public class StreamingProperties {
     @Setter
     public static class Upload {
         private long maxBytes = 3221225472L; // 3GB
+        private int presignedExpireMinutes = 15;
     }
 
     @Getter

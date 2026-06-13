@@ -72,7 +72,7 @@ public class Board extends AuditingFields {
     @Enumerated(value = EnumType.STRING) //Enum값이 string Type으로 들어감
     @Column(length = 20)
     private Board.KindOfBoard kindOfBoard; //게시판 분류
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "member_id")
     @JsonBackReference
     private Member member;

@@ -29,6 +29,14 @@ class BoardRepositoryFetchGraphTest {
                 "member"
         );
         assertEntityGraph(
+                BoardRepository.class.getMethod("findAllByOrderByCreatedAtDescBoardIdDesc", Pageable.class),
+                "member"
+        );
+        assertEntityGraph(
+                BoardRepository.class.getMethod("findByHiddenYnOrderByCreatedAtDescBoardIdDesc", boolean.class, Pageable.class),
+                "member"
+        );
+        assertEntityGraph(
                 BoardRepository.class.getMethod("findAllByMemberAndHiddenYnFalse", Member.class, Pageable.class),
                 "member"
         );

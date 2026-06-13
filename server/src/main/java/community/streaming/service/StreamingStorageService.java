@@ -162,6 +162,19 @@ public class StreamingStorageService {
         }
     }
 
+    public Path saveSourceStream(Long videoId, String extension, InputStream inputStream) {
+        ensureRoot();
+        Path sourceDir = resolveRoot().resolve("raw").resolve(String.valueOf(videoId));
+        Path sourcePath = sourceDir.resolve("source." + extension);
+        try {
+            Files.createDirectories(sourceDir);
+            Files.copy(inputStream, sourcePath, StandardCopyOption.REPLACE_EXISTING);
+            return sourcePath;
+        } catch (IOException e) {
+            throw new BusinessLogicException(ExceptionCode.INTERNAL_SERVER_ERROR, "failed to save streaming source file.");
+        }
+    }
+
     public Path resolveSourcePath(String storedPath) {
         return resolveSafePath(storedPath);
     }

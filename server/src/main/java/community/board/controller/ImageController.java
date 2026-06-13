@@ -1,6 +1,7 @@
 package community.board.controller;
 
 import community.board.service.S3Service;
+import community.board.service.ImageVariantService;
 import com.amazonaws.services.s3.AmazonS3Client;
 import com.amazonaws.services.s3.model.ObjectMetadata;
 import com.amazonaws.services.s3.model.S3Object;
@@ -14,6 +15,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -34,6 +36,7 @@ public class ImageController {
     private static final String PUBLIC_IMAGE_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
     private final S3Service s3Service;
+    private final ImageVariantService imageVariantService;
     private final AmazonS3Client amazonS3Client;
 
     @Value("${cloud.aws.s3.bucket}")
@@ -95,6 +98,44 @@ public class ImageController {
             }
 
             return responseBuilder.body(new InputStreamResource(inputStream));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        }
+    }
+
+    @GetMapping("/variant")
+    public ResponseEntity<InputStreamResource> viewImageVariant(
+            @RequestParam("path") String objectKey,
+            @RequestParam(value = "width", required = false) Integer width,
+            @RequestParam(value = "format", defaultValue = "auto") String format,
+            @RequestHeader(value = HttpHeaders.ACCEPT, required = false) String acceptHeader) {
+        String safeObjectKey = normalizePublicImageObjectKey(objectKey);
+        if (safeObjectKey == null) {
+            return ResponseEntity.badRequest().build();
+        }
+
+        try {
+            ImageVariantService.ImageVariant variant = imageVariantService.resolveVariant(safeObjectKey, width, format, acceptHeader);
+            ResponseEntity.BodyBuilder responseBuilder = ResponseEntity.ok()
+                    .header(HttpHeaders.CACHE_CONTROL, PUBLIC_IMAGE_CACHE_CONTROL)
+                    .header("X-Content-Type-Options", "nosniff")
+                    .contentType(MediaType.parseMediaType(variant.getContentType()));
+
+            if (variant.isVaryAccept()) {
+                responseBuilder.header(HttpHeaders.VARY, HttpHeaders.ACCEPT);
+            }
+            if (variant.getContentLength() >= 0) {
+                responseBuilder.contentLength(variant.getContentLength());
+            }
+            String eTag = normalizeETag(variant.getETag());
+            if (eTag != null) {
+                responseBuilder.eTag(eTag);
+            }
+            if (variant.getLastModified() != null) {
+                responseBuilder.lastModified(variant.getLastModified().getTime());
+            }
+
+            return responseBuilder.body(new InputStreamResource(variant.getS3Object().getObjectContent()));
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
         }

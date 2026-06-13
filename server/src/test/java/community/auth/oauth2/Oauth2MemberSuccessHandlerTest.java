@@ -3,7 +3,9 @@ package community.auth.oauth2;
 import community.admin.sanction.service.AdminSanctionService;
 import community.auth.jwt.JwtTokenizer;
 import community.auth.refreshtoken.RefreshToken;
+import community.auth.refreshtoken.RefreshTokenCookieService;
 import community.auth.refreshtoken.RefreshTokenRepository;
+import community.auth.session.AuthSessionService;
 import community.auth.utils.CustomAuthorityUtils;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
@@ -51,10 +53,12 @@ class Oauth2MemberSuccessHandlerTest {
         ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         CookieOAuth2AuthorizationRequestRepository authorizationRequestRepository = new CookieOAuth2AuthorizationRequestRepository();
+        AuthSessionService authSessionService = mock(AuthSessionService.class);
+        when(authSessionService.newSessionId()).thenReturn("test-session-id");
 
         Oauth2MemberSuccessHandler handler = new Oauth2MemberSuccessHandler(
                 jwtTokenizer, authorityUtils, memberRepository, refreshTokenRepository, sanctionService, redisTemplate,
-                authorizationRequestRepository
+                authorizationRequestRepository, new RefreshTokenCookieService(), authSessionService
         );
 
         String email = "oauth-reactivate@test.com";
@@ -97,10 +101,15 @@ class Oauth2MemberSuccessHandlerTest {
         assertThat(withdrawn.getRoles()).contains("ROLE_USER");
         assertThat(response.getStatus()).isEqualTo(302);
         assertThat(response.getHeader("Authorization")).startsWith("Bearer ");
-        assertThat(response.getHeader("RefreshToken")).isEqualTo("refresh-token");
+        assertThat(response.getHeader("RefreshToken")).isNull();
+        assertThat(response.getHeaders("Set-Cookie")).anySatisfy(cookie ->
+                assertThat(cookie).contains(RefreshTokenCookieService.REFRESH_TOKEN_COOKIE_NAME + "=refresh-token")
+                        .contains("HttpOnly"));
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
         assertThat(response.getRedirectedUrl()).startsWith("/login#");
         assertThat(response.getRedirectedUrl()).contains("accessToken=access-token");
+        assertThat(response.getRedirectedUrl()).doesNotContain("refreshToken=");
+        assertThat(response.getRedirectedUrl()).doesNotContain("refresh_token=");
         assertThat(response.getRedirectedUrl()).doesNotContain("/login?");
         verify(memberRepository).save(withdrawn);
     }
@@ -118,10 +127,12 @@ class Oauth2MemberSuccessHandlerTest {
         ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         CookieOAuth2AuthorizationRequestRepository authorizationRequestRepository = new CookieOAuth2AuthorizationRequestRepository();
+        AuthSessionService authSessionService = mock(AuthSessionService.class);
+        when(authSessionService.newSessionId()).thenReturn("test-session-id");
 
         Oauth2MemberSuccessHandler handler = new Oauth2MemberSuccessHandler(
                 jwtTokenizer, authorityUtils, memberRepository, refreshTokenRepository, sanctionService, redisTemplate,
-                authorizationRequestRepository
+                authorizationRequestRepository, new RefreshTokenCookieService(), authSessionService
         );
 
         String email = "naver-reactivate@test.com";

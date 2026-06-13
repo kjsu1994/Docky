@@ -52,6 +52,21 @@ public class AdminStreamingController {
         );
     }
 
+    @PostMapping(path = "/direct-upload", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<SingleResponseDto<StreamingVideoDto.DirectUploadResponse>> createDirectUpload(
+            @Valid @RequestBody StreamingVideoDto.DirectUploadRequest requestBody) {
+        return ResponseEntity.ok(new SingleResponseDto<>(streamingVideoService.createDirectUpload(requestBody)));
+    }
+
+    @PostMapping(path = "/direct-upload/complete", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<SingleResponseDto<StreamingVideoDto.Response>> completeDirectUpload(
+            @Valid @RequestBody StreamingVideoDto.DirectUploadCompleteRequest requestBody) {
+        return new ResponseEntity<>(
+                new SingleResponseDto<>(streamingVideoService.completeDirectUpload(requestBody)),
+                HttpStatus.CREATED
+        );
+    }
+
     @GetMapping
     public ResponseEntity<SingleResponseDto<StreamingVideoDto.ListResponse>> getAdminVideos(
             @RequestParam(value = "page", defaultValue = "1") int page,

@@ -17,9 +17,9 @@ import community.member.entity.Member;
 import community.member.service.LevelService;
 import community.member.service.MemberService;
 import community.member.support.ProfileUrlNormalizer;
+import community.realtime.RealtimeFanoutPublisher;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -67,7 +67,7 @@ public class NoThanksGameService {
     private final ChatRoomMemberRepository chatRoomMemberRepository;
     private final ChatService chatService;
     private final GameRoomChatService gameRoomChatService;
-    private final SimpMessagingTemplate messagingTemplate;
+    private final RealtimeFanoutPublisher realtimeFanoutPublisher;
     private final LevelService levelService;
 
     private final Map<Long, RuntimeState> runtimeByRoom = new ConcurrentHashMap<>();
@@ -632,7 +632,7 @@ public class NoThanksGameService {
 
     private void broadcast(Long roomId, String eventType, String message) {
         NoThanksRoom room = findRoom(roomId);
-        messagingTemplate.convertAndSend("/sub/game/no-thanks/room/" + roomId, payload(room, runtimeByRoom.get(roomId), eventType, message));
+        realtimeFanoutPublisher.convertAndSend("/sub/game/no-thanks/room/" + roomId, payload(room, runtimeByRoom.get(roomId), eventType, message));
     }
 
     private NoThanksRoomDto.RoomSummary summary(NoThanksRoom room) {

@@ -1,5 +1,7 @@
 package community.member.controller;
 
+import community.auth.mfa.AdminMfaService;
+import community.auth.session.AuthSessionService;
 import community.board.service.S3Service;
 import community.common.dto.MultiResponseDto;
 import community.common.web.ClientIpResolver;
@@ -228,6 +230,8 @@ class MemberControllerPageSizeTest {
                 mock(S3Service.class),
                 signupVerificationService,
                 accountRecoveryService,
+                mock(AuthSessionService.class),
+                mock(AdminMfaService.class),
                 clientIpResolver
         );
     }

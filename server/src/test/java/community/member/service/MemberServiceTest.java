@@ -4,6 +4,7 @@ import community.auth.jwt.JwtTokenizer;
 import community.auth.utils.CustomAuthorityUtils;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
+import community.notification.service.MemberNotificationService;
 import community.utils.CustomBeanUtils;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -82,7 +83,9 @@ class MemberServiceTest {
                 mock(JwtTokenizer.class),
                 mock(PasswordEncoder.class),
                 redisTemplate,
-                mock(SignupVerificationService.class)
+                mock(SignupVerificationService.class),
+                mock(PasswordHistoryService.class),
+                mock(MemberNotificationService.class)
         );
     }
 }

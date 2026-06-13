@@ -7,8 +7,10 @@ import community.auth.jwt.JwtTokenizer;
 import community.auth.login.LoginAttemptRateLimiter;
 import community.auth.login.LoginRateLimitExceededException;
 import community.auth.refreshtoken.RefreshToken;
+import community.auth.refreshtoken.RefreshTokenCookieService;
 import community.auth.refreshtoken.RefreshTokenHasher;
 import community.auth.refreshtoken.RefreshTokenRepository;
+import community.auth.session.AuthSessionService;
 import community.member.entity.Member;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -37,25 +39,32 @@ public class JwtAuthenticationFilter extends UsernamePasswordAuthenticationFilte
     private final JwtTokenizer jwtTokenizer;
     private final RedisTemplate<String, String> redisTemplate;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final RefreshTokenCookieService refreshTokenCookieService;
     private final LoginAttemptRateLimiter loginAttemptRateLimiter;
+    private final AuthSessionService authSessionService;
 
     public JwtAuthenticationFilter(AuthenticationManager authenticationManager,
                                    JwtTokenizer jwtTokenizer,
                                    RedisTemplate<String, String> redisTemplate,
-                                   RefreshTokenRepository refreshTokenRepository) {
-        this(authenticationManager, jwtTokenizer, redisTemplate, refreshTokenRepository, null);
+                                   RefreshTokenRepository refreshTokenRepository,
+                                   RefreshTokenCookieService refreshTokenCookieService) {
+        this(authenticationManager, jwtTokenizer, redisTemplate, refreshTokenRepository, refreshTokenCookieService, null, null);
     }
 
     public JwtAuthenticationFilter(AuthenticationManager authenticationManager,
                                    JwtTokenizer jwtTokenizer,
                                    RedisTemplate<String, String> redisTemplate,
                                    RefreshTokenRepository refreshTokenRepository,
-                                   LoginAttemptRateLimiter loginAttemptRateLimiter) {
+                                   RefreshTokenCookieService refreshTokenCookieService,
+                                   LoginAttemptRateLimiter loginAttemptRateLimiter,
+                                   AuthSessionService authSessionService) {
         this.authenticationManager = authenticationManager;
         this.jwtTokenizer = jwtTokenizer;
         this.redisTemplate = redisTemplate;
         this.refreshTokenRepository = refreshTokenRepository;
+        this.refreshTokenCookieService = refreshTokenCookieService;
         this.loginAttemptRateLimiter = loginAttemptRateLimiter;
+        this.authSessionService = authSessionService;
     }
 
     @Override
@@ -99,24 +108,30 @@ public class JwtAuthenticationFilter extends UsernamePasswordAuthenticationFilte
             loginAttemptRateLimiter.recordSuccess(member.getEmail(), request);
         }
 
-        String accessToken = delegateAccessToken(member);
         boolean remember = Boolean.TRUE.equals(request.getAttribute(LOGIN_REMEMBER_ATTRIBUTE));
-        String refreshToken = delegateRefreshToken(member, remember);
+        String sessionId = authSessionService == null ? java.util.UUID.randomUUID().toString().replace("-", "") : authSessionService.newSessionId();
+        String accessToken = delegateAccessToken(member, sessionId);
+        String refreshToken = delegateRefreshToken(member, remember, sessionId);
+        int refreshExpirationMinutes = jwtTokenizer.getRefreshTokenExpirationMinutes(remember);
 
-        RefreshToken savedRefreshToken = new RefreshToken();
-        savedRefreshToken.setRefreshToken(RefreshTokenHasher.hash(refreshToken));
-        refreshTokenRepository.save(savedRefreshToken);
+        if (authSessionService != null) {
+            authSessionService.createSession(member, refreshToken, remember, refreshExpirationMinutes, request, sessionId);
+        } else {
+            RefreshToken savedRefreshToken = new RefreshToken();
+            savedRefreshToken.setRefreshToken(RefreshTokenHasher.hash(refreshToken));
+            refreshTokenRepository.save(savedRefreshToken);
+        }
 
         redisTemplate.opsForValue().set(
                 member.getEmail(),
                 refreshToken,
-                jwtTokenizer.getRefreshTokenExpirationMinutes(remember),
+                refreshExpirationMinutes,
                 TimeUnit.MINUTES
         );
 
         setTokenResponseHeaders(response);
         response.setHeader("Authorization", "Bearer " + accessToken);
-        response.setHeader("Refresh", refreshToken);
+        refreshTokenCookieService.addRefreshTokenCookie(request, response, refreshToken, TimeUnit.MINUTES.toSeconds(refreshExpirationMinutes));
 
         this.getSuccessHandler().onAuthenticationSuccess(request, response, authResult);
     }
@@ -137,10 +152,11 @@ public class JwtAuthenticationFilter extends UsernamePasswordAuthenticationFilte
         response.setHeader("Pragma", "no-cache");
     }
 
-    private String delegateAccessToken(Member member) {
+    private String delegateAccessToken(Member member, String sessionId) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("username", member.getEmail());
         claims.put("roles", member.getRoles());
+        claims.put(AuthSessionService.SESSION_ID_CLAIM, sessionId);
 
         String subject = member.getEmail();
         Date tokenExpiration = jwtTokenizer.getTokenExpiration(jwtTokenizer.getAccessTokenExpirationMinutes());
@@ -149,10 +165,11 @@ public class JwtAuthenticationFilter extends UsernamePasswordAuthenticationFilte
         return jwtTokenizer.generateAccessToken(claims, subject, tokenExpiration, base64EncodedSecretKey);
     }
 
-    private String delegateRefreshToken(Member member, boolean remember) {
+    private String delegateRefreshToken(Member member, boolean remember, String sessionId) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("typ", "refresh");
         claims.put("remember", remember);
+        claims.put(AuthSessionService.SESSION_ID_CLAIM, sessionId);
 
         String subject = member.getEmail();
         int expirationMinutes = jwtTokenizer.getRefreshTokenExpirationMinutes(remember);

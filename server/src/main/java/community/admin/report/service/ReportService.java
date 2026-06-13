@@ -10,6 +10,7 @@ import community.admin.report.entity.ContentReport;
 import community.admin.report.repository.ContentReportRepository;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
+import community.notification.service.MemberNotificationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -32,6 +33,7 @@ public class ReportService {
     private final BoardService boardService;
     private final CommentService commentService;
     private final AdminNotificationService adminNotificationService;
+    private final MemberNotificationService memberNotificationService;
     private final ReportSubmissionRateLimiter reportSubmissionRateLimiter;
 
     public ReportDto.Response createReport(ReportDto.CreateRequest request) {
@@ -72,15 +74,30 @@ public class ReportService {
                 "/app/admin/anomalies",
                 "{\"reportId\":" + saved.getReportId() + "}"
         );
+        createReportReceivedNotification(saved);
 
         return toResponse(saved);
     }
 
     @Transactional(readOnly = true)
     public ReportDto.PageResponse getMyReports(int page, int size) {
+        return getMyReports("ALL", page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public ReportDto.PageResponse getMyReports(String status, int page, int size) {
         Member reporter = memberService.loginMemberFindByToken();
         Pageable pageable = pageRequest(page, size);
-        Page<ContentReport> reports = contentReportRepository.findByReporterMemberIdOrderByCreatedAtDescReportIdDesc(reporter.getMemberId(), pageable);
+        Page<ContentReport> reports;
+        if (status == null || status.isBlank() || "ALL".equalsIgnoreCase(status)) {
+            reports = contentReportRepository.findByReporterMemberIdOrderByCreatedAtDescReportIdDesc(reporter.getMemberId(), pageable);
+        } else {
+            reports = contentReportRepository.findByReporterMemberIdAndReportStatusOrderByCreatedAtDescReportIdDesc(
+                    reporter.getMemberId(),
+                    parseReportStatus(status),
+                    pageable
+            );
+        }
         return toPageResponse(reports, pageable);
     }
 
@@ -123,8 +140,61 @@ public class ReportService {
                 "/app/admin/anomalies",
                 "{\"reportId\":" + saved.getReportId() + "}"
         );
+        createReportStatusNotification(saved);
 
         return toResponse(saved);
+    }
+
+    private void createReportReceivedNotification(ContentReport report) {
+        memberNotificationService.createNotification(
+                reporterMemberId(report),
+                "REPORT",
+                "INFO",
+                "신고가 접수되었습니다",
+                "현재 상태: " + reportStatusLabel(report.getReportStatus()),
+                "/app/support",
+                reportPayloadJson(report)
+        );
+    }
+
+    private void createReportStatusNotification(ContentReport report) {
+        memberNotificationService.createNotification(
+                reporterMemberId(report),
+                "REPORT_STATUS",
+                reportNotificationSeverity(report.getReportStatus()),
+                "신고 상태가 변경되었습니다",
+                "현재 상태: " + reportStatusLabel(report.getReportStatus()),
+                "/app/support",
+                reportPayloadJson(report)
+        );
+    }
+
+    private Long reporterMemberId(ContentReport report) {
+        return report.getReporter() == null ? null : report.getReporter().getMemberId();
+    }
+
+    private String reportPayloadJson(ContentReport report) {
+        return "{\"reportId\":" + report.getReportId() + ",\"status\":\"" + report.getReportStatus().name() + "\"}";
+    }
+
+    private String reportNotificationSeverity(ContentReport.ReportStatus reportStatus) {
+        if (reportStatus == ContentReport.ReportStatus.REJECTED) {
+            return "WARNING";
+        }
+        return "INFO";
+    }
+
+    private String reportStatusLabel(ContentReport.ReportStatus reportStatus) {
+        if (reportStatus == ContentReport.ReportStatus.IN_REVIEW) {
+            return "검토 중";
+        }
+        if (reportStatus == ContentReport.ReportStatus.RESOLVED) {
+            return "처리 완료";
+        }
+        if (reportStatus == ContentReport.ReportStatus.REJECTED) {
+            return "반려";
+        }
+        return "접수";
     }
 
     private void validateTarget(ContentReport.ReportTargetType targetType, long targetId) {

@@ -66,6 +66,16 @@ class SecurityAuthorizationSmokeTest {
     }
 
     @Test
+    @DisplayName("actuator health is public but detailed metrics require login")
+    void actuatorHealthIsPublicButMetricsRequireLogin() throws Exception {
+        mockMvc.perform(get("/actuator/health"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/actuator/prometheus"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     @DisplayName("board repository is not exported through Spring Data REST")
     @WithMockUser(username = "security-smoke@test.com", roles = "USER")
     void boardRepositoryRestExportIsDisabled() throws Exception {

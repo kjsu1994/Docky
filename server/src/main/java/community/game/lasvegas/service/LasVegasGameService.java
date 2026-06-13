@@ -17,9 +17,9 @@ import community.member.entity.Member;
 import community.member.service.LevelService;
 import community.member.service.MemberService;
 import community.member.support.ProfileUrlNormalizer;
+import community.realtime.RealtimeFanoutPublisher;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -77,7 +77,7 @@ public class LasVegasGameService {
     private final ChatRoomMemberRepository chatRoomMemberRepository;
     private final ChatService chatService;
     private final GameRoomChatService gameRoomChatService;
-    private final SimpMessagingTemplate messagingTemplate;
+    private final RealtimeFanoutPublisher realtimeFanoutPublisher;
     private final LevelService levelService;
 
     private final Map<Long, RuntimeState> runtimeByRoom = new ConcurrentHashMap<>();
@@ -650,7 +650,7 @@ public class LasVegasGameService {
 
     private void broadcast(Long roomId, String eventType, String message) {
         LasVegasRoom room = findRoom(roomId);
-        messagingTemplate.convertAndSend("/sub/game/las-vegas/room/" + roomId, payload(room, runtimeByRoom.get(roomId), eventType, message));
+        realtimeFanoutPublisher.convertAndSend("/sub/game/las-vegas/room/" + roomId, payload(room, runtimeByRoom.get(roomId), eventType, message));
     }
 
     private LasVegasRoomDto.RoomSummary summary(LasVegasRoom room) {

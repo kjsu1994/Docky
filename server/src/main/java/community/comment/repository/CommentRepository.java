@@ -41,6 +41,8 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
 
     @EntityGraph(attributePaths = "board")
     List<Comment> findTop10ByMemberOrderByCreatedAtDescCommentIdDesc(Member member);
+    @EntityGraph(attributePaths = "board")
+    Page<Comment> findByMemberOrderByCreatedAtDescCommentIdDesc(Member member, Pageable pageable);
 
     // 기간별 신규 댓글 수 집계를 명시적 JPQL로 조회
     @Query("select count(c) " +

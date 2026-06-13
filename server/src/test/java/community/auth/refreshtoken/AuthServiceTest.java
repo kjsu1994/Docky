@@ -2,6 +2,7 @@ package community.auth.refreshtoken;
 
 import community.auth.jwt.JwtTokenizer;
 import community.auth.oauth2.Oauth2MemberSuccessHandler;
+import community.auth.session.AuthSessionService;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.member.entity.Member;
@@ -18,6 +19,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.Date;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.Map;
 import java.util.Optional;
@@ -28,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -53,11 +56,14 @@ class AuthServiceTest {
     @Mock
     private ValueOperations<String, String> valueOperations;
 
+    @Mock
+    private AuthSessionService authSessionService;
+
     private AuthService authService;
 
     @BeforeEach
     void setUp() {
-        authService = new AuthService(jwtTokenizer, refreshTokenRepository, memberRepository, oauth2MemberSuccessHandler, redisTemplate);
+        authService = new AuthService(jwtTokenizer, refreshTokenRepository, memberRepository, oauth2MemberSuccessHandler, redisTemplate, authSessionService);
     }
 
     @Test
@@ -133,15 +139,15 @@ class AuthServiceTest {
     }
 
     @Test
-    void refreshLooksUpStoredHashedRefreshToken() {
-        String token = refreshToken("member@example.com", Instant.now().plusSeconds(7 * 24 * 3600).getEpochSecond());
+    void refreshUsesActiveSessionRefreshToken() {
+        String token = sessionRefreshToken("member@example.com", "session-1", Instant.now().plusSeconds(7 * 24 * 3600).getEpochSecond());
         RefreshToken stored = new RefreshToken();
         stored.setRefreshToken(RefreshTokenHasher.hash(token));
         Member member = activeMember("member@example.com");
         when(jwtTokenizer.validateToken(token)).thenReturn(true);
-        when(refreshTokenRepository.findByRefreshToken(RefreshTokenHasher.hash(token))).thenReturn(Optional.of(stored));
+        when(authSessionService.findActiveRefreshToken(token)).thenReturn(stored);
         when(memberRepository.findByEmail("member@example.com")).thenReturn(Optional.of(member));
-        when(oauth2MemberSuccessHandler.delegateAccessToken(member)).thenReturn("access-token");
+        when(oauth2MemberSuccessHandler.delegateAccessToken(member, "session-1")).thenReturn("access-token");
 
         Map<String, String> response = authService.refresh(token);
 
@@ -151,15 +157,14 @@ class AuthServiceTest {
 
     @Test
     void refreshMigratesLegacyPlainRefreshTokenToHash() {
-        String token = refreshToken("member@example.com", Instant.now().plusSeconds(7 * 24 * 3600).getEpochSecond());
+        String token = sessionRefreshToken("member@example.com", "session-1", Instant.now().plusSeconds(7 * 24 * 3600).getEpochSecond());
         RefreshToken stored = new RefreshToken();
         stored.setRefreshToken(token);
         Member member = activeMember("member@example.com");
         when(jwtTokenizer.validateToken(token)).thenReturn(true);
-        when(refreshTokenRepository.findByRefreshToken(RefreshTokenHasher.hash(token))).thenReturn(Optional.empty());
-        when(refreshTokenRepository.findByRefreshToken(token)).thenReturn(Optional.of(stored));
+        when(authSessionService.findActiveRefreshToken(token)).thenReturn(stored);
         when(memberRepository.findByEmail("member@example.com")).thenReturn(Optional.of(member));
-        when(oauth2MemberSuccessHandler.delegateAccessToken(member)).thenReturn("access-token");
+        when(oauth2MemberSuccessHandler.delegateAccessToken(member, "session-1")).thenReturn("access-token");
 
         authService.refresh(token);
 
@@ -170,14 +175,14 @@ class AuthServiceTest {
     @Test
     void refreshRotatesExpiringSessionRefreshTokenWithSessionPolicy() {
         long expiresSoon = Instant.now().plusSeconds(60).getEpochSecond();
-        String token = refreshTokenPayload("{\"sub\":\"member@example.com\",\"typ\":\"refresh\",\"remember\":false,\"exp\":" + expiresSoon + "}");
+        String token = refreshTokenPayload("{\"sub\":\"member@example.com\",\"typ\":\"refresh\",\"remember\":false,\"sid\":\"session-1\",\"exp\":" + expiresSoon + "}");
         RefreshToken stored = new RefreshToken();
         stored.setRefreshToken(RefreshTokenHasher.hash(token));
         Member member = activeMember("member@example.com");
         when(jwtTokenizer.validateToken(token)).thenReturn(true);
-        when(refreshTokenRepository.findByRefreshToken(RefreshTokenHasher.hash(token))).thenReturn(Optional.of(stored));
+        when(authSessionService.findActiveRefreshToken(token)).thenReturn(stored);
         when(memberRepository.findByEmail("member@example.com")).thenReturn(Optional.of(member));
-        when(oauth2MemberSuccessHandler.delegateAccessToken(member)).thenReturn("access-token");
+        when(oauth2MemberSuccessHandler.delegateAccessToken(member, "session-1")).thenReturn("access-token");
         when(jwtTokenizer.getRefreshTokenExpirationMinutes(false)).thenReturn(480);
         when(jwtTokenizer.getTokenExpiration(480)).thenReturn(Date.from(Instant.now().plusSeconds(480 * 60L)));
         when(jwtTokenizer.getSecretKey()).thenReturn("secret");
@@ -190,9 +195,21 @@ class AuthServiceTest {
 
         assertThat(response.get("Authorization")).isEqualTo("Bearer access-token");
         assertThat(response.get("Refresh")).isEqualTo("rotated-refresh-token");
-        assertThat(stored.getRefreshToken()).isEqualTo(RefreshTokenHasher.hash("rotated-refresh-token"));
-        verify(refreshTokenRepository).save(stored);
+        verify(authSessionService).markRefreshUsed(
+                eq(stored),
+                eq(member),
+                eq("rotated-refresh-token"),
+                eq(false),
+                any(LocalDateTime.class),
+                isNull(),
+                eq("session-1")
+        );
         verify(valueOperations).set("member@example.com", "rotated-refresh-token", 480, TimeUnit.MINUTES);
+    }
+
+    private String sessionRefreshToken(String email, String sessionId, long expiresAtEpochSeconds) {
+        return refreshTokenPayload("{\"sub\":\"" + email + "\",\"typ\":\"refresh\",\"remember\":true,\"sid\":\""
+                + sessionId + "\",\"exp\":" + expiresAtEpochSeconds + "}");
     }
 
     private String refreshToken(String email, long expiresAtEpochSeconds) {

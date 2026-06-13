@@ -2,6 +2,7 @@ package community.auth.refreshtoken;
 
 import community.auth.jwt.JwtTokenizer;
 import community.auth.oauth2.Oauth2MemberSuccessHandler;
+import community.auth.session.AuthSessionService;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.member.entity.Member;
@@ -23,19 +24,26 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import javax.servlet.http.HttpServletRequest;
 
 @Service
 @RequiredArgsConstructor
 public class AuthService {
     private static final int MAX_REFRESH_TOKEN_LENGTH = 4096;
+    public static final String REFRESH_COOKIE_MAX_AGE_SECONDS = "Refresh-Cookie-Max-Age-Seconds";
 
     private final JwtTokenizer jwtTokenizer;
     private final RefreshTokenRepository refreshTokenRepository;
     private final MemberRepository memberRepository;
     private final Oauth2MemberSuccessHandler oauth2MemberSuccessHandler;
     private final RedisTemplate<String, String> redisTemplate;
+    private final AuthSessionService authSessionService;
 
     public Map<String, String> refresh(String refreshToken) {
+        return refresh(refreshToken, null);
+    }
+
+    public Map<String, String> refresh(String refreshToken, HttpServletRequest request) {
         if (!StringUtils.hasText(refreshToken)) {
             throw new BusinessLogicException(ExceptionCode.REFRESH_TOKEN_NOT_FOUND);
         }
@@ -62,7 +70,7 @@ public class AuthService {
             throw new BusinessLogicException(ExceptionCode.NOT_VALIDATE);
         }
 
-        RefreshToken storedRefreshToken = findStoredRefreshToken(refreshToken);
+        RefreshToken storedRefreshToken = authSessionService.findActiveRefreshToken(refreshToken);
         Member member = memberRepository.findByEmail(email)
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));
         if (member.getMemberStatus() == Member.MemberStatus.MEMBER_QUIT) {
@@ -72,21 +80,41 @@ public class AuthService {
             throw new BusinessLogicException(ExceptionCode.CREDENTIALS_EXPIRED);
         }
 
-        String accessToken = oauth2MemberSuccessHandler.delegateAccessToken(member);
-        Map<String, String> response = new HashMap<>();
-
         long now = System.currentTimeMillis();
         long refreshExpireTime = ((Number) expValue).longValue() * 1000;
         boolean remember = parseRemember(payload.get("remember"));
         int refreshExpirationMinutes = jwtTokenizer.getRefreshTokenExpirationMinutes(remember);
-        if (shouldRotateRefreshToken(refreshExpireTime, now, refreshExpirationMinutes)) {
-            String rotatedRefreshToken = createRefreshToken(member, remember, refreshExpirationMinutes);
+        String sessionId = resolveSessionId(payload, storedRefreshToken);
+        String accessToken = oauth2MemberSuccessHandler.delegateAccessToken(member, sessionId);
+        Map<String, String> response = new HashMap<>();
+
+        if (shouldRotateRefreshToken(refreshExpireTime, now, refreshExpirationMinutes) || !payload.containsKey(AuthSessionService.SESSION_ID_CLAIM)) {
+            String rotatedRefreshToken = createRefreshToken(member, remember, refreshExpirationMinutes, sessionId);
             response.put("Refresh", rotatedRefreshToken);
-            storedRefreshToken.setRefreshToken(RefreshTokenHasher.hash(rotatedRefreshToken));
-            refreshTokenRepository.save(storedRefreshToken);
+            response.put(REFRESH_COOKIE_MAX_AGE_SECONDS, String.valueOf(TimeUnit.MINUTES.toSeconds(refreshExpirationMinutes)));
+            authSessionService.markRefreshUsed(
+                    storedRefreshToken,
+                    member,
+                    rotatedRefreshToken,
+                    remember,
+                    LocalDateTime.now().plusMinutes(refreshExpirationMinutes),
+                    request,
+                    sessionId
+            );
             redisTemplate.opsForValue().set(member.getEmail(), rotatedRefreshToken, refreshExpirationMinutes, TimeUnit.MINUTES);
         } else {
             migratePlainRefreshTokenIfNeeded(storedRefreshToken, refreshToken);
+            authSessionService.markRefreshUsed(
+                    storedRefreshToken,
+                    member,
+                    refreshToken,
+                    remember,
+                    Instant.ofEpochMilli(refreshExpireTime).atZone(ZoneId.systemDefault()).toLocalDateTime(),
+                    request,
+                    sessionId
+            );
+            long remainingSeconds = Math.max(1L, TimeUnit.MILLISECONDS.toSeconds(refreshExpireTime - now));
+            response.put(REFRESH_COOKIE_MAX_AGE_SECONDS, String.valueOf(remainingSeconds));
         }
         response.put("Authorization", "Bearer " + accessToken);
         return response;
@@ -106,13 +134,6 @@ public class AuthService {
         } catch (IllegalArgumentException e) {
             throw new BusinessLogicException(ExceptionCode.NOT_VALIDATE);
         }
-    }
-
-    private RefreshToken findStoredRefreshToken(String refreshToken) {
-        String hashedRefreshToken = RefreshTokenHasher.hash(refreshToken);
-        return refreshTokenRepository.findByRefreshToken(hashedRefreshToken)
-                .or(() -> refreshTokenRepository.findByRefreshToken(refreshToken))
-                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.REFRESH_TOKEN_NOT_FOUND));
     }
 
     private void migratePlainRefreshTokenIfNeeded(RefreshToken storedRefreshToken, String refreshToken) {
@@ -155,10 +176,22 @@ public class AuthService {
         return issuedAt.isBefore(invalidated);
     }
 
-    private String createRefreshToken(Member member, boolean remember, int refreshExpirationMinutes) {
+    private String resolveSessionId(Map<String, Object> payload, RefreshToken storedRefreshToken) {
+        Object sessionIdClaim = payload.get(AuthSessionService.SESSION_ID_CLAIM);
+        if (sessionIdClaim instanceof String && StringUtils.hasText((String) sessionIdClaim)) {
+            return (String) sessionIdClaim;
+        }
+        if (StringUtils.hasText(storedRefreshToken.getSessionId())) {
+            return storedRefreshToken.getSessionId();
+        }
+        return authSessionService.newSessionId();
+    }
+
+    private String createRefreshToken(Member member, boolean remember, int refreshExpirationMinutes, String sessionId) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("typ", "refresh");
         claims.put("remember", remember);
+        claims.put(AuthSessionService.SESSION_ID_CLAIM, sessionId);
 
         Date expiration = jwtTokenizer.getTokenExpiration(refreshExpirationMinutes);
         String base64EncodedSecretKey = jwtTokenizer.encodeBase64SecretKey(jwtTokenizer.getSecretKey());

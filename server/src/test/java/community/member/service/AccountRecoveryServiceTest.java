@@ -5,6 +5,7 @@ import community.member.dto.MemberDto;
 import community.member.entity.Member;
 import community.member.entity.SignupVerification;
 import community.member.repository.MemberRepository;
+import community.notification.service.MemberNotificationService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -127,7 +128,9 @@ class AccountRecoveryServiceTest {
                 mock(PasswordEncoder.class),
                 mock(JavaMailSender.class),
                 redisTemplate,
-                mock(AdminNotificationService.class)
+                mock(AdminNotificationService.class),
+                mock(PasswordHistoryService.class),
+                mock(MemberNotificationService.class)
         );
         ReflectionTestUtils.setField(service, "temporaryPasswordExpireMinutes", 15L);
         ReflectionTestUtils.setField(service, "maxFindIdPerIpPerHour", 20L);

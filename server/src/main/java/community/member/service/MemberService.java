@@ -7,6 +7,7 @@ import community.exception.ExceptionCode;
 import community.member.entity.Level;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
+import community.notification.service.MemberNotificationService;
 import community.utils.CustomBeanUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.ToString;
@@ -38,6 +39,8 @@ public class MemberService {
     private final PasswordEncoder passwordEncoder;
     private final RedisTemplate<String, String> redisTemplate;
     private final SignupVerificationService signupVerificationService;
+    private final PasswordHistoryService passwordHistoryService;
+    private final MemberNotificationService memberNotificationService;
 
     public Member createMember(Member member) {
         Optional<Member> existingMember = memberRepository.findByEmail(member.getEmail());
@@ -58,11 +61,22 @@ public class MemberService {
     }
 
     private Member registerNewMember(Member member) {
-        member.setPassword(passwordEncoder.encode(member.getPassword()));
+        String encodedPassword = passwordEncoder.encode(member.getPassword());
+        member.setPassword(encodedPassword);
         member.setAuthProvider(Member.AuthProvider.LOCAL);
         List<String> roles = authorityUtils.createRoles(member.getEmail());
         member.setRoles(new ArrayList<>(roles));
         Member savedMember = memberRepository.save(member);
+        passwordHistoryService.recordPassword(savedMember.getMemberId(), encodedPassword);
+        memberNotificationService.createNotification(
+                savedMember.getMemberId(),
+                "WELCOME",
+                "INFO",
+                "회원가입이 완료되었습니다.",
+                "Docky에 오신 것을 환영합니다.",
+                "/app/mypage",
+                null
+        );
 
         Level level = new Level();
         level.setMember(savedMember);
@@ -85,12 +99,25 @@ public class MemberService {
 
         String rawPassword = requestMember.getPassword();
         if (rawPassword != null && !rawPassword.isBlank()) {
-            quitMember.setPassword(passwordEncoder.encode(rawPassword));
+            passwordHistoryService.assertNotRecentlyUsed(quitMember.getMemberId(), rawPassword, quitMember.getPassword());
+            String encodedPassword = passwordEncoder.encode(rawPassword);
+            quitMember.setPassword(encodedPassword);
+            passwordHistoryService.recordPassword(quitMember.getMemberId(), encodedPassword);
         }
 
         List<String> roles = authorityUtils.createRoles(quitMember.getEmail());
         quitMember.setRoles(new ArrayList<>(roles));
-        return memberRepository.save(quitMember);
+        Member savedMember = memberRepository.save(quitMember);
+        memberNotificationService.createNotification(
+                savedMember.getMemberId(),
+                "ACCOUNT",
+                "INFO",
+                "계정이 재활성화되었습니다.",
+                "휴면 또는 탈퇴 처리된 계정이 다시 활성화되었습니다.",
+                "/app/mypage",
+                null
+        );
+        return savedMember;
     }
 
     public Member updateMember(Member member) {
@@ -100,7 +127,21 @@ public class MemberService {
             if (member.getPassword().isBlank()) {
                 member.setPassword(null);
             } else {
-                member.setPassword(passwordEncoder.encode(member.getPassword()));
+                passwordHistoryService.assertNotRecentlyUsed(findMember.getMemberId(), member.getPassword(), findMember.getPassword());
+                String encodedPassword = passwordEncoder.encode(member.getPassword());
+                member.setPassword(encodedPassword);
+                findMember.setCredentialsInvalidatedAt(java.time.LocalDateTime.now().minusSeconds(1));
+                redisTemplate.delete(findMember.getEmail());
+                passwordHistoryService.recordPassword(findMember.getMemberId(), encodedPassword);
+                memberNotificationService.createNotification(
+                        findMember.getMemberId(),
+                        "SECURITY",
+                        "INFO",
+                        "비밀번호가 변경되었습니다.",
+                        "본인이 변경하지 않았다면 즉시 비밀번호를 다시 설정해주세요.",
+                        "/app/mypage",
+                        null
+                );
             }
         }
 

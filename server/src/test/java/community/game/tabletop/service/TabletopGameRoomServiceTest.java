@@ -17,11 +17,11 @@ import community.game.tabletop.repository.TabletopGameRoomRepository;
 import community.member.entity.Member;
 import community.member.service.LevelService;
 import community.member.service.MemberService;
+import community.realtime.RealtimeFanoutPublisher;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -52,7 +52,7 @@ class TabletopGameRoomServiceTest {
     private final ChatRoomMemberRepository chatRoomMemberRepository = mock(ChatRoomMemberRepository.class);
     private final ChatService chatService = mock(ChatService.class);
     private final GameRoomChatService gameRoomChatService = mock(GameRoomChatService.class);
-    private final SimpMessagingTemplate messagingTemplate = mock(SimpMessagingTemplate.class);
+    private final RealtimeFanoutPublisher realtimeFanoutPublisher = mock(RealtimeFanoutPublisher.class);
     private final TabletopGameRoomService service = new TabletopGameRoomService(
             roomRepository,
             roomMemberRepository,
@@ -60,7 +60,7 @@ class TabletopGameRoomServiceTest {
             chatRoomMemberRepository,
             chatService,
             gameRoomChatService,
-            messagingTemplate,
+            realtimeFanoutPublisher,
             mock(LevelService.class),
             new ObjectMapper(),
             new BlokusRules(),
@@ -253,7 +253,7 @@ class TabletopGameRoomServiceTest {
                     assertThat(member.getSeatNo()).isEqualTo(2);
                     assertThat(member.isReady()).isFalse();
                 });
-        verify(messagingTemplate).convertAndSend(any(String.class), any(TabletopGameRoomDto.StatePayload.class));
+        verify(realtimeFanoutPublisher).convertAndSend(any(String.class), any(TabletopGameRoomDto.StatePayload.class));
     }
 
     @Test
@@ -273,7 +273,7 @@ class TabletopGameRoomServiceTest {
 
         assertThat(guestMember.isReady()).isTrue();
         verify(roomMemberRepository).save(guestMember);
-        verify(messagingTemplate).convertAndSend(any(String.class), any(TabletopGameRoomDto.StatePayload.class));
+        verify(realtimeFanoutPublisher).convertAndSend(any(String.class), any(TabletopGameRoomDto.StatePayload.class));
     }
 
     @Test
@@ -855,7 +855,7 @@ class TabletopGameRoomServiceTest {
         TabletopGameRoomDto.StatePayload result = service.handleAction("six-nimmt", 10L, sixNimmtSelect("C90"));
 
         ArgumentCaptor<TabletopGameRoomDto.StatePayload> payloadCaptor = ArgumentCaptor.forClass(TabletopGameRoomDto.StatePayload.class);
-        verify(messagingTemplate, times(3)).convertAndSend(eq("/sub/game/six-nimmt/room/10"), payloadCaptor.capture());
+        verify(realtimeFanoutPublisher, times(3)).convertAndSend(eq("/sub/game/six-nimmt/room/10"), payloadCaptor.capture());
         List<TabletopGameRoomDto.StatePayload> payloads = payloadCaptor.getAllValues();
         assertThat(payloads).extracting(TabletopGameRoomDto.StatePayload::getEventType)
                 .containsExactly("six_nimmt_resolution_step", "six_nimmt_resolution_step", "game_action");
@@ -891,14 +891,14 @@ class TabletopGameRoomServiceTest {
         try {
             service.handleAction("six-nimmt", 10L, sixNimmtSelect("C90"));
 
-            verifyNoInteractions(messagingTemplate);
+            verifyNoInteractions(realtimeFanoutPublisher);
             List<TransactionSynchronization> synchronizations = TransactionSynchronizationManager.getSynchronizations();
             assertThat(synchronizations).hasSize(3);
 
             synchronizations.forEach(TransactionSynchronization::afterCommit);
 
             ArgumentCaptor<TabletopGameRoomDto.StatePayload> payloadCaptor = ArgumentCaptor.forClass(TabletopGameRoomDto.StatePayload.class);
-            verify(messagingTemplate, times(3)).convertAndSend(eq("/sub/game/six-nimmt/room/10"), payloadCaptor.capture());
+            verify(realtimeFanoutPublisher, times(3)).convertAndSend(eq("/sub/game/six-nimmt/room/10"), payloadCaptor.capture());
             assertThat(payloadCaptor.getAllValues()).extracting(TabletopGameRoomDto.StatePayload::getEventType)
                     .containsExactly("six_nimmt_resolution_step", "six_nimmt_resolution_step", "game_action");
         } finally {
