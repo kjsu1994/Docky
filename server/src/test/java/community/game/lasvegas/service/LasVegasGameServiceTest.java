@@ -216,6 +216,45 @@ class LasVegasGameServiceTest {
         assertThat(action.getMemberId()).isEqualTo(7L);
     }
 
+    @Test
+    void soloHostStartFillsRuntimeAiSeat() {
+        Member host = new Member();
+        host.setMemberId(100L);
+        host.setName("host");
+        LasVegasRoom room = LasVegasRoom.builder()
+                .roomCode("ROOMCODE")
+                .title("Las Vegas")
+                .hostMemberId(100L)
+                .chatRoomId(1L)
+                .minPlayers(2)
+                .maxPlayers(6)
+                .roundCount(3)
+                .turnTimeSeconds(30)
+                .roomStatus(LasVegasRoom.RoomStatus.WAITING)
+                .build();
+        setRoomIdUnchecked(room, 10L);
+        LasVegasRoomMember membership = LasVegasRoomMember.builder()
+                .room(room)
+                .member(host)
+                .seatNo(1)
+                .ready(false)
+                .build();
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomLasVegasRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of(membership));
+
+        service.startGame(10L);
+        LasVegasGameWsDto.StatePayload snapshot = service.getSnapshot(10L);
+
+        assertThat(snapshot.getRoomStatus()).isEqualTo("PLAYING");
+        assertThat(snapshot.getPlayers()).hasSize(2);
+        assertThat(snapshot.getPlayers()).anySatisfy(player -> {
+            assertThat(player.getMemberId()).isNotEqualTo(100L);
+            assertThat(player.getBot()).isTrue();
+            assertThat(player.getNickname()).startsWith("AI 플레이어");
+        });
+    }
+
     private void setRoomIdUnchecked(LasVegasRoom room, Long roomId) {
         try {
             Field field = LasVegasRoom.class.getDeclaredField("lasVegasRoomId");

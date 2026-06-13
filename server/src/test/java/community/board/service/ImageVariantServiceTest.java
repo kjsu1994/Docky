@@ -59,6 +59,31 @@ class ImageVariantServiceTest {
     }
 
     @Test
+    void resolveVariantAppliesJpegExifOrientationBeforeResizing() throws Exception {
+        AmazonS3Client amazonS3Client = mock(AmazonS3Client.class);
+        ImageVariantService service = new ImageVariantService(amazonS3Client);
+        ReflectionTestUtils.setField(service, "s3Bucket", "upload-files");
+
+        String originalKey = "profile/rotated.jpg";
+        String variantKey = "image-variants/profile/rotated.jpg/96.jpg";
+
+        when(amazonS3Client.doesObjectExist("upload-files", variantKey)).thenReturn(false);
+        when(amazonS3Client.getObject("upload-files", originalKey)).thenReturn(s3Object("image/jpeg", jpegBytesWithExifOrientation(6), null, null));
+        when(amazonS3Client.getObject("upload-files", variantKey))
+                .thenReturn(s3Object("image/jpeg", new byte[]{1, 2, 3}, "variant-etag", null));
+
+        service.resolveVariant(originalKey, 96, "jpg", null);
+
+        ArgumentCaptor<PutObjectRequest> putCaptor = ArgumentCaptor.forClass(PutObjectRequest.class);
+        verify(amazonS3Client).putObject(putCaptor.capture());
+        BufferedImage generated = ImageIO.read(putCaptor.getValue().getInputStream());
+
+        assertThat(generated).isNotNull();
+        assertThat(generated.getWidth()).isEqualTo(10);
+        assertThat(generated.getHeight()).isEqualTo(20);
+    }
+
+    @Test
     void resolveVariantReusesExistingObjectWithoutRegeneration() {
         AmazonS3Client amazonS3Client = mock(AmazonS3Client.class);
         ImageVariantService service = new ImageVariantService(amazonS3Client);
@@ -107,5 +132,57 @@ class ImageVariantServiceTest {
         ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
         ImageIO.write(image, "png", outputStream);
         return outputStream.toByteArray();
+    }
+
+    private static byte[] jpegBytesWithExifOrientation(int orientation) throws Exception {
+        BufferedImage image = new BufferedImage(20, 10, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        try {
+            graphics.setColor(Color.RED);
+            graphics.fillRect(0, 0, 20, 10);
+        } finally {
+            graphics.dispose();
+        }
+        ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
+        ImageIO.write(image, "jpg", jpeg);
+        byte[] original = jpeg.toByteArray();
+        ByteArrayOutputStream result = new ByteArrayOutputStream();
+        result.write(original, 0, 2);
+        result.write(exifOrientationSegment(orientation));
+        result.write(original, 2, original.length - 2);
+        return result.toByteArray();
+    }
+
+    private static byte[] exifOrientationSegment(int orientation) throws Exception {
+        ByteArrayOutputStream payload = new ByteArrayOutputStream();
+        payload.write(new byte[]{'E', 'x', 'i', 'f', 0, 0});
+        payload.write(new byte[]{'M', 'M', 0, 42});
+        writeInt(payload, 8);
+        writeShort(payload, 1);
+        writeShort(payload, 0x0112);
+        writeShort(payload, 3);
+        writeInt(payload, 1);
+        writeShort(payload, orientation);
+        writeShort(payload, 0);
+        writeInt(payload, 0);
+
+        ByteArrayOutputStream segment = new ByteArrayOutputStream();
+        segment.write(0xFF);
+        segment.write(0xE1);
+        writeShort(segment, payload.size() + 2);
+        segment.write(payload.toByteArray());
+        return segment.toByteArray();
+    }
+
+    private static void writeShort(ByteArrayOutputStream outputStream, int value) {
+        outputStream.write((value >>> 8) & 0xFF);
+        outputStream.write(value & 0xFF);
+    }
+
+    private static void writeInt(ByteArrayOutputStream outputStream, int value) {
+        outputStream.write((value >>> 24) & 0xFF);
+        outputStream.write((value >>> 16) & 0xFF);
+        outputStream.write((value >>> 8) & 0xFF);
+        outputStream.write(value & 0xFF);
     }
 }

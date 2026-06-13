@@ -285,6 +285,22 @@ class BlokusRulesTest {
         assertThat(color(state, "YELLOW").remainingPieceCodes).hasSizeLessThan(21);
     }
 
+    @Test
+    void botOpeningReplyUsesLargePieceInsteadOfSmallFallback() {
+        BlokusRules.State state = rules.newGame(TabletopGameVariant.BLOKUS_DUO, 2, List.of(2));
+
+        rules.applyAction(state, 1, place("I1", 4, 4));
+
+        BlokusRules.MoveRecord botMove = state.moveHistory.stream()
+                .filter(move -> move.seatNo == 2)
+                .findFirst()
+                .orElseThrow();
+        assertThat(botMove.pass).isFalse();
+        assertThat(botMove.cellCount).isEqualTo(5);
+        assertThat(botMove.pieceCode).isNotEqualTo("I1");
+        assertThat(color(state, "YELLOW").lastPieceCode).isEqualTo(botMove.pieceCode);
+    }
+
     private BlokusRules.State startedFourPlayerGame() {
         BlokusRules.State state = rules.newGame(TabletopGameVariant.BLOKUS_BASE, 4);
         rules.applyAction(state, 1, place("I1", 0, 0));

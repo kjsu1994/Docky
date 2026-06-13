@@ -105,11 +105,12 @@ public class ImageVariantService {
             if (metadata != null && metadata.getContentLength() > S3Service.INLINE_IMAGE_MAX_SIZE) {
                 throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "image is too large for variant generation.");
             }
-            BufferedImage source = ImageIO.read(original.getObjectContent());
+            byte[] sourceBytes = original.getObjectContent().readAllBytes();
+            BufferedImage source = ImageIO.read(new ByteArrayInputStream(sourceBytes));
             if (source == null) {
                 throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "unsupported image source.");
             }
-            BufferedImage resized = resize(source, width, format == VariantFormat.JPEG);
+            BufferedImage resized = resize(applyExifOrientation(source, readExifOrientation(sourceBytes)), width, format == VariantFormat.JPEG);
             return new GeneratedImage(encode(resized, format));
         } catch (BusinessLogicException ex) {
             throw ex;
@@ -121,6 +122,147 @@ public class ImageVariantService {
             } catch (Exception ignored) {
             }
         }
+    }
+
+    private BufferedImage applyExifOrientation(BufferedImage source, int orientation) {
+        if (orientation != 3 && orientation != 6 && orientation != 8) {
+            return source;
+        }
+        int sourceWidth = source.getWidth();
+        int sourceHeight = source.getHeight();
+        boolean quarterTurn = orientation == 6 || orientation == 8;
+        BufferedImage target = new BufferedImage(
+                quarterTurn ? sourceHeight : sourceWidth,
+                quarterTurn ? sourceWidth : sourceHeight,
+                source.getColorModel().hasAlpha() ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB
+        );
+        Graphics2D graphics = target.createGraphics();
+        try {
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            if (!source.getColorModel().hasAlpha()) {
+                graphics.setColor(Color.WHITE);
+                graphics.fillRect(0, 0, target.getWidth(), target.getHeight());
+            }
+            if (orientation == 6) {
+                graphics.translate(sourceHeight, 0);
+                graphics.rotate(Math.PI / 2);
+            } else if (orientation == 8) {
+                graphics.translate(0, sourceWidth);
+                graphics.rotate(-Math.PI / 2);
+            } else {
+                graphics.translate(sourceWidth, sourceHeight);
+                graphics.rotate(Math.PI);
+            }
+            graphics.drawImage(source, 0, 0, null);
+            return target;
+        } finally {
+            graphics.dispose();
+        }
+    }
+
+    private int readExifOrientation(byte[] imageBytes) {
+        if (imageBytes == null || imageBytes.length < 4 || readUnsignedShort(imageBytes, 0, false) != 0xFFD8) {
+            return 1;
+        }
+        int offset = 2;
+        while (offset + 4 <= imageBytes.length) {
+            if ((imageBytes[offset] & 0xFF) != 0xFF) {
+                return 1;
+            }
+            int marker = imageBytes[offset + 1] & 0xFF;
+            offset += 2;
+            if (marker == 0xDA || marker == 0xD9) {
+                return 1;
+            }
+            if (marker >= 0xD0 && marker <= 0xD7) {
+                continue;
+            }
+            if (offset + 2 > imageBytes.length) {
+                return 1;
+            }
+            int segmentLength = readUnsignedShort(imageBytes, offset, false);
+            if (segmentLength < 2 || offset + segmentLength > imageBytes.length) {
+                return 1;
+            }
+            int segmentStart = offset + 2;
+            int payloadLength = segmentLength - 2;
+            if (marker == 0xE1 && payloadLength >= 14 && hasExifHeader(imageBytes, segmentStart)) {
+                return readTiffOrientation(imageBytes, segmentStart + 6, payloadLength - 6);
+            }
+            offset += segmentLength;
+        }
+        return 1;
+    }
+
+    private boolean hasExifHeader(byte[] bytes, int offset) {
+        return offset + 6 <= bytes.length
+                && bytes[offset] == 'E'
+                && bytes[offset + 1] == 'x'
+                && bytes[offset + 2] == 'i'
+                && bytes[offset + 3] == 'f'
+                && bytes[offset + 4] == 0
+                && bytes[offset + 5] == 0;
+    }
+
+    private int readTiffOrientation(byte[] bytes, int tiffOffset, int tiffLength) {
+        if (tiffLength < 14 || tiffOffset + tiffLength > bytes.length) {
+            return 1;
+        }
+        boolean littleEndian;
+        int byteOrder = readUnsignedShort(bytes, tiffOffset, false);
+        if (byteOrder == 0x4949) {
+            littleEndian = true;
+        } else if (byteOrder == 0x4D4D) {
+            littleEndian = false;
+        } else {
+            return 1;
+        }
+        if (readUnsignedShort(bytes, tiffOffset + 2, littleEndian) != 42) {
+            return 1;
+        }
+        int ifdOffset = readInt(bytes, tiffOffset + 4, littleEndian);
+        int entryCountOffset = tiffOffset + ifdOffset;
+        if (ifdOffset < 8 || entryCountOffset + 2 > tiffOffset + tiffLength) {
+            return 1;
+        }
+        int entryCount = readUnsignedShort(bytes, entryCountOffset, littleEndian);
+        int entryOffset = entryCountOffset + 2;
+        for (int index = 0; index < entryCount; index++) {
+            int current = entryOffset + (index * 12);
+            if (current + 12 > tiffOffset + tiffLength) {
+                return 1;
+            }
+            int tag = readUnsignedShort(bytes, current, littleEndian);
+            int type = readUnsignedShort(bytes, current + 2, littleEndian);
+            int count = readInt(bytes, current + 4, littleEndian);
+            if (tag == 0x0112 && type == 3 && count >= 1) {
+                return readUnsignedShort(bytes, current + 8, littleEndian);
+            }
+        }
+        return 1;
+    }
+
+    private int readUnsignedShort(byte[] bytes, int offset, boolean littleEndian) {
+        if (offset < 0 || offset + 2 > bytes.length) {
+            return 0;
+        }
+        int first = bytes[offset] & 0xFF;
+        int second = bytes[offset + 1] & 0xFF;
+        return littleEndian ? (second << 8) | first : (first << 8) | second;
+    }
+
+    private int readInt(byte[] bytes, int offset, boolean littleEndian) {
+        if (offset < 0 || offset + 4 > bytes.length) {
+            return 0;
+        }
+        int first = bytes[offset] & 0xFF;
+        int second = bytes[offset + 1] & 0xFF;
+        int third = bytes[offset + 2] & 0xFF;
+        int fourth = bytes[offset + 3] & 0xFF;
+        if (littleEndian) {
+            return (fourth << 24) | (third << 16) | (second << 8) | first;
+        }
+        return (first << 24) | (second << 16) | (third << 8) | fourth;
     }
 
     private byte[] encode(BufferedImage image, VariantFormat format) throws Exception {

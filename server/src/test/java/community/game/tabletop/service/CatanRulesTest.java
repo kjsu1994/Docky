@@ -133,6 +133,42 @@ class CatanRulesTest {
     }
 
     @Test
+    void botPrioritizesCityUpgradeBeforeRoadExpansionWhenItCanAffordBoth() {
+        CatanRules rules = fixedDiceRules(1, 1);
+        CatanRules.State state = actionBaseGame(3);
+        state.botSeatNos = new ArrayList<>(List.of(2));
+        CatanRules.Edge ownedRoad = state.edges.stream()
+                .filter(edge -> edge.hexIds.stream().anyMatch(hexId -> !"SEA".equals(hex(state, hexId).terrain)))
+                .findFirst()
+                .orElseThrow();
+        CatanRules.Vertex settlement = landVertexOnEdge(state, ownedRoad);
+        settlement.ownerSeatNo = 2;
+        settlement.buildingType = "SETTLEMENT";
+        ownedRoad.ownerSeatNo = 2;
+        ownedRoad.routeType = "ROAD";
+        CatanRules.PlayerState bot = player(state, 2);
+        bot.remainingSettlements = 4;
+        bot.resources.replaceAll((resource, count) -> 0);
+        bot.resources.put("GRAIN", 2);
+        bot.resources.put("ORE", 3);
+        bot.resources.put("BRICK", 1);
+        bot.resources.put("LUMBER", 1);
+
+        rules.applyAction(state, 1, action("END_TURN", null, null, null, null, null));
+
+        assertThat(settlement.buildingType).isEqualTo("CITY");
+        assertThat(bot.resources).containsEntry("GRAIN", 0)
+                .containsEntry("ORE", 0)
+                .containsEntry("BRICK", 1)
+                .containsEntry("LUMBER", 1);
+        assertThat(state.events).anySatisfy(event -> {
+            assertThat(event.eventType).isEqualTo("BUILD_CITY");
+            assertThat(event.seatNo).isEqualTo(2);
+            assertThat(event.vertexId).isEqualTo(settlement.id);
+        });
+    }
+
+    @Test
     void settlementDistanceRuleRejectsAdjacentSetup() {
         CatanRules rules = fixedDiceRules(3, 4);
         CatanRules.State state = rules.newGame(TabletopGameVariant.CATAN_BASE, 3);

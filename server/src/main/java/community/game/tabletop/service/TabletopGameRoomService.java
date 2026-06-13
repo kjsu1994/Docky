@@ -830,6 +830,7 @@ public class TabletopGameRoomService {
         target.variantCode = source.variantCode;
         target.variantName = source.variantName;
         target.playerCount = source.playerCount;
+        target.botSeatNos = new ArrayList<>(source.botSeatNos == null ? List.of() : source.botSeatNos);
         target.phase = source.phase;
         target.activeSeatNo = source.activeSeatNo;
         target.turnNo = source.turnNo;
@@ -1131,6 +1132,7 @@ public class TabletopGameRoomService {
         target.firstDealRevolutionRule = source.firstDealRevolutionRule;
         target.removedRanks = source.removedRanks;
         target.playerCount = source.playerCount;
+        target.botSeatNos = new ArrayList<>(source.botSeatNos == null ? List.of() : source.botSeatNos);
         target.roundNo = source.roundNo;
         target.phase = source.phase;
         target.activeSeatNo = source.activeSeatNo;

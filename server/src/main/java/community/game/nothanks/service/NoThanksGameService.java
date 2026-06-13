@@ -58,6 +58,8 @@ public class NoThanksGameService {
     private static final int WAITING_ROOM_LIST_LIMIT = 50;
     private static final int MY_ACTIVE_ROOM_LIST_LIMIT = 20;
     private static final int INACTIVE_ROOM_CLEANUP_BATCH_SIZE = 100;
+    private static final long BOT_MEMBER_ID_BASE = 9_100_000_000_000L;
+    private static final long BOT_TURN_DELAY_SECONDS = 1L;
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
 
@@ -251,14 +253,16 @@ public class NoThanksGameService {
         verifyWaiting(room);
         verifyHost(room, me.getMemberId());
         List<NoThanksRoomMember> members = roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(roomId);
-        if (members.size() < room.getMinPlayers() || members.size() > room.getMaxPlayers()) {
+        boolean soloAiStart = members.size() == 1 && room.getMinPlayers() > 1;
+        if ((members.size() < room.getMinPlayers() && !soloAiStart) || members.size() > room.getMaxPlayers()) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
+        int playerCount = soloAiStart ? room.getMinPlayers() : members.size();
 
         room.markStarted();
         roomRepository.save(room);
         synchronized (roomLock(roomId)) {
-            RuntimeState rt = RuntimeState.of(room.getStartChipCount(), room.getTurnTimeSeconds(), members);
+            RuntimeState rt = RuntimeState.of(room.getStartChipCount(), room.getTurnTimeSeconds(), members, playerCount);
             runtimeByRoom.put(roomId, rt);
             startFreshGame(rt);
             scheduleTimeout(roomId, rt);
@@ -367,7 +371,7 @@ public class NoThanksGameService {
         rt.potChips += 1;
         moveNextTurn(rt);
         if (auto) {
-            rt.lastMessage = "제한 시간이 지나 칩 1개를 자동으로 냈습니다.";
+            rt.lastMessage = player.bot ? "AI가 칩 1개를 냈습니다." : "제한 시간이 지나 칩 1개를 자동으로 냈습니다.";
         }
     }
 
@@ -383,7 +387,7 @@ public class NoThanksGameService {
         rt.turnMemberId = memberId;
         rt.turnCursor = rt.turnOrder.indexOf(memberId);
         if (auto) {
-            rt.lastMessage = "제한 시간이 지나 카드를 자동으로 가져갔습니다.";
+            rt.lastMessage = player.bot ? "AI가 카드를 가져갔습니다." : "제한 시간이 지나 카드를 자동으로 가져갔습니다.";
         }
         if (rt.currentCard == null) {
             finishGame(room, rt, room.getNoThanksRoomId());
@@ -450,6 +454,9 @@ public class NoThanksGameService {
         RuntimePlayer winner = findWinner(rt);
         String gameKey = "NO_THANKS:" + roomId;
         for (RuntimePlayer player : rt.players.values()) {
+            if (player.bot) {
+                continue;
+            }
             Member member = memberService.findVerifiedMemberForUpdate(player.memberId);
             if (winner != null && Objects.equals(winner.memberId, player.memberId)) {
                 levelService.grantGameWinExp(member, gameKey);
@@ -481,8 +488,14 @@ public class NoThanksGameService {
         if (rt.turnMemberId == null || rt.currentCard == null) {
             return;
         }
-        rt.turnDeadlineAt = OffsetDateTime.now(KST).plusSeconds(rt.turnTimeSeconds);
-        timeoutByRoom.put(roomId, scheduler.schedule(() -> onTimeout(roomId), rt.turnTimeSeconds, TimeUnit.SECONDS));
+        long delaySeconds = isBotTurn(rt) ? BOT_TURN_DELAY_SECONDS : rt.turnTimeSeconds;
+        rt.turnDeadlineAt = OffsetDateTime.now(KST).plusSeconds(delaySeconds);
+        timeoutByRoom.put(roomId, scheduler.schedule(() -> onTimeout(roomId), delaySeconds, TimeUnit.SECONDS));
+    }
+
+    private boolean isBotTurn(RuntimeState rt) {
+        RuntimePlayer player = rt == null ? null : rt.players.get(rt.turnMemberId);
+        return player != null && player.bot;
     }
 
     private void onTimeout(Long roomId) {
@@ -496,6 +509,10 @@ public class NoThanksGameService {
             if (player == null) {
                 return;
             }
+            if (player.bot && shouldBotTake(rt, player)) {
+                doTake(room, rt, rt.turnMemberId, true);
+                return;
+            }
             if (player.chips > 0) {
                 doPass(rt, rt.turnMemberId, true);
                 scheduleTimeout(roomId, rt);
@@ -506,6 +523,17 @@ public class NoThanksGameService {
             }
             doTake(room, rt, rt.turnMemberId, true);
         }
+    }
+
+    private boolean shouldBotTake(RuntimeState rt, RuntimePlayer player) {
+        if (rt.currentCard == null || player.chips <= 0) {
+            return true;
+        }
+        int card = rt.currentCard;
+        boolean extendsRun = player.cards.contains(card - 1) || player.cards.contains(card + 1);
+        int effectiveCost = card - rt.potChips;
+        int lateDeckPressure = rt.deck.size() < 8 ? 6 : 0;
+        return extendsRun || card <= 9 || effectiveCost <= 8 + lateDeckPressure;
     }
 
     private NoThanksRoom findRoom(Long roomId) {
@@ -682,6 +710,7 @@ public class NoThanksGameService {
                 .frameCode(level == null ? null : level.getFrameCode())
                 .seatNo(roomMember.getSeatNo())
                 .ready(roomMember.isReady())
+                .bot(false)
                 .chips(startChipCount)
                 .cards(List.of())
                 .score(null)
@@ -731,6 +760,7 @@ public class NoThanksGameService {
                         .frameCode(null)
                         .seatNo(player.seatNo)
                         .ready(false)
+                        .bot(player.bot)
                         .chips(player.chips)
                         .cards(new ArrayList<>(player.cards))
                         .score(player.score)
@@ -788,9 +818,10 @@ public class NoThanksGameService {
             this.turnCursor = 0;
         }
 
-        static RuntimeState of(int startChipCount, int turnTimeSeconds, List<NoThanksRoomMember> members) {
+        static RuntimeState of(int startChipCount, int turnTimeSeconds, List<NoThanksRoomMember> members, int playerCount) {
             List<Long> order = new ArrayList<>();
             Map<Long, RuntimePlayer> players = new LinkedHashMap<>();
+            Map<Integer, RuntimePlayer> playersBySeat = new LinkedHashMap<>();
             for (NoThanksRoomMember member : members) {
                 Member loginMember = member.getMember();
                 RuntimePlayer player = new RuntimePlayer(
@@ -799,11 +830,30 @@ public class NoThanksGameService {
                         ProfileUrlNormalizer.normalize(loginMember.getProfileUrl()),
                         loginMember.getLevel() == null ? null : loginMember.getLevel().getLevel(),
                         member.getSeatNo(),
-                        startChipCount
+                        startChipCount,
+                        false
                 );
-                order.add(loginMember.getMemberId());
-                players.put(loginMember.getMemberId(), player);
+                playersBySeat.put(member.getSeatNo(), player);
             }
+            if (playerCount > members.size()) {
+                for (int seatNo = 1; seatNo <= playerCount; seatNo++) {
+                    playersBySeat.putIfAbsent(seatNo, new RuntimePlayer(
+                            BOT_MEMBER_ID_BASE + seatNo,
+                            "AI 플레이어 " + seatNo,
+                            "",
+                            null,
+                            seatNo,
+                            startChipCount,
+                            true
+                    ));
+                }
+            }
+            playersBySeat.values().stream()
+                    .sorted(Comparator.comparingInt(player -> player.seatNo))
+                    .forEach(player -> {
+                        order.add(player.memberId);
+                        players.put(player.memberId, player);
+                    });
             return new RuntimeState(turnTimeSeconds, order, players);
         }
     }
@@ -814,16 +864,18 @@ public class NoThanksGameService {
         private final String profileUrl;
         private final Integer level;
         private final int seatNo;
+        private final boolean bot;
         private int chips;
         private final List<Integer> cards;
         private Integer score;
 
-        private RuntimePlayer(Long memberId, String nickname, String profileUrl, Integer level, int seatNo, int chips) {
+        private RuntimePlayer(Long memberId, String nickname, String profileUrl, Integer level, int seatNo, int chips, boolean bot) {
             this.memberId = memberId;
             this.nickname = nickname;
             this.profileUrl = profileUrl;
             this.level = level;
             this.seatNo = seatNo;
+            this.bot = bot;
             this.chips = chips;
             this.cards = new ArrayList<>();
             this.score = null;

@@ -216,6 +216,44 @@ class NoThanksGameServiceTest {
         assertThat(action.getMemberId()).isEqualTo(7L);
     }
 
+    @Test
+    void soloHostStartFillsRuntimeAiSeats() {
+        Member host = new Member();
+        host.setMemberId(100L);
+        host.setName("host");
+        NoThanksRoom room = NoThanksRoom.builder()
+                .roomCode("ROOMCODE")
+                .title("No Thanks")
+                .hostMemberId(100L)
+                .chatRoomId(1L)
+                .minPlayers(3)
+                .maxPlayers(6)
+                .startChipCount(11)
+                .turnTimeSeconds(30)
+                .roomStatus(NoThanksRoom.RoomStatus.WAITING)
+                .build();
+        setRoomIdUnchecked(room, 10L);
+        NoThanksRoomMember membership = NoThanksRoomMember.builder()
+                .room(room)
+                .member(host)
+                .seatNo(1)
+                .ready(false)
+                .build();
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of(membership));
+
+        service.startGame(10L);
+        NoThanksGameWsDto.StatePayload snapshot = service.getSnapshot(10L);
+
+        assertThat(snapshot.getRoomStatus()).isEqualTo("PLAYING");
+        assertThat(snapshot.getPlayers()).hasSize(3);
+        assertThat(snapshot.getPlayers())
+                .filteredOn(player -> Boolean.TRUE.equals(player.getBot()))
+                .hasSize(2)
+                .allSatisfy(player -> assertThat(player.getNickname()).startsWith("AI 플레이어"));
+    }
+
     private void setRoomIdUnchecked(NoThanksRoom room, Long roomId) {
         try {
             Field field = NoThanksRoom.class.getDeclaredField("noThanksRoomId");

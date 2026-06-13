@@ -55,6 +55,8 @@ public class LasVegasGameService {
     private static final int WAITING_ROOM_LIST_LIMIT = 50;
     private static final int MY_ACTIVE_ROOM_LIST_LIMIT = 20;
     private static final int INACTIVE_ROOM_CLEANUP_BATCH_SIZE = 100;
+    private static final long BOT_MEMBER_ID_BASE = 9_000_000_000_000L;
+    private static final long BOT_TURN_DELAY_SECONDS = 1L;
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
     // Las Vegas(기본판) money card distribution in 10k units.
@@ -247,14 +249,16 @@ public class LasVegasGameService {
         verifyWaiting(room);
         verifyHost(room, me.getMemberId());
         List<LasVegasRoomMember> members = roomMemberRepository.findByRoomLasVegasRoomIdOrderBySeatNoAsc(roomId);
-        if (members.size() < room.getMinPlayers() || members.size() > room.getMaxPlayers()) {
+        boolean soloAiStart = members.size() == 1 && room.getMinPlayers() > 1;
+        if ((members.size() < room.getMinPlayers() && !soloAiStart) || members.size() > room.getMaxPlayers()) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
+        int playerCount = soloAiStart ? room.getMinPlayers() : members.size();
 
         room.markStarted();
         roomRepository.save(room);
         synchronized (roomLock(roomId)) {
-            RuntimeState rt = RuntimeState.of(room.getRoundCount(), room.getTurnTimeSeconds(), members);
+            RuntimeState rt = RuntimeState.of(room.getRoundCount(), room.getTurnTimeSeconds(), members, playerCount);
             runtimeByRoom.put(roomId, rt);
             resetRound(rt);
             scheduleTimeout(roomId, rt);
@@ -388,7 +392,7 @@ public class LasVegasGameService {
         List<Integer> roll = new ArrayList<>();
         for (int i = 0; i < player.remainingDice; i++) roll.add(ThreadLocalRandom.current().nextInt(1, 7));
         rt.currentRoll = roll;
-        if (auto) rt.lastMessage = "시간 초과로 자동 주사위 굴림이 실행되었습니다.";
+        if (auto) rt.lastMessage = player.bot ? "AI가 주사위를 굴렸습니다." : "시간 초과로 자동 주사위 굴림이 실행되었습니다.";
     }
 
     private void doPlace(RuntimeState rt, Long memberId, int casinoNo, boolean auto) {
@@ -403,7 +407,7 @@ public class LasVegasGameService {
         rt.lastPlacedDiceCount = count;
         rt.lastPlacedAt = OffsetDateTime.now(KST);
         rt.currentRoll = null;
-        if (auto) rt.lastMessage = "시간 초과로 자동 배팅이 실행되었습니다.";
+        if (auto) rt.lastMessage = p != null && p.bot ? "AI가 카지노를 선택했습니다." : "시간 초과로 자동 배팅이 실행되었습니다.";
     }
 
     private void settleRound(RuntimeState rt) {
@@ -446,6 +450,9 @@ public class LasVegasGameService {
         String gameKey = "LAS_VEGAS:" + roomId;
         boolean draw = winnerIds.size() > 1;
         for (RuntimePlayer player : rt.players.values()) {
+            if (player.bot) {
+                continue;
+            }
             Member member = memberService.findVerifiedMemberForUpdate(player.memberId);
             if (winnerIds.contains(player.memberId)) {
                 if (draw) {
@@ -511,8 +518,14 @@ public class LasVegasGameService {
     private void scheduleTimeout(Long roomId, RuntimeState rt) {
         cancelTimeout(roomId);
         if (rt.turnMemberId == null) return;
-        rt.turnDeadlineAt = OffsetDateTime.now(KST).plusSeconds(rt.turnTimeSeconds);
-        timeoutByRoom.put(roomId, scheduler.schedule(() -> onTimeout(roomId), rt.turnTimeSeconds, TimeUnit.SECONDS));
+        long delaySeconds = isBotTurn(rt) ? BOT_TURN_DELAY_SECONDS : rt.turnTimeSeconds;
+        rt.turnDeadlineAt = OffsetDateTime.now(KST).plusSeconds(delaySeconds);
+        timeoutByRoom.put(roomId, scheduler.schedule(() -> onTimeout(roomId), delaySeconds, TimeUnit.SECONDS));
+    }
+
+    private boolean isBotTurn(RuntimeState rt) {
+        RuntimePlayer player = rt == null ? null : rt.players.get(rt.turnMemberId);
+        return player != null && player.bot;
     }
 
     private void onTimeout(Long roomId) {
@@ -701,6 +714,7 @@ public class LasVegasGameService {
                 .frameCode(level == null ? null : level.getFrameCode())
                 .seatNo(roomMember.getSeatNo())
                 .ready(roomMember.isReady())
+                .bot(false)
                 .totalMoney(0)
                 .remainingDice(DICE_PER_PLAYER)
                 .build();
@@ -753,6 +767,7 @@ public class LasVegasGameService {
                         .frameCode(null)
                         .seatNo(p.seatNo)
                         .ready(false)
+                        .bot(p.bot)
                         .totalMoney(p.totalMoney)
                         .remainingDice(p.remainingDice)
                         .build())
@@ -822,9 +837,10 @@ public class LasVegasGameService {
             this.turnCursor = 0;
         }
 
-        static RuntimeState of(int roundCount, int turnTimeSeconds, List<LasVegasRoomMember> members) {
+        static RuntimeState of(int roundCount, int turnTimeSeconds, List<LasVegasRoomMember> members, int playerCount) {
             List<Long> order = new ArrayList<>();
             Map<Long, RuntimePlayer> players = new LinkedHashMap<>();
+            Map<Integer, RuntimePlayer> playersBySeat = new LinkedHashMap<>();
             for (LasVegasRoomMember m : members) {
                 Member member = m.getMember();
                 RuntimePlayer p = new RuntimePlayer(
@@ -832,11 +848,29 @@ public class LasVegasGameService {
                         member.getName(),
                         ProfileUrlNormalizer.normalize(member.getProfileUrl()),
                         member.getLevel() == null ? null : member.getLevel().getLevel(),
-                        m.getSeatNo()
+                        m.getSeatNo(),
+                        false
                 );
-                order.add(member.getMemberId());
-                players.put(member.getMemberId(), p);
+                playersBySeat.put(m.getSeatNo(), p);
             }
+            if (playerCount > members.size()) {
+                for (int seatNo = 1; seatNo <= playerCount; seatNo++) {
+                    playersBySeat.putIfAbsent(seatNo, new RuntimePlayer(
+                            BOT_MEMBER_ID_BASE + seatNo,
+                            "AI 플레이어 " + seatNo,
+                            "",
+                            null,
+                            seatNo,
+                            true
+                    ));
+                }
+            }
+            playersBySeat.values().stream()
+                    .sorted(Comparator.comparingInt(player -> player.seatNo))
+                    .forEach(player -> {
+                        order.add(player.memberId);
+                        players.put(player.memberId, player);
+                    });
             return new RuntimeState(roundCount, turnTimeSeconds, order, players);
         }
     }
@@ -847,15 +881,17 @@ public class LasVegasGameService {
         private final String profileUrl;
         private final Integer level;
         private final int seatNo;
+        private final boolean bot;
         private int totalMoney;
         private int remainingDice;
 
-        private RuntimePlayer(Long memberId, String nickname, String profileUrl, Integer level, int seatNo) {
+        private RuntimePlayer(Long memberId, String nickname, String profileUrl, Integer level, int seatNo, boolean bot) {
             this.memberId = memberId;
             this.nickname = nickname;
             this.profileUrl = profileUrl;
             this.level = level;
             this.seatNo = seatNo;
+            this.bot = bot;
             this.totalMoney = 0;
             this.remainingDice = DICE_PER_PLAYER;
         }

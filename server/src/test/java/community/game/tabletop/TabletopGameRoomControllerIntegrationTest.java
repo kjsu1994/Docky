@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -160,6 +161,116 @@ class TabletopGameRoomControllerIntegrationTest {
                 .andExpect(jsonPath("$.room.players", hasSize(playerCount)))
                 .andExpect(jsonPath("$.game_state.game").value(stateGameName))
                 .andExpect(jsonPath("$.game_state.variant_code").value(variantCode));
+    }
+
+    @ParameterizedTest(name = "{0} solo AI start")
+    @CsvSource({
+            "six-nimmt, BASE, 2, SIX_NIMMT",
+            "catan, BASE, 3, CATAN",
+            "telestrations, BASE, 3, TELESTRATIONS",
+            "dalmuti, BASE, 4, DALMUTI",
+            "mafia, BASE, 5, MAFIA"
+    })
+    @DisplayName("reported tabletop games can start with one host and AI-filled seats")
+    void soloAiStartWorksForReportedTabletopGames(String gamePath,
+                                                  String variantCode,
+                                                  int minPlayers,
+                                                  String stateGameName) throws Exception {
+        Member host = createMember(uniqueEmail(gamePath + "-solo-host"), "방장");
+        long roomId = createRoom(gamePath, variantCode, host).path("room_id").asLong();
+
+        mockMvc.perform(post("/game/{game-code}/rooms/{roomId}/start", gamePath, roomId)
+                        .with(user(host.getEmail()).roles("USER")))
+                .andExpect(status().isOk());
+
+        String stateResponse = mockMvc.perform(get("/game/{game-code}/rooms/{roomId}/state", gamePath, roomId)
+                        .with(user(host.getEmail()).roles("USER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.room.room_status").value("PLAYING"))
+                .andExpect(jsonPath("$.room.players", hasSize(1)))
+                .andExpect(jsonPath("$.game_state.game").value(stateGameName))
+                .andExpect(jsonPath("$.game_state.variant_code").value(variantCode))
+                .andExpect(jsonPath("$.game_state.player_count").value(minPlayers))
+                .andExpect(jsonPath("$.game_state.bot_seat_nos", hasSize(minPlayers - 1)))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        List<Integer> botSeatNos = new ArrayList<>();
+        objectMapper.readTree(stateResponse).path("game_state").path("bot_seat_nos")
+                .forEach(seatNo -> botSeatNos.add(seatNo.asInt()));
+        assertThat(botSeatNos).allSatisfy(seatNo -> assertThat(seatNo).isBetween(2, minPlayers));
+    }
+
+    @ParameterizedTest(name = "{0} multiplayer start")
+    @CsvSource({
+            "six-nimmt, BASE, 2, SIX_NIMMT",
+            "catan, BASE, 3, CATAN",
+            "telestrations, BASE, 3, TELESTRATIONS",
+            "dalmuti, BASE, 4, DALMUTI",
+            "mafia, BASE, 5, MAFIA"
+    })
+    @DisplayName("reported tabletop games still start with real multiplayer seats")
+    void multiplayerStartStillWorksForReportedTabletopGames(String gamePath,
+                                                            String variantCode,
+                                                            int playerCount,
+                                                            String stateGameName) throws Exception {
+        Member host = createMember(uniqueEmail(gamePath + "-multi-host"), "방장");
+        JsonNode roomNode = createRoom(gamePath, variantCode, host);
+        long roomId = roomNode.path("room_id").asLong();
+        String roomCode = roomNode.path("room_code").asText();
+
+        for (int index = 2; index <= playerCount; index++) {
+            Member guest = createMember(uniqueEmail(gamePath + "-multi-guest-" + index), "게스트" + index);
+            joinRoomByCode(gamePath, roomCode, guest);
+            mockMvc.perform(post("/game/{game-code}/rooms/{roomId}/ready", gamePath, roomId)
+                            .with(user(guest.getEmail()).roles("USER")))
+                    .andExpect(status().isOk());
+        }
+
+        mockMvc.perform(post("/game/{game-code}/rooms/{roomId}/start", gamePath, roomId)
+                        .with(user(host.getEmail()).roles("USER")))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/game/{game-code}/rooms/{roomId}/state", gamePath, roomId)
+                        .with(user(host.getEmail()).roles("USER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.room.room_status").value("PLAYING"))
+                .andExpect(jsonPath("$.room.players", hasSize(playerCount)))
+                .andExpect(jsonPath("$.game_state.game").value(stateGameName))
+                .andExpect(jsonPath("$.game_state.variant_code").value(variantCode))
+                .andExpect(jsonPath("$.game_state.player_count").value(playerCount))
+                .andExpect(jsonPath("$.game_state.bot_seat_nos", hasSize(0)));
+    }
+
+    private JsonNode createRoom(String gamePath, String variantCode, Member host) throws Exception {
+        Map<String, Object> createBody = Map.of(
+                "title", gamePath + " 통합 테스트 방",
+                "variant_code", variantCode,
+                "turn_time_seconds", 45
+        );
+        String createResponse = mockMvc.perform(post("/game/{game-code}/rooms", gamePath)
+                        .with(user(host.getEmail()).roles("USER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createBody)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.game_code").value(gamePath))
+                .andExpect(jsonPath("$.variant_code").value(variantCode))
+                .andExpect(jsonPath("$.players", hasSize(1)))
+                .andExpect(jsonPath("$.players[0].member_id").value(host.getMemberId()))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        return objectMapper.readTree(createResponse);
+    }
+
+    private void joinRoomByCode(String gamePath, String roomCode, Member guest) throws Exception {
+        Map<String, Object> joinBody = Map.of("room_code", roomCode.toLowerCase());
+        mockMvc.perform(post("/game/{game-code}/rooms/join-by-code", gamePath)
+                        .with(user(guest.getEmail()).roles("USER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(joinBody)))
+                .andExpect(status().isOk());
     }
 
     private Member createMember(String email, String name) {

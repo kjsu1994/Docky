@@ -32,6 +32,7 @@ public class NoThanksGameWsDto {
         private String frameCode;
         private Integer seatNo;
         private Boolean ready;
+        private Boolean bot;
         private Integer chips;
         private List<Integer> cards;
         private Integer score;

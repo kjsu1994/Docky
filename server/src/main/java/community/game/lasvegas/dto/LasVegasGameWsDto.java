@@ -34,6 +34,7 @@ public class LasVegasGameWsDto {
         private String frameCode;
         private Integer seatNo;
         private Boolean ready;
+        private Boolean bot;
         private Integer totalMoney;
         private Integer remainingDice;
     }
