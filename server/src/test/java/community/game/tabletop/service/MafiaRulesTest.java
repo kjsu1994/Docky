@@ -123,6 +123,51 @@ class MafiaRulesTest {
     }
 
     @Test
+    void sanitizedViewsExposeOnlyTheCurrentRoleActionForEachPhase() {
+        MafiaRules.State state = rules.newGame(TabletopGameVariant.MAFIA_BASE, 6, 20);
+        int mafia = seatWithRole(state, "MAFIA");
+        int police = seatWithRole(state, "POLICE");
+        int doctor = seatWithRole(state, "DOCTOR");
+        int citizen = seatWithRole(state, "CITIZEN");
+        int nightTarget = state.players.stream()
+                .filter(player -> !"MAFIA".equals(player.role))
+                .map(player -> player.seatNo)
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(rules.sanitize(state, mafia).availableActions).isEmpty();
+
+        rules.applyAction(state, 1, action("ADVANCE", null));
+        assertThat(state.phase).isEqualTo("NIGHT_MAFIA");
+        assertThat(rules.sanitize(state, mafia).availableActions).containsExactly("MAFIA_KILL");
+        assertThat(rules.sanitize(state, citizen).availableActions).isEmpty();
+
+        rules.applyAction(state, mafia, action("MAFIA_KILL", nightTarget));
+        assertThat(rules.sanitize(state, mafia).mySubmitted).isTrue();
+        rules.applyAction(state, 1, action("ADVANCE", null));
+
+        assertThat(state.phase).isEqualTo("NIGHT_POLICE");
+        assertThat(rules.sanitize(state, police).availableActions).containsExactly("POLICE_CHECK");
+        assertThat(rules.sanitize(state, mafia).availableActions).isEmpty();
+
+        rules.applyAction(state, police, action("POLICE_CHECK", mafia));
+        rules.applyAction(state, 1, action("ADVANCE", null));
+
+        assertThat(state.phase).isEqualTo("NIGHT_DOCTOR");
+        assertThat(rules.sanitize(state, doctor).availableActions).containsExactly("DOCTOR_SAVE");
+        assertThat(rules.sanitize(state, police).availableActions).isEmpty();
+
+        rules.applyAction(state, doctor, action("DOCTOR_SAVE", nightTarget));
+        rules.applyAction(state, 1, action("ADVANCE", null));
+        rules.applyAction(state, 1, action("ADVANCE", null));
+        rules.applyAction(state, 1, action("ADVANCE", null));
+
+        assertThat(state.phase).isEqualTo("VOTING");
+        assertThat(rules.sanitize(state, mafia).availableActions).containsExactly("VOTE");
+        assertThat(rules.sanitize(state, citizen).availableActions).containsExactly("VOTE");
+    }
+
+    @Test
     void botNightActionAdvancesUntilTheNextHumanRoleDecision() {
         MafiaRules.State state = controlledState();
         state.phase = "NIGHT_MAFIA";
@@ -147,6 +192,53 @@ class MafiaRulesTest {
         assertThat(state.votes).containsKeys(2, 3, 4, 5);
         assertThat(state.votes).doesNotContainKey(1);
         assertThat(state.completedSeatNos).containsExactly(2, 3, 4, 5);
+    }
+
+    @Test
+    void secondDayVotingStartsWithFreshHumanSubmissionState() {
+        MafiaRules.State state = controlledState();
+        state.botSeatNos = new java.util.ArrayList<>();
+        state.phase = "VOTING";
+        state.roundNo = 1;
+
+        rules.applyAction(state, 1, action("VOTE", 2));
+        rules.applyAction(state, 2, action("VOTE", 1));
+        rules.applyAction(state, 3, action("VOTE", 2));
+        rules.applyAction(state, 4, action("VOTE", 1));
+        rules.applyAction(state, 5, action("VOTE", 3));
+        assertThat(state.votes).hasSize(5);
+
+        rules.applyAction(state, 1, action("ADVANCE", null));
+        assertThat(state.phase).isEqualTo("TRIAL_RESULT");
+        assertThat(state.lastTrialResult.executedSeatNo).isZero();
+
+        rules.applyAction(state, 1, action("ADVANCE", null));
+        assertThat(state.phase).isEqualTo("NIGHT_MAFIA");
+        assertThat(state.roundNo).isEqualTo(2);
+
+        rules.applyAction(state, 2, action("MAFIA_KILL", 4));
+        rules.applyAction(state, 1, action("ADVANCE", null));
+        rules.applyAction(state, 1, action("POLICE_CHECK", 2));
+        rules.applyAction(state, 1, action("ADVANCE", null));
+        rules.applyAction(state, 3, action("DOCTOR_SAVE", 4));
+        rules.applyAction(state, 1, action("ADVANCE", null));
+        assertThat(state.phase).isEqualTo("DAWN");
+        assertThat(state.lastNightResult.protectedByDoctor).isTrue();
+
+        rules.applyAction(state, 1, action("ADVANCE", null));
+        rules.applyAction(state, 1, action("ADVANCE", null));
+        assertThat(state.phase).isEqualTo("VOTING");
+        assertThat(state.roundNo).isEqualTo(2);
+        assertThat(state.votes).isEmpty();
+        assertThat(state.votedSeatNos).isEmpty();
+        assertThat(state.completedSeatNos).isEmpty();
+
+        MafiaRules.State humanView = rules.sanitize(state, 1);
+        assertThat(humanView.mySubmitted).isFalse();
+        assertThat(humanView.availableActions).containsExactly("VOTE");
+
+        rules.applyAction(state, 1, action("VOTE", 2));
+        assertThat(rules.sanitize(state, 1).mySubmitted).isTrue();
     }
 
     private int roleCount(MafiaRules.State state, String role) {
