@@ -7,8 +7,18 @@ import community.game.tabletop.entity.TabletopGameCode;
 import community.game.tabletop.entity.TabletopGameVariant;
 import org.springframework.stereotype.Component;
 
+import javax.imageio.ImageIO;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
@@ -16,7 +26,8 @@ import java.util.stream.Collectors;
 public class TelestrationsRules {
     private static final int MAX_TEXT_LENGTH = 120;
     private static final int MAX_IMAGE_DATA_LENGTH = 160_000;
-    private static final String BOT_IMAGE_DATA = "data:image/png;base64,a";
+    private static final String FALLBACK_BOT_IMAGE_DATA = "data:image/png;base64,"
+            + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=";
 
     public State newGame(TabletopGameVariant variant, int playerCount) {
         TabletopGameVariant effectiveVariant = variant == null ? TabletopGameVariant.TELESTRATIONS_BASE : variant;
@@ -95,7 +106,7 @@ public class TelestrationsRules {
             if ("PROMPT".equals(state.phase)) {
                 submitPrompt(state, seatNo, botText(state, seatNo, "prompt"));
             } else if ("DRAW".equals(state.phase)) {
-                submitDrawing(state, seatNo, BOT_IMAGE_DATA);
+                submitDrawing(state, seatNo, botImageData(state, seatNo));
             } else if ("GUESS".equals(state.phase)) {
                 submitGuess(state, seatNo, botText(state, seatNo, "guess"));
             }
@@ -217,13 +228,69 @@ public class TelestrationsRules {
 
     private String sanitizeImageData(String value) {
         String imageData = value == null ? "" : value.trim();
-        boolean supported = imageData.startsWith("data:image/png;base64,")
-                || imageData.startsWith("data:image/jpeg;base64,")
-                || imageData.startsWith("data:image/webp;base64,");
-        if (!supported || imageData.length() > MAX_IMAGE_DATA_LENGTH) {
+        String lower = imageData.toLowerCase(Locale.ROOT);
+        String mimeType;
+        String payload;
+        if (lower.startsWith("data:image/png;base64,")) {
+            mimeType = "png";
+            payload = imageData.substring("data:image/png;base64,".length());
+        } else if (lower.startsWith("data:image/jpeg;base64,")) {
+            mimeType = "jpeg";
+            payload = imageData.substring("data:image/jpeg;base64,".length());
+        } else if (lower.startsWith("data:image/webp;base64,")) {
+            mimeType = "webp";
+            payload = imageData.substring("data:image/webp;base64,".length());
+        } else {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        if (imageData.length() > MAX_IMAGE_DATA_LENGTH || payload.isBlank()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        byte[] decoded;
+        try {
+            decoded = Base64.getDecoder().decode(payload);
+        } catch (IllegalArgumentException exception) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        if (!hasSupportedImageMagic(decoded, mimeType)) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
         return imageData;
+    }
+
+    private boolean hasSupportedImageMagic(byte[] bytes, String mimeType) {
+        if (bytes == null || bytes.length < 4) {
+            return false;
+        }
+        if ("png".equals(mimeType)) {
+            return bytes.length >= 8
+                    && (bytes[0] & 0xff) == 0x89
+                    && bytes[1] == 0x50
+                    && bytes[2] == 0x4e
+                    && bytes[3] == 0x47
+                    && bytes[4] == 0x0d
+                    && bytes[5] == 0x0a
+                    && bytes[6] == 0x1a
+                    && bytes[7] == 0x0a;
+        }
+        if ("jpeg".equals(mimeType)) {
+            return bytes.length >= 3
+                    && (bytes[0] & 0xff) == 0xff
+                    && (bytes[1] & 0xff) == 0xd8
+                    && (bytes[2] & 0xff) == 0xff;
+        }
+        if ("webp".equals(mimeType)) {
+            return bytes.length >= 12
+                    && bytes[0] == 0x52
+                    && bytes[1] == 0x49
+                    && bytes[2] == 0x46
+                    && bytes[3] == 0x46
+                    && bytes[8] == 0x57
+                    && bytes[9] == 0x45
+                    && bytes[10] == 0x42
+                    && bytes[11] == 0x50;
+        }
+        return false;
     }
 
     private String currentTask(State state, int viewerSeatNo) {
@@ -342,6 +409,87 @@ public class TelestrationsRules {
             return "Maybe " + subject;
         }
         return subject + " at seat " + seatNo;
+    }
+
+    private String botImageData(State state, int seatNo) {
+        String subject = botDrawingSubject(state, seatNo);
+        try {
+            BufferedImage image = new BufferedImage(480, 315, BufferedImage.TYPE_INT_RGB);
+            Graphics2D graphics = image.createGraphics();
+            try {
+                graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                graphics.setColor(new Color(255, 251, 235));
+                graphics.fillRect(0, 0, image.getWidth(), image.getHeight());
+                int seed = Math.abs(Objects.hash(subject, seatNo, state.currentStep));
+                Color primary = new Color(
+                        60 + seed % 130,
+                        70 + (seed / 7) % 120,
+                        90 + (seed / 13) % 130
+                );
+                Color accent = new Color(
+                        180 + (seed / 17) % 55,
+                        90 + (seed / 23) % 120,
+                        55 + (seed / 29) % 130
+                );
+                graphics.setStroke(new BasicStroke(8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                graphics.setColor(new Color(226, 232, 240));
+                graphics.drawRoundRect(22, 22, 436, 271, 28, 28);
+                graphics.setColor(primary);
+                graphics.fillOval(72 + seed % 38, 70, 118, 94);
+                graphics.setColor(accent);
+                graphics.fillRoundRect(244, 74 + (seed / 5) % 24, 118, 96, 26, 26);
+                graphics.setColor(new Color(15, 23, 42));
+                graphics.drawLine(86, 225, 390, 110 + (seed / 11) % 76);
+                graphics.drawLine(112, 104, 384, 230);
+                graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 22));
+                graphics.drawString("AI sketch", 42, 52);
+                graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 18));
+                drawWrappedText(graphics, subject, 48, 248, 384, 24);
+            } finally {
+                graphics.dispose();
+            }
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            ImageIO.write(image, "png", output);
+            return "data:image/png;base64," + Base64.getEncoder().encodeToString(output.toByteArray());
+        } catch (Exception exception) {
+            return FALLBACK_BOT_IMAGE_DATA;
+        }
+    }
+
+    private String botDrawingSubject(State state, int seatNo) {
+        try {
+            Book book = activeBook(state, seatNo);
+            return book.entries.stream()
+                    .filter(entry -> entry.stepNo == state.currentStep - 1)
+                    .map(entry -> entry.text)
+                    .filter(text -> text != null && !text.isBlank())
+                    .findFirst()
+                    .orElseGet(() -> botText(state, seatNo, "drawing"));
+        } catch (BusinessLogicException exception) {
+            return botText(state, seatNo, "drawing");
+        }
+    }
+
+    private void drawWrappedText(Graphics2D graphics, String text, int x, int y, int maxWidth, int lineHeight) {
+        String safeText = text == null || text.isBlank() ? "drawing clue" : text.trim();
+        StringBuilder line = new StringBuilder();
+        int currentY = y;
+        for (String word : safeText.split("\\s+")) {
+            String candidate = line.length() == 0 ? word : line + " " + word;
+            if (graphics.getFontMetrics().stringWidth(candidate) > maxWidth && line.length() > 0) {
+                graphics.drawString(line.toString(), x, currentY);
+                line = new StringBuilder(word);
+                currentY += lineHeight;
+            } else {
+                line = new StringBuilder(candidate);
+            }
+            if (currentY > y + lineHeight) {
+                break;
+            }
+        }
+        if (line.length() > 0) {
+            graphics.drawString(line.toString(), x, currentY);
+        }
     }
 
     private List<Integer> sanitizedBotSeatNos(int playerCount, List<Integer> botSeatNos) {

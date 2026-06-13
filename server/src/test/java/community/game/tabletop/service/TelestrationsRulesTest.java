@@ -5,13 +5,18 @@ import community.game.tabletop.dto.TabletopGameRoomDto;
 import community.game.tabletop.entity.TabletopGameVariant;
 import org.junit.jupiter.api.Test;
 
+import javax.imageio.ImageIO;
+import java.io.ByteArrayInputStream;
+import java.util.Base64;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TelestrationsRulesTest {
-    private static final String IMAGE = "data:image/png;base64,a";
+    private static final String IMAGE = "data:image/png;base64,"
+            + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=";
 
     private final TelestrationsRules rules = new TelestrationsRules();
 
@@ -96,6 +101,39 @@ class TelestrationsRulesTest {
 
         assertThat(state.phase).isEqualTo("REVEAL");
         assertThat(state.books).allSatisfy(book -> assertThat(book.entries).hasSize(3));
+    }
+
+    @Test
+    void botDrawingEntriesUseRenderablePngDataUrls() throws Exception {
+        TelestrationsRules.State state = rules.newGame(TabletopGameVariant.TELESTRATIONS_BASE, 3, List.of(2, 3));
+
+        rules.applyAction(state, 1, text("SUBMIT_PROMPT", "human prompt"));
+
+        List<TelestrationsRules.Entry> botDrawings = state.books.stream()
+                .flatMap(book -> book.entries.stream())
+                .filter(entry -> "DRAW".equals(entry.type))
+                .filter(entry -> entry.authorSeatNo == 2 || entry.authorSeatNo == 3)
+                .collect(Collectors.toList());
+        assertThat(botDrawings).hasSize(2);
+        for (TelestrationsRules.Entry entry : botDrawings) {
+            assertThat(entry.imageData).startsWith("data:image/png;base64,");
+            byte[] decoded = Base64.getDecoder().decode(entry.imageData.substring("data:image/png;base64,".length()));
+            assertThat(ImageIO.read(new ByteArrayInputStream(decoded))).isNotNull();
+        }
+    }
+
+    @Test
+    void rejectsInvalidImagePayloadEvenWhenDataUrlPrefixMatches() {
+        TelestrationsRules.State state = rules.newGame(TabletopGameVariant.TELESTRATIONS_BASE, 3);
+        rules.applyAction(state, 1, text("SUBMIT_PROMPT", "first"));
+        rules.applyAction(state, 2, text("SUBMIT_PROMPT", "second"));
+        rules.applyAction(state, 3, text("SUBMIT_PROMPT", "third"));
+
+        assertThatThrownBy(() -> rules.applyAction(
+                state,
+                1,
+                new TabletopGameRoomDto.ActionRequest("SUBMIT_DRAWING", null, "data:image/png;base64,a")
+        )).isInstanceOf(BusinessLogicException.class);
     }
 
     private static TabletopGameRoomDto.ActionRequest text(String actionType, String text) {
