@@ -1,6 +1,8 @@
 package community.exception;
 
+import community.admin.notification.service.OperationalAlertService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
+import javax.servlet.http.HttpServletRequest;
 import javax.validation.ConstraintViolationException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -27,6 +30,16 @@ import java.time.LocalTime;
 @Slf4j
 @RestControllerAdvice
 public class ExceptionController {
+    private final OperationalAlertService operationalAlertService;
+
+    public ExceptionController() {
+        this(null);
+    }
+
+    @Autowired
+    public ExceptionController(OperationalAlertService operationalAlertService) {
+        this.operationalAlertService = operationalAlertService;
+    }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> handleMethodArgumentNotValidException(MethodArgumentNotValidException e) {
@@ -111,10 +124,17 @@ public class ExceptionController {
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ErrorResponse> handleException(Exception e) {
+    public ResponseEntity<ErrorResponse> handleException(Exception e, HttpServletRequest request) {
         log.error("Unhandled exception", e);
+        if (operationalAlertService != null) {
+            operationalAlertService.notifyUnhandledException(request, e);
+        }
         ErrorResponse response = ErrorResponse.of(ExceptionCode.INTERNAL_SERVER_ERROR);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(response);
+    }
+
+    public ResponseEntity<ErrorResponse> handleException(Exception e) {
+        return handleException(e, null);
     }
 
     private String requiredTypeLabel(Class<?> requiredType) {

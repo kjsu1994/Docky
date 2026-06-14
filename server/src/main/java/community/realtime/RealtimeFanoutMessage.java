@@ -12,4 +12,12 @@ import lombok.Setter;
 public class RealtimeFanoutMessage {
     private String destination;
     private String payloadJson;
+    private String messageId;
+    private String publishedAt;
+    private String publisherId;
+
+    public RealtimeFanoutMessage(String destination, String payloadJson) {
+        this.destination = destination;
+        this.payloadJson = payloadJson;
+    }
 }

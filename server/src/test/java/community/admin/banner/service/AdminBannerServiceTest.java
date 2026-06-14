@@ -2,14 +2,18 @@ package community.admin.banner.service;
 
 import community.admin.banner.dto.AdminBannerDto;
 import community.admin.banner.entity.AdminBanner;
+import community.admin.banner.entity.AdminBannerAudit;
+import community.admin.banner.repository.AdminBannerAuditRepository;
 import community.admin.banner.entity.AdminBannerEvent;
 import community.admin.banner.repository.AdminBannerEventRepository;
 import community.admin.banner.repository.AdminBannerRepository;
 import community.exception.BusinessLogicException;
+import community.member.entity.Member;
 import community.member.repository.MemberRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -281,6 +285,41 @@ class AdminBannerServiceTest {
                 any(LocalDateTime.class),
                 any(Pageable.class)
         );
+    }
+
+    @Test
+    void bannerMutationWritesAdminAuditWithActor() {
+        AdminBannerRepository bannerRepository = mock(AdminBannerRepository.class);
+        AdminBannerAuditRepository auditRepository = mock(AdminBannerAuditRepository.class);
+        MemberRepository memberRepository = mock(MemberRepository.class);
+        AdminBannerService service = new AdminBannerService(
+                bannerRepository,
+                mock(AdminBannerEventRepository.class),
+                memberRepository,
+                auditRepository
+        );
+        Member actor = new Member();
+        actor.setMemberId(9L);
+        actor.setEmail("admin@test.com");
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken("admin@test.com", null));
+        when(memberRepository.findByEmail("admin@test.com")).thenReturn(Optional.of(actor));
+        when(bannerRepository.save(any(AdminBanner.class))).thenAnswer(invocation -> {
+            AdminBanner banner = invocation.getArgument(0);
+            banner.setBannerId(7L);
+            return banner;
+        });
+
+        service.createBanner(createRequest());
+
+        org.mockito.ArgumentCaptor<AdminBannerAudit> auditCaptor = forClass(AdminBannerAudit.class);
+        verify(auditRepository).save(auditCaptor.capture());
+        AdminBannerAudit audit = auditCaptor.getValue();
+        assertThat(audit.getBannerId()).isEqualTo(7L);
+        assertThat(audit.getActionType()).isEqualTo("CREATE");
+        assertThat(audit.getActorMemberId()).isEqualTo(9L);
+        assertThat(audit.getActorEmail()).isEqualTo("admin@test.com");
+        assertThat(audit.getBannerTitle()).isNotBlank();
+        assertThat(audit.getDetail()).contains("type=NOTICE").contains("active=true");
     }
 
     @Test

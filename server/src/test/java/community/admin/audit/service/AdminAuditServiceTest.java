@@ -1,6 +1,8 @@
 package community.admin.audit.service;
 
 import community.admin.audit.dto.AdminAuditDto;
+import community.admin.banner.entity.AdminBannerAudit;
+import community.admin.banner.repository.AdminBannerAuditRepository;
 import community.admin.moderation.entity.AdminModerationAction;
 import community.admin.moderation.repository.AdminModerationActionRepository;
 import community.admin.notification.repository.AdminNotificationRepository;
@@ -38,7 +40,8 @@ class AdminAuditServiceTest {
                 mock(AdminSanctionRepository.class),
                 mock(ContentReportRepository.class),
                 mock(AnomalyActionLogRepository.class),
-                mock(AdminNotificationRepository.class)
+                mock(AdminNotificationRepository.class),
+                mock(AdminBannerAuditRepository.class)
         );
         when(roleAuditRepository.findAllByOrderByCreatedAtDescRoleAuditIdDesc(any(Pageable.class))).thenReturn(Page.empty());
 
@@ -57,33 +60,37 @@ class AdminAuditServiceTest {
         ContentReportRepository reportRepository = mock(ContentReportRepository.class);
         AnomalyActionLogRepository anomalyActionLogRepository = mock(AnomalyActionLogRepository.class);
         AdminNotificationRepository notificationRepository = mock(AdminNotificationRepository.class);
+        AdminBannerAuditRepository bannerAuditRepository = mock(AdminBannerAuditRepository.class);
         AdminAuditService service = new AdminAuditService(
                 roleAuditRepository,
                 moderationActionRepository,
                 sanctionRepository,
                 reportRepository,
                 anomalyActionLogRepository,
-                notificationRepository
+                notificationRepository,
+                bannerAuditRepository
         );
 
         when(roleAuditRepository.findAllByOrderByCreatedAtDescRoleAuditIdDesc(any(Pageable.class))).thenReturn(Page.empty());
         when(moderationActionRepository.findAllByOrderByCreatedAtDescModerationActionIdDesc(any(Pageable.class))).thenReturn(Page.empty());
-        when(sanctionRepository.findAllByOrderByCreatedAtDescSanctionIdDesc(any(Pageable.class))).thenReturn(Page.empty());
+        when(sanctionRepository.findAllForAuditOrderByActionAtDesc(any(Pageable.class))).thenReturn(Page.empty());
         when(reportRepository.findByHandledAtIsNotNullOrderByHandledAtDescReportIdDesc(any(Pageable.class))).thenReturn(Page.empty());
         when(anomalyActionLogRepository.findAllByOrderByCreatedAtDescActionLogIdDesc(any(Pageable.class))).thenReturn(Page.empty());
         when(notificationRepository.findByNotificationTypeOrderByCreatedAtDescNotificationIdDesc(any(), any(Pageable.class))).thenReturn(Page.empty());
+        when(bannerAuditRepository.findAllByOrderByCreatedAtDescBannerAuditIdDesc(any(Pageable.class))).thenReturn(Page.empty());
 
         service.getAudits("ALL", 1, 200);
 
         verify(roleAuditRepository).findAllByOrderByCreatedAtDescRoleAuditIdDesc(argThat(AdminAuditServiceTest::isCappedPoolPage));
         verify(moderationActionRepository).findAllByOrderByCreatedAtDescModerationActionIdDesc(argThat(AdminAuditServiceTest::isCappedPoolPage));
-        verify(sanctionRepository).findAllByOrderByCreatedAtDescSanctionIdDesc(argThat(AdminAuditServiceTest::isCappedPoolPage));
+        verify(sanctionRepository).findAllForAuditOrderByActionAtDesc(argThat(AdminAuditServiceTest::isCappedPoolPage));
         verify(reportRepository).findByHandledAtIsNotNullOrderByHandledAtDescReportIdDesc(argThat(AdminAuditServiceTest::isCappedPoolPage));
         verify(anomalyActionLogRepository).findAllByOrderByCreatedAtDescActionLogIdDesc(argThat(AdminAuditServiceTest::isCappedPoolPage));
         verify(notificationRepository).findByNotificationTypeOrderByCreatedAtDescNotificationIdDesc(
                 org.mockito.ArgumentMatchers.eq("ACCOUNT_RECOVERY"),
                 argThat(AdminAuditServiceTest::isCappedPoolPage)
         );
+        verify(bannerAuditRepository).findAllByOrderByCreatedAtDescBannerAuditIdDesc(argThat(AdminAuditServiceTest::isCappedPoolPage));
     }
 
     @Test
@@ -94,13 +101,15 @@ class AdminAuditServiceTest {
         ContentReportRepository reportRepository = mock(ContentReportRepository.class);
         AnomalyActionLogRepository anomalyActionLogRepository = mock(AnomalyActionLogRepository.class);
         AdminNotificationRepository notificationRepository = mock(AdminNotificationRepository.class);
+        AdminBannerAuditRepository bannerAuditRepository = mock(AdminBannerAuditRepository.class);
         AdminAuditService service = new AdminAuditService(
                 roleAuditRepository,
                 moderationActionRepository,
                 sanctionRepository,
                 reportRepository,
                 anomalyActionLogRepository,
-                notificationRepository
+                notificationRepository,
+                bannerAuditRepository
         );
 
         LocalDateTime sameTime = LocalDateTime.of(2026, 6, 2, 12, 0);
@@ -108,17 +117,74 @@ class AdminAuditServiceTest {
                 .thenReturn(new PageImpl<>(List.of(roleAudit(sameTime))));
         when(moderationActionRepository.findAllByOrderByCreatedAtDescModerationActionIdDesc(any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(moderationAction(sameTime))));
-        when(sanctionRepository.findAllByOrderByCreatedAtDescSanctionIdDesc(any(Pageable.class)))
+        when(sanctionRepository.findAllForAuditOrderByActionAtDesc(any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(sanction(sameTime))));
         when(reportRepository.findByHandledAtIsNotNullOrderByHandledAtDescReportIdDesc(any(Pageable.class))).thenReturn(Page.empty());
         when(anomalyActionLogRepository.findAllByOrderByCreatedAtDescActionLogIdDesc(any(Pageable.class))).thenReturn(Page.empty());
         when(notificationRepository.findByNotificationTypeOrderByCreatedAtDescNotificationIdDesc(any(), any(Pageable.class))).thenReturn(Page.empty());
+        when(bannerAuditRepository.findAllByOrderByCreatedAtDescBannerAuditIdDesc(any(Pageable.class))).thenReturn(Page.empty());
 
         AdminAuditDto.PageResponse response = service.getAudits("ALL", 1, 10);
 
         assertThat(response.getItems())
                 .extracting(AdminAuditDto.ItemResponse::getAuditType)
                 .containsExactly("MODERATION", "ROLE", "SANCTION");
+    }
+
+    @Test
+    void sanctionAuditFeedUsesReleaseMetadataForReleasedSanctions() {
+        AdminSanctionRepository sanctionRepository = mock(AdminSanctionRepository.class);
+        AdminAuditService service = new AdminAuditService(
+                mock(AdminRoleAuditRepository.class),
+                mock(AdminModerationActionRepository.class),
+                sanctionRepository,
+                mock(ContentReportRepository.class),
+                mock(AnomalyActionLogRepository.class),
+                mock(AdminNotificationRepository.class),
+                mock(AdminBannerAuditRepository.class)
+        );
+        LocalDateTime createdAt = LocalDateTime.of(2026, 6, 14, 10, 0);
+        LocalDateTime releasedAt = LocalDateTime.of(2026, 6, 15, 9, 30);
+        when(sanctionRepository.findAllForAuditOrderByActionAtDesc(any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(releasedSanction(createdAt, releasedAt))));
+
+        AdminAuditDto.PageResponse response = service.getAudits("SANCTION", 1, 20);
+
+        assertThat(response.getItems()).hasSize(1);
+        AdminAuditDto.ItemResponse item = response.getItems().get(0);
+        assertThat(item.getAuditType()).isEqualTo("SANCTION");
+        assertThat(item.getActionType()).isEqualTo("RELEASED");
+        assertThat(item.getActor()).isEqualTo("release-admin@test.com");
+        assertThat(item.getSummary()).isEqualTo("member=sanctioned@test.com");
+        assertThat(item.getDetail()).isEqualTo("appeal accepted");
+        assertThat(item.getCreatedAt()).isEqualTo(releasedAt);
+    }
+
+    @Test
+    void bannerAuditFeedMapsBannerMutations() {
+        AdminBannerAuditRepository bannerAuditRepository = mock(AdminBannerAuditRepository.class);
+        AdminAuditService service = new AdminAuditService(
+                mock(AdminRoleAuditRepository.class),
+                mock(AdminModerationActionRepository.class),
+                mock(AdminSanctionRepository.class),
+                mock(ContentReportRepository.class),
+                mock(AnomalyActionLogRepository.class),
+                mock(AdminNotificationRepository.class),
+                bannerAuditRepository
+        );
+        LocalDateTime createdAt = LocalDateTime.of(2026, 6, 14, 10, 0);
+        when(bannerAuditRepository.findAllByOrderByCreatedAtDescBannerAuditIdDesc(any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(bannerAudit(createdAt))));
+
+        AdminAuditDto.PageResponse response = service.getAudits("BANNER", 1, 20);
+
+        assertThat(response.getItems()).hasSize(1);
+        AdminAuditDto.ItemResponse item = response.getItems().get(0);
+        assertThat(item.getAuditType()).isEqualTo("BANNER");
+        assertThat(item.getActionType()).isEqualTo("DEACTIVATE");
+        assertThat(item.getActor()).isEqualTo("admin@test.com");
+        assertThat(item.getSummary()).contains("bannerId=7").contains("title=Home");
+        assertThat(item.getDetail()).contains("active=false");
     }
 
     private static boolean isCappedPoolPage(Pageable pageable) {
@@ -159,5 +225,25 @@ class AdminAuditServiceTest {
         sanction.setReason("abuse");
         ReflectionTestUtils.setField(sanction, "createdAt", createdAt);
         return sanction;
+    }
+
+    private AdminSanction releasedSanction(LocalDateTime createdAt, LocalDateTime releasedAt) {
+        AdminSanction sanction = sanction(createdAt);
+        sanction.setSanctionStatus(AdminSanction.SanctionStatus.RELEASED);
+        sanction.setReleaseReason("appeal accepted");
+        sanction.setReleasedByEmail("release-admin@test.com");
+        sanction.setReleasedAt(releasedAt);
+        return sanction;
+    }
+
+    private AdminBannerAudit bannerAudit(LocalDateTime createdAt) {
+        AdminBannerAudit audit = new AdminBannerAudit();
+        audit.setBannerId(7L);
+        audit.setActionType("DEACTIVATE");
+        audit.setActorEmail("admin@test.com");
+        audit.setBannerTitle("Home");
+        audit.setDetail("type=NOTICE, active=false");
+        ReflectionTestUtils.setField(audit, "createdAt", createdAt);
+        return audit;
     }
 }

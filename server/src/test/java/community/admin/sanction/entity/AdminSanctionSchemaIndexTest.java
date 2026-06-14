@@ -20,6 +20,7 @@ class AdminSanctionSchemaIndexTest {
         assertThat(Arrays.stream(table.indexes()).map(Index::name))
                 .contains(
                         "idx_admin_sanction_created_id",
+                        "idx_admin_sanction_released_id",
                         "idx_admin_sanction_status_created_id",
                         "idx_admin_sanction_target_created_id",
                         "idx_admin_sanction_active_member"
@@ -27,6 +28,7 @@ class AdminSanctionSchemaIndexTest {
         assertThat(Arrays.stream(table.indexes()).map(Index::columnList))
                 .contains(
                         "createdAt, sanction_id",
+                        "released_at, sanction_id",
                         "sanction_status, createdAt, sanction_id",
                         "target_member_id, createdAt, sanction_id",
                         "target_member_id, sanction_status, starts_at, ends_at"
@@ -42,6 +44,12 @@ class AdminSanctionSchemaIndexTest {
                 .containsIgnoringCase("ON ADMIN_SANCTION_TB (target_member_id, created_at, sanction_id)")
                 .containsIgnoringCase("IDX_ADMIN_SANCTION_ACTIVE_MEMBER")
                 .containsIgnoringCase("ON ADMIN_SANCTION_TB (target_member_id, sanction_status, starts_at, ends_at)");
+        String releaseAuditMigration = Files.readString(Path.of("src/main/resources/db/migration/V12__admin_sanction_audit_release_index.sql"));
+        assertThat(releaseAuditMigration)
+                .containsIgnoringCase("IDX_ADMIN_SANCTION_RELEASED_ID")
+                .containsIgnoringCase("ON ADMIN_SANCTION_TB (released_at, sanction_id)")
+                .containsIgnoringCase("IDX_ADMIN_SANCTION_AUDIT_AT_ID")
+                .containsIgnoringCase("ON ADMIN_SANCTION_TB (coalesce(released_at, created_at), sanction_id)");
     }
 }
 

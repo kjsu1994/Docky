@@ -319,6 +319,71 @@ class ReportServiceTest {
         );
     }
 
+    @Test
+    void updateAdminReportRejectsChangingTerminalReportStatus() {
+        ContentReportRepository reportRepository = mock(ContentReportRepository.class);
+        MemberService memberService = mock(MemberService.class);
+        ContentReport report = report(44L, member(3L), ContentReport.ReportStatus.RESOLVED);
+        when(memberService.loginMemberFindByToken()).thenReturn(member(9L));
+        when(reportRepository.findByReportId(44L)).thenReturn(Optional.of(report));
+        ReportService reportService = new ReportService(
+                reportRepository,
+                memberService,
+                mock(BoardService.class),
+                mock(CommentService.class),
+                mock(AdminNotificationService.class),
+                mock(MemberNotificationService.class),
+                mock(ReportSubmissionRateLimiter.class)
+        );
+        ReportDto.AdminUpdateRequest request = new ReportDto.AdminUpdateRequest();
+        request.setReportStatus("REJECTED");
+        request.setAdminNote("changed");
+
+        assertThatThrownBy(() -> reportService.updateAdminReport(44L, request))
+                .isInstanceOfSatisfying(BusinessLogicException.class, exception ->
+                        assertThat(exception.getExceptionCode()).isEqualTo(ExceptionCode.INVALID_INPUT_VALUE));
+        verify(reportRepository, never()).save(any(ContentReport.class));
+    }
+
+    @Test
+    void updateAdminReportNoopsDuplicateStatusAndNote() {
+        ContentReportRepository reportRepository = mock(ContentReportRepository.class);
+        MemberService memberService = mock(MemberService.class);
+        AdminNotificationService adminNotificationService = mock(AdminNotificationService.class);
+        MemberNotificationService memberNotificationService = mock(MemberNotificationService.class);
+        ContentReport report = report(44L, member(3L), ContentReport.ReportStatus.RESOLVED);
+        report.setAdminNote("done");
+        report.setHandledBy("previous-admin@test.com");
+        report.setHandledAt(java.time.LocalDateTime.now().minusHours(1));
+        when(memberService.loginMemberFindByToken()).thenReturn(member(9L));
+        when(reportRepository.findByReportId(44L)).thenReturn(Optional.of(report));
+        ReportService reportService = new ReportService(
+                reportRepository,
+                memberService,
+                mock(BoardService.class),
+                mock(CommentService.class),
+                adminNotificationService,
+                memberNotificationService,
+                mock(ReportSubmissionRateLimiter.class)
+        );
+        ReportDto.AdminUpdateRequest request = new ReportDto.AdminUpdateRequest();
+        request.setReportStatus("RESOLVED");
+        request.setAdminNote("done");
+
+        ReportDto.Response response = reportService.updateAdminReport(44L, request);
+
+        assertThat(response.getReportStatus()).isEqualTo("RESOLVED");
+        assertThat(response.getAdminNote()).isEqualTo("done");
+        assertThat(response.getHandledBy()).isEqualTo("previous-admin@test.com");
+        verify(reportRepository, never()).save(any(ContentReport.class));
+        verify(adminNotificationService, never()).createNotification(
+                any(String.class), any(String.class), any(String.class), any(String.class), any(String.class), any(String.class)
+        );
+        verify(memberNotificationService, never()).createNotification(
+                anyLong(), any(String.class), any(String.class), any(String.class), any(String.class), any(String.class), any(String.class)
+        );
+    }
+
     private ReportDto.CreateRequest createRequest(String targetType, Long targetId, String reason, String detail) {
         ReportDto.CreateRequest request = new ReportDto.CreateRequest();
         request.setTargetType(targetType);

@@ -17,6 +17,7 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -97,15 +98,11 @@ class MemberReactivationIntegrationTest {
         Map<String, Object> sendRequest = new HashMap<>();
         sendRequest.put("email", email);
 
-        mockMvc.perform(post("/members/email-verification/send")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(sendRequest)))
+        mockMvc.perform(emailVerificationSendRequest(sendRequest, email))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.verification_sent").value(true));
 
-        mockMvc.perform(post("/members/email-verification/send")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(sendRequest)))
+        mockMvc.perform(emailVerificationSendRequest(sendRequest, email))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("EMAIL_VERIFICATION_REQUEST_RATE_LIMITED"));
     }
@@ -121,9 +118,7 @@ class MemberReactivationIntegrationTest {
         Map<String, Object> sendRequest = new HashMap<>();
         sendRequest.put("email", email);
 
-        mockMvc.perform(post("/members/email-verification/send")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(sendRequest)))
+        mockMvc.perform(emailVerificationSendRequest(sendRequest, email))
                 .andExpect(status().isOk());
 
         for (int i = 0; i < 5; i++) {
@@ -224,9 +219,7 @@ class MemberReactivationIntegrationTest {
         Map<String, Object> sendRequest = new HashMap<>();
         sendRequest.put("email", email);
 
-        mockMvc.perform(post("/members/email-verification/send")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(sendRequest)))
+        mockMvc.perform(emailVerificationSendRequest(sendRequest, email))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.verification_sent").value(true));
 
@@ -250,6 +243,20 @@ class MemberReactivationIntegrationTest {
         Matcher matcher = CODE_PATTERN.matcher(mailBody == null ? "" : mailBody);
         assertThat(matcher.find()).isTrue();
         return matcher.group(1);
+    }
+
+    private MockHttpServletRequestBuilder emailVerificationSendRequest(Map<String, Object> sendRequest,
+                                                                       String email) throws Exception {
+        return post("/members/email-verification/send")
+                .header("X-Forwarded-For", clientIpFor(email))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(sendRequest));
+    }
+
+    private String clientIpFor(String email) {
+        int thirdOctet = Math.floorMod(email.hashCode(), 240) + 10;
+        int fourthOctet = Math.floorMod((email + ":verification").hashCode(), 240) + 10;
+        return "198.51." + thirdOctet + "." + fourthOctet;
     }
 
     private String uniqueEmail(String prefix) {

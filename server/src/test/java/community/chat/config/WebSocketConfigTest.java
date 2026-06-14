@@ -4,13 +4,19 @@ import org.junit.jupiter.api.Test;
 import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.TaskExecutorRegistration;
 import org.springframework.messaging.support.ChannelInterceptor;
+import org.springframework.web.socket.config.annotation.SockJsServiceRegistration;
+import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
+import org.springframework.web.socket.config.annotation.StompWebSocketEndpointRegistration;
 import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
 
 import java.lang.reflect.Field;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class WebSocketConfigTest {
     private final StompJwtAuthenticationInterceptor stompJwtAuthenticationInterceptor = mock(StompJwtAuthenticationInterceptor.class);
@@ -57,6 +63,28 @@ class WebSocketConfigTest {
                 .isEqualTo(WebSocketConfig.WEBSOCKET_SEND_TIME_LIMIT_MILLIS);
         assertThat(integerField(registration, "timeToFirstMessage"))
                 .isEqualTo(WebSocketConfig.WEBSOCKET_TIME_TO_FIRST_MESSAGE_MILLIS);
+    }
+
+    @Test
+    void registersNativeDrillEndpointWithoutRemovingSockJsClientEndpoint() {
+        StompEndpointRegistry registry = mock(StompEndpointRegistry.class);
+        StompWebSocketEndpointRegistration nativeEndpoint = mock(StompWebSocketEndpointRegistration.class);
+        StompWebSocketEndpointRegistration sockJsEndpoint = mock(StompWebSocketEndpointRegistration.class);
+        SockJsServiceRegistration sockJsService = mock(SockJsServiceRegistration.class);
+        when(registry.addEndpoint(WebSocketConfig.NATIVE_CHAT_ENDPOINT)).thenReturn(nativeEndpoint);
+        when(registry.addEndpoint(WebSocketConfig.SOCKJS_CHAT_ENDPOINT)).thenReturn(sockJsEndpoint);
+        when(nativeEndpoint.setAllowedOriginPatterns(any())).thenReturn(nativeEndpoint);
+        when(sockJsEndpoint.setAllowedOriginPatterns(any())).thenReturn(sockJsEndpoint);
+        when(sockJsEndpoint.withSockJS()).thenReturn(sockJsService);
+
+        config.registerStompEndpoints(registry);
+
+        verify(registry).setErrorHandler(safeStompErrorHandler);
+        verify(registry).addEndpoint(WebSocketConfig.NATIVE_CHAT_ENDPOINT);
+        verify(registry).addEndpoint(WebSocketConfig.SOCKJS_CHAT_ENDPOINT);
+        verify(nativeEndpoint).setAllowedOriginPatterns(any());
+        verify(sockJsEndpoint).setAllowedOriginPatterns(any());
+        verify(sockJsEndpoint).withSockJS();
     }
 
     private TaskExecutorRegistration executorRegistration(ChannelRegistration registration) {

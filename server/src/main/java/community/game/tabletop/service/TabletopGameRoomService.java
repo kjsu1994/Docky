@@ -29,6 +29,9 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -47,6 +50,8 @@ public class TabletopGameRoomService {
     private static final int WAITING_ROOM_LIST_LIMIT = 50;
     private static final int MY_ACTIVE_ROOM_LIST_LIMIT = 20;
     private static final int INACTIVE_ROOM_CLEANUP_BATCH_SIZE = 100;
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
     private static final Set<String> CATAN_PRIVATE_EVENT_RESOURCE_TYPES = Set.of(
             "MOVE_ROBBER",
             "MOVE_PIRATE",
@@ -781,6 +786,8 @@ public class TabletopGameRoomService {
                 "/sub/game/" + room.getGameCode().getPath() + "/room/" + room.getTabletopGameRoomId(),
                 TabletopGameRoomDto.StatePayload.builder()
                         .eventType("six_nimmt_resolution_step")
+                        .eventId(newEventId())
+                        .serverSentAt(serverSentAt())
                         .message(null)
                         .room(summary(room))
                         .variants(TabletopGameVariant.findAllByGame(room.getGameCode()).stream()
@@ -811,6 +818,8 @@ public class TabletopGameRoomService {
     private TabletopGameRoomDto.StatePayload state(TabletopGameRoom room, String eventType, String message, Long viewerMemberId) {
         return TabletopGameRoomDto.StatePayload.builder()
                 .eventType(eventType)
+                .eventId(newEventId())
+                .serverSentAt(serverSentAt())
                 .message(message)
                 .room(summary(room))
                 .variants(TabletopGameVariant.findAllByGame(room.getGameCode()).stream()
@@ -818,6 +827,14 @@ public class TabletopGameRoomService {
                         .collect(Collectors.toList()))
                 .gameState(gameState(room, viewerMemberId))
                 .build();
+    }
+
+    private String newEventId() {
+        return UUID.randomUUID().toString();
+    }
+
+    private String serverSentAt() {
+        return OffsetDateTime.now(KST).format(TIME_FORMATTER);
     }
 
     private Object gameState(TabletopGameRoom room, Long viewerMemberId) {

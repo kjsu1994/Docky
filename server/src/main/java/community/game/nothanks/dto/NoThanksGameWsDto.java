@@ -44,6 +44,8 @@ public class NoThanksGameWsDto {
     @AllArgsConstructor
     public static class StatePayload {
         private String eventType;
+        private String eventId;
+        private String serverSentAt;
         private Long roomId;
         private String roomCode;
         private String roomStatus;

@@ -1,6 +1,7 @@
 package community.config;
 
 import community.board.repository.BoardRepository;
+import community.common.web.RequestCorrelationFilter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -8,6 +9,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.rest.core.annotation.RepositoryRestResource;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 
 import javax.annotation.Resource;
@@ -40,7 +42,17 @@ class SecurityAuthorizationSmokeTest {
     }
 
     @Test
-    @DisplayName("sensitive member, chat, and game endpoints require login")
+    @DisplayName("websocket handshake endpoints stay reachable without HTTP bearer auth")
+    void websocketHandshakeEndpointsStayReachableWithoutHttpBearerAuth() throws Exception {
+        mockMvc.perform(get("/ws/chat/info"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/ws/chat-native"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("sensitive member, chat, game, and realtime endpoints require login")
     void sensitiveApplicationEndpointsRequireLogin() throws Exception {
         mockMvc.perform(get("/members"))
                 .andExpect(status().isUnauthorized());
@@ -55,6 +67,8 @@ class SecurityAuthorizationSmokeTest {
         mockMvc.perform(get("/news"))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/addresses/suggest"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/realtime/replay/game/catan/rooms/1"))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -73,6 +87,21 @@ class SecurityAuthorizationSmokeTest {
 
         mockMvc.perform(get("/actuator/prometheus"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("request id is returned and exposed to browser clients")
+    void requestIdIsReturnedAndExposedToBrowserClients() throws Exception {
+        MockHttpServletResponse response = mockMvc.perform(get("/members/check-email")
+                        .header("Origin", "https://docky.co.kr")
+                        .param("email", "request-id-smoke-" + System.nanoTime() + "@test.com"))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse();
+
+        assertThat(response.getHeader(RequestCorrelationFilter.REQUEST_ID_HEADER)).isNotBlank();
+        String exposeHeaders = response.getHeader("Access-Control-Expose-Headers");
+        assertThat(exposeHeaders).contains(RequestCorrelationFilter.REQUEST_ID_HEADER);
     }
 
     @Test

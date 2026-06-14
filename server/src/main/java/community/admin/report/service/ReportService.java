@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 @Service
@@ -124,9 +125,17 @@ public class ReportService {
     public ReportDto.Response updateAdminReport(long reportId, ReportDto.AdminUpdateRequest request) {
         Member admin = memberService.loginMemberFindByToken();
         ContentReport report = getReportOrThrow(reportId);
+        ContentReport.ReportStatus beforeStatus = report.getReportStatus();
+        ContentReport.ReportStatus nextStatus = parseReportStatus(request.getReportStatus());
+        String nextAdminNote = normalizeText(request.getAdminNote());
 
-        report.setReportStatus(parseReportStatus(request.getReportStatus()));
-        report.setAdminNote(normalizeText(request.getAdminNote()));
+        assertReportStatusTransitionAllowed(beforeStatus, nextStatus);
+        if (beforeStatus == nextStatus && Objects.equals(report.getAdminNote(), nextAdminNote)) {
+            return toResponse(report);
+        }
+
+        report.setReportStatus(nextStatus);
+        report.setAdminNote(nextAdminNote);
         report.setHandledBy(admin.getEmail());
         report.setHandledAt(LocalDateTime.now());
 
@@ -248,6 +257,35 @@ public class ReportService {
         } catch (IllegalArgumentException e) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
+    }
+
+    private void assertReportStatusTransitionAllowed(ContentReport.ReportStatus beforeStatus,
+                                                     ContentReport.ReportStatus nextStatus) {
+        if (beforeStatus == nextStatus) {
+            return;
+        }
+        if (isTerminalReportStatus(beforeStatus)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        if (beforeStatus == ContentReport.ReportStatus.OPEN) {
+            if (nextStatus == ContentReport.ReportStatus.IN_REVIEW
+                    || nextStatus == ContentReport.ReportStatus.RESOLVED
+                    || nextStatus == ContentReport.ReportStatus.REJECTED) {
+                return;
+            }
+        }
+        if (beforeStatus == ContentReport.ReportStatus.IN_REVIEW) {
+            if (nextStatus == ContentReport.ReportStatus.RESOLVED
+                    || nextStatus == ContentReport.ReportStatus.REJECTED) {
+                return;
+            }
+        }
+        throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+    }
+
+    private boolean isTerminalReportStatus(ContentReport.ReportStatus status) {
+        return status == ContentReport.ReportStatus.RESOLVED
+                || status == ContentReport.ReportStatus.REJECTED;
     }
 
     private String normalizeRequiredToken(String value) {

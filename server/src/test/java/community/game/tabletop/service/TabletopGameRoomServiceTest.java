@@ -933,6 +933,8 @@ class TabletopGameRoomServiceTest {
 
         TabletopGameRoomDto.StatePayload result = service.getState("six-nimmt", 10L);
 
+        assertThat(result.getEventId()).isNotBlank();
+        assertThat(result.getServerSentAt()).isNotBlank();
         SixNimmtRules.State visible = (SixNimmtRules.State) result.getGameState();
         SixNimmtRules.PlayerState first = sixNimmtPlayer(visible, 1);
         SixNimmtRules.PlayerState second = sixNimmtPlayer(visible, 2);

@@ -1,7 +1,9 @@
 package community.game.nothanks.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import community.chat.repository.ChatRoomMemberRepository;
 import community.chat.service.ChatService;
+import community.common.lock.DistributedGameRoomLock;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.game.chat.service.GameRoomChatService;
@@ -21,6 +23,7 @@ import org.springframework.data.domain.PageRequest;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -29,9 +32,11 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -51,7 +56,9 @@ class NoThanksGameServiceTest {
             chatService,
             gameRoomChatService,
             mock(RealtimeFanoutPublisher.class),
-            mock(LevelService.class)
+            mock(LevelService.class),
+            new ObjectMapper(),
+            new DistributedGameRoomLock(null)
     );
 
     @Test
@@ -219,6 +226,22 @@ class NoThanksGameServiceTest {
     }
 
     @Test
+    void playerActionFailsClosedWhenDistributedRoomLockUnavailable() {
+        DistributedGameRoomLock unavailableLock = mock(DistributedGameRoomLock.class);
+        when(unavailableLock.acquire(eq("no-thanks"), eq(10L), any()))
+                .thenThrow(new BusinessLogicException(ExceptionCode.GAME_ROOM_BUSY));
+        NoThanksGameService lockedService = serviceWithLock(unavailableLock);
+        NoThanksGameWsDto.ActionRequest action = new NoThanksGameWsDto.ActionRequest("PASS", 100L);
+
+        assertThatThrownBy(() -> lockedService.handleAction(10L, action))
+                .isInstanceOfSatisfying(BusinessLogicException.class, exception ->
+                        assertThat(exception.getExceptionCode()).isEqualTo(ExceptionCode.GAME_ROOM_BUSY));
+
+        verify(roomRepository, never()).findById(10L);
+        verify(roomRepository, never()).save(any(NoThanksRoom.class));
+    }
+
+    @Test
     void soloHostStartFillsRuntimeAiSeats() {
         Member host = new Member();
         host.setMemberId(100L);
@@ -248,6 +271,8 @@ class NoThanksGameServiceTest {
         service.startGame(10L);
         NoThanksGameWsDto.StatePayload snapshot = service.getSnapshot(10L);
 
+        assertThat(snapshot.getEventId()).isNotBlank();
+        assertThat(snapshot.getServerSentAt()).isNotBlank();
         assertThat(snapshot.getRoomStatus()).isEqualTo("PLAYING");
         assertThat(snapshot.getPlayers()).hasSize(3);
         assertThat(snapshot.getPlayers())
@@ -296,6 +321,102 @@ class NoThanksGameServiceTest {
         assertThat(snapshot.getPlayers())
                 .filteredOn(player -> Boolean.TRUE.equals(player.getBot()))
                 .hasSize(2);
+    }
+
+    @Test
+    void restoresRuntimeSnapshotAfterLocalRuntimeIsLost() {
+        Member host = member(100L, "host");
+        NoThanksRoom room = NoThanksRoom.builder()
+                .roomCode("ROOMCODE")
+                .title("No Thanks")
+                .hostMemberId(100L)
+                .chatRoomId(1L)
+                .minPlayers(3)
+                .maxPlayers(6)
+                .startChipCount(11)
+                .turnTimeSeconds(30)
+                .roomStatus(NoThanksRoom.RoomStatus.WAITING)
+                .build();
+        setRoomIdUnchecked(room, 10L);
+        NoThanksRoomMember hostMembership = NoThanksRoomMember.builder()
+                .room(room)
+                .member(host)
+                .seatNo(1)
+                .ready(false)
+                .build();
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of(hostMembership));
+
+        service.startGame(10L);
+        assertThat(room.getGameStateJson()).isNotBlank();
+        runtimeByRoom().clear();
+
+        NoThanksGameWsDto.StatePayload restored = service.getSnapshot(10L);
+
+        assertThat(restored.getRoomStatus()).isEqualTo("PLAYING");
+        assertThat(restored.getPlayers()).hasSize(3);
+        assertThat(restored.getTurnMemberId()).isEqualTo(100L);
+
+        service.handleAction(10L, new NoThanksGameWsDto.ActionRequest("PASS", 100L));
+
+        NoThanksGameWsDto.StatePayload afterPass = service.getSnapshot(10L);
+        assertThat(afterPass.getPotChips()).isEqualTo(1);
+        assertThat(room.getGameStateJson()).contains("potChips");
+    }
+
+    @Test
+    void staleTimeoutDoesNotApplyAfterPlayerActionAdvancedDeadline() {
+        Member host = member(100L, "host");
+        Member guest = member(101L, "guest");
+        Member third = member(102L, "third");
+        NoThanksRoom room = NoThanksRoom.builder()
+                .roomCode("ROOMCODE")
+                .title("No Thanks")
+                .hostMemberId(100L)
+                .chatRoomId(1L)
+                .minPlayers(3)
+                .maxPlayers(6)
+                .startChipCount(11)
+                .turnTimeSeconds(30)
+                .roomStatus(NoThanksRoom.RoomStatus.WAITING)
+                .build();
+        setRoomIdUnchecked(room, 10L);
+        NoThanksRoomMember hostMembership = NoThanksRoomMember.builder()
+                .room(room)
+                .member(host)
+                .seatNo(1)
+                .ready(false)
+                .build();
+        NoThanksRoomMember guestMembership = NoThanksRoomMember.builder()
+                .room(room)
+                .member(guest)
+                .seatNo(2)
+                .ready(true)
+                .build();
+        NoThanksRoomMember thirdMembership = NoThanksRoomMember.builder()
+                .room(room)
+                .member(third)
+                .seatNo(3)
+                .ready(true)
+                .build();
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(10L))
+                .thenReturn(List.of(hostMembership, guestMembership, thirdMembership));
+
+        service.startGame(10L);
+        OffsetDateTime staleDeadline = OffsetDateTime.parse(service.getSnapshot(10L).getTurnDeadlineAt());
+
+        service.handleAction(10L, new NoThanksGameWsDto.ActionRequest("PASS", 100L));
+        NoThanksGameWsDto.StatePayload afterPass = service.getSnapshot(10L);
+
+        invokeTimeout(10L, 100L, staleDeadline);
+
+        NoThanksGameWsDto.StatePayload afterStaleTimeout = service.getSnapshot(10L);
+        assertThat(afterStaleTimeout.getTurnMemberId()).isEqualTo(afterPass.getTurnMemberId());
+        assertThat(afterStaleTimeout.getPotChips()).isEqualTo(afterPass.getPotChips());
+        assertThat(afterStaleTimeout.getCurrentCard()).isEqualTo(afterPass.getCurrentCard());
     }
 
     @Test
@@ -390,6 +511,21 @@ class NoThanksGameServiceTest {
         return member;
     }
 
+    private void invokeTimeout(Long roomId, Long expectedTurnMemberId, OffsetDateTime expectedDeadlineAt) {
+        try {
+            Method method = NoThanksGameService.class.getDeclaredMethod(
+                    "onTimeout",
+                    Long.class,
+                    Long.class,
+                    OffsetDateTime.class
+            );
+            method.setAccessible(true);
+            method.invoke(service, roomId, expectedTurnMemberId, expectedDeadlineAt);
+        } catch (Exception exception) {
+            throw new AssertionError(exception);
+        }
+    }
+
     private Object runtimeState(int startChips, int playerCount) {
         try {
             List<NoThanksRoomMember> members = new ArrayList<>();
@@ -431,6 +567,21 @@ class NoThanksGameServiceTest {
         }
     }
 
+    private NoThanksGameService serviceWithLock(DistributedGameRoomLock lock) {
+        return new NoThanksGameService(
+                roomRepository,
+                roomMemberRepository,
+                memberService,
+                chatRoomMemberRepository,
+                chatService,
+                gameRoomChatService,
+                mock(RealtimeFanoutPublisher.class),
+                mock(LevelService.class),
+                new ObjectMapper(),
+                lock
+        );
+    }
+
     @SuppressWarnings("unchecked")
     private void setPlayerCards(Object player, Integer... cards) {
         List<Integer> hand = (List<Integer>) runtimeField(player, "cards");
@@ -462,6 +613,17 @@ class NoThanksGameServiceTest {
     private Map<Long, Object> lockByRoom() {
         try {
             Field field = NoThanksGameService.class.getDeclaredField("lockByRoom");
+            field.setAccessible(true);
+            return (Map<Long, Object>) field.get(service);
+        } catch (Exception exception) {
+            throw new AssertionError(exception);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<Long, Object> runtimeByRoom() {
+        try {
+            Field field = NoThanksGameService.class.getDeclaredField("runtimeByRoom");
             field.setAccessible(true);
             return (Map<Long, Object>) field.get(service);
         } catch (Exception exception) {

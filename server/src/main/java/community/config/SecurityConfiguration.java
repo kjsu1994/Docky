@@ -73,7 +73,7 @@ public class SecurityConfiguration {
                 .headers().frameOptions().sameOrigin()
                 .and()
                 .csrf()
-                .ignoringAntMatchers("/ws/chat/**")
+                .ignoringAntMatchers("/ws/chat/**", "/ws/chat-native")
                 .disable()
                 .cors(withDefaults())
                 .sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS)
@@ -117,6 +117,7 @@ public class SecurityConfiguration {
                         .antMatchers("/ai/**").hasAnyRole(USER_ROLES)
                         .antMatchers("/chat/**").hasAnyRole(USER_ROLES)
                         .antMatchers("/game/**").hasAnyRole(USER_ROLES)
+                        .antMatchers("/realtime/**").hasAnyRole(USER_ROLES)
                         .antMatchers("/optimizer/**", "/api/optimizer/**").hasAnyRole(USER_ROLES)
                         .antMatchers("/addresses/**", "/places/**", "/news/**", "/invest/**").hasAnyRole(USER_ROLES)
                         .antMatchers("/parking/**", "/restrooms/**", "/libraries/**", "/medical/**", "/bunkers/**").hasAnyRole(USER_ROLES)
@@ -143,7 +144,7 @@ public class SecurityConfiguration {
                         .antMatchers(HttpMethod.PATCH, "/comments/{comment-id:[\\d]+}").hasAnyRole(USER_ROLES)
                         .antMatchers(HttpMethod.DELETE, "/comments/{comment-id:[\\d]+}").hasAnyRole(USER_ROLES)
                         .antMatchers("/comments/{comment-id:[\\d]+}/*").hasAnyRole(USER_ROLES)
-                        .antMatchers("/ws/chat/**").permitAll()
+                        .antMatchers("/ws/chat/**", "/ws/chat-native").permitAll()
                         .anyRequest().authenticated()
                 )
                 .oauth2Login()
@@ -178,6 +179,7 @@ public class SecurityConfiguration {
         corsConfiguration.addExposedHeader("X-Total-Pages");
         corsConfiguration.addExposedHeader("X-Page-Number");
         corsConfiguration.addExposedHeader("X-Page-Size");
+        corsConfiguration.addExposedHeader("X-Request-Id");
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", corsConfiguration);

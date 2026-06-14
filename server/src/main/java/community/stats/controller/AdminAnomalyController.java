@@ -1,6 +1,8 @@
 package community.stats.controller;
 
 import community.common.dto.SingleResponseDto;
+import community.realtime.RealtimeOperationsDto;
+import community.realtime.RealtimeOperationsService;
 import community.stats.admin.AdminAnomalyDto;
 import community.stats.admin.AdminAnomalyService;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +30,7 @@ import java.util.List;
 public class AdminAnomalyController {
 
     private final AdminAnomalyService adminAnomalyService;
+    private final RealtimeOperationsService realtimeOperationsService;
 
     @GetMapping("/incidents")
     public ResponseEntity<?> getIncidents(@RequestParam(defaultValue = "ALL") String status,
@@ -64,6 +67,12 @@ public class AdminAnomalyController {
     @GetMapping("/kpi")
     public ResponseEntity<?> getKpi(@RequestParam(defaultValue = "7") @Min(1) @Max(365) int days) {
         AdminAnomalyDto.KpiResponse response = adminAnomalyService.getKpi(days);
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
+    @GetMapping("/operations/realtime")
+    public ResponseEntity<?> getRealtimeOperations(@RequestParam(defaultValue = "60") @Min(1) @Max(1440) int minutes) {
+        RealtimeOperationsDto.SummaryResponse response = realtimeOperationsService.summary(minutes);
         return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
     }
 

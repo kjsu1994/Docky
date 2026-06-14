@@ -30,6 +30,8 @@ public class VideoGameSignalDto {
     @AllArgsConstructor
     public static class Payload {
         private String signalType;
+        private String eventId;
+        private String serverSentAt;
         private Long clientSeq;
         private String gameCode;
         private Long roomId;

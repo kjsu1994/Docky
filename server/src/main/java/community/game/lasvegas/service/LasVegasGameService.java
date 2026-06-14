@@ -1,7 +1,10 @@
 package community.game.lasvegas.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import community.chat.repository.ChatRoomMemberRepository;
 import community.chat.service.ChatService;
+import community.common.lock.DistributedGameRoomLock;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.game.chat.service.GameRoomChatService;
@@ -20,11 +23,13 @@ import community.member.service.MemberService;
 import community.member.support.ProfileUrlNormalizer;
 import community.realtime.RealtimeFanoutPublisher;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import javax.annotation.PreDestroy;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -49,6 +54,7 @@ import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class LasVegasGameService {
     private static final int DICE_PER_PLAYER = 8;
     private static final int CASINO_COUNT = 6;
@@ -58,6 +64,7 @@ public class LasVegasGameService {
     private static final int INACTIVE_ROOM_CLEANUP_BATCH_SIZE = 100;
     private static final long BOT_MEMBER_ID_BASE = 9_000_000_000_000L;
     private static final long BOT_TURN_DELAY_SECONDS = 1L;
+    private static final Duration ROOM_MUTATION_LOCK_LEASE = Duration.ofSeconds(30);
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
     // Las Vegas(기본판) money card distribution in 10k units.
@@ -82,6 +89,8 @@ public class LasVegasGameService {
     private final GameRoomChatService gameRoomChatService;
     private final RealtimeFanoutPublisher realtimeFanoutPublisher;
     private final LevelService levelService;
+    private final ObjectMapper objectMapper;
+    private final DistributedGameRoomLock distributedGameRoomLock;
 
     private final Map<Long, RuntimeState> runtimeByRoom = new ConcurrentHashMap<>();
     private final Map<Long, ScheduledFuture<?>> timeoutByRoom = new ConcurrentHashMap<>();
@@ -251,6 +260,8 @@ public class LasVegasGameService {
     @Transactional
     public void startGame(Long roomId, LasVegasRoomDto.StartRequest request) {
         Member me = memberService.loginMemberFindByToken();
+        try (DistributedGameRoomLock.LockHandle ignored =
+                     distributedGameRoomLock.acquire("las-vegas", roomId, ROOM_MUTATION_LOCK_LEASE)) {
         LasVegasRoom room = findRoom(roomId);
         verifyWaiting(room);
         verifyHost(room, me.getMemberId());
@@ -269,8 +280,12 @@ public class LasVegasGameService {
             runtimeByRoom.put(roomId, rt);
             resetRound(rt);
             scheduleTimeout(roomId, rt);
+            persistRuntimeState(room, rt);
+            roomRepository.save(room);
         }
         broadcast(roomId, "game_started", "게임이 시작되었습니다.");
+    }
+
     }
 
     private int resolveStartBotCount(LasVegasRoom room, int humanCount, Integer requestedBotCount) {
@@ -292,12 +307,14 @@ public class LasVegasGameService {
     @Transactional(readOnly = true)
     public LasVegasGameWsDto.StatePayload getSnapshot(Long roomId) {
         LasVegasRoom room = findRoom(roomId);
-        return payload(room, runtimeByRoom.get(roomId), "snapshot", null);
+        return payload(room, runtimeFor(room), "snapshot", null);
     }
 
     @Transactional
     public LasVegasRoomDto.RoomSummary forceFinish(Long roomId) {
         Member me = memberService.loginMemberFindByToken();
+        try (DistributedGameRoomLock.LockHandle ignored =
+                     distributedGameRoomLock.acquire("las-vegas", roomId, ROOM_MUTATION_LOCK_LEASE)) {
         LasVegasRoom room = findRoom(roomId);
         if (room.getRoomStatus() != LasVegasRoom.RoomStatus.PLAYING) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
@@ -308,15 +325,20 @@ public class LasVegasGameService {
         runtimeByRoom.remove(roomId);
         resetReadyStates(roomId);
         room.reopenWaiting();
+        room.clearGameStateJson();
         roomRepository.save(room);
         gameRoomChatService.clearRoom("las-vegas", roomId);
         broadcast(roomId, "game_forced_finished", "게임이 강제 종료되어 같은 방의 대기 상태로 돌아갔습니다.");
         return summary(room);
     }
 
+    }
+
     @Transactional
     public LasVegasRoomDto.RoomSummary rematch(Long roomId) {
         Member me = memberService.loginMemberFindByToken();
+        try (DistributedGameRoomLock.LockHandle ignored =
+                     distributedGameRoomLock.acquire("las-vegas", roomId, ROOM_MUTATION_LOCK_LEASE)) {
         LasVegasRoom room = findRoom(roomId);
         if (room.getRoomStatus() != LasVegasRoom.RoomStatus.FINISHED) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
@@ -331,6 +353,7 @@ public class LasVegasGameService {
         members.forEach(member -> member.setReady(false));
         roomMemberRepository.saveAll(members);
         room.reopenWaiting();
+        room.clearGameStateJson();
         roomRepository.save(room);
 
         cancelTimeout(roomId);
@@ -340,6 +363,9 @@ public class LasVegasGameService {
         return summary(room);
     }
 
+    }
+
+    @Transactional
     public void handleAction(Long roomId, LasVegasGameWsDto.ActionRequest action, String senderEmail) {
         if (senderEmail == null || senderEmail.isBlank()) {
             throw new BusinessLogicException(ExceptionCode.NOT_LOGIN);
@@ -352,11 +378,14 @@ public class LasVegasGameService {
         handleAction(roomId, action);
     }
 
+    @Transactional
     public void handleAction(Long roomId, LasVegasGameWsDto.ActionRequest action) {
         if (action == null || action.getMemberId() == null) throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        try (DistributedGameRoomLock.LockHandle ignored =
+                     distributedGameRoomLock.acquire("las-vegas", roomId, ROOM_MUTATION_LOCK_LEASE)) {
         synchronized (roomLock(roomId)) {
             LasVegasRoom room = findRoom(roomId);
-            RuntimeState rt = runtimeByRoom.get(roomId);
+            RuntimeState rt = runtimeForPlayingMutation(room);
             if (room.getRoomStatus() != LasVegasRoom.RoomStatus.PLAYING || rt == null) {
                 throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
             }
@@ -366,6 +395,7 @@ public class LasVegasGameService {
                 doRoll(rt, action.getMemberId(), false);
                 scheduleTimeout(roomId, rt);
                 room.touchActivity();
+                persistRuntimeState(room, rt);
                 roomRepository.save(room);
                 broadcast(roomId, "dice_rolled", null);
                 return;
@@ -374,6 +404,7 @@ public class LasVegasGameService {
                 if (action.getCasinoNo() == null) throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
                 doPlace(rt, action.getMemberId(), action.getCasinoNo(), false);
                 room.touchActivity();
+                persistRuntimeState(room, rt);
                 roomRepository.save(room);
                 afterPlace(room, rt, roomId);
                 return;
@@ -382,14 +413,19 @@ public class LasVegasGameService {
         }
     }
 
+    }
+
     private void afterPlace(LasVegasRoom room, RuntimeState rt, Long roomId) {
         if (rt.players.values().stream().allMatch(p -> p.remainingDice <= 0)) {
             settleRound(rt);
+            persistRuntimeState(room, rt);
+            roomRepository.save(room);
             broadcast(roomId, "round_settled", "라운드 정산이 완료되었습니다.");
             if (rt.roundNo >= rt.roundCount) {
                 resetReadyStates(roomId);
                 room.markFinished();
                 awardGameCompletion(rt, roomId);
+                persistRuntimeState(room, rt);
                 roomRepository.save(room);
                 cancelTimeout(roomId);
                 gameRoomChatService.clearRoom("las-vegas", roomId);
@@ -397,15 +433,18 @@ public class LasVegasGameService {
             } else {
                 rt.roundNo += 1;
                 room.setCurrentRoundNo(rt.roundNo);
-                roomRepository.save(room);
                 resetRound(rt);
                 scheduleTimeout(roomId, rt);
+                persistRuntimeState(room, rt);
+                roomRepository.save(room);
                 broadcast(roomId, "round_started", "다음 라운드가 시작되었습니다.");
             }
             return;
         }
         moveNextTurn(rt);
         scheduleTimeout(roomId, rt);
+        persistRuntimeState(room, rt);
+        roomRepository.save(room);
         broadcast(roomId, "dice_placed", null);
     }
 
@@ -543,7 +582,13 @@ public class LasVegasGameService {
         if (rt.turnMemberId == null) return;
         long delaySeconds = isBotTurn(rt) ? BOT_TURN_DELAY_SECONDS : rt.turnTimeSeconds;
         rt.turnDeadlineAt = OffsetDateTime.now(KST).plusSeconds(delaySeconds);
-        timeoutByRoom.put(roomId, scheduler.schedule(() -> onTimeout(roomId), delaySeconds, TimeUnit.SECONDS));
+        Long expectedTurnMemberId = rt.turnMemberId;
+        OffsetDateTime expectedDeadlineAt = rt.turnDeadlineAt;
+        timeoutByRoom.put(roomId, scheduler.schedule(
+                () -> onTimeout(roomId, expectedTurnMemberId, expectedDeadlineAt),
+                delaySeconds,
+                TimeUnit.SECONDS
+        ));
     }
 
     private boolean isBotTurn(RuntimeState rt) {
@@ -551,15 +596,27 @@ public class LasVegasGameService {
         return player != null && player.bot;
     }
 
-    private void onTimeout(Long roomId) {
-        synchronized (roomLock(roomId)) {
+    private void onTimeout(Long roomId, Long expectedTurnMemberId, OffsetDateTime expectedDeadlineAt) {
+        Optional<DistributedGameRoomLock.LockHandle> acquired =
+                distributedGameRoomLock.tryAcquire("las-vegas", roomId, ROOM_MUTATION_LOCK_LEASE);
+        if (acquired.isEmpty()) {
+            return;
+        }
+        try (DistributedGameRoomLock.LockHandle ignored = acquired.get()) {
+            synchronized (roomLock(roomId)) {
             LasVegasRoom room = findRoom(roomId);
-            RuntimeState rt = runtimeByRoom.get(roomId);
-            if (room.getRoomStatus() != LasVegasRoom.RoomStatus.PLAYING || rt == null || rt.turnMemberId == null) return;
+            RuntimeState rt = runtimeForPlayingMutation(room);
+            if (room.getRoomStatus() != LasVegasRoom.RoomStatus.PLAYING
+                    || rt == null
+                    || rt.turnMemberId == null
+                    || !matchesTimeout(rt, expectedTurnMemberId, expectedDeadlineAt)) {
+                return;
+            }
             if (rt.currentRoll == null || rt.currentRoll.isEmpty()) {
                 doRoll(rt, rt.turnMemberId, true);
                 scheduleTimeout(roomId, rt);
                 room.touchActivity();
+                persistRuntimeState(room, rt);
                 roomRepository.save(room);
                 broadcast(roomId, "auto_roll", rt.lastMessage);
                 return;
@@ -567,8 +624,10 @@ public class LasVegasGameService {
             int autoCasino = chooseAutoCasino(rt, rt.turnMemberId);
             doPlace(rt, rt.turnMemberId, autoCasino, true);
             room.touchActivity();
+            persistRuntimeState(room, rt);
             roomRepository.save(room);
             afterPlace(room, rt, roomId);
+            }
         }
     }
 
@@ -794,6 +853,114 @@ public class LasVegasGameService {
         realtimeFanoutPublisher.convertAndSend("/sub/game/las-vegas/room/" + roomId, payload(room, runtimeByRoom.get(roomId), eventType, message));
     }
 
+    private RuntimeState runtimeForPlaying(LasVegasRoom room) {
+        if (room == null || room.getRoomStatus() != LasVegasRoom.RoomStatus.PLAYING) {
+            return null;
+        }
+        return runtimeFor(room);
+    }
+
+    private RuntimeState runtimeForPlayingMutation(LasVegasRoom room) {
+        if (room == null || room.getRoomStatus() != LasVegasRoom.RoomStatus.PLAYING) {
+            return null;
+        }
+        RuntimeState restored = restoreRuntimeState(room);
+        if (restored != null) {
+            runtimeByRoom.put(room.getLasVegasRoomId(), restored);
+            return restored;
+        }
+        return runtimeFor(room);
+    }
+
+    private RuntimeState runtimeFor(LasVegasRoom room) {
+        if (room == null || room.getLasVegasRoomId() == null) {
+            return null;
+        }
+        Long roomId = room.getLasVegasRoomId();
+        RuntimeState runtime = runtimeByRoom.get(roomId);
+        if (room.getRoomStatus() != LasVegasRoom.RoomStatus.PLAYING) {
+            return runtime;
+        }
+        RuntimeState restored = restoreRuntimeState(room);
+        if (restored != null) {
+            runtimeByRoom.put(roomId, restored);
+            if (runtime == null) {
+                scheduleRestoredTimeout(roomId, restored);
+            }
+            return restored;
+        }
+        if (runtime != null) {
+            return runtime;
+        }
+        synchronized (roomLock(roomId)) {
+            runtime = runtimeByRoom.get(roomId);
+            if (runtime != null) {
+                return runtime;
+            }
+            runtime = restoreRuntimeState(room);
+            if (runtime != null) {
+                runtimeByRoom.put(roomId, runtime);
+                scheduleRestoredTimeout(roomId, runtime);
+            }
+            return runtime;
+        }
+    }
+
+    private boolean matchesTimeout(RuntimeState runtime, Long expectedTurnMemberId, OffsetDateTime expectedDeadlineAt) {
+        return runtime != null
+                && Objects.equals(runtime.turnMemberId, expectedTurnMemberId)
+                && Objects.equals(runtime.turnDeadlineAt, expectedDeadlineAt);
+    }
+
+    private void persistRuntimeState(LasVegasRoom room, RuntimeState runtime) {
+        if (room == null || runtime == null) {
+            return;
+        }
+        try {
+            room.updateGameStateJson(objectMapper.writeValueAsString(RuntimeSnapshot.from(runtime)));
+        } catch (JsonProcessingException ex) {
+            log.warn("Las Vegas runtime snapshot write failed. roomId={}, errorType={}",
+                    room.getLasVegasRoomId(),
+                    ex.getClass().getSimpleName());
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+    }
+
+    private RuntimeState restoreRuntimeState(LasVegasRoom room) {
+        String snapshotJson = room.getGameStateJson();
+        if (snapshotJson == null || snapshotJson.isBlank()) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(snapshotJson, RuntimeSnapshot.class).toRuntime();
+        } catch (Exception ex) {
+            log.warn("Las Vegas runtime snapshot restore failed. roomId={}, errorType={}",
+                    room.getLasVegasRoomId(),
+                    ex.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    private void scheduleRestoredTimeout(Long roomId, RuntimeState runtime) {
+        cancelTimeout(roomId);
+        if (runtime == null || runtime.turnMemberId == null) {
+            return;
+        }
+        long delaySeconds = 1L;
+        if (runtime.turnDeadlineAt != null) {
+            delaySeconds = Math.max(1L, Duration.between(OffsetDateTime.now(KST), runtime.turnDeadlineAt).getSeconds());
+        } else if (isBotTurn(runtime)) {
+            delaySeconds = BOT_TURN_DELAY_SECONDS;
+        }
+        Long expectedTurnMemberId = runtime.turnMemberId;
+        OffsetDateTime expectedDeadlineAt = runtime.turnDeadlineAt;
+        timeoutByRoom.put(roomId, scheduler.schedule(
+                () -> onTimeout(roomId, expectedTurnMemberId, expectedDeadlineAt),
+                delaySeconds,
+                TimeUnit.SECONDS
+        ));
+    }
+
     private LasVegasRoomDto.RoomSummary summary(LasVegasRoom room) {
         List<LasVegasRoomMember> members = roomMemberRepository.findByRoomLasVegasRoomIdOrderBySeatNoAsc(room.getLasVegasRoomId());
         List<LasVegasRoomDto.PlayerSummary> players = members.stream()
@@ -863,6 +1030,8 @@ public class LasVegasGameService {
                     .collect(Collectors.toList());
             return LasVegasGameWsDto.StatePayload.builder()
                     .eventType(eventType)
+                    .eventId(newEventId())
+                    .serverSentAt(serverSentAt())
                     .roomId(room.getLasVegasRoomId())
                     .roomCode(room.getRoomCode())
                     .roomStatus(room.getRoomStatus().name())
@@ -916,6 +1085,8 @@ public class LasVegasGameService {
         }
         return LasVegasGameWsDto.StatePayload.builder()
                 .eventType(eventType)
+                .eventId(newEventId())
+                .serverSentAt(serverSentAt())
                 .roomId(room.getLasVegasRoomId())
                 .roomCode(room.getRoomCode())
                 .roomStatus(room.getRoomStatus().name())
@@ -935,6 +1106,110 @@ public class LasVegasGameService {
                 .players(players)
                 .casinos(casinos)
                 .build();
+    }
+
+    private String newEventId() {
+        return UUID.randomUUID().toString();
+    }
+
+    private String serverSentAt() {
+        return OffsetDateTime.now(KST).format(TIME_FORMATTER);
+    }
+
+    private static final class RuntimeSnapshot {
+        public int roundCount;
+        public int turnTimeSeconds;
+        public List<Long> turnOrder = new ArrayList<>();
+        public Map<Long, RuntimePlayerSnapshot> players = new LinkedHashMap<>();
+        public Map<Integer, Map<Long, Integer>> casinoDice = new LinkedHashMap<>();
+        public int roundNo;
+        public int turnCursor;
+        public Long turnMemberId;
+        public String turnDeadlineAt;
+        public List<Integer> currentRoll;
+        public Map<Integer, List<Integer>> casinoMoney = new LinkedHashMap<>();
+        public String lastMessage;
+        public Long lastPlacedMemberId;
+        public Integer lastPlacedCasinoNo;
+        public Integer lastPlacedDiceCount;
+        public String lastPlacedAt;
+
+        static RuntimeSnapshot from(RuntimeState runtime) {
+            RuntimeSnapshot snapshot = new RuntimeSnapshot();
+            snapshot.roundCount = runtime.roundCount;
+            snapshot.turnTimeSeconds = runtime.turnTimeSeconds;
+            snapshot.turnOrder = new ArrayList<>(runtime.turnOrder);
+            runtime.players.forEach((memberId, player) -> snapshot.players.put(memberId, RuntimePlayerSnapshot.from(player)));
+            runtime.casinoDice.forEach((casinoNo, dice) -> snapshot.casinoDice.put(casinoNo, new LinkedHashMap<>(dice)));
+            snapshot.roundNo = runtime.roundNo;
+            snapshot.turnCursor = runtime.turnCursor;
+            snapshot.turnMemberId = runtime.turnMemberId;
+            snapshot.turnDeadlineAt = runtime.turnDeadlineAt == null ? null : runtime.turnDeadlineAt.format(TIME_FORMATTER);
+            snapshot.currentRoll = runtime.currentRoll == null ? null : new ArrayList<>(runtime.currentRoll);
+            runtime.casinoMoney.forEach((casinoNo, cards) -> snapshot.casinoMoney.put(casinoNo, new ArrayList<>(cards)));
+            snapshot.lastMessage = runtime.lastMessage;
+            snapshot.lastPlacedMemberId = runtime.lastPlacedMemberId;
+            snapshot.lastPlacedCasinoNo = runtime.lastPlacedCasinoNo;
+            snapshot.lastPlacedDiceCount = runtime.lastPlacedDiceCount;
+            snapshot.lastPlacedAt = runtime.lastPlacedAt == null ? null : runtime.lastPlacedAt.format(TIME_FORMATTER);
+            return snapshot;
+        }
+
+        RuntimeState toRuntime() {
+            Map<Long, RuntimePlayer> restoredPlayers = new LinkedHashMap<>();
+            players.forEach((memberId, player) -> restoredPlayers.put(memberId, player.toRuntimePlayer()));
+            RuntimeState runtime = new RuntimeState(
+                    roundCount,
+                    turnTimeSeconds,
+                    new ArrayList<>(turnOrder),
+                    restoredPlayers
+            );
+            casinoDice.forEach((casinoNo, dice) -> runtime.casinoDice.put(casinoNo, new LinkedHashMap<>(dice)));
+            runtime.roundNo = roundNo;
+            runtime.turnCursor = turnCursor;
+            runtime.turnMemberId = turnMemberId;
+            runtime.turnDeadlineAt = turnDeadlineAt == null ? null : OffsetDateTime.parse(turnDeadlineAt, TIME_FORMATTER);
+            runtime.currentRoll = currentRoll == null ? null : new ArrayList<>(currentRoll);
+            runtime.casinoMoney = new LinkedHashMap<>();
+            casinoMoney.forEach((casinoNo, cards) -> runtime.casinoMoney.put(casinoNo, new ArrayList<>(cards)));
+            runtime.lastMessage = lastMessage;
+            runtime.lastPlacedMemberId = lastPlacedMemberId;
+            runtime.lastPlacedCasinoNo = lastPlacedCasinoNo;
+            runtime.lastPlacedDiceCount = lastPlacedDiceCount;
+            runtime.lastPlacedAt = lastPlacedAt == null ? null : OffsetDateTime.parse(lastPlacedAt, TIME_FORMATTER);
+            return runtime;
+        }
+    }
+
+    private static final class RuntimePlayerSnapshot {
+        public Long memberId;
+        public String nickname;
+        public String profileUrl;
+        public Integer level;
+        public int seatNo;
+        public boolean bot;
+        public int totalMoney;
+        public int remainingDice;
+
+        static RuntimePlayerSnapshot from(RuntimePlayer player) {
+            RuntimePlayerSnapshot snapshot = new RuntimePlayerSnapshot();
+            snapshot.memberId = player.memberId;
+            snapshot.nickname = player.nickname;
+            snapshot.profileUrl = player.profileUrl;
+            snapshot.level = player.level;
+            snapshot.seatNo = player.seatNo;
+            snapshot.bot = player.bot;
+            snapshot.totalMoney = player.totalMoney;
+            snapshot.remainingDice = player.remainingDice;
+            return snapshot;
+        }
+
+        RuntimePlayer toRuntimePlayer() {
+            RuntimePlayer player = new RuntimePlayer(memberId, nickname, profileUrl, level, seatNo, bot);
+            player.totalMoney = totalMoney;
+            player.remainingDice = remainingDice;
+            return player;
+        }
     }
 
     private static final class RuntimeState {

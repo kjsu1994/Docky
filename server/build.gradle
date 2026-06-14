@@ -12,14 +12,123 @@ bootJar {
     archiveFileName = 'app.jar'
 }
 
+def composeBackendJarDirProperty = 'composeBackendJarDir'
+def composeBackendJarDirEnv = 'COMPOSE_BACKEND_JAR_DIR'
 def composeBackendJarDirs = [
-    'C:/compose/backend'
+    providers.gradleProperty(composeBackendJarDirProperty)
+        .orElse(providers.environmentVariable(composeBackendJarDirEnv))
+        .orElse('C:/compose/backend')
+        .get()
 ]
+def composeJarCopyConfirmProperty = 'confirmComposeJarCopy'
+def composeJarCopyConfirmEnv = 'COMPOSE_JAR_COPY_CONFIRM'
+def composeJarCopyConfirmValue = 'jar-copy'
+def preDeployReadinessEvidencePathProperty = 'preDeployReadinessEvidencePath'
+def preDeployReadinessEvidencePathEnv = 'PRE_DEPLOY_READINESS_EVIDENCE_PATH'
+def preDeployReadinessEvidencePathProvider = providers.gradleProperty(preDeployReadinessEvidencePathProperty)
+    .orElse(providers.environmentVariable(preDeployReadinessEvidencePathEnv))
+    .orElse('C:/compose/logs/pre-complete-readiness.json')
+def preDeployAssertScriptProperty = 'preDeployAssertScript'
+def preDeployAssertScriptEnv = 'PRE_DEPLOY_ASSERT_SCRIPT'
+def preDeployAssertScriptProvider = providers.gradleProperty(preDeployAssertScriptProperty)
+    .orElse(providers.environmentVariable(preDeployAssertScriptEnv))
+    .orElse(file('../../compose-safe-repo/scripts/assert-pre-deploy-readiness.ps1').absolutePath)
+def isComposeJarCopyConfirmed = {
+    def confirmProperty = providers.gradleProperty(composeJarCopyConfirmProperty).orNull
+    def confirmEnv = providers.environmentVariable(composeJarCopyConfirmEnv).orNull
+    return confirmProperty == composeJarCopyConfirmValue ||
+        confirmEnv == composeJarCopyConfirmValue
+}
+def assertPreDeployReadiness = {
+    def script = file(preDeployAssertScriptProvider.get())
+    if (!script.exists()) {
+        throw new GradleException("Pre-deploy readiness assertion script not found: ${script}")
+    }
 
-// Keep bootJar copies away from live blue/green bind mounts.
-// deploy.ps1 stops the inactive slot before replacing its mounted jar.
+    exec {
+        executable 'powershell.exe'
+        args '-NoProfile',
+            '-ExecutionPolicy',
+            'Bypass',
+            '-File',
+            script.absolutePath,
+            '-ReadinessEvidencePath',
+            preDeployReadinessEvidencePathProvider.get()
+    }
+}
+def normalizeFilePath = { File value ->
+    value.canonicalFile.absolutePath.replace('\\', '/').toLowerCase(java.util.Locale.ROOT)
+}
+def fileSha256 = { File value ->
+    def digest = java.security.MessageDigest.getInstance('SHA-256')
+    value.withInputStream { input ->
+        byte[] buffer = new byte[8192]
+        int read
+        while ((read = input.read(buffer)) != -1) {
+            digest.update(buffer, 0, read)
+        }
+    }
+    return digest.digest().collect { String.format('%02x', it & 0xff) }.join('')
+}
+def assertJarMatchesReadiness = { File jarFile ->
+    def evidenceFile = file(preDeployReadinessEvidencePathProvider.get())
+    if (!evidenceFile.exists()) {
+        throw new GradleException("Pre-deploy readiness evidence not found: ${evidenceFile}")
+    }
+
+    def evidence = new groovy.json.JsonSlurper().parse(evidenceFile)
+    def candidate = evidence?.candidate_backend_jar
+    if (!candidate?.path || !candidate?.sha256 || candidate?.length == null || !candidate?.last_write_time_utc) {
+        throw new GradleException("Pre-deploy readiness evidence missing candidate_backend_jar path, length, last_write_time_utc, or sha256.")
+    }
+
+    def expectedPath = normalizeFilePath(file(candidate.path))
+    def actualPath = normalizeFilePath(jarFile)
+    if (actualPath != expectedPath) {
+        throw new GradleException("copyBootJarToCompose source jar does not match readiness candidate_backend_jar.path: ${jarFile}")
+    }
+    if (jarFile.length() != (candidate.length as Long)) {
+        throw new GradleException("copyBootJarToCompose source jar length does not match readiness candidate_backend_jar.length: ${jarFile}")
+    }
+    def expectedLastWriteInstant
+    try {
+        expectedLastWriteInstant = java.time.Instant.parse(candidate.last_write_time_utc.toString())
+    } catch (Exception ignored) {
+        throw new GradleException("copyBootJarToCompose readiness candidate_backend_jar.last_write_time_utc is invalid: ${candidate.last_write_time_utc}")
+    }
+    def actualLastWriteInstant = java.nio.file.Files.getLastModifiedTime(jarFile.toPath()).toInstant()
+    if (!actualLastWriteInstant.equals(expectedLastWriteInstant)) {
+        throw new GradleException("copyBootJarToCompose source jar last_write_time_utc does not match readiness candidate_backend_jar.last_write_time_utc: ${jarFile}")
+    }
+
+    def expectedSha256 = candidate.sha256.toString().toLowerCase(java.util.Locale.ROOT)
+    def actualSha256 = fileSha256(jarFile)
+    if (actualSha256 != expectedSha256) {
+        throw new GradleException("copyBootJarToCompose source jar sha256 does not match readiness candidate_backend_jar.sha256: ${jarFile}")
+    }
+}
+
+// Keep routine bootJar builds away from live compose mounts. Final deployment
+// must call this task explicitly after pre-deploy readiness has built the candidate.
 tasks.register('copyBootJarToCompose') {
-    dependsOn bootJar
+    doFirst {
+        if (!isComposeJarCopyConfirmed()) {
+            throw new GradleException(
+                "Refusing to copy app.jar into the compose backend target. " +
+                "Run copyBootJarToCompose with -P${composeJarCopyConfirmProperty}=${composeJarCopyConfirmValue} " +
+                "or set ${composeJarCopyConfirmEnv}=${composeJarCopyConfirmValue}."
+            )
+        }
+        assertPreDeployReadiness()
+        def jarFile = tasks.named('bootJar').get().archiveFile.get().asFile
+        if (!jarFile.exists()) {
+            throw new GradleException(
+                "Candidate app.jar not found: ${jarFile}. " +
+                "Run the pre-complete readiness build first; copyBootJarToCompose does not rebuild the candidate jar."
+            )
+        }
+        assertJarMatchesReadiness(jarFile)
+    }
     doLast {
         def jarFile = tasks.named('bootJar').get().archiveFile.get().asFile
         composeBackendJarDirs.each { targetDir ->
@@ -28,12 +137,20 @@ tasks.register('copyBootJarToCompose') {
                 into targetDir
                 rename { 'app.jar' }
             }
+            def targetFile = new File(targetDir.toString(), 'app.jar')
+            def sourceLastWriteTime = java.nio.file.Files.getLastModifiedTime(jarFile.toPath())
+            java.nio.file.Files.setLastModifiedTime(targetFile.toPath(), sourceLastWriteTime)
+            def sourceLastWriteInstant = sourceLastWriteTime.toInstant()
+            def targetLastWriteInstant = java.nio.file.Files.getLastModifiedTime(targetFile.toPath()).toInstant()
+            if (!targetLastWriteInstant.equals(sourceLastWriteInstant)) {
+                throw new GradleException("copyBootJarToCompose target app.jar last_write_time_utc does not match readiness candidate: ${targetFile}")
+            }
         }
     }
 }
 
-// bootJar publishes only the candidate artifact. Use deploy.ps1 for blue/green rollout.
-bootJar.finalizedBy(tasks.named('copyBootJarToCompose'))
+// bootJar publishes only the candidate artifact. Use the guarded copy task only
+// during the explicit final deploy flow.
 
 configurations {
     compileOnly {
@@ -52,7 +169,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.flywaydb:flyway-core'
-    implementation 'org.springframework.boot:spring-boot-starter-data-rest' // data rest기능 
+    implementation 'org.springframework.boot:spring-boot-starter-data-rest' // data rest기능
     implementation 'org.springframework.data:spring-data-rest-hal-explorer' // 해당내용을 시각적표시
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
     implementation 'org.springframework.cloud:spring-cloud-starter-aws:2.2.6.RELEASE' //aws cloud s3

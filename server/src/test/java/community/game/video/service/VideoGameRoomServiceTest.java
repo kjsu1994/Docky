@@ -139,6 +139,41 @@ class VideoGameRoomServiceTest {
     }
 
     @Test
+    void getStateIncludesRealtimeEventMetadata() {
+        Member host = member(100L, "host");
+        VideoGameRoom room = VideoGameRoom.builder()
+                .gameCode(VideoGameCode.ARENA)
+                .roomCode("ABCDEFGH")
+                .title("Arena room")
+                .hostMemberId(host.getMemberId())
+                .chatRoomId(0L)
+                .minPlayers(1)
+                .maxPlayers(8)
+                .turnTimeSeconds(30)
+                .roomStatus(VideoGameRoom.RoomStatus.PLAYING)
+                .build();
+        setRoomIdUnchecked(room, 10L);
+        room.updateGameStateJson("{\"started\":true}");
+        VideoGameRoomMember hostSeat = VideoGameRoomMember.builder()
+                .room(room)
+                .member(host)
+                .seatNo(1)
+                .ready(true)
+                .build();
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomVideoGameRoomIdAndMemberMemberId(10L, host.getMemberId())).thenReturn(Optional.of(hostSeat));
+        when(roomMemberRepository.findByRoomVideoGameRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of(hostSeat));
+
+        VideoGameRoomDto.StatePayload state = service.getState("arena", 10L);
+
+        assertThat(state.getEventId()).isNotBlank();
+        assertThat(state.getServerSentAt()).isNotBlank();
+        assertThat(state.getEventType()).isEqualTo("snapshot");
+        assertThat(state.getRoom().getRoomId()).isEqualTo(10L);
+    }
+
+    @Test
     void cleanupInactiveRoomsDeletesRoomMembersAndChatMembersBeforeRooms() {
         VideoGameRoom room = VideoGameRoom.builder()
                 .gameCode(VideoGameCode.ARENA)

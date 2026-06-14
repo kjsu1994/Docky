@@ -1,6 +1,7 @@
 package community.streaming;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import community.auth.mfa.AdminMfaService;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
 import community.streaming.entity.StreamingVideo;
@@ -8,6 +9,7 @@ import community.streaming.repository.StreamingVideoRepository;
 import community.streaming.service.StreamingProcessingService;
 import community.streaming.service.StreamingStorageService;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,9 +33,13 @@ import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import javax.servlet.http.HttpServletRequest;
+
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.startsWith;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -68,6 +74,20 @@ class StreamingVideoControllerIntegrationTest {
 
     @MockBean
     private StreamingProcessingService streamingProcessingService;
+
+    @MockBean
+    private AdminMfaService adminMfaService;
+
+    @BeforeEach
+    void allowVerifiedAdminMfaSession() {
+        when(adminMfaService.isAdmin(any(Member.class))).thenAnswer(invocation -> {
+            Member member = invocation.getArgument(0);
+            return member != null
+                    && member.getRoles() != null
+                    && member.getRoles().stream().anyMatch(role -> "ROLE_ADMIN".equals(role) || "ROLE_MASTER".equals(role));
+        });
+        when(adminMfaService.isVerified(any(HttpServletRequest.class))).thenReturn(true);
+    }
 
     @AfterEach
     void tearDown() throws Exception {

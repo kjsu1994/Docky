@@ -34,8 +34,14 @@ public class AdminSanctionDto {
     @Getter
     @NoArgsConstructor
     public static class ReleaseRequest {
+        @NotBlank
         @Size(max = 500)
         private String reason;
+
+        @JsonProperty("notification_id")
+        @JsonAlias("notificationId")
+        @Positive
+        private Long notificationId;
     }
 
     @Getter

@@ -11,11 +11,11 @@ import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.member.entity.Member;
 import community.member.service.MemberService;
+import community.realtime.RealtimeFanoutPublisher;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
-import org.springframework.data.redis.listener.ChannelTopic;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.TransactionStatus;
@@ -45,7 +45,11 @@ class ChatServiceTest {
         when(context.memberService.findVerifiedMember(7L)).thenReturn(context.member);
         when(context.chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(3L, 7L))
                 .thenReturn(Optional.of(ChatRoomMember.builder().chatRoom(context.room).member(context.member).build()));
-        when(context.chatMessageRepository.saveAndFlush(any(ChatMessage.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(context.chatMessageRepository.saveAndFlush(any(ChatMessage.class))).thenAnswer(invocation -> {
+            ChatMessage saved = invocation.getArgument(0);
+            ReflectionTestUtils.setField(saved, "messageId", 101L);
+            return saved;
+        });
 
         context.chatService.sendAndSaveMessage(talk("  안녕하세요  "));
 
@@ -55,9 +59,10 @@ class ChatServiceTest {
         assertThat(messageCaptor.getValue().getType()).isEqualTo(ChatMessage.MessageType.TALK);
         verify(context.chatRoomMemberRepository).touchRoomActivity(eq(3L), any());
         verify(context.chatRoomMemberRepository).incrementUnreadCountForRoomExceptSender(3L, 7L);
-        ArgumentCaptor<ChannelTopic> topicCaptor = ArgumentCaptor.forClass(ChannelTopic.class);
-        verify(context.redisPublisher).publish(topicCaptor.capture(), any(ChatMessageDto.class));
-        assertThat(topicCaptor.getValue().getTopic()).isEqualTo("room_3");
+        ArgumentCaptor<ChatMessageDto> payloadCaptor = ArgumentCaptor.forClass(ChatMessageDto.class);
+        verify(context.realtimeFanoutPublisher).convertAndSend(eq("/sub/chat/room/3"), payloadCaptor.capture());
+        assertThat(payloadCaptor.getValue().getMessage()).isEqualTo("안녕하세요");
+        assertThat(payloadCaptor.getValue().getMessageId()).isNotNull();
     }
 
     @Test
@@ -266,7 +271,7 @@ class ChatServiceTest {
         ChatMessageRepository chatMessageRepository = mock(ChatMessageRepository.class);
         ChatRoomRepository chatRoomRepository = mock(ChatRoomRepository.class);
         MemberService memberService = mock(MemberService.class);
-        RedisPublisher redisPublisher = mock(RedisPublisher.class);
+        RealtimeFanoutPublisher realtimeFanoutPublisher = mock(RealtimeFanoutPublisher.class);
         ChatRoomMemberRepository chatRoomMemberRepository = mock(ChatRoomMemberRepository.class);
         AiChatRoomService aiChatRoomService = mock(AiChatRoomService.class);
         RedisTemplate<String, Object> redisTemplate = mock(RedisTemplate.class);
@@ -302,7 +307,7 @@ class ChatServiceTest {
                 chatMessageRepository,
                 chatRoomRepository,
                 memberService,
-                redisPublisher,
+                realtimeFanoutPublisher,
                 chatRoomMemberRepository,
                 aiChatRoomService,
                 redisTemplate,
@@ -315,7 +320,7 @@ class ChatServiceTest {
                 chatMessageRepository,
                 chatRoomRepository,
                 memberService,
-                redisPublisher,
+                realtimeFanoutPublisher,
                 chatRoomMemberRepository,
                 aiChatRoomService,
                 redisTemplate,
@@ -332,7 +337,7 @@ class ChatServiceTest {
         private final ChatMessageRepository chatMessageRepository;
         private final ChatRoomRepository chatRoomRepository;
         private final MemberService memberService;
-        private final RedisPublisher redisPublisher;
+        private final RealtimeFanoutPublisher realtimeFanoutPublisher;
         private final ChatRoomMemberRepository chatRoomMemberRepository;
         private final AiChatRoomService aiChatRoomService;
         private final RedisTemplate<String, Object> redisTemplate;
@@ -346,7 +351,7 @@ class ChatServiceTest {
                             ChatMessageRepository chatMessageRepository,
                             ChatRoomRepository chatRoomRepository,
                             MemberService memberService,
-                            RedisPublisher redisPublisher,
+                            RealtimeFanoutPublisher realtimeFanoutPublisher,
                             ChatRoomMemberRepository chatRoomMemberRepository,
                             AiChatRoomService aiChatRoomService,
                             RedisTemplate<String, Object> redisTemplate,
@@ -359,7 +364,7 @@ class ChatServiceTest {
             this.chatMessageRepository = chatMessageRepository;
             this.chatRoomRepository = chatRoomRepository;
             this.memberService = memberService;
-            this.redisPublisher = redisPublisher;
+            this.realtimeFanoutPublisher = realtimeFanoutPublisher;
             this.chatRoomMemberRepository = chatRoomMemberRepository;
             this.aiChatRoomService = aiChatRoomService;
             this.redisTemplate = redisTemplate;

@@ -60,6 +60,7 @@ public enum ExceptionCode {
     BOARD_EXISTS(409, "이미 존재하는 게시글입니다."),
     COMMENT_EXISTS(409, "이미 존재하는 댓글입니다."),
     CONTENT_REPORT_EXISTS(409, "이미 접수된 신고가 있습니다."),
+    GAME_ROOM_BUSY(409, "Game room state is being updated. Please retry."),
     DATA_INTEGRITY_VIOLATION(409, "데이터 무결성 제약을 위반했습니다."),
 
     LIKE_NOT_ACCEPTED(400, "좋아요 요청을 처리할 수 없습니다."),

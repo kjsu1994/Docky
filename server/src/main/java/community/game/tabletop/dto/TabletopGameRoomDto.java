@@ -262,6 +262,8 @@ public class TabletopGameRoomDto {
     @AllArgsConstructor
     public static class StatePayload {
         private String eventType;
+        private String eventId;
+        private String serverSentAt;
         private String message;
         private RoomSummary room;
         private List<VariantSummary> variants;

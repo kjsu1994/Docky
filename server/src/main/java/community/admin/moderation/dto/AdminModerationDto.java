@@ -8,6 +8,7 @@ import lombok.NoArgsConstructor;
 
 import javax.validation.constraints.NotEmpty;
 import javax.validation.constraints.NotNull;
+import javax.validation.constraints.Positive;
 import javax.validation.constraints.Size;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -30,7 +31,8 @@ public class AdminModerationDto {
     public static class BatchUpdateHiddenRequest {
         @NotNull
         @NotEmpty
-        private List<Long> ids;
+        @Size(max = 50)
+        private List<@NotNull @Positive Long> ids;
         @JsonProperty("hidden_yn")
         @JsonAlias("hiddenYn")
         @NotNull

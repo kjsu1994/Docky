@@ -24,6 +24,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     static final int WEBSOCKET_SEND_BUFFER_SIZE_LIMIT_BYTES = 1024 * 1024;
     static final int WEBSOCKET_SEND_TIME_LIMIT_MILLIS = 15_000;
     static final int WEBSOCKET_TIME_TO_FIRST_MESSAGE_MILLIS = 10_000;
+    static final String SOCKJS_CHAT_ENDPOINT = "/ws/chat";
+    static final String NATIVE_CHAT_ENDPOINT = "/ws/chat-native";
 
     private final StompJwtAuthenticationInterceptor stompJwtAuthenticationInterceptor;
     private final SafeStompErrorHandler safeStompErrorHandler;
@@ -65,7 +67,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         registry.setErrorHandler(safeStompErrorHandler);
-        registry.addEndpoint("/ws/chat")
+        registry.addEndpoint(NATIVE_CHAT_ENDPOINT)
+                .setAllowedOriginPatterns(allowedOriginPatterns);
+        registry.addEndpoint(SOCKJS_CHAT_ENDPOINT)
                 .setAllowedOriginPatterns(allowedOriginPatterns)
                 .withSockJS();
     }

@@ -13,13 +13,13 @@ import community.exception.ExceptionCode;
 import community.member.entity.Member;
 import community.member.service.MemberService;
 import community.member.support.ProfileUrlNormalizer;
+import community.realtime.RealtimeFanoutPublisher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.listener.ChannelTopic;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
@@ -69,7 +69,7 @@ public class ChatService {
     private final ChatMessageRepository chatMessageRepository;
     private final ChatRoomRepository chatRoomRepository;
     private final MemberService memberService;
-    private final RedisPublisher redisPublisher;
+    private final RealtimeFanoutPublisher realtimeFanoutPublisher;
     private final ChatRoomMemberRepository chatRoomMemberRepository;
     private final AiChatRoomService aiChatRoomService;
     private final RedisTemplate<String, Object> redisTemplate;
@@ -106,8 +106,7 @@ public class ChatService {
                 .createdAt(OffsetDateTime.now(CHAT_ZONE_ID).format(CHAT_TIME_FORMATTER))
                 .build();
 
-        ChannelTopic topic = topicForRoom(roomId);
-        redisPublisher.publish(topic, leaveMessage);
+        realtimeFanoutPublisher.convertAndSend(chatDestinationForRoom(roomId), leaveMessage);
         releaseTopicIfRoomUnused(roomId);
     }
 
@@ -439,8 +438,7 @@ public class ChatService {
         messageDto.setFileSize(chatMessage.getAttachmentSize());
         messageDto.setFileImage(isRasterImageAttachment(chatMessage.getAttachmentContentType(), chatMessage.getAttachmentName()));
 
-        ChannelTopic topic = topicForRoom(room.getChatRoomId());
-        redisPublisher.publish(topic, messageDto);
+        realtimeFanoutPublisher.convertAndSend(chatDestinationForRoom(room.getChatRoomId()), messageDto);
     }
 
     private String resolveStoredMessage(ChatMessageDto messageDto) {
@@ -465,17 +463,17 @@ public class ChatService {
     }
 
     public void enterChatRoom(Long roomId) {
-        // RedisConfig에서 room_* 패턴을 한 번만 구독하므로 방별 동적 리스너 등록은 필요 없다.
+        // Shared realtime fanout handles chat room delivery; no room-local listener registration is needed here.
     }
 
     public void releaseTopicIfRoomUnused(Long roomId) {
-        // 기존 게임/채팅 서비스 호출부 호환을 위해 유지한다. 실제 구독은 전역 패턴 리스너가 담당한다.
+        // Kept for existing callers; shared fanout does not require dynamic topic cleanup.
     }
 
-    private ChannelTopic topicForRoom(Long roomId) {
+    private String chatDestinationForRoom(Long roomId) {
         if (roomId == null || roomId <= 0) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
-        return new ChannelTopic("room_" + roomId);
+        return "/sub/chat/room/" + roomId;
     }
 }

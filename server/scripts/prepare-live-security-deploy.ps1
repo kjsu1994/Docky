@@ -1,11 +1,22 @@
 param(
     [string]$ComposeRoot = "C:\compose",
-    [string]$LegacyJarPath = "C:\compose\backend\app.jar"
+    [string]$LegacyJarPath = "C:\compose\backend\app.jar",
+    [switch]$ConfirmLiveMutation
 )
 
 $ErrorActionPreference = "Stop"
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$confirmEnvName = "LIVE_SECURITY_DEPLOY_CONFIRM"
+$confirmEnvValue = "security-deploy"
+
+function Assert-LiveMutationConfirmed {
+    if ($ConfirmLiveMutation -or [Environment]::GetEnvironmentVariable($confirmEnvName) -eq $confirmEnvValue) {
+        return
+    }
+
+    throw "Refusing to update live compose security files. Pass -ConfirmLiveMutation or set $confirmEnvName=$confirmEnvValue."
+}
 
 function Resolve-RequiredPath {
     param([string]$Path)
@@ -255,6 +266,8 @@ function Set-ComposePortBinding {
     $Text = $Text.Replace(" - " + $CurrentPort, " - " + $HardenedPort)
     return $Text
 }
+
+Assert-LiveMutationConfirmed
 
 $resolvedComposeRoot = Resolve-RequiredPath $ComposeRoot
 $envPath = Join-Path $resolvedComposeRoot ".env"

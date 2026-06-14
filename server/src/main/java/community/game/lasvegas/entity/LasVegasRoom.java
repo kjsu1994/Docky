@@ -14,8 +14,10 @@ import javax.persistence.GeneratedValue;
 import javax.persistence.GenerationType;
 import javax.persistence.Id;
 import javax.persistence.Index;
+import javax.persistence.Lob;
 import javax.persistence.SequenceGenerator;
 import javax.persistence.Table;
+import javax.persistence.Version;
 import java.time.LocalDateTime;
 
 @Getter
@@ -86,6 +88,14 @@ public class LasVegasRoom extends AuditingFields {
     @Column(name = "LAST_ACTIVITY_AT", nullable = false)
     private LocalDateTime lastActivityAt;
 
+    @Lob
+    @Column(name = "GAME_STATE_JSON", columnDefinition = "CLOB")
+    private String gameStateJson;
+
+    @Version
+    @Column(name = "STATE_VERSION", nullable = false)
+    private Long stateVersion;
+
     @Builder
     public LasVegasRoom(String roomCode,
                         String title,
@@ -144,12 +154,24 @@ public class LasVegasRoom extends AuditingFields {
         this.currentRoundNo = 0;
         this.startedAt = null;
         this.endedAt = null;
+        this.gameStateJson = null;
         touchActivity();
     }
 
     public void markCancelled() {
         this.roomStatus = RoomStatus.CANCELLED;
         this.endedAt = LocalDateTime.now();
+        this.gameStateJson = null;
+        touchActivity();
+    }
+
+    public void updateGameStateJson(String gameStateJson) {
+        this.gameStateJson = gameStateJson;
+        touchActivity();
+    }
+
+    public void clearGameStateJson() {
+        this.gameStateJson = null;
         touchActivity();
     }
 

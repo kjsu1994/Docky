@@ -18,6 +18,14 @@ public interface AdminSanctionRepository extends JpaRepository<AdminSanction, Lo
     Page<AdminSanction> findAllByOrderByCreatedAtDescSanctionIdDesc(Pageable pageable);
 
     @EntityGraph(attributePaths = "targetMember")
+    @Query(
+            value = "select s from AdminSanction s " +
+                    "order by coalesce(s.releasedAt, s.createdAt) desc, s.sanctionId desc",
+            countQuery = "select count(s) from AdminSanction s"
+    )
+    Page<AdminSanction> findAllForAuditOrderByActionAtDesc(Pageable pageable);
+
+    @EntityGraph(attributePaths = "targetMember")
     Page<AdminSanction> findBySanctionStatusOrderByCreatedAtDescSanctionIdDesc(AdminSanction.SanctionStatus status, Pageable pageable);
 
     @Query(

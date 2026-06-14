@@ -26,6 +26,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,6 +44,8 @@ public class VideoGameRoomService {
     private static final int WAITING_ROOM_LIST_LIMIT = 50;
     private static final int MY_ACTIVE_ROOM_LIST_LIMIT = 20;
     private static final int INACTIVE_ROOM_CLEANUP_BATCH_SIZE = 100;
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
 
     private final VideoGameRoomRepository roomRepository;
     private final VideoGameRoomMemberRepository roomMemberRepository;
@@ -456,11 +461,21 @@ public class VideoGameRoomService {
     private VideoGameRoomDto.StatePayload state(VideoGameRoom room, String eventType, String message) {
         return VideoGameRoomDto.StatePayload.builder()
                 .eventType(eventType)
+                .eventId(newEventId())
+                .serverSentAt(serverSentAt())
                 .message(message)
                 .room(summary(room))
                 .game(gameSummary(room.getGameCode()))
                 .gameState(readGameState(room))
                 .build();
+    }
+
+    private String newEventId() {
+        return UUID.randomUUID().toString();
+    }
+
+    private String serverSentAt() {
+        return OffsetDateTime.now(KST).format(TIME_FORMATTER);
     }
 
     private VideoGameRoomDto.GameSummary gameSummary(VideoGameCode gameCode) {

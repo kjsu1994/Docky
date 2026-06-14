@@ -102,6 +102,8 @@ public class VideoGameRoomDto {
     @AllArgsConstructor
     public static class StatePayload {
         private String eventType;
+        private String eventId;
+        private String serverSentAt;
         private String message;
         private RoomSummary room;
         private GameSummary game;

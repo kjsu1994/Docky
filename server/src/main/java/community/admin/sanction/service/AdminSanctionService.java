@@ -39,6 +39,8 @@ public class AdminSanctionService {
     private static final String RELEASE_REQUEST_EMAIL_HOURLY_KEY_PREFIX = "admin:sanction-release-request:email-hourly:";
     private static final String RELEASE_REQUEST_IP_HOURLY_KEY_PREFIX = "admin:sanction-release-request:ip-hourly:";
     private static final String RELEASE_REQUEST_NOTIFICATION_COOLDOWN_KEY_PREFIX = "admin:sanction-release-request:notification:";
+    private static final String RELEASE_REQUEST_NOTIFICATION_TYPE = "MEMBER_SANCTION_RELEASE_REQUESTED";
+    private static final String RELEASED_NOTIFICATION_TYPE = "MEMBER_SANCTION_RELEASED";
     private static final String RELEASE_REQUEST_ACCEPTED_MESSAGE = "요청이 접수되었습니다. 확인 가능한 경우 관리자에게 전달됩니다.";
 
     private final AdminSanctionRepository adminSanctionRepository;
@@ -95,6 +97,11 @@ public class AdminSanctionService {
         AdminSanction sanction = adminSanctionRepository.findById(sanctionId)
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.NOT_ACCEPTABLE));
 
+        if (sanction.getSanctionStatus() == AdminSanction.SanctionStatus.RELEASED) {
+            markReleaseRequestNotificationRead(request.getNotificationId(), sanction.getSanctionId());
+            return toResponse(sanction);
+        }
+
         sanction.setSanctionStatus(AdminSanction.SanctionStatus.RELEASED);
         sanction.setReleaseReason(request.getReason());
         sanction.setReleasedByMemberId(actor.getMemberId());
@@ -102,6 +109,8 @@ public class AdminSanctionService {
         sanction.setReleasedAt(LocalDateTime.now());
 
         AdminSanction saved = adminSanctionRepository.save(sanction);
+        markReleaseRequestNotificationRead(request.getNotificationId(), saved.getSanctionId());
+        notifySanctionReleased(saved, actor);
         return toResponse(saved);
     }
 
@@ -209,7 +218,7 @@ public class AdminSanctionService {
         }
 
         adminNotificationService.createNotification(
-                "MEMBER_SANCTION_RELEASE_REQUESTED",
+                RELEASE_REQUEST_NOTIFICATION_TYPE,
                 "MEDIUM",
                 "회원 제재 해제 요청",
                 message,
@@ -226,7 +235,7 @@ public class AdminSanctionService {
         int normalizedSize = safeSize(size);
         Pageable pageable = PageRequest.of(normalizedPage - 1, normalizedSize);
         Page<AdminNotification> result = adminNotificationRepository.findByNotificationTypeAndReadYnOrderByCreatedAtDescNotificationIdDesc(
-                "MEMBER_SANCTION_RELEASE_REQUESTED",
+                RELEASE_REQUEST_NOTIFICATION_TYPE,
                 false,
                 pageable
         );
@@ -321,6 +330,50 @@ public class AdminSanctionService {
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    private void markReleaseRequestNotificationRead(Long notificationId, Long sanctionId) {
+        if (notificationId == null || sanctionId == null) {
+            return;
+        }
+
+        adminNotificationRepository.findById(notificationId).ifPresent(notification -> {
+            if (!RELEASE_REQUEST_NOTIFICATION_TYPE.equals(notification.getNotificationType())) {
+                return;
+            }
+            Long payloadSanctionId = toLong(parsePayload(notification.getPayloadJson()).get("sanctionId"));
+            if (!sanctionId.equals(payloadSanctionId)) {
+                return;
+            }
+            if (!notification.isReadYn()) {
+                notification.setReadYn(true);
+                adminNotificationRepository.save(notification);
+            }
+        });
+    }
+
+    private void notifySanctionReleased(AdminSanction sanction, Member actor) {
+        String payloadJson;
+        try {
+            payloadJson = objectMapper.writeValueAsString(Map.of(
+                    "sanctionId", sanction.getSanctionId(),
+                    "targetMemberId", sanction.getTargetMember().getMemberId(),
+                    "releasedByMemberId", actor.getMemberId()
+            ));
+        } catch (Exception e) {
+            payloadJson = "{\"sanctionId\":" + sanction.getSanctionId() + "}";
+        }
+
+        adminNotificationService.createNotification(
+                RELEASED_NOTIFICATION_TYPE,
+                "MEDIUM",
+                "Member sanction released",
+                "Sanction target: " + sanction.getTargetMember().getEmail()
+                        + ", released by: " + actor.getEmail()
+                        + ", reason: " + sanction.getReleaseReason(),
+                "/app/admin/anomalies",
+                payloadJson
+        );
     }
 
     private int safeSize(int size) {

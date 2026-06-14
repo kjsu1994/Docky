@@ -1,7 +1,9 @@
 package community.game.lasvegas.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import community.chat.repository.ChatRoomMemberRepository;
 import community.chat.service.ChatService;
+import community.common.lock.DistributedGameRoomLock;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.game.chat.service.GameRoomChatService;
@@ -21,6 +23,7 @@ import org.springframework.data.domain.PageRequest;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.time.LocalDateTime;
@@ -30,9 +33,11 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -52,7 +57,9 @@ class LasVegasGameServiceTest {
             chatService,
             gameRoomChatService,
             mock(RealtimeFanoutPublisher.class),
-            mock(LevelService.class)
+            mock(LevelService.class),
+            new ObjectMapper(),
+            new DistributedGameRoomLock(null)
     );
 
     @Test
@@ -220,6 +227,22 @@ class LasVegasGameServiceTest {
     }
 
     @Test
+    void playerActionFailsClosedWhenDistributedRoomLockUnavailable() {
+        DistributedGameRoomLock unavailableLock = mock(DistributedGameRoomLock.class);
+        when(unavailableLock.acquire(eq("las-vegas"), eq(10L), any()))
+                .thenThrow(new BusinessLogicException(ExceptionCode.GAME_ROOM_BUSY));
+        LasVegasGameService lockedService = serviceWithLock(unavailableLock);
+        LasVegasGameWsDto.ActionRequest action = new LasVegasGameWsDto.ActionRequest("ROLL_DICE", 100L, null);
+
+        assertThatThrownBy(() -> lockedService.handleAction(10L, action))
+                .isInstanceOfSatisfying(BusinessLogicException.class, exception ->
+                        assertThat(exception.getExceptionCode()).isEqualTo(ExceptionCode.GAME_ROOM_BUSY));
+
+        verify(roomRepository, never()).findById(10L);
+        verify(roomRepository, never()).save(any(LasVegasRoom.class));
+    }
+
+    @Test
     void soloHostStartFillsRuntimeAiSeat() {
         Member host = new Member();
         host.setMemberId(100L);
@@ -249,6 +272,8 @@ class LasVegasGameServiceTest {
         service.startGame(10L);
         LasVegasGameWsDto.StatePayload snapshot = service.getSnapshot(10L);
 
+        assertThat(snapshot.getEventId()).isNotBlank();
+        assertThat(snapshot.getServerSentAt()).isNotBlank();
         assertThat(snapshot.getRoomStatus()).isEqualTo("PLAYING");
         assertThat(snapshot.getPlayers()).hasSize(2);
         assertThat(snapshot.getPlayers()).anySatisfy(player -> {
@@ -299,6 +324,94 @@ class LasVegasGameServiceTest {
                 .filteredOn(player -> Boolean.TRUE.equals(player.getBot()))
                 .extracting(LasVegasGameWsDto.PlayerState::getNickname)
                 .containsExactly("AI Rook", "AI Sia");
+    }
+
+    @Test
+    void restoresRuntimeSnapshotAfterLocalRuntimeIsLost() {
+        Member host = member(100L, "host");
+        LasVegasRoom room = LasVegasRoom.builder()
+                .roomCode("ROOMCODE")
+                .title("Las Vegas")
+                .hostMemberId(100L)
+                .chatRoomId(1L)
+                .minPlayers(2)
+                .maxPlayers(6)
+                .roundCount(3)
+                .turnTimeSeconds(30)
+                .roomStatus(LasVegasRoom.RoomStatus.WAITING)
+                .build();
+        setRoomIdUnchecked(room, 10L);
+        LasVegasRoomMember hostMembership = LasVegasRoomMember.builder()
+                .room(room)
+                .member(host)
+                .seatNo(1)
+                .ready(false)
+                .build();
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomLasVegasRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of(hostMembership));
+
+        service.startGame(10L);
+        assertThat(room.getGameStateJson()).isNotBlank();
+        runtimeByRoom().clear();
+
+        LasVegasGameWsDto.StatePayload restored = service.getSnapshot(10L);
+
+        assertThat(restored.getRoomStatus()).isEqualTo("PLAYING");
+        assertThat(restored.getPlayers()).hasSize(2);
+        assertThat(restored.getTurnMemberId()).isEqualTo(100L);
+
+        service.handleAction(10L, new LasVegasGameWsDto.ActionRequest("ROLL_DICE", 100L, null));
+
+        LasVegasGameWsDto.StatePayload afterRoll = service.getSnapshot(10L);
+        assertThat(afterRoll.getCurrentRoll()).isNotEmpty();
+        assertThat(room.getGameStateJson()).contains("currentRoll");
+    }
+
+    @Test
+    void staleTimeoutDoesNotApplyAfterPlayerActionAdvancedDeadline() {
+        Member host = member(100L, "host");
+        Member guest = member(101L, "guest");
+        LasVegasRoom room = LasVegasRoom.builder()
+                .roomCode("ROOMCODE")
+                .title("Las Vegas")
+                .hostMemberId(100L)
+                .chatRoomId(1L)
+                .minPlayers(2)
+                .maxPlayers(6)
+                .roundCount(3)
+                .turnTimeSeconds(30)
+                .roomStatus(LasVegasRoom.RoomStatus.WAITING)
+                .build();
+        setRoomIdUnchecked(room, 10L);
+        LasVegasRoomMember hostMembership = LasVegasRoomMember.builder()
+                .room(room)
+                .member(host)
+                .seatNo(1)
+                .ready(false)
+                .build();
+        LasVegasRoomMember guestMembership = LasVegasRoomMember.builder()
+                .room(room)
+                .member(guest)
+                .seatNo(2)
+                .ready(true)
+                .build();
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomLasVegasRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of(hostMembership, guestMembership));
+
+        service.startGame(10L);
+        OffsetDateTime staleDeadline = OffsetDateTime.parse(service.getSnapshot(10L).getTurnDeadlineAt());
+
+        service.handleAction(10L, new LasVegasGameWsDto.ActionRequest("ROLL_DICE", 100L, null));
+        LasVegasGameWsDto.StatePayload afterRoll = service.getSnapshot(10L);
+
+        invokeTimeout(10L, 100L, staleDeadline);
+
+        LasVegasGameWsDto.StatePayload afterStaleTimeout = service.getSnapshot(10L);
+        assertThat(afterStaleTimeout.getTurnMemberId()).isEqualTo(afterRoll.getTurnMemberId());
+        assertThat(afterStaleTimeout.getCurrentRoll()).isEqualTo(afterRoll.getCurrentRoll());
+        assertThat(afterStaleTimeout.getLastPlacedMemberId()).isNull();
     }
 
     @Test
@@ -381,11 +494,52 @@ class LasVegasGameServiceTest {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    private Map<Long, Object> runtimeByRoom() {
+        try {
+            Field field = LasVegasGameService.class.getDeclaredField("runtimeByRoom");
+            field.setAccessible(true);
+            return (Map<Long, Object>) field.get(service);
+        } catch (Exception exception) {
+            throw new AssertionError(exception);
+        }
+    }
+
     private Member member(Long memberId, String name) {
         Member member = new Member();
         member.setMemberId(memberId);
         member.setName(name);
         return member;
+    }
+
+    private LasVegasGameService serviceWithLock(DistributedGameRoomLock lock) {
+        return new LasVegasGameService(
+                roomRepository,
+                roomMemberRepository,
+                memberService,
+                chatRoomMemberRepository,
+                chatService,
+                gameRoomChatService,
+                mock(RealtimeFanoutPublisher.class),
+                mock(LevelService.class),
+                new ObjectMapper(),
+                lock
+        );
+    }
+
+    private void invokeTimeout(Long roomId, Long expectedTurnMemberId, OffsetDateTime expectedDeadlineAt) {
+        try {
+            Method method = LasVegasGameService.class.getDeclaredMethod(
+                    "onTimeout",
+                    Long.class,
+                    Long.class,
+                    OffsetDateTime.class
+            );
+            method.setAccessible(true);
+            method.invoke(service, roomId, expectedTurnMemberId, expectedDeadlineAt);
+        } catch (Exception exception) {
+            throw new AssertionError(exception);
+        }
     }
 
     private Object runtimeState(Member member) {

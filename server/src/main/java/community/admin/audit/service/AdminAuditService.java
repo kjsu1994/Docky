@@ -1,6 +1,8 @@
 package community.admin.audit.service;
 
 import community.admin.audit.dto.AdminAuditDto;
+import community.admin.banner.entity.AdminBannerAudit;
+import community.admin.banner.repository.AdminBannerAuditRepository;
 import community.admin.moderation.entity.AdminModerationAction;
 import community.admin.moderation.repository.AdminModerationActionRepository;
 import community.admin.notification.entity.AdminNotification;
@@ -20,6 +22,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -48,6 +51,7 @@ public class AdminAuditService {
     private final ContentReportRepository contentReportRepository;
     private final AnomalyActionLogRepository anomalyActionLogRepository;
     private final AdminNotificationRepository adminNotificationRepository;
+    private final AdminBannerAuditRepository adminBannerAuditRepository;
 
     public AdminAuditDto.PageResponse getAudits(String type, int page, int size) {
         String auditType = type == null ? "ALL" : type.toUpperCase();
@@ -64,10 +68,11 @@ public class AdminAuditService {
         List<AdminAuditDto.ItemResponse> merged = new ArrayList<>();
         merged.addAll(mapRoleAudits(adminRoleAuditRepository.findAllByOrderByCreatedAtDescRoleAuditIdDesc(poolPageable).getContent()));
         merged.addAll(mapModeration(adminModerationActionRepository.findAllByOrderByCreatedAtDescModerationActionIdDesc(poolPageable).getContent()));
-        merged.addAll(mapSanctions(adminSanctionRepository.findAllByOrderByCreatedAtDescSanctionIdDesc(poolPageable).getContent()));
+        merged.addAll(mapSanctions(adminSanctionRepository.findAllForAuditOrderByActionAtDesc(poolPageable).getContent()));
         merged.addAll(mapReports(contentReportRepository.findByHandledAtIsNotNullOrderByHandledAtDescReportIdDesc(poolPageable).getContent()));
         merged.addAll(mapAnomaly(anomalyActionLogRepository.findAllByOrderByCreatedAtDescActionLogIdDesc(poolPageable).getContent()));
         merged.addAll(mapAccountRecovery(adminNotificationRepository.findByNotificationTypeOrderByCreatedAtDescNotificationIdDesc("ACCOUNT_RECOVERY", poolPageable).getContent()));
+        merged.addAll(mapBanner(adminBannerAuditRepository.findAllByOrderByCreatedAtDescBannerAuditIdDesc(poolPageable).getContent()));
 
         merged.sort(AUDIT_ITEM_ORDER);
         int fromIndex = Math.min((safePage - 1) * safeSize, merged.size());
@@ -86,7 +91,7 @@ public class AdminAuditService {
                 Page<AdminModerationAction> moderationPage = adminModerationActionRepository.findAllByOrderByCreatedAtDescModerationActionIdDesc(pageable);
                 return new AdminAuditDto.PageResponse(mapModeration(moderationPage.getContent()), page, size, moderationPage.getTotalElements(), moderationPage.getTotalPages());
             case "SANCTION":
-                Page<AdminSanction> sanctionPage = adminSanctionRepository.findAllByOrderByCreatedAtDescSanctionIdDesc(pageable);
+                Page<AdminSanction> sanctionPage = adminSanctionRepository.findAllForAuditOrderByActionAtDesc(pageable);
                 return new AdminAuditDto.PageResponse(mapSanctions(sanctionPage.getContent()), page, size, sanctionPage.getTotalElements(), sanctionPage.getTotalPages());
             case "REPORT":
                 Page<ContentReport> reportPage = contentReportRepository.findByHandledAtIsNotNullOrderByHandledAtDescReportIdDesc(pageable);
@@ -97,6 +102,9 @@ public class AdminAuditService {
             case "ACCOUNT_RECOVERY":
                 Page<AdminNotification> recoveryPage = adminNotificationRepository.findByNotificationTypeOrderByCreatedAtDescNotificationIdDesc("ACCOUNT_RECOVERY", pageable);
                 return new AdminAuditDto.PageResponse(mapAccountRecovery(recoveryPage.getContent()), page, size, recoveryPage.getTotalElements(), recoveryPage.getTotalPages());
+            case "BANNER":
+                Page<AdminBannerAudit> bannerPage = adminBannerAuditRepository.findAllByOrderByCreatedAtDescBannerAuditIdDesc(pageable);
+                return new AdminAuditDto.PageResponse(mapBanner(bannerPage.getContent()), page, size, bannerPage.getTotalElements(), bannerPage.getTotalPages());
             default:
                 return new AdminAuditDto.PageResponse(List.of(), page, size, 0, 0);
         }
@@ -133,12 +141,35 @@ public class AdminAuditService {
                 .map(row -> new AdminAuditDto.ItemResponse(
                         "SANCTION",
                         row.getSanctionStatus().name(),
-                        row.getReleasedByEmail() == null ? "(system/admin)" : row.getReleasedByEmail(),
+                        sanctionActor(row),
                         "member=" + row.getTargetMember().getEmail(),
-                        row.getReason(),
-                        row.getCreatedAt()
+                        sanctionDetail(row),
+                        sanctionAuditTime(row)
                 ))
                 .collect(Collectors.toList());
+    }
+
+    private String sanctionActor(AdminSanction row) {
+        if (row.getSanctionStatus() == AdminSanction.SanctionStatus.RELEASED && row.getReleasedByEmail() != null) {
+            return row.getReleasedByEmail();
+        }
+        return "(system/admin)";
+    }
+
+    private String sanctionDetail(AdminSanction row) {
+        if (row.getSanctionStatus() == AdminSanction.SanctionStatus.RELEASED
+                && row.getReleaseReason() != null
+                && !row.getReleaseReason().isBlank()) {
+            return row.getReleaseReason();
+        }
+        return row.getReason();
+    }
+
+    private LocalDateTime sanctionAuditTime(AdminSanction row) {
+        if (row.getSanctionStatus() == AdminSanction.SanctionStatus.RELEASED && row.getReleasedAt() != null) {
+            return row.getReleasedAt();
+        }
+        return row.getCreatedAt();
     }
 
     private List<AdminAuditDto.ItemResponse> mapReports(List<ContentReport> rows) {
@@ -175,6 +206,19 @@ public class AdminAuditService {
                         "system",
                         row.getNotificationType(),
                         row.getMessage(),
+                        row.getCreatedAt()
+                ))
+                .collect(Collectors.toList());
+    }
+
+    private List<AdminAuditDto.ItemResponse> mapBanner(List<AdminBannerAudit> rows) {
+        return rows.stream()
+                .map(row -> new AdminAuditDto.ItemResponse(
+                        "BANNER",
+                        row.getActionType(),
+                        row.getActorEmail(),
+                        "bannerId=" + row.getBannerId() + ", title=" + row.getBannerTitle(),
+                        row.getDetail(),
                         row.getCreatedAt()
                 ))
                 .collect(Collectors.toList());

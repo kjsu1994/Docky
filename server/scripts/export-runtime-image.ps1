@@ -1,10 +1,27 @@
+param(
+    [string]$OutputPath = "C:\compose\backend\ffmpeg-runtime.tar",
+    [switch]$ConfirmLiveMutation
+)
+
 $ErrorActionPreference = "Stop"
+$confirmEnvName = "LIVE_RUNTIME_IMAGE_EXPORT_CONFIRM"
+$confirmEnvValue = "runtime-image-export"
+
+function Assert-LiveMutationConfirmed {
+    if ($ConfirmLiveMutation -or [Environment]::GetEnvironmentVariable($confirmEnvName) -eq $confirmEnvValue) {
+        return
+    }
+
+    throw "Refusing to build/export runtime image for live deployment. Pass -ConfirmLiveMutation or set $confirmEnvName=$confirmEnvValue."
+}
+
+Assert-LiveMutationConfirmed
 
 $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $serverRoot = Split-Path -Parent $scriptRoot
 $dockerfile = Join-Path $serverRoot "Dockerfile.runtime"
 $imageName = "ffmpeg-runtime:latest"
-$outputPath = "C:\compose\backend\ffmpeg-runtime.tar"
+$outputPath = $OutputPath
 
 Write-Host "[streaming] Building runtime image: $imageName"
 docker build -t $imageName -f $dockerfile $serverRoot

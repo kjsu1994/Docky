@@ -2,14 +2,16 @@ package community.admin.banner.service;
 
 import community.admin.banner.dto.AdminBannerDto;
 import community.admin.banner.entity.AdminBanner;
+import community.admin.banner.entity.AdminBannerAudit;
 import community.admin.banner.entity.AdminBannerEvent;
+import community.admin.banner.repository.AdminBannerAuditRepository;
 import community.admin.banner.repository.AdminBannerEventRepository;
 import community.admin.banner.repository.AdminBannerRepository;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -30,7 +32,6 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
 @Transactional
 public class AdminBannerService {
     private static final int ADMIN_BANNER_PAGE_SIZE_MAX = 50;
@@ -55,11 +56,29 @@ public class AdminBannerService {
     private final AdminBannerRepository adminBannerRepository;
     private final AdminBannerEventRepository adminBannerEventRepository;
     private final MemberRepository memberRepository;
+    private final AdminBannerAuditRepository adminBannerAuditRepository;
     private final Object publicBannerCacheLock = new Object();
     private final Map<String, CachedValue<AdminBannerDto.PublicListResponse>> publicBannerCache = new ConcurrentHashMap<>();
     private final Map<String, Long> recentImpressionEventKeys = new ConcurrentHashMap<>();
     private final Map<String, EventRateBucket> bannerEventRateBuckets = new ConcurrentHashMap<>();
     private volatile long lastImpressionDedupTrimAtMillis;
+
+    @Autowired
+    public AdminBannerService(AdminBannerRepository adminBannerRepository,
+                              AdminBannerEventRepository adminBannerEventRepository,
+                              MemberRepository memberRepository,
+                              AdminBannerAuditRepository adminBannerAuditRepository) {
+        this.adminBannerRepository = adminBannerRepository;
+        this.adminBannerEventRepository = adminBannerEventRepository;
+        this.memberRepository = memberRepository;
+        this.adminBannerAuditRepository = adminBannerAuditRepository;
+    }
+
+    public AdminBannerService(AdminBannerRepository adminBannerRepository,
+                              AdminBannerEventRepository adminBannerEventRepository,
+                              MemberRepository memberRepository) {
+        this(adminBannerRepository, adminBannerEventRepository, memberRepository, null);
+    }
 
     @Transactional(readOnly = true)
     public AdminBannerDto.PageResponse getAdminBanners(String placement, String type, Boolean activeYn, int page, int size) {
@@ -78,7 +97,9 @@ public class AdminBannerService {
         AdminBanner banner = new AdminBanner();
         applyCreateRequest(banner, request);
         validateSchedule(banner.getStartAt(), banner.getEndAt());
-        AdminBannerDto.Response response = AdminBannerDto.toResponse(adminBannerRepository.save(banner));
+        AdminBanner saved = adminBannerRepository.save(banner);
+        logBannerAudit("CREATE", saved);
+        AdminBannerDto.Response response = AdminBannerDto.toResponse(saved);
         clearPublicBannerCache();
         return response;
     }
@@ -87,7 +108,9 @@ public class AdminBannerService {
         AdminBanner banner = findBanner(bannerId);
         applyUpdateRequest(banner, request);
         validateSchedule(banner.getStartAt(), banner.getEndAt());
-        AdminBannerDto.Response response = AdminBannerDto.toResponse(adminBannerRepository.save(banner));
+        AdminBanner saved = adminBannerRepository.save(banner);
+        logBannerAudit("UPDATE", saved);
+        AdminBannerDto.Response response = AdminBannerDto.toResponse(saved);
         clearPublicBannerCache();
         return response;
     }
@@ -98,13 +121,16 @@ public class AdminBannerService {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
         banner.setActiveYn(request.getActiveYn());
-        AdminBannerDto.Response response = AdminBannerDto.toResponse(adminBannerRepository.save(banner));
+        AdminBanner saved = adminBannerRepository.save(banner);
+        logBannerAudit(Boolean.TRUE.equals(saved.getActiveYn()) ? "ACTIVATE" : "DEACTIVATE", saved);
+        AdminBannerDto.Response response = AdminBannerDto.toResponse(saved);
         clearPublicBannerCache();
         return response;
     }
 
     public void deleteBanner(long bannerId) {
         AdminBanner banner = findBanner(bannerId);
+        logBannerAudit("DELETE", banner);
         adminBannerRepository.delete(banner);
         clearPublicBannerCache();
     }
@@ -590,6 +616,50 @@ public class AdminBannerService {
         }
     }
 
+    private void logBannerAudit(String actionType, AdminBanner banner) {
+        if (adminBannerAuditRepository == null || banner == null) {
+            return;
+        }
+
+        AuditActor actor = resolveAuditActor();
+        AdminBannerAudit audit = new AdminBannerAudit();
+        audit.setBannerId(banner.getBannerId());
+        audit.setActionType(actionType);
+        audit.setActorMemberId(actor.memberId);
+        audit.setActorEmail(actor.email);
+        audit.setBannerTitle(trimToLength(banner.getTitle(), 200));
+        audit.setPlacement(banner.getPlacement() == null ? null : banner.getPlacement().name());
+        audit.setActiveYn(banner.getActiveYn());
+        audit.setDetail(trimToLength(bannerAuditDetail(banner), 1000));
+        adminBannerAuditRepository.save(audit);
+    }
+
+    private AuditActor resolveAuditActor() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()
+                || "anonymousUser".equalsIgnoreCase(authentication.getName())) {
+            return new AuditActor(null, "system");
+        }
+
+        String principal = authentication.getName().trim();
+        return memberRepository.findByEmail(principal)
+                .map(member -> new AuditActor(member.getMemberId(), trimToLength(member.getEmail(), 100)))
+                .orElseGet(() -> new AuditActor(null, trimToLength(principal, 100)));
+    }
+
+    private String bannerAuditDetail(AdminBanner banner) {
+        return "type=" + valueOf(banner.getBannerType())
+                + ", placement=" + valueOf(banner.getPlacement())
+                + ", target=" + valueOf(banner.getTargetAudience())
+                + ", renderMode=" + valueOf(banner.getRenderMode())
+                + ", priority=" + banner.getPriority()
+                + ", active=" + banner.getActiveYn();
+    }
+
+    private String valueOf(Enum<?> value) {
+        return value == null ? "-" : value.name();
+    }
+
     private void clearPublicBannerCache() {
         publicBannerCache.clear();
     }
@@ -639,6 +709,16 @@ public class AdminBannerService {
         private EventRateBucket(long expiresAtMillis, int count) {
             this.expiresAtMillis = expiresAtMillis;
             this.count = count;
+        }
+    }
+
+    private static class AuditActor {
+        private final Long memberId;
+        private final String email;
+
+        private AuditActor(Long memberId, String email) {
+            this.memberId = memberId;
+            this.email = email == null || email.isBlank() ? "system" : email;
         }
     }
 }

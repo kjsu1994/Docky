@@ -4,15 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.game.chat.dto.GameChatMessageDto;
-import community.game.lasvegas.repository.LasVegasRoomMemberRepository;
-import community.game.nothanks.repository.NoThanksRoomMemberRepository;
-import community.game.tabletop.entity.TabletopGameCode;
-import community.game.tabletop.repository.TabletopGameRoomMemberRepository;
-import community.game.video.entity.VideoGameCode;
-import community.game.video.repository.VideoGameRoomMemberRepository;
 import community.member.entity.Member;
 import community.member.service.MemberService;
 import community.member.support.ProfileUrlNormalizer;
+import community.realtime.RealtimeDestinationAccessService;
 import community.realtime.RealtimeFanoutPublisher;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -24,7 +19,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -41,16 +35,12 @@ public class GameRoomChatService {
     private final RedisTemplate<String, Object> redisTemplate;
     private final ObjectMapper objectMapper;
     private final MemberService memberService;
-    private final LasVegasRoomMemberRepository lasVegasRoomMemberRepository;
-    private final NoThanksRoomMemberRepository noThanksRoomMemberRepository;
-    private final TabletopGameRoomMemberRepository tabletopGameRoomMemberRepository;
-    private final VideoGameRoomMemberRepository videoGameRoomMemberRepository;
+    private final RealtimeDestinationAccessService destinationAccessService;
     private final RealtimeFanoutPublisher realtimeFanoutPublisher;
 
     public List<GameChatMessageDto> getMessages(String gameCode, Long roomId) {
-        String normalizedGameCode = normalizeGameCode(gameCode);
         Member sender = memberService.loginMemberFindByToken();
-        verifyRoomMember(normalizedGameCode, roomId, sender.getMemberId());
+        String normalizedGameCode = destinationAccessService.requireGameRoomAccess(gameCode, roomId, sender.getMemberId());
         List<Object> values = redisTemplate.opsForList().range(messageKey(normalizedGameCode, roomId), 0, -1);
         if (values == null || values.isEmpty()) {
             return List.of();
@@ -65,9 +55,8 @@ public class GameRoomChatService {
             throw new BusinessLogicException(ExceptionCode.NOT_LOGIN);
         }
 
-        String normalizedGameCode = normalizeGameCode(gameCode);
         Member sender = memberService.findActiveMemberByEmail(principal.getName());
-        verifyRoomMember(normalizedGameCode, roomId, sender.getMemberId());
+        String normalizedGameCode = destinationAccessService.requireGameRoomAccess(gameCode, roomId, sender.getMemberId());
         String message = normalizeMessage(request == null ? null : request.getMessage());
 
         GameChatMessageDto payload = GameChatMessageDto.builder()
@@ -94,56 +83,7 @@ public class GameRoomChatService {
         if (roomId == null || roomId <= 0) {
             return;
         }
-        redisTemplate.delete(messageKey(normalizeGameCode(gameCode), roomId));
-    }
-
-    private void verifyRoomMember(String gameCode, Long roomId, Long memberId) {
-        if (roomId == null || roomId <= 0 || memberId == null || memberId <= 0) {
-            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
-        }
-        boolean authorized;
-        if ("las-vegas".equals(gameCode)) {
-            authorized = lasVegasRoomMemberRepository.existsByRoomLasVegasRoomIdAndMemberMemberId(roomId, memberId);
-        } else if ("no-thanks".equals(gameCode)) {
-            authorized = noThanksRoomMemberRepository.existsByRoomNoThanksRoomIdAndMemberMemberId(roomId, memberId);
-        } else if (isVideoGameCode(gameCode)) {
-            VideoGameCode videoGameCode = VideoGameCode.fromPath(gameCode);
-            authorized = videoGameRoomMemberRepository.existsByRoomVideoGameRoomIdAndRoomGameCodeAndMemberMemberId(
-                    roomId,
-                    videoGameCode,
-                    memberId
-            );
-        } else {
-            TabletopGameCode tabletopGameCode = TabletopGameCode.fromPath(gameCode);
-            authorized = tabletopGameRoomMemberRepository.existsByRoomTabletopGameRoomIdAndRoomGameCodeAndMemberMemberId(
-                    roomId,
-                    tabletopGameCode,
-                    memberId
-            );
-        }
-        if (!authorized) {
-            throw new BusinessLogicException(ExceptionCode.ACCESS_DENIED);
-        }
-    }
-
-    private String normalizeGameCode(String gameCode) {
-        String normalized = gameCode == null ? "" : gameCode.trim().toLowerCase(Locale.ROOT);
-        if (!StringUtils.hasText(normalized)) {
-            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
-        }
-        if (!"las-vegas".equals(normalized) && !"no-thanks".equals(normalized) && !isVideoGameCode(normalized)) {
-            TabletopGameCode.fromPath(normalized);
-        }
-        return normalized;
-    }
-
-    private boolean isVideoGameCode(String gameCode) {
-        for (VideoGameCode code : VideoGameCode.values()) {
-            if (code.getPath().equals(gameCode)) {
-                return true;
-            }
-        }
-        return false;
+        redisTemplate.delete(messageKey(destinationAccessService.normalizeGameCode(gameCode), roomId));
     }
 
     private String normalizeMessage(String message) {

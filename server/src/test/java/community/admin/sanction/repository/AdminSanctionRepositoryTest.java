@@ -73,6 +73,33 @@ class AdminSanctionRepositoryTest {
         assertThat(result.getTotalPages()).isEqualTo(2);
     }
 
+    @Test
+    void auditListOrdersReleasedSanctionsByReleaseTimeBeforeCreatedTime() {
+        LocalDateTime now = LocalDateTime.now();
+        Member releasedMember = memberRepository.save(member("audit-released@test.com", "Audit Released"));
+        Member activeMember = memberRepository.save(member("audit-active@test.com", "Audit Active"));
+
+        AdminSanction released = adminSanctionRepository.save(sanction(
+                releasedMember,
+                "old active sanction",
+                now.minusDays(10),
+                null
+        ));
+        released.setSanctionStatus(AdminSanction.SanctionStatus.RELEASED);
+        released.setReleaseReason("appeal accepted");
+        released.setReleasedByEmail("admin@test.com");
+        released.setReleasedAt(now.plusDays(1));
+        adminSanctionRepository.save(released);
+        adminSanctionRepository.save(sanction(activeMember, "new active sanction", now.minusHours(1), null));
+        adminSanctionRepository.flush();
+
+        Page<AdminSanction> result = adminSanctionRepository.findAllForAuditOrderByActionAtDesc(PageRequest.of(0, 10));
+
+        assertThat(result.getContent()).hasSizeGreaterThanOrEqualTo(2);
+        assertThat(result.getContent().get(0).getTargetMember().getEmail()).isEqualTo("audit-released@test.com");
+        assertThat(result.getContent().get(0).getReleasedAt()).isEqualTo(released.getReleasedAt());
+    }
+
     private Member member(String email, String name) {
         Member member = new Member();
         member.setEmail(email);

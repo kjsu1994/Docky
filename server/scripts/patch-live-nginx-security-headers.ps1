@@ -1,9 +1,22 @@
 param(
-    [string]$NginxPath = "C:\compose\nginx\nginx.conf"
+    [string]$NginxPath = "C:\compose\nginx\nginx.conf",
+    [switch]$ConfirmLiveMutation
 )
 
 $ErrorActionPreference = "Stop"
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$confirmEnvName = "LIVE_NGINX_SECURITY_HEADERS_CONFIRM"
+$confirmEnvValue = "patch-nginx-security-headers"
+
+function Assert-LiveMutationConfirmed {
+    if ($ConfirmLiveMutation -or [Environment]::GetEnvironmentVariable($confirmEnvName) -eq $confirmEnvValue) {
+        return
+    }
+
+    throw "Refusing to patch and reload live nginx. Pass -ConfirmLiveMutation or set $confirmEnvName=$confirmEnvValue."
+}
+
+Assert-LiveMutationConfirmed
 
 if (-not (Test-Path -LiteralPath $NginxPath)) {
     throw "Nginx config not found: $NginxPath"
