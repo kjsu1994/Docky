@@ -33,6 +33,16 @@ def preDeployAssertScriptEnv = 'PRE_DEPLOY_ASSERT_SCRIPT'
 def preDeployAssertScriptProvider = providers.gradleProperty(preDeployAssertScriptProperty)
     .orElse(providers.environmentVariable(preDeployAssertScriptEnv))
     .orElse(file('../../compose-safe-repo/scripts/assert-pre-deploy-readiness.ps1').absolutePath)
+def finalDeployInputEvidencePathProperty = 'finalDeployInputEvidencePath'
+def finalDeployInputEvidencePathEnv = 'FINAL_DEPLOY_INPUT_EVIDENCE_PATH'
+def finalDeployInputEvidencePathProvider = providers.gradleProperty(finalDeployInputEvidencePathProperty)
+    .orElse(providers.environmentVariable(finalDeployInputEvidencePathEnv))
+    .orElse('C:/compose/logs/final-deploy-input-preflight.json')
+def finalDeployInputAssertScriptProperty = 'finalDeployInputAssertScript'
+def finalDeployInputAssertScriptEnv = 'FINAL_DEPLOY_INPUT_ASSERT_SCRIPT'
+def finalDeployInputAssertScriptProvider = providers.gradleProperty(finalDeployInputAssertScriptProperty)
+    .orElse(providers.environmentVariable(finalDeployInputAssertScriptEnv))
+    .orElse(file('../../compose-safe-repo/scripts/assert-final-deploy-inputs.ps1').absolutePath)
 def isComposeJarCopyConfirmed = {
     def confirmProperty = providers.gradleProperty(composeJarCopyConfirmProperty).orNull
     def confirmEnv = providers.environmentVariable(composeJarCopyConfirmEnv).orNull
@@ -54,6 +64,25 @@ def assertPreDeployReadiness = {
             script.absolutePath,
             '-ReadinessEvidencePath',
             preDeployReadinessEvidencePathProvider.get()
+    }
+}
+def assertFinalDeployInputs = {
+    def script = file(finalDeployInputAssertScriptProvider.get())
+    if (!script.exists()) {
+        throw new GradleException("Final deploy input preflight script not found: ${script}")
+    }
+
+    exec {
+        executable 'powershell.exe'
+        args '-NoProfile',
+            '-ExecutionPolicy',
+            'Bypass',
+            '-File',
+            script.absolutePath,
+            '-ReadinessEvidencePath',
+            preDeployReadinessEvidencePathProvider.get(),
+            '-EvidencePath',
+            finalDeployInputEvidencePathProvider.get()
     }
 }
 def normalizeFilePath = { File value ->
@@ -120,6 +149,7 @@ tasks.register('copyBootJarToCompose') {
             )
         }
         assertPreDeployReadiness()
+        assertFinalDeployInputs()
         def jarFile = tasks.named('bootJar').get().archiveFile.get().asFile
         if (!jarFile.exists()) {
             throw new GradleException(
