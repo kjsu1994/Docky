@@ -20,6 +20,9 @@ import org.mockito.InOrder;
 import org.springframework.data.domain.PageRequest;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -251,8 +254,110 @@ class LasVegasGameServiceTest {
         assertThat(snapshot.getPlayers()).anySatisfy(player -> {
             assertThat(player.getMemberId()).isNotEqualTo(100L);
             assertThat(player.getBot()).isTrue();
-            assertThat(player.getNickname()).startsWith("AI 플레이어");
+            assertThat(player.getNickname()).startsWith("AI ");
         });
+    }
+
+    @Test
+    void requestedBotCountStartsWithHumansAndExtraAiSeats() {
+        Member host = member(100L, "host");
+        Member guest = member(101L, "guest");
+        LasVegasRoom room = LasVegasRoom.builder()
+                .roomCode("ROOMCODE")
+                .title("Las Vegas")
+                .hostMemberId(100L)
+                .chatRoomId(1L)
+                .minPlayers(2)
+                .maxPlayers(6)
+                .roundCount(3)
+                .turnTimeSeconds(30)
+                .roomStatus(LasVegasRoom.RoomStatus.WAITING)
+                .build();
+        setRoomIdUnchecked(room, 10L);
+        LasVegasRoomMember hostMembership = LasVegasRoomMember.builder()
+                .room(room)
+                .member(host)
+                .seatNo(1)
+                .ready(false)
+                .build();
+        LasVegasRoomMember guestMembership = LasVegasRoomMember.builder()
+                .room(room)
+                .member(guest)
+                .seatNo(2)
+                .ready(true)
+                .build();
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomLasVegasRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of(hostMembership, guestMembership));
+
+        service.startGame(10L, new LasVegasRoomDto.StartRequest(2));
+        LasVegasGameWsDto.StatePayload snapshot = service.getSnapshot(10L);
+
+        assertThat(snapshot.getRoomStatus()).isEqualTo("PLAYING");
+        assertThat(snapshot.getPlayers()).hasSize(4);
+        assertThat(snapshot.getPlayers())
+                .filteredOn(player -> Boolean.TRUE.equals(player.getBot()))
+                .extracting(LasVegasGameWsDto.PlayerState::getNickname)
+                .containsExactly("AI Rook", "AI Sia");
+    }
+
+    @Test
+    void requestedBotCountCannotExceedOpenSeats() {
+        Member host = member(100L, "host");
+        LasVegasRoom room = LasVegasRoom.builder()
+                .roomCode("ROOMCODE")
+                .title("Las Vegas")
+                .hostMemberId(100L)
+                .chatRoomId(1L)
+                .minPlayers(2)
+                .maxPlayers(2)
+                .roundCount(3)
+                .turnTimeSeconds(30)
+                .roomStatus(LasVegasRoom.RoomStatus.WAITING)
+                .build();
+        setRoomIdUnchecked(room, 10L);
+        LasVegasRoomMember hostMembership = LasVegasRoomMember.builder()
+                .room(room)
+                .member(host)
+                .seatNo(1)
+                .ready(false)
+                .build();
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomLasVegasRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of(hostMembership));
+
+        assertThatThrownBy(() -> service.startGame(10L, new LasVegasRoomDto.StartRequest(2)))
+                .isInstanceOfSatisfying(BusinessLogicException.class, exception ->
+                        assertThat(exception.getExceptionCode()).isEqualTo(ExceptionCode.INVALID_INPUT_VALUE));
+    }
+
+    @Test
+    void autoCasinoChoicePrefersHigherExpectedPayoutOverMoreDice() {
+        Object runtime = runtimeState(member(100L, "host"));
+        setRuntimeField(runtime, "currentRoll", List.of(1, 1, 2, 2, 2));
+        setRuntimeField(runtime, "casinoMoney", moneyByCasino(
+                List.of(90_000),
+                List.of(70_000)
+        ));
+
+        int casinoNo = chooseAutoCasino(runtime, 100L);
+
+        assertThat(casinoNo).isEqualTo(1);
+    }
+
+    @Test
+    void autoCasinoChoiceAvoidsZeroPayoutTieWhenSoloPayoutIsAvailable() {
+        Object runtime = runtimeState(member(100L, "host"));
+        setRuntimeField(runtime, "currentRoll", List.of(1, 1, 2));
+        setRuntimeField(runtime, "casinoMoney", moneyByCasino(
+                List.of(90_000),
+                List.of(80_000)
+        ));
+        casinoDice(runtime).put(1, new HashMap<>(Map.of(9_000_000_000_002L, 2)));
+
+        int casinoNo = chooseAutoCasino(runtime, 100L);
+
+        assertThat(casinoNo).isEqualTo(2);
     }
 
     private void setRoomIdUnchecked(LasVegasRoom room, Long roomId) {
@@ -274,5 +379,68 @@ class LasVegasGameServiceTest {
         } catch (Exception exception) {
             throw new AssertionError(exception);
         }
+    }
+
+    private Member member(Long memberId, String name) {
+        Member member = new Member();
+        member.setMemberId(memberId);
+        member.setName(name);
+        return member;
+    }
+
+    private Object runtimeState(Member member) {
+        try {
+            Class<?> runtimeStateClass = Class.forName("community.game.lasvegas.service.LasVegasGameService$RuntimeState");
+            Method factory = runtimeStateClass.getDeclaredMethod("of", int.class, int.class, List.class, int.class);
+            factory.setAccessible(true);
+            LasVegasRoomMember membership = LasVegasRoomMember.builder()
+                    .member(member)
+                    .seatNo(1)
+                    .ready(false)
+                    .build();
+            return factory.invoke(null, 4, 25, List.of(membership), 2);
+        } catch (Exception exception) {
+            throw new AssertionError(exception);
+        }
+    }
+
+    private int chooseAutoCasino(Object runtimeState, Long memberId) {
+        try {
+            Method method = LasVegasGameService.class.getDeclaredMethod("chooseAutoCasino", runtimeState.getClass(), Long.class);
+            method.setAccessible(true);
+            return (Integer) method.invoke(service, runtimeState, memberId);
+        } catch (Exception exception) {
+            throw new AssertionError(exception);
+        }
+    }
+
+    private void setRuntimeField(Object runtimeState, String name, Object value) {
+        try {
+            Field field = runtimeState.getClass().getDeclaredField(name);
+            field.setAccessible(true);
+            field.set(runtimeState, value);
+        } catch (Exception exception) {
+            throw new AssertionError(exception);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<Integer, Map<Long, Integer>> casinoDice(Object runtimeState) {
+        try {
+            Field field = runtimeState.getClass().getDeclaredField("casinoDice");
+            field.setAccessible(true);
+            return (Map<Integer, Map<Long, Integer>>) field.get(runtimeState);
+        } catch (Exception exception) {
+            throw new AssertionError(exception);
+        }
+    }
+
+    @SafeVarargs
+    private Map<Integer, List<Integer>> moneyByCasino(List<Integer>... cardsByCasino) {
+        Map<Integer, List<Integer>> money = new LinkedHashMap<>();
+        for (int index = 0; index < cardsByCasino.length; index++) {
+            money.put(index + 1, cardsByCasino[index]);
+        }
+        return money;
     }
 }

@@ -11,6 +11,7 @@ import community.game.lasvegas.entity.LasVegasRoom;
 import community.game.lasvegas.entity.LasVegasRoomMember;
 import community.game.lasvegas.repository.LasVegasRoomMemberRepository;
 import community.game.lasvegas.repository.LasVegasRoomRepository;
+import community.game.support.BoardGameBotProfile;
 import community.member.dto.LevelDto;
 import community.member.entity.Level;
 import community.member.entity.Member;
@@ -244,16 +245,22 @@ public class LasVegasGameService {
 
     @Transactional
     public void startGame(Long roomId) {
+        startGame(roomId, null);
+    }
+
+    @Transactional
+    public void startGame(Long roomId, LasVegasRoomDto.StartRequest request) {
         Member me = memberService.loginMemberFindByToken();
         LasVegasRoom room = findRoom(roomId);
         verifyWaiting(room);
         verifyHost(room, me.getMemberId());
         List<LasVegasRoomMember> members = roomMemberRepository.findByRoomLasVegasRoomIdOrderBySeatNoAsc(roomId);
-        boolean soloAiStart = members.size() == 1 && room.getMinPlayers() > 1;
-        if ((members.size() < room.getMinPlayers() && !soloAiStart) || members.size() > room.getMaxPlayers()) {
+        Integer requestedBotCount = request == null ? null : request.getBotCount();
+        int botCount = resolveStartBotCount(room, members.size(), requestedBotCount);
+        int playerCount = members.size() + botCount;
+        if (playerCount < room.getMinPlayers() || playerCount > room.getMaxPlayers()) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
-        int playerCount = soloAiStart ? room.getMinPlayers() : members.size();
 
         room.markStarted();
         roomRepository.save(room);
@@ -264,6 +271,22 @@ public class LasVegasGameService {
             scheduleTimeout(roomId, rt);
         }
         broadcast(roomId, "game_started", "게임이 시작되었습니다.");
+    }
+
+    private int resolveStartBotCount(LasVegasRoom room, int humanCount, Integer requestedBotCount) {
+        if (humanCount <= 0 || humanCount > room.getMaxPlayers()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        if (requestedBotCount != null) {
+            if (requestedBotCount < 0 || requestedBotCount > room.getMaxPlayers() - humanCount) {
+                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+            }
+            return requestedBotCount;
+        }
+        if (humanCount == 1 && room.getMinPlayers() > 1) {
+            return room.getMinPlayers() - humanCount;
+        }
+        return 0;
     }
 
     @Transactional(readOnly = true)
@@ -541,7 +564,7 @@ public class LasVegasGameService {
                 broadcast(roomId, "auto_roll", rt.lastMessage);
                 return;
             }
-            int autoCasino = chooseAutoCasino(rt.currentRoll, rt.casinoMoney);
+            int autoCasino = chooseAutoCasino(rt, rt.turnMemberId);
             doPlace(rt, rt.turnMemberId, autoCasino, true);
             room.touchActivity();
             roomRepository.save(room);
@@ -549,15 +572,120 @@ public class LasVegasGameService {
         }
     }
 
-    private int chooseAutoCasino(List<Integer> roll, Map<Integer, List<Integer>> moneyByCasino) {
-        Map<Integer, Long> cnt = roll.stream().collect(Collectors.groupingBy(v -> v, Collectors.counting()));
-        return cnt.entrySet().stream().sorted((a, b) -> {
-            int c = Long.compare(b.getValue(), a.getValue());
-            if (c != 0) return c;
-            int aTop = moneyByCasino.getOrDefault(a.getKey(), List.of()).stream().findFirst().orElse(0);
-            int bTop = moneyByCasino.getOrDefault(b.getKey(), List.of()).stream().findFirst().orElse(0);
-            return Integer.compare(bTop, aTop);
-        }).map(Map.Entry::getKey).findFirst().orElse(1);
+    private int chooseAutoCasino(RuntimeState rt, Long memberId) {
+        if (rt == null || memberId == null || rt.currentRoll == null || rt.currentRoll.isEmpty()) {
+            return 1;
+        }
+        Map<Integer, Long> counts = rt.currentRoll.stream()
+                .filter(value -> value != null && value >= 1 && value <= CASINO_COUNT)
+                .collect(Collectors.groupingBy(value -> value, Collectors.counting()));
+        return counts.entrySet().stream()
+                .map(entry -> new CasinoChoice(
+                        entry.getKey(),
+                        entry.getValue().intValue(),
+                        autoCasinoScore(rt, memberId, entry.getKey(), entry.getValue().intValue())
+                ))
+                .sorted((left, right) -> {
+                    int scoreCompare = Double.compare(right.score, left.score);
+                    if (scoreCompare != 0) {
+                        return scoreCompare;
+                    }
+                    int countCompare = Integer.compare(right.diceCount, left.diceCount);
+                    if (countCompare != 0) {
+                        return countCompare;
+                    }
+                    return Integer.compare(right.casinoNo, left.casinoNo);
+                })
+                .map(choice -> choice.casinoNo)
+                .findFirst()
+                .orElse(1);
+    }
+
+    private double autoCasinoScore(RuntimeState rt, Long memberId, int casinoNo, int diceCount) {
+        RuntimePlayer player = rt.players.get(memberId);
+        BoardGameBotProfile profile = player == null
+                ? BoardGameBotProfile.forSeat("LAS_VEGAS", 1)
+                : BoardGameBotProfile.forSeat("LAS_VEGAS", player.seatNo);
+        Map<Long, Integer> beforeDice = new HashMap<>(rt.casinoDice.getOrDefault(casinoNo, Map.of()));
+        Map<Long, Integer> afterDice = new HashMap<>(beforeDice);
+        afterDice.merge(memberId, diceCount, Integer::sum);
+        List<Integer> money = new ArrayList<>(rt.casinoMoney.getOrDefault(casinoNo, List.of()));
+        money.sort(Comparator.reverseOrder());
+
+        int ownPayout = projectedPayout(afterDice, money, memberId);
+        int beforeBestOpponent = bestOpponentPayout(beforeDice, money, memberId);
+        int afterBestOpponent = bestOpponentPayout(afterDice, money, memberId);
+        int deniedOpponent = Math.max(0, beforeBestOpponent - afterBestOpponent);
+        int currentOwnDice = beforeDice.getOrDefault(memberId, 0);
+        boolean createsTie = countFrequency(afterDice, afterDice.getOrDefault(memberId, 0)) > 1;
+        boolean soloClaim = afterDice.size() == 1;
+        int topMoney = money.stream().findFirst().orElse(0);
+        int totalMoney = money.stream().reduce(0, Integer::sum);
+
+        double score = ownPayout * (0.88 + profile.patience * 0.22 + profile.opportunism * 0.12);
+        score += deniedOpponent * (0.22 + profile.disruption * 0.30);
+        score += diceCount * (1_350.0 + profile.riskTolerance * 1_200.0);
+        score += currentOwnDice * (850.0 + profile.patience * 850.0);
+        if (soloClaim) {
+            score += Math.min(16_000, totalMoney * (0.07 + profile.opportunism * 0.08));
+        }
+        if (ownPayout >= topMoney && topMoney > 0) {
+            score += 3_500.0 + profile.opportunism * 4_500.0;
+        }
+        if (createsTie && ownPayout == 0) {
+            score -= 12_000.0 + profile.patience * 10_000.0;
+        }
+        score += profile.noise("casino", rt.roundNo, casinoNo) * 700.0 - 350.0;
+        return score;
+    }
+
+    private int projectedPayout(Map<Long, Integer> dice, List<Integer> money, Long memberId) {
+        if (dice.isEmpty() || memberId == null || !dice.containsKey(memberId)) {
+            return 0;
+        }
+        if (dice.size() == 1) {
+            return money.stream().reduce(0, Integer::sum);
+        }
+        List<Map.Entry<Long, Integer>> ranking = uniqueDiceRanking(dice);
+        for (int index = 0; index < ranking.size() && index < money.size(); index++) {
+            if (Objects.equals(ranking.get(index).getKey(), memberId)) {
+                return money.get(index);
+            }
+        }
+        return 0;
+    }
+
+    private int bestOpponentPayout(Map<Long, Integer> dice, List<Integer> money, Long memberId) {
+        return dice.keySet().stream()
+                .filter(id -> !Objects.equals(id, memberId))
+                .mapToInt(id -> projectedPayout(dice, money, id))
+                .max()
+                .orElse(0);
+    }
+
+    private List<Map.Entry<Long, Integer>> uniqueDiceRanking(Map<Long, Integer> dice) {
+        Map<Integer, Long> frequency = new HashMap<>();
+        dice.values().forEach(count -> frequency.merge(count, 1L, Long::sum));
+        return dice.entrySet().stream()
+                .filter(entry -> frequency.getOrDefault(entry.getValue(), 0L) == 1L)
+                .sorted((left, right) -> Integer.compare(right.getValue(), left.getValue()))
+                .collect(Collectors.toList());
+    }
+
+    private long countFrequency(Map<Long, Integer> dice, int count) {
+        return dice.values().stream().filter(value -> value == count).count();
+    }
+
+    private static final class CasinoChoice {
+        private final int casinoNo;
+        private final int diceCount;
+        private final double score;
+
+        private CasinoChoice(int casinoNo, int diceCount, double score) {
+            this.casinoNo = casinoNo;
+            this.diceCount = diceCount;
+            this.score = score;
+        }
     }
 
     private LasVegasRoom findRoom(Long roomId) {
@@ -857,7 +985,7 @@ public class LasVegasGameService {
                 for (int seatNo = 1; seatNo <= playerCount; seatNo++) {
                     playersBySeat.putIfAbsent(seatNo, new RuntimePlayer(
                             BOT_MEMBER_ID_BASE + seatNo,
-                            "AI 플레이어 " + seatNo,
+                            BoardGameBotProfile.forSeat("LAS_VEGAS", seatNo).name,
                             "",
                             null,
                             seatNo,

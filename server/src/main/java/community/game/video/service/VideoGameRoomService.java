@@ -2,13 +2,11 @@ package community.game.video.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import community.chat.entity.ChatRoom;
-import community.chat.entity.ChatRoomMember;
 import community.chat.repository.ChatRoomMemberRepository;
-import community.chat.repository.ChatRoomRepository;
 import community.chat.service.ChatService;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
+import community.game.chat.service.GameRoomChatService;
 import community.game.video.dto.VideoGameRoomDto;
 import community.game.video.entity.VideoGameCode;
 import community.game.video.entity.VideoGameRoom;
@@ -47,9 +45,9 @@ public class VideoGameRoomService {
     private final VideoGameRoomRepository roomRepository;
     private final VideoGameRoomMemberRepository roomMemberRepository;
     private final MemberService memberService;
-    private final ChatRoomRepository chatRoomRepository;
     private final ChatRoomMemberRepository chatRoomMemberRepository;
     private final ChatService chatService;
+    private final GameRoomChatService gameRoomChatService;
     private final RealtimeFanoutPublisher realtimeFanoutPublisher;
     private final LevelService levelService;
     private final ObjectMapper objectMapper;
@@ -69,19 +67,12 @@ public class VideoGameRoomService {
         int maxPlayers = sanitizeMaxPlayers(gameCode, request == null ? null : request.getMaxPlayers());
         int turnSeconds = sanitizeTurnSeconds(request == null ? null : request.getTurnTimeSeconds());
 
-        ChatRoom chatRoom = chatRoomRepository.save(ChatRoom.builder()
-                .title(title + " chat")
-                .type(ChatRoom.ChatRoomType.GROUP)
-                .build());
-        chatRoomMemberRepository.save(ChatRoomMember.builder().chatRoom(chatRoom).member(me).build());
-        chatService.enterChatRoom(chatRoom.getChatRoomId());
-
         VideoGameRoom room = roomRepository.save(VideoGameRoom.builder()
                 .gameCode(gameCode)
                 .roomCode(newRoomCode())
                 .title(title)
                 .hostMemberId(me.getMemberId())
-                .chatRoomId(chatRoom.getChatRoomId())
+                .chatRoomId(0L)
                 .minPlayers(gameCode.getMinPlayers())
                 .maxPlayers(maxPlayers)
                 .turnTimeSeconds(turnSeconds)
@@ -142,7 +133,6 @@ public class VideoGameRoomService {
         if (!roomMemberRepository.existsByRoomVideoGameRoomIdAndMemberMemberId(roomId, me.getMemberId())) {
             int nextSeat = nextAvailableSeatNo(members, room.getMaxPlayers());
             roomMemberRepository.save(VideoGameRoomMember.builder().room(room).member(me).seatNo(nextSeat).ready(false).build());
-            ensureChatMember(room.getChatRoomId(), me);
         }
         room.touchActivity();
         roomRepository.save(room);
@@ -174,13 +164,13 @@ public class VideoGameRoomService {
                 .findByRoomVideoGameRoomIdAndMemberMemberId(roomId, me.getMemberId())
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.ACCESS_DENIED));
         roomMemberRepository.delete(target);
-        chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(room.getChatRoomId(), me.getMemberId())
-                .ifPresent(chatRoomMemberRepository::delete);
+        deleteLegacyChatMember(room.getChatRoomId(), me.getMemberId());
 
         List<VideoGameRoomMember> remains = roomMemberRepository.findByRoomVideoGameRoomIdOrderBySeatNoAsc(roomId);
         if (remains.isEmpty()) {
             room.markCancelled();
-            chatService.releaseTopicIfRoomUnused(room.getChatRoomId());
+            releaseLegacyChatTopic(room.getChatRoomId());
+            gameRoomChatService.clearRoom(gameCode.getPath(), roomId);
             roomRepository.delete(room);
             return summary(room);
         }
@@ -293,8 +283,8 @@ public class VideoGameRoomService {
         );
         rooms.forEach(room -> {
             roomMemberRepository.deleteByRoomVideoGameRoomId(room.getVideoGameRoomId());
-            chatRoomMemberRepository.deleteByChatRoomChatRoomId(room.getChatRoomId());
-            chatService.releaseTopicIfRoomUnused(room.getChatRoomId());
+            deleteLegacyChatMembers(room.getChatRoomId());
+            gameRoomChatService.clearRoom(room.getGameCode().getPath(), room.getVideoGameRoomId());
         });
         roomRepository.deleteAll(rooms);
         return rooms.size();
@@ -359,20 +349,35 @@ public class VideoGameRoomService {
         }
     }
 
-    private void ensureChatMember(Long chatRoomId, Member member) {
-        if (chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(chatRoomId, member.getMemberId()).isPresent()) {
-            return;
-        }
-        ChatRoom chatRoom = chatRoomRepository.findById(chatRoomId)
-                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
-        chatRoomMemberRepository.save(ChatRoomMember.builder().chatRoom(chatRoom).member(member).build());
-        chatService.enterChatRoom(chatRoomId);
-    }
-
     VideoGameRoomMember requireRoomMember(Long roomId, Long memberId) {
         return roomMemberRepository
                 .findByRoomVideoGameRoomIdAndMemberMemberId(roomId, memberId)
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.ACCESS_DENIED));
+    }
+
+    private boolean hasLegacyChatRoom(Long chatRoomId) {
+        return chatRoomId != null && chatRoomId > 0;
+    }
+
+    private void deleteLegacyChatMember(Long chatRoomId, Long memberId) {
+        if (!hasLegacyChatRoom(chatRoomId)) {
+            return;
+        }
+        chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(chatRoomId, memberId)
+                .ifPresent(chatRoomMemberRepository::delete);
+    }
+
+    private void releaseLegacyChatTopic(Long chatRoomId) {
+        if (hasLegacyChatRoom(chatRoomId)) {
+            chatService.releaseTopicIfRoomUnused(chatRoomId);
+        }
+    }
+
+    private void deleteLegacyChatMembers(Long chatRoomId) {
+        if (hasLegacyChatRoom(chatRoomId)) {
+            chatRoomMemberRepository.deleteByChatRoomChatRoomId(chatRoomId);
+            chatService.releaseTopicIfRoomUnused(chatRoomId);
+        }
     }
 
     private void resetReadyStates(Long roomId) {

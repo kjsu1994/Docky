@@ -195,6 +195,69 @@ class MafiaRulesTest {
     }
 
     @Test
+    void mafiaBotNightTargetPrioritizesPreviousAccuserOverHiddenSpecialRole() {
+        MafiaRules.State state = controlledState();
+        state.botSeatNos = new java.util.ArrayList<>(List.of(2));
+        state.phase = "NIGHT_MAFIA";
+        state.roundNo = 2;
+        state.lastTrialResult = new MafiaRules.TrialResult();
+        state.lastTrialResult.votes.put(4, 2);
+
+        rules.playBots(state);
+
+        assertThat(state.mafiaVotes).containsEntry(2, 4);
+    }
+
+    @Test
+    void citizenBotFollowsPublicVotePressureInsteadOfHiddenRoleKnowledge() {
+        MafiaRules.State state = controlledState();
+        state.botSeatNos = new java.util.ArrayList<>(List.of(4));
+        state.phase = "VOTING";
+        state.roundNo = 2;
+        state.votes.put(1, 5);
+        state.votes.put(3, 5);
+
+        rules.playBots(state);
+
+        assertThat(state.votes).containsEntry(4, 5);
+    }
+
+    @Test
+    void policeBotVotesForPositiveInvestigation() {
+        MafiaRules.State state = controlledState();
+        state.botSeatNos = new java.util.ArrayList<>(List.of(1));
+        state.phase = "VOTING";
+        state.roundNo = 2;
+        state.votes.put(3, 5);
+        state.votes.put(4, 5);
+        state.policeInvestigation = new MafiaRules.Investigation();
+        state.policeInvestigation.roundNo = 2;
+        state.policeInvestigation.targetSeatNo = 2;
+        state.policeInvestigation.mafia = true;
+
+        rules.playBots(state);
+
+        assertThat(state.votes).containsEntry(1, 2);
+    }
+
+    @Test
+    void doctorBotRepeatsSuccessfulProtectionTarget() {
+        MafiaRules.State state = controlledState();
+        state.botSeatNos = new java.util.ArrayList<>(List.of(3));
+        state.phase = "NIGHT_DOCTOR";
+        state.roundNo = 2;
+        state.lastNightResult = new MafiaRules.NightResult();
+        state.lastNightResult.roundNo = 1;
+        state.lastNightResult.targetSeatNo = 4;
+        state.lastNightResult.doctorTargetSeatNo = 4;
+        state.lastNightResult.protectedByDoctor = true;
+
+        rules.playBots(state);
+
+        assertThat(state.doctorTargetSeatNo).isEqualTo(4);
+    }
+
+    @Test
     void secondDayVotingStartsWithFreshHumanSubmissionState() {
         MafiaRules.State state = controlledState();
         state.botSeatNos = new java.util.ArrayList<>();

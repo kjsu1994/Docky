@@ -1,20 +1,33 @@
 package community.game.tabletop.service;
 
+import community.game.support.BoardGameBotProfile;
+
 import java.util.Objects;
+import java.util.ArrayList;
+import java.util.List;
 
 final class TabletopBotProfile {
     final int seatNo;
+    final String name;
+    final String archetype;
+    final String styleSummary;
     final double riskTolerance;
     final double patience;
     final double opportunism;
     final double disruption;
 
     private TabletopBotProfile(int seatNo,
+                               String name,
+                               String archetype,
+                               String styleSummary,
                                double riskTolerance,
                                double patience,
                                double opportunism,
                                double disruption) {
         this.seatNo = seatNo;
+        this.name = name;
+        this.archetype = archetype;
+        this.styleSummary = styleSummary;
         this.riskTolerance = riskTolerance;
         this.patience = patience;
         this.opportunism = opportunism;
@@ -22,27 +35,88 @@ final class TabletopBotProfile {
     }
 
     static TabletopBotProfile forSeat(String game, int seatNo) {
-        int bucket = Math.floorMod(Objects.hash(game, seatNo), 6);
-        if (bucket == 0) {
-            return new TabletopBotProfile(seatNo, 0.72, 0.34, 0.76, 0.52);
+        BoardGameBotProfile profile = BoardGameBotProfile.forSeat(game, seatNo);
+        return new TabletopBotProfile(
+                profile.seatNo,
+                profile.name,
+                profile.archetype,
+                profile.styleSummary,
+                profile.riskTolerance,
+                profile.patience,
+                profile.opportunism,
+                profile.disruption
+        );
+    }
+
+    static List<Snapshot> snapshotsFor(String game, List<Integer> seatNos) {
+        if (seatNos == null || seatNos.isEmpty()) {
+            return new ArrayList<>();
         }
-        if (bucket == 1) {
-            return new TabletopBotProfile(seatNo, 0.38, 0.78, 0.48, 0.30);
+        List<Snapshot> snapshots = new ArrayList<>();
+        for (Integer seatNo : seatNos) {
+            if (seatNo == null || seatNo <= 0) {
+                continue;
+            }
+            snapshots.add(forSeat(game, seatNo).snapshot());
         }
-        if (bucket == 2) {
-            return new TabletopBotProfile(seatNo, 0.58, 0.54, 0.68, 0.66);
+        return snapshots;
+    }
+
+    static List<Snapshot> copySnapshots(List<Snapshot> source, String game, List<Integer> fallbackSeatNos) {
+        if (source == null || source.isEmpty()) {
+            return snapshotsFor(game, fallbackSeatNos);
         }
-        if (bucket == 3) {
-            return new TabletopBotProfile(seatNo, 0.45, 0.66, 0.56, 0.72);
+        List<Snapshot> snapshots = new ArrayList<>();
+        for (Snapshot snapshot : source) {
+            if (snapshot != null) {
+                snapshots.add(new Snapshot(snapshot));
+            }
         }
-        if (bucket == 4) {
-            return new TabletopBotProfile(seatNo, 0.82, 0.28, 0.62, 0.44);
-        }
-        return new TabletopBotProfile(seatNo, 0.52, 0.58, 0.72, 0.38);
+        return snapshots;
+    }
+
+    Snapshot snapshot() {
+        return new Snapshot(this);
     }
 
     double noise(String context, int turnNo, int salt) {
         int hash = Objects.hash(seatNo, context, turnNo, salt);
         return Math.floorMod(hash, 10_000) / 10_000.0;
+    }
+
+    static final class Snapshot {
+        public int seatNo;
+        public String name;
+        public String archetype;
+        public String styleSummary;
+        public double riskTolerance;
+        public double patience;
+        public double opportunism;
+        public double disruption;
+
+        public Snapshot() {
+        }
+
+        private Snapshot(TabletopBotProfile profile) {
+            this.seatNo = profile.seatNo;
+            this.name = profile.name;
+            this.archetype = profile.archetype;
+            this.styleSummary = profile.styleSummary;
+            this.riskTolerance = profile.riskTolerance;
+            this.patience = profile.patience;
+            this.opportunism = profile.opportunism;
+            this.disruption = profile.disruption;
+        }
+
+        private Snapshot(Snapshot source) {
+            this.seatNo = source.seatNo;
+            this.name = source.name;
+            this.archetype = source.archetype;
+            this.styleSummary = source.styleSummary;
+            this.riskTolerance = source.riskTolerance;
+            this.patience = source.patience;
+            this.opportunism = source.opportunism;
+            this.disruption = source.disruption;
+        }
     }
 }

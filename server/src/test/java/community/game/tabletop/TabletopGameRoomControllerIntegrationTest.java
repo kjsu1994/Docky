@@ -243,6 +243,36 @@ class TabletopGameRoomControllerIntegrationTest {
                 .andExpect(jsonPath("$.game_state.bot_seat_nos", hasSize(0)));
     }
 
+    @Test
+    @DisplayName("tabletop start accepts requested AI bot count with real players")
+    void startWithRequestedAiBotsWorksForMixedHumanAndAiRoom() throws Exception {
+        Member host = createMember(uniqueEmail("catan-mixed-ai-host"), "방장");
+        JsonNode roomNode = createRoom("catan", "BASE", host);
+        long roomId = roomNode.path("room_id").asLong();
+        String roomCode = roomNode.path("room_code").asText();
+
+        Member guest = createMember(uniqueEmail("catan-mixed-ai-guest"), "게스트");
+        joinRoomByCode("catan", roomCode, guest);
+        mockMvc.perform(post("/game/{game-code}/rooms/{roomId}/ready", "catan", roomId)
+                        .with(user(guest.getEmail()).roles("USER")))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/game/{game-code}/rooms/{roomId}/start", "catan", roomId)
+                        .with(user(host.getEmail()).roles("USER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("bot_count", 2))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/game/{game-code}/rooms/{roomId}/state", "catan", roomId)
+                        .with(user(host.getEmail()).roles("USER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.room.room_status").value("PLAYING"))
+                .andExpect(jsonPath("$.room.players", hasSize(2)))
+                .andExpect(jsonPath("$.game_state.game").value("CATAN"))
+                .andExpect(jsonPath("$.game_state.player_count").value(4))
+                .andExpect(jsonPath("$.game_state.bot_seat_nos", hasSize(2)));
+    }
+
     private JsonNode createRoom(String gamePath, String variantCode, Member host) throws Exception {
         Map<String, Object> createBody = Map.of(
                 "title", gamePath + " 통합 테스트 방",

@@ -18,6 +18,13 @@ class PokerRulesTest {
 
         assertThat(state.players).hasSize(4);
         assertThat(state.players).filteredOn(player -> player.bot).hasSize(3);
+        assertThat(state.players)
+                .filteredOn(player -> player.bot)
+                .extracting(player -> player.name)
+                .containsExactly("AI Mina", "AI Rook", "AI Sia");
+        assertThat(state.botProfiles)
+                .extracting(profile -> profile.name)
+                .containsExactly("AI Mina", "AI Rook", "AI Sia");
         assertThat(state.initialChips).isEqualTo(200);
         assertThat(state.smallBlind).isEqualTo(2);
         assertThat(state.bigBlind).isEqualTo(4);
@@ -28,6 +35,16 @@ class PokerRulesTest {
         assertThat(viewerState.players.get(0).holeCards).hasSize(2);
         assertThat(viewerState.players.get(1).holeCards).isEmpty();
         assertThat(viewerState.players.get(1).holeCardCount).isEqualTo(2);
+    }
+
+    @Test
+    void requestedBotCountControlsSoloTableSize() {
+        PokerRules.State state = rules.newGame(TabletopGameVariant.POKER_BASE, 1, 1);
+
+        assertThat(state.playerCount).isEqualTo(2);
+        assertThat(state.humanCount).isEqualTo(1);
+        assertThat(state.players).hasSize(2);
+        assertThat(state.players).filteredOn(player -> player.bot).hasSize(1);
     }
 
     @Test
@@ -131,6 +148,51 @@ class PokerRulesTest {
 
         assertThat(rules.chooseBotAction(strong, strongBot)).isEqualTo("RAISE");
         assertThat(rules.chooseBotAction(weak, weakBot)).isEqualTo("FOLD");
+    }
+
+    @Test
+    void botCallsStrongHoldemDrawWhenPotOddsArePlayable() {
+        PokerRules.State state = holdemDecisionState("FLOP", 100, 20, 0, 180);
+        PokerRules.PlayerState bot = state.players.get(1);
+        bot.holeCards = List.of(card(14, "HEARTS"), card(13, "HEARTS"));
+        state.communityCards = List.of(
+                card(2, "HEARTS"),
+                card(7, "HEARTS"),
+                card(12, "SPADES")
+        );
+
+        assertThat(rules.chooseBotAction(state, bot)).isEqualTo("CALL");
+    }
+
+    @Test
+    void botDrawKeepsOpenEndedStraightDraw() {
+        PokerRules.State state = new PokerRules.State();
+        state.mode = "FIVE_CARD_DRAW";
+        state.variantCode = "FIVE_CARD_DRAW";
+        state.phase = "DRAW";
+        state.maxDrawCards = 3;
+        state.bigBlind = 4;
+        state.dealerSeatNo = 2;
+        state.activeSeatNo = 1;
+        state.deck = new java.util.ArrayList<>(List.of(card(14, "SPADES"), card(3, "CLUBS")));
+        PokerRules.PlayerState human = humanPlayer();
+        PokerRules.PlayerState bot = botPlayer(0, 200);
+        bot.holeCards = new java.util.ArrayList<>(List.of(
+                card(5, "CLUBS"),
+                card(6, "DIAMONDS"),
+                card(7, "SPADES"),
+                card(8, "HEARTS"),
+                card(13, "CLUBS")
+        ));
+        state.players = List.of(human, bot);
+
+        rules.applyAction(state, 1, action("STAND_PAT"));
+
+        assertThat(bot.drawDone).isTrue();
+        assertThat(bot.drawCount).isEqualTo(1);
+        assertThat(bot.holeCards).extracting(card -> card.value)
+                .contains(5, 6, 7, 8)
+                .doesNotContain(13);
     }
 
     private PokerRules.Card card(int value, String suit) {

@@ -7,6 +7,7 @@ import community.game.lasvegas.repository.LasVegasRoomMemberRepository;
 import community.game.nothanks.repository.NoThanksRoomMemberRepository;
 import community.game.tabletop.entity.TabletopGameCode;
 import community.game.tabletop.repository.TabletopGameRoomMemberRepository;
+import community.game.video.entity.VideoGameCode;
 import community.game.video.repository.VideoGameRoomMemberRepository;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
@@ -39,7 +40,8 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
     private static final Pattern CHAT_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/chat/room/(\\d+)$");
     private static final Pattern LAS_VEGAS_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/game/las-vegas/room/(\\d+)(?:/chat)?$");
     private static final Pattern NO_THANKS_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/game/no-thanks/room/(\\d+)(?:/chat)?$");
-    private static final Pattern VIDEO_GAME_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/game/video/[a-z0-9-]+/room/(\\d+)(?:/signal)?$");
+    private static final Pattern VIDEO_GAME_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/game/video/([a-z0-9-]+)/room/(\\d+)(?:/signal)?$");
+    private static final Pattern VIDEO_GAME_CHAT_SUBSCRIPTION = Pattern.compile("^/sub/game/([a-z0-9-]+)/room/(\\d+)/chat$");
     private static final Pattern TABLETOP_ROOM_SUBSCRIPTION = Pattern.compile("^/sub/game/([a-z0-9-]+)/room/(\\d+)(?:/chat)?$");
     private static final String AUTHENTICATION_REQUIRED_MESSAGE = "채팅 연결 인증이 필요합니다.";
     private static final String SUBSCRIPTION_DESTINATION_REQUIRED_MESSAGE = "실시간 구독 대상이 필요합니다.";
@@ -119,10 +121,15 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
         Long chatRoomId = matchRoomId(CHAT_ROOM_SUBSCRIPTION, destination);
         Long lasVegasRoomId = matchRoomId(LAS_VEGAS_ROOM_SUBSCRIPTION, destination);
         Long noThanksRoomId = matchRoomId(NO_THANKS_ROOM_SUBSCRIPTION, destination);
-        Long videoGameRoomId = matchRoomId(VIDEO_GAME_ROOM_SUBSCRIPTION, destination);
+        VideoGameSubscription videoGameSubscription = matchVideoGameSubscription(VIDEO_GAME_ROOM_SUBSCRIPTION, destination);
+        if (videoGameSubscription == null && lasVegasRoomId == null && noThanksRoomId == null) {
+            videoGameSubscription = matchVideoGameSubscription(VIDEO_GAME_CHAT_SUBSCRIPTION, destination);
+        }
         TabletopSubscription tabletopSubscription = lasVegasRoomId == null && noThanksRoomId == null
+                && videoGameSubscription == null
                 ? matchTabletopSubscription(destination)
                 : null;
+        Long videoGameRoomId = videoGameSubscription == null ? null : videoGameSubscription.roomId;
         Long tabletopRoomId = tabletopSubscription == null ? null : tabletopSubscription.roomId;
         if (chatRoomId == null && lasVegasRoomId == null && noThanksRoomId == null && videoGameRoomId == null && tabletopRoomId == null) {
             if (destination.startsWith("/sub/")) {
@@ -136,7 +143,12 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
                 chatRoomId != null && chatRoomMemberRepository.existsByChatRoomChatRoomIdAndMemberMemberId(chatRoomId, memberId)
                         || lasVegasRoomId != null && lasVegasRoomMemberRepository.existsByRoomLasVegasRoomIdAndMemberMemberId(lasVegasRoomId, memberId)
                         || noThanksRoomId != null && noThanksRoomMemberRepository.existsByRoomNoThanksRoomIdAndMemberMemberId(noThanksRoomId, memberId)
-                        || videoGameRoomId != null && videoGameRoomMemberRepository.existsByRoomVideoGameRoomIdAndMemberMemberId(videoGameRoomId, memberId)
+                        || videoGameSubscription != null
+                        && videoGameRoomMemberRepository.existsByRoomVideoGameRoomIdAndRoomGameCodeAndMemberMemberId(
+                        videoGameRoomId,
+                        videoGameSubscription.gameCode,
+                        memberId
+                )
                         || tabletopSubscription != null
                         && tabletopGameRoomMemberRepository.existsByRoomTabletopGameRoomIdAndRoomGameCodeAndMemberMemberId(
                         tabletopRoomId,
@@ -184,6 +196,31 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
         }
     }
 
+    private VideoGameSubscription matchVideoGameSubscription(Pattern pattern, String destination) {
+        Matcher matcher = pattern.matcher(destination);
+        if (!matcher.matches()) {
+            return null;
+        }
+        VideoGameCode gameCode = resolveVideoGamePath(matcher.group(1));
+        if (gameCode == null) {
+            return null;
+        }
+        try {
+            return new VideoGameSubscription(gameCode, Long.parseLong(matcher.group(2)));
+        } catch (NumberFormatException ex) {
+            throw new AccessDeniedException(SUBSCRIPTION_NOT_ALLOWED_MESSAGE, ex);
+        }
+    }
+
+    private VideoGameCode resolveVideoGamePath(String gamePath) {
+        for (VideoGameCode code : VideoGameCode.values()) {
+            if (code.getPath().equals(gamePath)) {
+                return code;
+            }
+        }
+        return null;
+    }
+
     private TabletopGameCode resolveTabletopGamePath(String gamePath) {
         for (TabletopGameCode code : TabletopGameCode.values()) {
             if (code.getPath().equals(gamePath)) {
@@ -208,6 +245,16 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
         private final Long roomId;
 
         private TabletopSubscription(TabletopGameCode gameCode, Long roomId) {
+            this.gameCode = gameCode;
+            this.roomId = roomId;
+        }
+    }
+
+    private static class VideoGameSubscription {
+        private final VideoGameCode gameCode;
+        private final Long roomId;
+
+        private VideoGameSubscription(VideoGameCode gameCode, Long roomId) {
             this.gameCode = gameCode;
             this.roomId = roomId;
         }

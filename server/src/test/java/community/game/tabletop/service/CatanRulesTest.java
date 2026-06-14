@@ -146,6 +146,9 @@ class CatanRulesTest {
         settlement.buildingType = "SETTLEMENT";
         ownedRoad.ownerSeatNo = 2;
         ownedRoad.routeType = "ROAD";
+        state.hexes.stream()
+                .filter(hex -> hex.numberToken != null)
+                .forEach(hex -> hex.numberToken = 11);
         CatanRules.PlayerState bot = player(state, 2);
         bot.remainingSettlements = 4;
         bot.resources.replaceAll((resource, count) -> 0);
@@ -165,6 +168,66 @@ class CatanRulesTest {
             assertThat(event.eventType).isEqualTo("BUILD_CITY");
             assertThat(event.seatNo).isEqualTo(2);
             assertThat(event.vertexId).isEqualTo(settlement.id);
+        });
+    }
+
+    @Test
+    void botAqueductChoosesResourceThatCompletesReachableSettlement() {
+        CatanRules rules = fixedDiceRules(1, 1);
+        CatanRules.State state = actionBaseGame(3);
+        state.botSeatNos = new ArrayList<>(List.of(2));
+        addBotSettlementTarget(state, 2, List.of("FIELD"), List.of(5));
+        CatanRules.PlayerState bot = player(state, 2);
+        bot.resources.replaceAll((resource, count) -> 0);
+        bot.resources.put("BRICK", 1);
+        bot.resources.put("LUMBER", 1);
+        bot.resources.put("WOOL", 1);
+        bot.resources.put("GRAIN", 0);
+        bot.resources.put("ORE", 0);
+        state.phase = "AQUEDUCT_CHOICE";
+        state.activeSeatNo = 1;
+        state.pendingAqueductChoices.clear();
+        addAqueductChoice(state, 1);
+        addAqueductChoice(state, 2);
+
+        rules.applyAction(state, 1, action("CHOOSE_AQUEDUCT_RESOURCE", null, null, null, "ORE", null));
+
+        assertThat(bot.resources).containsEntry("GRAIN", 1)
+                .containsEntry("ORE", 0);
+        assertThat(state.events).anySatisfy(event -> {
+            assertThat(event.eventType).isEqualTo("CHOOSE_AQUEDUCT_RESOURCE");
+            assertThat(event.seatNo).isEqualTo(2);
+            assertThat(event.resourceType).isEqualTo("GRAIN");
+        });
+        assertThat(state.phase).isEqualTo("ACTION");
+        assertThat(state.activeSeatNo).isEqualTo(1);
+    }
+
+    @Test
+    void botSettlementTargetsMissingProductionOverDuplicateHighPips() {
+        CatanRules rules = fixedDiceRules(1, 1);
+        CatanRules.State state = actionBaseGame(3);
+        state.botSeatNos = new ArrayList<>(List.of(2));
+        addOwnedProductionVertex(state, 2, List.of("FOREST", "PASTURE", "HILL"), List.of(6, 8, 5));
+        CatanRules.Vertex duplicateProduction = addBotSettlementTarget(state, 2, List.of("FOREST", "PASTURE"), List.of(6, 8));
+        CatanRules.Vertex missingProduction = addBotSettlementTarget(state, 2, List.of("FIELD", "MOUNTAIN"), List.of(5, 9));
+        CatanRules.PlayerState bot = player(state, 2);
+        bot.remainingSettlements = 4;
+        bot.resources.replaceAll((resource, count) -> 0);
+        bot.resources.put("BRICK", 1);
+        bot.resources.put("LUMBER", 1);
+        bot.resources.put("WOOL", 1);
+        bot.resources.put("GRAIN", 1);
+
+        rules.applyAction(state, 1, action("END_TURN", null, null, null, null, null));
+
+        assertThat(missingProduction.ownerSeatNo).isEqualTo(2);
+        assertThat(missingProduction.buildingType).isEqualTo("SETTLEMENT");
+        assertThat(duplicateProduction.ownerSeatNo).isNull();
+        assertThat(state.events).anySatisfy(event -> {
+            assertThat(event.eventType).isEqualTo("BUILD_SETTLEMENT");
+            assertThat(event.seatNo).isEqualTo(2);
+            assertThat(event.vertexId).isEqualTo(missingProduction.id);
         });
     }
 
@@ -448,6 +511,69 @@ class CatanRulesTest {
         assertThat(player(state, 2).resources.get("ORE")).isZero();
         assertThat(state.events).extracting(event -> event.eventType)
                 .contains("DOMESTIC_TRADE_PROPOSED", "DOMESTIC_TRADE_ACCEPTED");
+    }
+
+    @Test
+    void botDomesticTradeAcceptsOfferThatCompletesCityPlan() {
+        CatanRules rules = fixedDiceRules(3, 4);
+        CatanRules.State state = actionBaseGame(3);
+        state.botSeatNos = new ArrayList<>(List.of(2));
+        CatanRules.Vertex settlement = state.vertices.stream()
+                .filter(vertex -> vertex.hexIds.stream().anyMatch(hexId -> !"SEA".equals(hex(state, hexId).terrain)))
+                .findFirst()
+                .orElseThrow();
+        settlement.ownerSeatNo = 2;
+        settlement.buildingType = "SETTLEMENT";
+        CatanRules.PlayerState proposer = player(state, 1);
+        proposer.resources.replaceAll((resource, count) -> 0);
+        proposer.resources.put("GRAIN", 1);
+        CatanRules.PlayerState bot = player(state, 2);
+        bot.resources.replaceAll((resource, count) -> 0);
+        bot.resources.put("GRAIN", 1);
+        bot.resources.put("ORE", 3);
+        bot.resources.put("BRICK", 1);
+
+        rules.applyAction(state, 1, domesticTrade(2, Map.of("GRAIN", 1), Map.of("BRICK", 1)));
+
+        assertThat(state.pendingDomesticTrade).isNull();
+        assertThat(bot.resources).containsEntry("GRAIN", 2)
+                .containsEntry("ORE", 3)
+                .containsEntry("BRICK", 0);
+        assertThat(proposer.resources).containsEntry("GRAIN", 0)
+                .containsEntry("BRICK", 1);
+        assertThat(state.events).extracting(event -> event.eventType)
+                .containsSubsequence("DOMESTIC_TRADE_PROPOSED", "DOMESTIC_TRADE_ACCEPTED");
+    }
+
+    @Test
+    void botDomesticTradeRejectsOfferThatBreaksCityPlan() {
+        CatanRules rules = fixedDiceRules(3, 4);
+        CatanRules.State state = actionBaseGame(3);
+        state.botSeatNos = new ArrayList<>(List.of(2));
+        CatanRules.Vertex settlement = state.vertices.stream()
+                .filter(vertex -> vertex.hexIds.stream().anyMatch(hexId -> !"SEA".equals(hex(state, hexId).terrain)))
+                .findFirst()
+                .orElseThrow();
+        settlement.ownerSeatNo = 2;
+        settlement.buildingType = "SETTLEMENT";
+        CatanRules.PlayerState proposer = player(state, 1);
+        proposer.resources.replaceAll((resource, count) -> 0);
+        proposer.resources.put("BRICK", 1);
+        CatanRules.PlayerState bot = player(state, 2);
+        bot.resources.replaceAll((resource, count) -> 0);
+        bot.resources.put("GRAIN", 2);
+        bot.resources.put("ORE", 3);
+
+        rules.applyAction(state, 1, domesticTrade(2, Map.of("BRICK", 1), Map.of("GRAIN", 2)));
+
+        assertThat(state.pendingDomesticTrade).isNull();
+        assertThat(bot.resources).containsEntry("GRAIN", 2)
+                .containsEntry("ORE", 3)
+                .containsEntry("BRICK", 0);
+        assertThat(proposer.resources).containsEntry("BRICK", 1)
+                .containsEntry("GRAIN", 0);
+        assertThat(state.events).extracting(event -> event.eventType)
+                .containsSubsequence("DOMESTIC_TRADE_PROPOSED", "DOMESTIC_TRADE_REJECTED");
     }
 
     @Test
@@ -1741,6 +1867,48 @@ class CatanRulesTest {
         assertThat(player(state, 1).longestRoadLength).isEqualTo(2);
         assertThat(state.phase).isEqualTo("ROLL");
         assertThat(state.activeSeatNo).isEqualTo(2);
+    }
+
+    @Test
+    void tradersBarbariansCaravansBotsBidAndPlaceCamelAfterHumanPasses() {
+        CatanRules rules = fixedDiceRules(3, 4);
+        CatanRules.State state = rules.newGame(TabletopGameVariant.CATAN_TRADERS_BARBARIANS_CARAVANS, 3);
+        state.botSeatNos = new ArrayList<>(List.of(2, 3));
+        state.hexes.stream()
+                .filter(hex -> hex.numberToken != null)
+                .forEach(hex -> hex.numberToken = 11);
+        CatanRules.Edge road = edge(state, state.camelStartEdgeIds.get(0));
+        CatanRules.Vertex settlementSite = vertex(state, road.vertexAId);
+        road.ownerSeatNo = 1;
+        road.routeType = "ROAD";
+        state.phase = "ACTION";
+        state.activeSeatNo = 1;
+        player(state, 1).resources.put("BRICK", 1);
+        player(state, 1).resources.put("LUMBER", 1);
+        player(state, 1).resources.put("WOOL", 1);
+        player(state, 1).resources.put("GRAIN", 1);
+        player(state, 2).resources.put("WOOL", 1);
+
+        rules.applyAction(state, 1, action("BUILD_SETTLEMENT", settlementSite.id, null, null, null, null));
+        rules.applyAction(state, 1, action("END_TURN", null, null, null, null, null));
+
+        assertThat(state.phase).isEqualTo("CAMEL_BID");
+        assertThat(state.activeSeatNo).isEqualTo(1);
+
+        rules.applyAction(state, 1, camelBid(Map.of()));
+
+        assertThat(state.phase).isEqualTo("ROLL");
+        assertThat(state.activeSeatNo).isEqualTo(1);
+        assertThat(state.camelSupply).isEqualTo(21);
+        assertThat(state.edges).filteredOn(edge -> edge.camel).hasSize(1);
+        assertThat(player(state, 2).resources.get("WOOL")).isZero();
+        assertThat(state.events).extracting(event -> event.eventType)
+                .contains("BID_CAMEL", "CAMEL_PLACER", "PLACE_CAMEL");
+        assertThat(state.events).anySatisfy(event -> {
+            assertThat(event.eventType).isEqualTo("BID_CAMEL");
+            assertThat(event.seatNo).isEqualTo(2);
+            assertThat(event.value).isEqualTo(1);
+        });
     }
 
     @Test
@@ -3429,6 +3597,33 @@ class CatanRulesTest {
     }
 
     @Test
+    void progressCommercialHarborBotOpponentsRespondAutomatically() {
+        CatanRules rules = fixedDiceRules(3, 4, 4);
+        CatanRules.State state = rules.newGame(TabletopGameVariant.CATAN_CITIES_KNIGHTS, 3);
+        state.botSeatNos = new ArrayList<>(List.of(2, 3));
+        state.phase = "ACTION";
+        state.activeSeatNo = 1;
+        CatanRules.PlayerState player = player(state, 1);
+        player.progressCards.add(progress("P-HARBOR", "TRADE", "COMMERCIAL_HARBOR"));
+        player.resources.put("BRICK", 2);
+        player(state, 2).commodities.put("PAPER", 1);
+        player(state, 3).commodities.put("CLOTH", 1);
+
+        rules.applyAction(state, 1, playProgress("P-HARBOR", null, null, "BRICK", null));
+
+        assertThat(state.phase).isEqualTo("ACTION");
+        assertThat(state.pendingCommercialHarborSeatNos).isEmpty();
+        assertThat(player.resources.get("BRICK")).isZero();
+        assertThat(player.commodities.values().stream().mapToInt(Integer::intValue).sum()).isEqualTo(2);
+        assertThat(player(state, 2).resources.get("BRICK")).isEqualTo(1);
+        assertThat(player(state, 2).commodities.get("PAPER")).isZero();
+        assertThat(player(state, 3).resources.get("BRICK")).isEqualTo(1);
+        assertThat(player(state, 3).commodities.get("CLOTH")).isZero();
+        assertThat(state.events).extracting(event -> event.eventType)
+                .contains("PROGRESS_COMMERCIAL_HARBOR", "COMMERCIAL_HARBOR_EXCHANGE");
+    }
+
+    @Test
     void progressCommercialHarborIsSpentWhenNoOpponentHasCommodity() {
         CatanRules rules = fixedDiceRules(3, 4, 4);
         CatanRules.State state = rules.newGame(TabletopGameVariant.CATAN_CITIES_KNIGHTS, 3);
@@ -3622,6 +3817,30 @@ class CatanRulesTest {
     }
 
     @Test
+    void progressMasterMerchantBotAttackerChoosesCardsAutomatically() {
+        CatanRules rules = fixedDiceRules(3, 4, 4);
+        CatanRules.State state = rules.newGame(TabletopGameVariant.CATAN_CITIES_KNIGHTS, 3);
+        state.phase = "ACTION";
+        state.activeSeatNo = 2;
+        state.botSeatNos = new ArrayList<>(List.of(2));
+        CatanRules.PlayerState bot = player(state, 2);
+        bot.progressCards.add(progress("P-MASTER", "TRADE", "MASTER_MERCHANT"));
+        CatanRules.PlayerState target = player(state, 1);
+        target.victoryPoints = 5;
+        target.publicVictoryPoints = 5;
+        target.resources.put("ORE", 2);
+        target.commodities.put("PAPER", 1);
+
+        rules.applyAction(state, 2, playProgress("P-MASTER", null, null, null, 1, null));
+
+        assertThat(state.pendingMasterMerchantAttackerSeatNo).isZero();
+        assertThat(bot.resources.get("ORE") + bot.commodities.get("PAPER")).isEqualTo(2);
+        assertThat(target.resources.get("ORE") + target.commodities.get("PAPER")).isEqualTo(1);
+        assertThat(state.phase).isEqualTo("ROLL");
+        assertThat(state.activeSeatNo).isEqualTo(3);
+    }
+
+    @Test
     void progressMerchantPlacesMerchantAndGrantsTwoToOneTrade() {
         CatanRules rules = fixedDiceRules(3, 4, 4);
         CatanRules.State state = rules.newGame(TabletopGameVariant.CATAN_CITIES_KNIGHTS, 3);
@@ -3696,6 +3915,26 @@ class CatanRulesTest {
     }
 
     @Test
+    void progressSpyBotAttackerChoosesProgressCardAutomatically() {
+        CatanRules rules = fixedDiceRules(3, 4, 4);
+        CatanRules.State state = rules.newGame(TabletopGameVariant.CATAN_CITIES_KNIGHTS, 3);
+        state.phase = "ACTION";
+        state.activeSeatNo = 2;
+        state.botSeatNos = new ArrayList<>(List.of(2));
+        CatanRules.PlayerState bot = player(state, 2);
+        bot.progressCards.add(progress("P-SPY", "POLITICS", "SPY"));
+        player(state, 1).progressCards.add(progress("P-TARGET", "SCIENCE", "ENGINEER"));
+
+        rules.applyAction(state, 2, playProgress("P-SPY", null, null, null, 1, null));
+
+        assertThat(state.pendingSpyAttackerSeatNo).isZero();
+        assertThat(bot.progressCards).extracting(card -> card.type).contains("ENGINEER");
+        assertThat(player(state, 1).progressCards).isEmpty();
+        assertThat(state.phase).isEqualTo("ROLL");
+        assertThat(state.activeSeatNo).isEqualTo(3);
+    }
+
+    @Test
     void progressSpyCannotStealProgressVictoryPointCards() {
         CatanRules rules = fixedDiceRules(3, 4, 4);
         CatanRules.State state = rules.newGame(TabletopGameVariant.CATAN_CITIES_KNIGHTS, 3);
@@ -3751,6 +3990,39 @@ class CatanRulesTest {
         assertThat(firstTarget.resources.get("ORE")).isZero();
         assertThat(firstTarget.commodities.get("PAPER")).isZero();
         assertThat(secondTarget.resources.get("GRAIN")).isZero();
+    }
+
+    @Test
+    void progressWeddingBotTargetsGiveCardsAutomatically() {
+        CatanRules rules = fixedDiceRules(3, 4, 4);
+        CatanRules.State state = rules.newGame(TabletopGameVariant.CATAN_CITIES_KNIGHTS, 3);
+        state.botSeatNos = new ArrayList<>(List.of(2, 3));
+        state.phase = "ACTION";
+        state.activeSeatNo = 1;
+        CatanRules.PlayerState player = player(state, 1);
+        player.victoryPoints = 3;
+        player.publicVictoryPoints = 3;
+        player.progressCards.add(progress("P-WEDDING", "POLITICS", "WEDDING"));
+        CatanRules.PlayerState firstTarget = player(state, 2);
+        firstTarget.victoryPoints = 5;
+        firstTarget.publicVictoryPoints = 5;
+        firstTarget.resources.put("ORE", 1);
+        firstTarget.commodities.put("PAPER", 1);
+        CatanRules.PlayerState secondTarget = player(state, 3);
+        secondTarget.victoryPoints = 6;
+        secondTarget.publicVictoryPoints = 6;
+        secondTarget.resources.put("GRAIN", 1);
+
+        rules.applyAction(state, 1, playProgress("P-WEDDING", null, null, null, null));
+
+        assertThat(state.phase).isEqualTo("ACTION");
+        assertThat(state.pendingWeddingSeatNos).isEmpty();
+        assertThat(player.resources.get("ORE") + player.resources.get("GRAIN")
+                + player.commodities.get("PAPER")).isEqualTo(3);
+        assertThat(firstTarget.resources.get("ORE") + firstTarget.commodities.get("PAPER")).isZero();
+        assertThat(secondTarget.resources.get("GRAIN")).isZero();
+        assertThat(state.events).extracting(event -> event.eventType)
+                .contains("PROGRESS_WEDDING", "WEDDING_GIVE_CARDS");
     }
 
     @Test
@@ -3820,6 +4092,37 @@ class CatanRulesTest {
     }
 
     @Test
+    void progressDeserterBotVictimRemovesKnightAutomatically() {
+        CatanRules rules = fixedDiceRules(3, 4, 4);
+        CatanRules.State state = rules.newGame(TabletopGameVariant.CATAN_CITIES_KNIGHTS, 3);
+        state.phase = "ACTION";
+        state.activeSeatNo = 1;
+        state.botSeatNos = new ArrayList<>(List.of(2));
+        CatanRules.Edge road = state.edges.get(0);
+        road.ownerSeatNo = 1;
+        road.routeType = "ROAD";
+        CatanRules.Vertex target = vertex(state, road.vertexAId);
+        target.knightOwnerSeatNo = 2;
+        target.knightLevel = 2;
+        target.knightActive = true;
+        player(state, 1).progressCards.add(progress("P-DESERTER", "POLITICS", "DESERTER"));
+        player(state, 2).remainingKnights = 5;
+
+        rules.applyAction(state, 1, playProgress("P-DESERTER", null, null, null, 2, null));
+
+        assertThat(target.knightOwnerSeatNo).isNull();
+        assertThat(player(state, 2).remainingKnights).isEqualTo(6);
+        assertThat(state.phase).isEqualTo("DESERTER_PLACE");
+        assertThat(state.pendingDeserterKnightLevel).isEqualTo(2);
+
+        rules.applyAction(state, 1, action("PLACE_DESERTER_KNIGHT", target.id, null, null, null, null));
+
+        assertThat(state.phase).isEqualTo("ACTION");
+        assertThat(target.knightOwnerSeatNo).isEqualTo(1);
+        assertThat(state.pendingDeserterTargetSeatNo).isZero();
+    }
+
+    @Test
     void progressDeserterSkipsPlacementWhenAttackerHasNoLegalKnightSlot() {
         CatanRules rules = fixedDiceRules(3, 4, 4);
         CatanRules.State state = rules.newGame(TabletopGameVariant.CATAN_CITIES_KNIGHTS, 3);
@@ -3874,6 +4177,37 @@ class CatanRulesTest {
         assertThat(destination.knightOwnerSeatNo).isEqualTo(2);
         assertThat(destination.knightLevel).isEqualTo(2);
         assertThat(destination.knightActive).isTrue();
+        assertThat(state.pendingIntrigueTargetSeatNo).isZero();
+    }
+
+    @Test
+    void progressIntrigueBotTargetMovesDisplacedKnightAutomatically() {
+        CatanRules rules = fixedDiceRules(3, 4, 4);
+        CatanRules.State state = rules.newGame(TabletopGameVariant.CATAN_CITIES_KNIGHTS, 3);
+        CatanRules.Vertex source = state.vertices.stream()
+                .filter(vertex -> vertex.edgeIds.size() >= 2)
+                .findFirst()
+                .orElseThrow();
+        CatanRules.Edge attackerRoad = edge(state, source.edgeIds.get(0));
+        CatanRules.Edge targetRoute = edge(state, source.edgeIds.get(1));
+        CatanRules.Vertex destination = vertex(state, targetRoute.vertexAId == source.id ? targetRoute.vertexBId : targetRoute.vertexAId);
+        attackerRoad.ownerSeatNo = 1;
+        attackerRoad.routeType = "ROAD";
+        targetRoute.ownerSeatNo = 2;
+        targetRoute.routeType = "ROAD";
+        source.knightOwnerSeatNo = 2;
+        source.knightLevel = 2;
+        source.knightActive = true;
+        state.phase = "ACTION";
+        state.activeSeatNo = 1;
+        state.botSeatNos = new ArrayList<>(List.of(2));
+        player(state, 1).progressCards.add(progress("P-INTRIGUE", "POLITICS", "INTRIGUE"));
+
+        rules.applyAction(state, 1, playProgress("P-INTRIGUE", source.id, null, null, null));
+
+        assertThat(state.phase).isEqualTo("ACTION");
+        assertThat(source.knightOwnerSeatNo).isNull();
+        assertThat(destination.knightOwnerSeatNo).isEqualTo(2);
         assertThat(state.pendingIntrigueTargetSeatNo).isZero();
     }
 
@@ -4046,6 +4380,43 @@ class CatanRulesTest {
     }
 
     @Test
+    void citiesKnightsBotDisplacedKnightMovesAutomatically() {
+        CatanRules rules = fixedDiceRules(3, 4);
+        CatanRules.State state = rules.newGame(TabletopGameVariant.CATAN_CITIES_KNIGHTS, 3);
+        state.phase = "ACTION";
+        state.activeSeatNo = 1;
+        state.turnNo = 3;
+        state.botSeatNos = new ArrayList<>(List.of(2));
+        CatanRules.Vertex target = state.vertices.stream()
+                .filter(vertex -> vertex.edgeIds.size() >= 2)
+                .findFirst()
+                .orElseThrow();
+        CatanRules.Edge attackRoad = edge(state, target.edgeIds.get(0));
+        CatanRules.Edge escapeRoad = edge(state, target.edgeIds.get(1));
+        CatanRules.Vertex source = vertex(state, attackRoad.vertexAId == target.id ? attackRoad.vertexBId : attackRoad.vertexAId);
+        CatanRules.Vertex escape = vertex(state, escapeRoad.vertexAId == target.id ? escapeRoad.vertexBId : escapeRoad.vertexAId);
+        attackRoad.ownerSeatNo = 1;
+        attackRoad.routeType = "ROAD";
+        escapeRoad.ownerSeatNo = 2;
+        escapeRoad.routeType = "ROAD";
+        source.knightOwnerSeatNo = 1;
+        source.knightLevel = 2;
+        source.knightActive = true;
+        source.knightActivatedTurnNo = 2;
+        target.knightOwnerSeatNo = 2;
+        target.knightLevel = 1;
+        target.knightActive = true;
+        target.knightActivatedTurnNo = 1;
+
+        rules.applyAction(state, 1, actionWithTargetVertex("MOVE_KNIGHT", source.id, target.id));
+
+        assertThat(state.phase).isEqualTo("ACTION");
+        assertThat(target.knightOwnerSeatNo).isEqualTo(1);
+        assertThat(escape.knightOwnerSeatNo).isEqualTo(2);
+        assertThat(state.pendingDisplacedKnightTargetSeatNo).isZero();
+    }
+
+    @Test
     void citiesKnightsKnightCannotMoveOnActivationTurn() {
         CatanRules rules = fixedDiceRules(3, 4);
         CatanRules.State state = rules.newGame(TabletopGameVariant.CATAN_CITIES_KNIGHTS, 3);
@@ -4187,6 +4558,47 @@ class CatanRulesTest {
         assertThat(state.pendingDefenderProgressSeatNos).isEmpty();
         assertThat(state.phase).isEqualTo("ACTION");
         assertThat(state.events).extracting(event -> event.eventType).contains("DEFENDER_PROGRESS_AVAILABLE", "CHOOSE_DEFENDER_PROGRESS_CARD");
+    }
+
+    @Test
+    void barbarianDefenseTieLetsBotDefenderChooseProgressCardAutomatically() {
+        CatanRules rules = fixedDiceRules(2, 3, 1);
+        CatanRules.State state = rules.newGame(TabletopGameVariant.CATAN_CITIES_KNIGHTS, 3);
+        state.botSeatNos = new ArrayList<>(List.of(2));
+        state.phase = "ROLL";
+        state.activeSeatNo = 1;
+        state.barbarianPosition = state.barbarianTrackLength - 1;
+        CatanRules.Vertex firstCity = state.vertices.get(0);
+        CatanRules.Vertex secondCity = state.vertices.get(1);
+        CatanRules.Vertex firstKnight = state.vertices.get(2);
+        CatanRules.Vertex secondKnight = state.vertices.get(3);
+        firstCity.ownerSeatNo = 1;
+        firstCity.buildingType = "CITY";
+        secondCity.ownerSeatNo = 2;
+        secondCity.buildingType = "CITY";
+        firstKnight.knightOwnerSeatNo = 1;
+        firstKnight.knightLevel = 1;
+        firstKnight.knightActive = true;
+        secondKnight.knightOwnerSeatNo = 2;
+        secondKnight.knightLevel = 1;
+        secondKnight.knightActive = true;
+        state.progressDecksByType.put("SCIENCE", new ArrayList<>(List.of(progress("P-SCIENCE", "SCIENCE", "ENGINEER"))));
+        state.progressDecksByType.put("TRADE", new ArrayList<>(List.of(progress("P-TRADE", "TRADE", "MERCHANT"))));
+        state.progressDecksByType.put("POLITICS", new ArrayList<>(List.of(progress("P-POLITICS", "POLITICS", "SPY"))));
+
+        rules.applyAction(state, 1, action("ROLL_DICE", null, null, null, null, null));
+
+        assertThat(state.phase).isEqualTo("DEFENDER_PROGRESS_CHOICE");
+        assertThat(state.pendingDefenderProgressSeatNos).containsExactly(1);
+        assertThat(player(state, 2).progressCards).hasSize(1);
+
+        rules.applyAction(state, 1, commoditiesAction("CHOOSE_DEFENDER_PROGRESS_CARD", null, "SCIENCE", null));
+
+        assertThat(state.pendingDefenderProgressSeatNos).isEmpty();
+        assertThat(state.phase).isEqualTo("ACTION");
+        assertThat(player(state, 1).progressCards).extracting(card -> card.type).containsExactly("ENGINEER");
+        assertThat(state.events).extracting(event -> event.eventType)
+                .contains("DEFENDER_PROGRESS_AVAILABLE", "CHOOSE_DEFENDER_PROGRESS_CARD");
     }
 
     @Test
@@ -4350,6 +4762,80 @@ class CatanRulesTest {
         state.activeSeatNo = 1;
         state.turnNo = 1;
         return state;
+    }
+
+    private CatanRules.Vertex addOwnedProductionVertex(CatanRules.State state,
+                                                       int seatNo,
+                                                       List<String> terrains,
+                                                       List<Integer> numbers) {
+        CatanRules.Vertex vertex = addResourceVertex(state, terrains, numbers);
+        vertex.ownerSeatNo = seatNo;
+        vertex.buildingType = "SETTLEMENT";
+        return vertex;
+    }
+
+    private CatanRules.Vertex addBotSettlementTarget(CatanRules.State state,
+                                                    int seatNo,
+                                                    List<String> terrains,
+                                                    List<Integer> numbers) {
+        CatanRules.Vertex target = addResourceVertex(state, terrains, numbers);
+        CatanRules.Vertex anchor = new CatanRules.Vertex();
+        anchor.id = nextVertexId(state);
+        state.vertices.add(anchor);
+        CatanRules.Edge road = new CatanRules.Edge();
+        road.id = nextEdgeId(state);
+        road.vertexAId = target.id;
+        road.vertexBId = anchor.id;
+        road.ownerSeatNo = seatNo;
+        road.routeType = "ROAD";
+        road.hexIds.addAll(target.hexIds);
+        state.edges.add(road);
+        target.edgeIds.add(road.id);
+        anchor.edgeIds.add(road.id);
+        target.adjacentVertexIds.add(anchor.id);
+        anchor.adjacentVertexIds.add(target.id);
+        for (Integer hexId : target.hexIds) {
+            hex(state, hexId).edgeIds.add(road.id);
+        }
+        return target;
+    }
+
+    private CatanRules.Vertex addResourceVertex(CatanRules.State state,
+                                                List<String> terrains,
+                                                List<Integer> numbers) {
+        CatanRules.Vertex vertex = new CatanRules.Vertex();
+        vertex.id = nextVertexId(state);
+        state.vertices.add(vertex);
+        for (int index = 0; index < terrains.size(); index++) {
+            CatanRules.Hex hex = new CatanRules.Hex();
+            hex.id = nextHexId(state);
+            hex.terrain = terrains.get(index);
+            hex.numberToken = numbers.get(index);
+            hex.islandId = 1;
+            hex.vertexIds.add(vertex.id);
+            state.hexes.add(hex);
+            vertex.hexIds.add(hex.id);
+        }
+        return vertex;
+    }
+
+    private void addAqueductChoice(CatanRules.State state, int seatNo) {
+        CatanRules.AqueductChoice choice = new CatanRules.AqueductChoice();
+        choice.choiceNo = state.pendingAqueductChoices.size() + 1;
+        choice.seatNo = seatNo;
+        state.pendingAqueductChoices.add(choice);
+    }
+
+    private int nextHexId(CatanRules.State state) {
+        return state.hexes.stream().mapToInt(hex -> hex.id).max().orElse(0) + 1;
+    }
+
+    private int nextVertexId(CatanRules.State state) {
+        return state.vertices.stream().mapToInt(vertex -> vertex.id).max().orElse(0) + 1;
+    }
+
+    private int nextEdgeId(CatanRules.State state) {
+        return state.edges.stream().mapToInt(edge -> edge.id).max().orElse(0) + 1;
     }
 
     private void addOwnedRoadPath(CatanRules.State state, int seatNo, int firstVertexId, int length) {

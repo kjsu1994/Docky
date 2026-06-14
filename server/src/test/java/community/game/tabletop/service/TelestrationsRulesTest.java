@@ -6,9 +6,15 @@ import community.game.tabletop.entity.TabletopGameVariant;
 import org.junit.jupiter.api.Test;
 
 import javax.imageio.ImageIO;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -118,8 +124,34 @@ class TelestrationsRulesTest {
         for (TelestrationsRules.Entry entry : botDrawings) {
             assertThat(entry.imageData).startsWith("data:image/png;base64,");
             byte[] decoded = Base64.getDecoder().decode(entry.imageData.substring("data:image/png;base64,".length()));
-            assertThat(ImageIO.read(new ByteArrayInputStream(decoded))).isNotNull();
+            BufferedImage image = ImageIO.read(new ByteArrayInputStream(decoded));
+            assertThat(image).isNotNull();
+            assertThat(image.getWidth()).isEqualTo(480);
+            assertThat(image.getHeight()).isEqualTo(315);
+            assertThat(decoded.length).isGreaterThan(3_000);
+            assertThat(sampledColorCount(image)).isGreaterThanOrEqualTo(8);
         }
+    }
+
+    @Test
+    void botGuessFollowsThePreviousBookTextInsteadOfRandomPrompt() {
+        TelestrationsRules.State state = rules.newGame(TabletopGameVariant.TELESTRATIONS_BASE, 3, List.of(2, 3));
+
+        rules.applyAction(state, 1, text("SUBMIT_PROMPT", "red submarine under moon"));
+        rules.applyAction(state, 1, image("SUBMIT_DRAWING"));
+
+        TelestrationsRules.Book humanBook = state.books.stream()
+                .filter(book -> book.ownerSeatNo == 1)
+                .findFirst()
+                .orElseThrow();
+        TelestrationsRules.Entry botGuess = humanBook.entries.stream()
+                .filter(entry -> "GUESS".equals(entry.type))
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(botGuess.authorSeatNo).isEqualTo(3);
+        assertThat(botGuess.text).contains("red submarine under moon");
+        assertThat(state.phase).isEqualTo("GUESS");
     }
 
     @Test
@@ -136,11 +168,72 @@ class TelestrationsRulesTest {
         )).isInstanceOf(BusinessLogicException.class);
     }
 
+    @Test
+    void acceptsJpgAliasAndStoresNormalizedRenderableJpeg() throws Exception {
+        TelestrationsRules.State state = rules.newGame(TabletopGameVariant.TELESTRATIONS_BASE, 3);
+        rules.applyAction(state, 1, text("SUBMIT_PROMPT", "first"));
+        rules.applyAction(state, 2, text("SUBMIT_PROMPT", "second"));
+        rules.applyAction(state, 3, text("SUBMIT_PROMPT", "third"));
+
+        rules.applyAction(state, 1, new TabletopGameRoomDto.ActionRequest("SUBMIT_DRAWING", null, jpeg("data:image/jpg;base64,")));
+
+        TelestrationsRules.Entry drawing = state.books.stream()
+                .flatMap(book -> book.entries.stream())
+                .filter(entry -> entry.authorSeatNo == 1 && "DRAW".equals(entry.type))
+                .findFirst()
+                .orElseThrow();
+        assertThat(drawing.imageData).startsWith("data:image/jpeg;base64,");
+        byte[] decoded = Base64.getDecoder().decode(drawing.imageData.substring("data:image/jpeg;base64,".length()));
+        assertThat(ImageIO.read(new ByteArrayInputStream(decoded))).isNotNull();
+    }
+
+    @Test
+    void rejectsPngMagicBytesWhenTheImageCannotBeDecoded() {
+        TelestrationsRules.State state = rules.newGame(TabletopGameVariant.TELESTRATIONS_BASE, 3);
+        rules.applyAction(state, 1, text("SUBMIT_PROMPT", "first"));
+        rules.applyAction(state, 2, text("SUBMIT_PROMPT", "second"));
+        rules.applyAction(state, 3, text("SUBMIT_PROMPT", "third"));
+        byte[] brokenPng = new byte[] {(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00};
+        String imageData = "data:image/png;base64," + Base64.getEncoder().encodeToString(brokenPng);
+
+        assertThatThrownBy(() -> rules.applyAction(
+                state,
+                1,
+                new TabletopGameRoomDto.ActionRequest("SUBMIT_DRAWING", null, imageData)
+        )).isInstanceOf(BusinessLogicException.class);
+    }
+
     private static TabletopGameRoomDto.ActionRequest text(String actionType, String text) {
         return new TabletopGameRoomDto.ActionRequest(actionType, text, null);
     }
 
     private static TabletopGameRoomDto.ActionRequest image(String actionType) {
         return new TabletopGameRoomDto.ActionRequest(actionType, null, IMAGE);
+    }
+
+    private static String jpeg(String prefix) throws Exception {
+        BufferedImage image = new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        try {
+            graphics.setColor(Color.WHITE);
+            graphics.fillRect(0, 0, image.getWidth(), image.getHeight());
+            graphics.setColor(Color.BLUE);
+            graphics.fillRect(2, 2, 4, 4);
+        } finally {
+            graphics.dispose();
+        }
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ImageIO.write(image, "jpeg", output);
+        return prefix + Base64.getEncoder().encodeToString(output.toByteArray());
+    }
+
+    private static int sampledColorCount(BufferedImage image) {
+        Set<Integer> colors = new HashSet<>();
+        for (int y = 0; y < image.getHeight(); y += 21) {
+            for (int x = 0; x < image.getWidth(); x += 24) {
+                colors.add(image.getRGB(x, y));
+            }
+        }
+        return colors.size();
     }
 }

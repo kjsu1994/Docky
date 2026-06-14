@@ -11,6 +11,7 @@ import community.game.nothanks.entity.NoThanksRoom;
 import community.game.nothanks.entity.NoThanksRoomMember;
 import community.game.nothanks.repository.NoThanksRoomMemberRepository;
 import community.game.nothanks.repository.NoThanksRoomRepository;
+import community.game.support.BoardGameBotProfile;
 import community.member.dto.LevelDto;
 import community.member.entity.Level;
 import community.member.entity.Member;
@@ -248,16 +249,22 @@ public class NoThanksGameService {
 
     @Transactional
     public void startGame(Long roomId) {
+        startGame(roomId, null);
+    }
+
+    @Transactional
+    public void startGame(Long roomId, NoThanksRoomDto.StartRequest request) {
         Member me = memberService.loginMemberFindByToken();
         NoThanksRoom room = findRoom(roomId);
         verifyWaiting(room);
         verifyHost(room, me.getMemberId());
         List<NoThanksRoomMember> members = roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(roomId);
-        boolean soloAiStart = members.size() == 1 && room.getMinPlayers() > 1;
-        if ((members.size() < room.getMinPlayers() && !soloAiStart) || members.size() > room.getMaxPlayers()) {
+        Integer requestedBotCount = request == null ? null : request.getBotCount();
+        int botCount = resolveStartBotCount(room, members.size(), requestedBotCount);
+        int playerCount = members.size() + botCount;
+        if (playerCount < room.getMinPlayers() || playerCount > room.getMaxPlayers()) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
-        int playerCount = soloAiStart ? room.getMinPlayers() : members.size();
 
         room.markStarted();
         roomRepository.save(room);
@@ -268,6 +275,22 @@ public class NoThanksGameService {
             scheduleTimeout(roomId, rt);
         }
         broadcast(roomId, "game_started", "노땡스 게임이 시작되었습니다.");
+    }
+
+    private int resolveStartBotCount(NoThanksRoom room, int humanCount, Integer requestedBotCount) {
+        if (humanCount <= 0 || humanCount > room.getMaxPlayers()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        if (requestedBotCount != null) {
+            if (requestedBotCount < 0 || requestedBotCount > room.getMaxPlayers() - humanCount) {
+                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+            }
+            return requestedBotCount;
+        }
+        if (humanCount == 1 && room.getMinPlayers() > 1) {
+            return room.getMinPlayers() - humanCount;
+        }
+        return 0;
     }
 
     @Transactional(readOnly = true)
@@ -436,17 +459,7 @@ public class NoThanksGameService {
 
     private void calculateScores(RuntimeState rt) {
         for (RuntimePlayer player : rt.players.values()) {
-            List<Integer> cards = new ArrayList<>(player.cards);
-            Collections.sort(cards);
-            int score = 0;
-            Integer previous = null;
-            for (Integer card : cards) {
-                if (previous == null || card != previous + 1) {
-                    score += card;
-                }
-                previous = card;
-            }
-            player.score = score - player.chips;
+            player.score = scoreCards(player.cards) - player.chips;
         }
     }
 
@@ -529,11 +542,114 @@ public class NoThanksGameService {
         if (rt.currentCard == null || player.chips <= 0) {
             return true;
         }
+        BoardGameBotProfile profile = BoardGameBotProfile.forSeat("NO_THANKS", player.seatNo);
+        TakeEvaluation take = evaluateTake(rt, player, rt.potChips);
+        double takeLine = 4.5 + profile.riskTolerance * 3.0 - profile.patience * 2.0;
+        takeLine += Math.max(0, 4 - player.chips) * 1.35;
+        takeLine -= Math.max(0, player.chips - 12) * 0.25;
+        if (rt.deck.size() < 8) {
+            takeLine += 2.0;
+        }
+        if (rt.deck.size() < 4) {
+            takeLine += 1.0;
+        }
+        if (take.card <= 9) {
+            takeLine += 2.5;
+        }
+        if (take.adjacentCount > 0) {
+            takeLine += 1.5 + profile.opportunism;
+        }
+        if (take.bridge) {
+            takeLine += 2.5;
+        }
+        if (take.adjacentCount == 0 && take.availableNeighborCount == 0 && take.card >= 18) {
+            takeLine -= 2.0;
+        }
+        if (take.adjacentCount == 0 && take.availableNeighborCount >= 2) {
+            takeLine += profile.opportunism * 0.8;
+        }
+        double opponentGift = bestOpponentTakeDeltaAfterPass(rt, player);
+        if (opponentGift <= 0.0) {
+            takeLine += 1.5 + profile.disruption * 2.0;
+        } else if (opponentGift <= 4.0) {
+            takeLine += profile.disruption;
+        }
+        takeLine += profile.noise("take", rt.deck.size(), take.card) * 0.9 - 0.45;
+        return take.scoreDelta <= takeLine;
+    }
+
+    private TakeEvaluation evaluateTake(RuntimeState rt, RuntimePlayer player, int potChips) {
         int card = rt.currentCard;
-        boolean extendsRun = player.cards.contains(card - 1) || player.cards.contains(card + 1);
-        int effectiveCost = card - rt.potChips;
-        int lateDeckPressure = rt.deck.size() < 8 ? 6 : 0;
-        return extendsRun || card <= 9 || effectiveCost <= 8 + lateDeckPressure;
+        int beforeScore = scoreCards(player.cards);
+        List<Integer> afterCards = new ArrayList<>(player.cards);
+        afterCards.add(card);
+        int afterScore = scoreCards(afterCards);
+        boolean leftHeld = player.cards.contains(card - 1);
+        boolean rightHeld = player.cards.contains(card + 1);
+        int adjacentCount = (leftHeld ? 1 : 0) + (rightHeld ? 1 : 0);
+        int availableNeighborCount = 0;
+        if (card > CARD_MIN && !leftHeld && !rt.removedCards.contains(card - 1)) {
+            availableNeighborCount += 1;
+        }
+        if (card < CARD_MAX && !rightHeld && !rt.removedCards.contains(card + 1)) {
+            availableNeighborCount += 1;
+        }
+        return new TakeEvaluation(
+                card,
+                afterScore - beforeScore - potChips,
+                adjacentCount,
+                leftHeld && rightHeld,
+                availableNeighborCount
+        );
+    }
+
+    private int scoreCards(List<Integer> cards) {
+        List<Integer> sorted = new ArrayList<>(cards);
+        Collections.sort(sorted);
+        int score = 0;
+        Integer previous = null;
+        for (Integer card : sorted) {
+            if (previous == null || card != previous + 1) {
+                score += card;
+            }
+            previous = card;
+        }
+        return score;
+    }
+
+    private double bestOpponentTakeDeltaAfterPass(RuntimeState rt, RuntimePlayer player) {
+        double bestDelta = Double.POSITIVE_INFINITY;
+        for (RuntimePlayer opponent : rt.players.values()) {
+            if (Objects.equals(opponent.memberId, player.memberId)) {
+                continue;
+            }
+            TakeEvaluation opponentTake = evaluateTake(rt, opponent, rt.potChips + 1);
+            double delta = opponentTake.scoreDelta;
+            if (opponent.chips <= 0) {
+                delta -= 2.0;
+            }
+            if (opponentTake.adjacentCount > 0) {
+                delta -= 1.0;
+            }
+            bestDelta = Math.min(bestDelta, delta);
+        }
+        return bestDelta == Double.POSITIVE_INFINITY ? 99.0 : bestDelta;
+    }
+
+    private static final class TakeEvaluation {
+        private final int card;
+        private final int scoreDelta;
+        private final int adjacentCount;
+        private final boolean bridge;
+        private final int availableNeighborCount;
+
+        private TakeEvaluation(int card, int scoreDelta, int adjacentCount, boolean bridge, int availableNeighborCount) {
+            this.card = card;
+            this.scoreDelta = scoreDelta;
+            this.adjacentCount = adjacentCount;
+            this.bridge = bridge;
+            this.availableNeighborCount = availableNeighborCount;
+        }
     }
 
     private NoThanksRoom findRoom(Long roomId) {
@@ -839,7 +955,7 @@ public class NoThanksGameService {
                 for (int seatNo = 1; seatNo <= playerCount; seatNo++) {
                     playersBySeat.putIfAbsent(seatNo, new RuntimePlayer(
                             BOT_MEMBER_ID_BASE + seatNo,
-                            "AI 플레이어 " + seatNo,
+                            BoardGameBotProfile.forSeat("NO_THANKS", seatNo).name,
                             "",
                             null,
                             seatNo,

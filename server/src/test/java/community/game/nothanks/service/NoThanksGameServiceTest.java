@@ -20,6 +20,8 @@ import org.mockito.InOrder;
 import org.springframework.data.domain.PageRequest;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -251,7 +253,124 @@ class NoThanksGameServiceTest {
         assertThat(snapshot.getPlayers())
                 .filteredOn(player -> Boolean.TRUE.equals(player.getBot()))
                 .hasSize(2)
-                .allSatisfy(player -> assertThat(player.getNickname()).startsWith("AI 플레이어"));
+                .allSatisfy(player -> assertThat(player.getNickname()).startsWith("AI "));
+    }
+
+    @Test
+    void requestedBotCountStartsWithHumansAndExtraAiSeats() {
+        Member host = member(100L, "host");
+        Member guest = member(101L, "guest");
+        NoThanksRoom room = NoThanksRoom.builder()
+                .roomCode("ROOMCODE")
+                .title("No Thanks")
+                .hostMemberId(100L)
+                .chatRoomId(1L)
+                .minPlayers(3)
+                .maxPlayers(6)
+                .startChipCount(11)
+                .turnTimeSeconds(30)
+                .roomStatus(NoThanksRoom.RoomStatus.WAITING)
+                .build();
+        setRoomIdUnchecked(room, 10L);
+        NoThanksRoomMember hostMembership = NoThanksRoomMember.builder()
+                .room(room)
+                .member(host)
+                .seatNo(1)
+                .ready(false)
+                .build();
+        NoThanksRoomMember guestMembership = NoThanksRoomMember.builder()
+                .room(room)
+                .member(guest)
+                .seatNo(2)
+                .ready(true)
+                .build();
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of(hostMembership, guestMembership));
+
+        service.startGame(10L, new NoThanksRoomDto.StartRequest(2));
+        NoThanksGameWsDto.StatePayload snapshot = service.getSnapshot(10L);
+
+        assertThat(snapshot.getRoomStatus()).isEqualTo("PLAYING");
+        assertThat(snapshot.getPlayers()).hasSize(4);
+        assertThat(snapshot.getPlayers())
+                .filteredOn(player -> Boolean.TRUE.equals(player.getBot()))
+                .hasSize(2);
+    }
+
+    @Test
+    void requestedBotCountCannotExceedOpenSeats() {
+        Member host = member(100L, "host");
+        NoThanksRoom room = NoThanksRoom.builder()
+                .roomCode("ROOMCODE")
+                .title("No Thanks")
+                .hostMemberId(100L)
+                .chatRoomId(1L)
+                .minPlayers(3)
+                .maxPlayers(3)
+                .startChipCount(11)
+                .turnTimeSeconds(30)
+                .roomStatus(NoThanksRoom.RoomStatus.WAITING)
+                .build();
+        setRoomIdUnchecked(room, 10L);
+        NoThanksRoomMember hostMembership = NoThanksRoomMember.builder()
+                .room(room)
+                .member(host)
+                .seatNo(1)
+                .ready(false)
+                .build();
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of(hostMembership));
+
+        assertThatThrownBy(() -> service.startGame(10L, new NoThanksRoomDto.StartRequest(3)))
+                .isInstanceOfSatisfying(BusinessLogicException.class, exception ->
+                        assertThat(exception.getExceptionCode()).isEqualTo(ExceptionCode.INVALID_INPUT_VALUE));
+    }
+
+    @Test
+    void botTakesBridgeCardBecauseItCollapsesTwoRuns() {
+        Object runtime = runtimeState(11, 3);
+        Object player = runtimePlayer(runtime, 101L);
+        setRuntimeField(runtime, "currentCard", 11);
+        setRuntimeField(runtime, "potChips", 0);
+        setPlayerCards(player, 10, 12);
+
+        assertThat(shouldBotTake(runtime, player)).isTrue();
+    }
+
+    @Test
+    void botPassesExpensiveIsolatedCardWhenItHasChips() {
+        Object runtime = runtimeState(11, 3);
+        Object player = runtimePlayer(runtime, 101L);
+        setRuntimeField(runtime, "currentCard", 30);
+        setRuntimeField(runtime, "potChips", 0);
+        setPlayerCards(player);
+
+        assertThat(shouldBotTake(runtime, player)).isFalse();
+    }
+
+    @Test
+    void botTakesHighCardWhenPotPaysForMostOfTheDamage() {
+        Object runtime = runtimeState(11, 3);
+        Object player = runtimePlayer(runtime, 101L);
+        setRuntimeField(runtime, "currentCard", 30);
+        setRuntimeField(runtime, "potChips", 28);
+        setPlayerCards(player);
+
+        assertThat(shouldBotTake(runtime, player)).isTrue();
+    }
+
+    @Test
+    void botTakesLowCardInsteadOfBurningLastChip() {
+        Object runtime = runtimeState(11, 3);
+        Object player = runtimePlayer(runtime, 101L);
+        setRuntimeField(runtime, "currentCard", 9);
+        setRuntimeField(runtime, "potChips", 0);
+        setRuntimeField(player, "chips", 1);
+        setPlayerCards(player);
+
+        assertThat(shouldBotTake(runtime, player)).isTrue();
     }
 
     private void setRoomIdUnchecked(NoThanksRoom room, Long roomId) {
@@ -259,6 +378,81 @@ class NoThanksGameServiceTest {
             Field field = NoThanksRoom.class.getDeclaredField("noThanksRoomId");
             field.setAccessible(true);
             field.set(room, roomId);
+        } catch (Exception exception) {
+            throw new AssertionError(exception);
+        }
+    }
+
+    private Member member(Long memberId, String name) {
+        Member member = new Member();
+        member.setMemberId(memberId);
+        member.setName(name);
+        return member;
+    }
+
+    private Object runtimeState(int startChips, int playerCount) {
+        try {
+            List<NoThanksRoomMember> members = new ArrayList<>();
+            for (int seatNo = 1; seatNo <= playerCount; seatNo++) {
+                Member member = new Member();
+                member.setMemberId(100L + seatNo);
+                member.setName("player-" + seatNo);
+                members.add(NoThanksRoomMember.builder()
+                        .member(member)
+                        .seatNo(seatNo)
+                        .ready(true)
+                        .build());
+            }
+            Class<?> stateClass = Class.forName("community.game.nothanks.service.NoThanksGameService$RuntimeState");
+            Method of = stateClass.getDeclaredMethod("of", int.class, int.class, List.class, int.class);
+            of.setAccessible(true);
+            Object runtime = of.invoke(null, startChips, 15, members, playerCount);
+            setRuntimeField(runtime, "deck", new ArrayList<>(List.of(5, 6, 7, 8, 13, 14, 15, 16, 17, 18)));
+            setRuntimeField(runtime, "removedCards", new ArrayList<>(List.of(31, 32)));
+            return runtime;
+        } catch (Exception exception) {
+            throw new AssertionError(exception);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Object runtimePlayer(Object runtime, Long memberId) {
+        Map<Long, Object> players = (Map<Long, Object>) runtimeField(runtime, "players");
+        return players.get(memberId);
+    }
+
+    private boolean shouldBotTake(Object runtime, Object player) {
+        try {
+            Method method = NoThanksGameService.class.getDeclaredMethod("shouldBotTake", runtime.getClass(), player.getClass());
+            method.setAccessible(true);
+            return (boolean) method.invoke(service, runtime, player);
+        } catch (Exception exception) {
+            throw new AssertionError(exception);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void setPlayerCards(Object player, Integer... cards) {
+        List<Integer> hand = (List<Integer>) runtimeField(player, "cards");
+        hand.clear();
+        hand.addAll(List.of(cards));
+    }
+
+    private Object runtimeField(Object target, String fieldName) {
+        try {
+            Field field = target.getClass().getDeclaredField(fieldName);
+            field.setAccessible(true);
+            return field.get(target);
+        } catch (Exception exception) {
+            throw new AssertionError(exception);
+        }
+    }
+
+    private void setRuntimeField(Object target, String fieldName, Object value) {
+        try {
+            Field field = target.getClass().getDeclaredField(fieldName);
+            field.setAccessible(true);
+            field.set(target, value);
         } catch (Exception exception) {
             throw new AssertionError(exception);
         }

@@ -242,18 +242,26 @@ public class TabletopGameRoomService {
 
     @Transactional
     public void startGame(String gamePath, Long roomId) {
+        startGame(gamePath, roomId, null);
+    }
+
+    @Transactional
+    public void startGame(String gamePath, Long roomId, TabletopGameRoomDto.StartRequest request) {
         TabletopGameCode gameCode = TabletopGameCode.fromPath(gamePath);
         Member me = memberService.loginMemberFindByToken();
         TabletopGameRoom room = findRoom(gameCode, roomId);
         verifyWaiting(room);
         verifyHost(room, me.getMemberId());
         List<TabletopGameRoomMember> members = roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(roomId);
-        boolean soloAiStart = members.size() == 1 && room.getMinPlayers() > 1 && supportsSoloAiStart(gameCode);
-        if ((members.size() < room.getMinPlayers() && !soloAiStart) || members.size() > room.getMaxPlayers()) {
+        Integer requestedBotCount = request == null ? null : request.getBotCount();
+        int botCount = resolveStartBotCount(gameCode, room, members.size(), requestedBotCount);
+        int playerCount = members.size() + botCount;
+        if (playerCount < room.getMinPlayers() || playerCount > room.getMaxPlayers()) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
-        int playerCount = soloAiStart ? room.getMinPlayers() : members.size();
-        List<Integer> botSeatNos = soloAiStart ? botSeatNos(members, playerCount) : List.of();
+        List<Integer> botSeatNos = botCount > 0 && gameCode != TabletopGameCode.POKER
+                ? botSeatNos(members, playerCount)
+                : List.of();
         boolean everyGuestReady = members.stream()
                 .filter(member -> !Objects.equals(member.getMember().getMemberId(), room.getHostMemberId()))
                 .allMatch(TabletopGameRoomMember::isReady);
@@ -277,7 +285,11 @@ public class TabletopGameRoomService {
         } else if (gameCode == TabletopGameCode.MAFIA) {
             room.updateGameStateJson(writeMafiaState(mafiaRules.newGame(room.getVariantCode(), playerCount, room.getTurnTimeSeconds(), botSeatNos)));
         } else if (gameCode == TabletopGameCode.POKER) {
-            room.updateGameStateJson(writePokerState(pokerRules.newGame(room.getVariantCode(), members.size())));
+            if (requestedBotCount == null) {
+                room.updateGameStateJson(writePokerState(pokerRules.newGame(room.getVariantCode(), members.size())));
+            } else {
+                room.updateGameStateJson(writePokerState(pokerRules.newGame(room.getVariantCode(), members.size(), botCount)));
+            }
         } else {
             room.updateGameStateJson(null);
         }
@@ -286,7 +298,29 @@ public class TabletopGameRoomService {
         broadcast(room, "game_started", "게임이 시작되었습니다.");
     }
 
-    private boolean supportsSoloAiStart(TabletopGameCode gameCode) {
+    private int resolveStartBotCount(TabletopGameCode gameCode,
+                                     TabletopGameRoom room,
+                                     int humanCount,
+                                     Integer requestedBotCount) {
+        if (humanCount <= 0 || humanCount > room.getMaxPlayers()) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        if (requestedBotCount != null) {
+            if (requestedBotCount < 0
+                    || requestedBotCount > room.getMaxPlayers() - humanCount
+                    || !supportsAiStart(gameCode)
+                    || (gameCode == TabletopGameCode.POKER && humanCount == 1 && requestedBotCount < 1)) {
+                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+            }
+            return requestedBotCount;
+        }
+        if (humanCount == 1 && room.getMinPlayers() > 1 && supportsAiStart(gameCode)) {
+            return room.getMinPlayers() - humanCount;
+        }
+        return 0;
+    }
+
+    private boolean supportsAiStart(TabletopGameCode gameCode) {
         return gameCode == TabletopGameCode.CATAN
                 || gameCode == TabletopGameCode.BLOKUS
                 || gameCode == TabletopGameCode.MAHE
@@ -294,7 +328,8 @@ public class TabletopGameRoomService {
                 || gameCode == TabletopGameCode.CITADELS
                 || gameCode == TabletopGameCode.SIX_NIMMT
                 || gameCode == TabletopGameCode.TELESTRATIONS
-                || gameCode == TabletopGameCode.MAFIA;
+                || gameCode == TabletopGameCode.MAFIA
+                || gameCode == TabletopGameCode.POKER;
     }
 
     private List<Integer> botSeatNos(List<TabletopGameRoomMember> members, int playerCount) {
@@ -831,6 +866,7 @@ public class TabletopGameRoomService {
         target.variantName = source.variantName;
         target.playerCount = source.playerCount;
         target.botSeatNos = new ArrayList<>(source.botSeatNos == null ? List.of() : source.botSeatNos);
+        target.botProfiles = TabletopBotProfile.copySnapshots(source.botProfiles, "CATAN", target.botSeatNos);
         target.phase = source.phase;
         target.activeSeatNo = source.activeSeatNo;
         target.turnNo = source.turnNo;
@@ -1133,6 +1169,7 @@ public class TabletopGameRoomService {
         target.removedRanks = source.removedRanks;
         target.playerCount = source.playerCount;
         target.botSeatNos = new ArrayList<>(source.botSeatNos == null ? List.of() : source.botSeatNos);
+        target.botProfiles = TabletopBotProfile.copySnapshots(source.botProfiles, "DALMUTI", target.botSeatNos);
         target.roundNo = source.roundNo;
         target.phase = source.phase;
         target.activeSeatNo = source.activeSeatNo;

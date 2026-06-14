@@ -275,6 +275,33 @@ class MaheRulesTest {
         assertThat(turtlePosition(state, 2)).isGreaterThan(0);
     }
 
+    @Test
+    void botStopsWhenCurrentSafeRollAlreadyScoresEgg() {
+        MaheRules rules = fixedDiceRules(1, 6);
+        MaheRules.State state = rules.newGame(TabletopGameVariant.MAHE_BASE, 2, List.of(2));
+        state.phase = "ROLLING";
+        state.activeSeatNo = 2;
+        state.decisionSeatNo = 2;
+        state.currentEgg = 5;
+        state.dice.clear();
+        state.diceSum = 0;
+        state.moveHistory.clear();
+        placeTurtleAt(state, 2, 20);
+
+        rules.playBots(state);
+
+        assertThat(state.moveHistory.stream()
+                .filter(record -> record.actorSeatNo == 2 && "ROLL_DIE".equals(record.actionType))
+                .count()).isEqualTo(1);
+        assertThat(state.moveHistory)
+                .extracting(record -> record.actionType)
+                .containsExactly("ROLL_DIE", "MOVE", "SCORE");
+        assertThat(state.scores.get(1).score).isEqualTo(5);
+        assertThat(state.scores.get(1).cards).containsExactly(5);
+        assertThat(state.activeSeatNo).isEqualTo(1);
+        assertThat(state.phase).isEqualTo("ROLLING");
+    }
+
     private MaheRules fixedDiceRules(int... values) {
         AtomicInteger index = new AtomicInteger();
         List<Integer> dice = java.util.Arrays.stream(values).boxed().collect(Collectors.toList());

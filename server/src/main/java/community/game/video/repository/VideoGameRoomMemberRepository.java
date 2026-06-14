@@ -18,6 +18,8 @@ public interface VideoGameRoomMemberRepository extends JpaRepository<VideoGameRo
 
     boolean existsByRoomVideoGameRoomIdAndMemberMemberId(Long roomId, Long memberId);
 
+    boolean existsByRoomVideoGameRoomIdAndRoomGameCodeAndMemberMemberId(Long roomId, VideoGameCode gameCode, Long memberId);
+
     List<VideoGameRoomMember> findByMemberMemberIdAndRoomGameCodeAndRoomRoomStatusInOrderByModifiedAtDescVideoGameRoomMemberIdDesc(
             Long memberId,
             VideoGameCode gameCode,

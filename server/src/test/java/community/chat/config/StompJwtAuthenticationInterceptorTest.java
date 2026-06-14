@@ -7,6 +7,7 @@ import community.game.lasvegas.repository.LasVegasRoomMemberRepository;
 import community.game.nothanks.repository.NoThanksRoomMemberRepository;
 import community.game.tabletop.entity.TabletopGameCode;
 import community.game.tabletop.repository.TabletopGameRoomMemberRepository;
+import community.game.video.entity.VideoGameCode;
 import community.game.video.repository.VideoGameRoomMemberRepository;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
@@ -165,13 +166,18 @@ class StompJwtAuthenticationInterceptorTest {
                 TabletopGameCode.CATAN,
                 77L
         )).thenReturn(true);
-        when(videoGameRoomMemberRepository.existsByRoomVideoGameRoomIdAndMemberMemberId(14L, 77L)).thenReturn(true);
+        when(videoGameRoomMemberRepository.existsByRoomVideoGameRoomIdAndRoomGameCodeAndMemberMemberId(
+                14L,
+                VideoGameCode.ARENA,
+                77L
+        )).thenReturn(true);
 
         assertThat(interceptor.preSend(subscribeMessage("/sub/game/las-vegas/room/11", "player@test.com"), null)).isNotNull();
         assertThat(interceptor.preSend(subscribeMessage("/sub/game/no-thanks/room/12", "player@test.com"), null)).isNotNull();
         assertThat(interceptor.preSend(subscribeMessage("/sub/game/catan/room/13", "player@test.com"), null)).isNotNull();
         assertThat(interceptor.preSend(subscribeMessage("/sub/game/video/arena/room/14", "player@test.com"), null)).isNotNull();
         assertThat(interceptor.preSend(subscribeMessage("/sub/game/video/arena/room/14/signal", "player@test.com"), null)).isNotNull();
+        assertThat(interceptor.preSend(subscribeMessage("/sub/game/arena/room/14/chat", "player@test.com"), null)).isNotNull();
         assertThatThrownBy(() -> interceptor.preSend(
                 subscribeMessage("/sub/game/not-a-game/room/13", "player@test.com"),
                 null
@@ -182,6 +188,10 @@ class StompJwtAuthenticationInterceptorTest {
         )).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> interceptor.preSend(
                 subscribeMessage("/sub/game/video/arena/room/99/signal", "player@test.com"),
+                null
+        )).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> interceptor.preSend(
+                subscribeMessage("/sub/game/arena/room/99/chat", "player@test.com"),
                 null
         )).isInstanceOf(AccessDeniedException.class);
     }

@@ -57,6 +57,15 @@ public class TabletopGameRoomDto {
     @Getter
     @NoArgsConstructor
     @AllArgsConstructor
+    public static class StartRequest {
+        @Min(0)
+        @Max(20)
+        private Integer botCount;
+    }
+
+    @Getter
+    @NoArgsConstructor
+    @AllArgsConstructor
     public static class ActionRequest {
         @Size(max = ACTION_TYPE_MAX_LENGTH)
         private String actionType;

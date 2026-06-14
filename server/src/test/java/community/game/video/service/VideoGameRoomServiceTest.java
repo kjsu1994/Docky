@@ -2,8 +2,8 @@ package community.game.video.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import community.chat.repository.ChatRoomMemberRepository;
-import community.chat.repository.ChatRoomRepository;
 import community.chat.service.ChatService;
+import community.game.chat.service.GameRoomChatService;
 import community.game.video.dto.VideoGameRoomDto;
 import community.game.video.entity.VideoGameCode;
 import community.game.video.entity.VideoGameRoom;
@@ -24,9 +24,11 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -35,22 +37,58 @@ class VideoGameRoomServiceTest {
     private final VideoGameRoomRepository roomRepository = mock(VideoGameRoomRepository.class);
     private final VideoGameRoomMemberRepository roomMemberRepository = mock(VideoGameRoomMemberRepository.class);
     private final MemberService memberService = mock(MemberService.class);
-    private final ChatRoomRepository chatRoomRepository = mock(ChatRoomRepository.class);
     private final ChatRoomMemberRepository chatRoomMemberRepository = mock(ChatRoomMemberRepository.class);
     private final ChatService chatService = mock(ChatService.class);
+    private final GameRoomChatService gameRoomChatService = mock(GameRoomChatService.class);
     private final RealtimeFanoutPublisher realtimeFanoutPublisher = mock(RealtimeFanoutPublisher.class);
     private final LevelService levelService = mock(LevelService.class);
     private final VideoGameRoomService service = new VideoGameRoomService(
             roomRepository,
             roomMemberRepository,
             memberService,
-            chatRoomRepository,
             chatRoomMemberRepository,
             chatService,
+            gameRoomChatService,
             realtimeFanoutPublisher,
             levelService,
             new ObjectMapper()
     );
+
+    @Test
+    void createRoomUsesSeparatedGameRoomChatWithoutLegacyChatRoom() {
+        Member host = member(100L, "host");
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.save(any(VideoGameRoom.class))).thenAnswer(invocation -> {
+            VideoGameRoom room = invocation.getArgument(0);
+            setRoomIdUnchecked(room, 10L);
+            return room;
+        });
+        when(roomMemberRepository.findByRoomVideoGameRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of(
+                VideoGameRoomMember.builder()
+                        .room(VideoGameRoom.builder()
+                                .gameCode(VideoGameCode.ARENA)
+                                .roomCode("ABCDEFGH")
+                                .title("Arena room")
+                                .hostMemberId(host.getMemberId())
+                                .chatRoomId(0L)
+                                .minPlayers(1)
+                                .maxPlayers(8)
+                                .turnTimeSeconds(30)
+                                .roomStatus(VideoGameRoom.RoomStatus.WAITING)
+                                .build())
+                        .member(host)
+                        .seatNo(1)
+                        .ready(false)
+                        .build()
+        ));
+
+        VideoGameRoomDto.RoomSummary summary = service.createRoom("arena", new VideoGameRoomDto.CreateRequest("Arena room", 8, 30));
+
+        assertThat(summary.getRoomId()).isEqualTo(10L);
+        assertThat(summary.getChatRoomId()).isZero();
+        verify(roomMemberRepository).save(any(VideoGameRoomMember.class));
+        verifyNoInteractions(chatRoomMemberRepository, chatService, gameRoomChatService);
+    }
 
     @Test
     void forceFinishAwardsCompletionExperienceToAllPlayers() {
@@ -126,12 +164,49 @@ class VideoGameRoomServiceTest {
         int deletedCount = service.cleanupInactiveRooms(cutoff);
 
         assertThat(deletedCount).isEqualTo(1);
-        InOrder inOrder = inOrder(roomRepository, roomMemberRepository, chatRoomMemberRepository, chatService);
+        InOrder inOrder = inOrder(roomRepository, roomMemberRepository, chatRoomMemberRepository, chatService, gameRoomChatService);
         inOrder.verify(roomRepository).findInactiveRooms(cutoff, statuses, cleanupBatch);
         inOrder.verify(roomMemberRepository).deleteByRoomVideoGameRoomId(10L);
         inOrder.verify(chatRoomMemberRepository).deleteByChatRoomChatRoomId(1L);
         inOrder.verify(chatService).releaseTopicIfRoomUnused(1L);
+        inOrder.verify(gameRoomChatService).clearRoom("arena", 10L);
         inOrder.verify(roomRepository).deleteAll(List.of(room));
+    }
+
+    @Test
+    void leavingLastSeparatedChatRoomClearsOnlyGameRoomChat() {
+        Member host = member(100L, "host");
+        VideoGameRoom room = VideoGameRoom.builder()
+                .gameCode(VideoGameCode.ARENA)
+                .roomCode("ABCDEFGH")
+                .title("Arena room")
+                .hostMemberId(host.getMemberId())
+                .chatRoomId(0L)
+                .minPlayers(1)
+                .maxPlayers(8)
+                .turnTimeSeconds(30)
+                .roomStatus(VideoGameRoom.RoomStatus.WAITING)
+                .build();
+        setRoomIdUnchecked(room, 10L);
+        VideoGameRoomMember hostSeat = VideoGameRoomMember.builder()
+                .room(room)
+                .member(host)
+                .seatNo(1)
+                .ready(false)
+                .build();
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomVideoGameRoomIdAndMemberMemberId(10L, host.getMemberId())).thenReturn(Optional.of(hostSeat));
+        when(roomMemberRepository.findByRoomVideoGameRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of(), List.of());
+
+        VideoGameRoomDto.RoomSummary summary = service.leaveRoom("arena", 10L);
+
+        assertThat(summary.getRoomStatus()).isEqualTo("CANCELLED");
+        assertThat(summary.getChatRoomId()).isZero();
+        verify(roomMemberRepository).delete(hostSeat);
+        verify(gameRoomChatService).clearRoom("arena", 10L);
+        verify(roomRepository).delete(room);
+        verifyNoInteractions(chatRoomMemberRepository, chatService);
     }
 
     private Member member(Long memberId, String name) {

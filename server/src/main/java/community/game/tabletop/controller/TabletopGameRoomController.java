@@ -80,8 +80,9 @@ public class TabletopGameRoomController {
 
     @PostMapping("/rooms/{roomId}/start")
     public ResponseEntity<Void> startGame(@PathVariable("game-code") String gameCode,
-                                          @Positive @PathVariable("roomId") Long roomId) {
-        tabletopGameRoomService.startGame(gameCode, roomId);
+                                          @Positive @PathVariable("roomId") Long roomId,
+                                          @Valid @RequestBody(required = false) TabletopGameRoomDto.StartRequest request) {
+        tabletopGameRoomService.startGame(gameCode, roomId, request);
         return ResponseEntity.ok().build();
     }
 

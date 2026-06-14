@@ -73,6 +73,7 @@ public class MaheRules {
     public State newGame(TabletopGameVariant variant, int playerCount, List<Integer> botSeatNos) {
         State state = newGame(variant, playerCount);
         state.botSeatNos = sanitizedBotSeatNos(playerCount, botSeatNos);
+        state.botProfiles = TabletopBotProfile.snapshotsFor("MAHE", state.botSeatNos);
         playBots(state);
         return state;
     }
@@ -160,6 +161,10 @@ public class MaheRules {
         }
         TabletopBotProfile profile = TabletopBotProfile.forSeat("MAHE", seatNo);
         int position = turtle(state, seatNo).position;
+        int projectedSteps = state.diceSum * state.dice.size();
+        if (position + projectedSteps >= TRACK_SIZE) {
+            return false;
+        }
         int distance = TRACK_SIZE - position;
         boolean highReward = state.currentEgg != null && state.currentEgg >= 5;
         double threshold = 0.42
@@ -448,6 +453,7 @@ public class MaheRules {
         public int diceSum;
         public Integer forcedDiceCount;
         public List<Integer> botSeatNos = new ArrayList<>();
+        public List<TabletopBotProfile.Snapshot> botProfiles = new ArrayList<>();
         public List<Turtle> turtles = new ArrayList<>();
         public List<PositionStack> stacks = new ArrayList<>();
         public List<ScoreSummary> scores = new ArrayList<>();

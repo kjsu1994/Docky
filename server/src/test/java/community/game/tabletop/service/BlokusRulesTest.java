@@ -301,6 +301,20 @@ class BlokusRulesTest {
         assertThat(color(state, "YELLOW").lastPieceCode).isEqualTo(botMove.pieceCode);
     }
 
+    @Test
+    void botOpeningReplyKeepsFutureDiagonalExpansionCorners() {
+        BlokusRules.State state = rules.newGame(TabletopGameVariant.BLOKUS_DUO, 2, List.of(2));
+
+        rules.applyAction(state, 1, place("I1", 4, 4));
+
+        List<BlokusRules.Cell> botCells = state.board.stream()
+                .filter(cell -> "YELLOW".equals(cell.color))
+                .map(cell -> new BlokusRules.Cell(cell.x, cell.y))
+                .toList();
+
+        assertThat(futureCornerCount(state, "YELLOW", botCells)).isGreaterThanOrEqualTo(4);
+    }
+
     private BlokusRules.State startedFourPlayerGame() {
         BlokusRules.State state = rules.newGame(TabletopGameVariant.BLOKUS_BASE, 4);
         rules.applyAction(state, 1, place("I1", 0, 0));
@@ -315,6 +329,44 @@ class BlokusRulesTest {
                 .filter(item -> color.equals(item.color))
                 .findFirst()
                 .orElseThrow();
+    }
+
+    private int futureCornerCount(BlokusRules.State state, String color, List<BlokusRules.Cell> cells) {
+        java.util.Set<String> projectedOwn = state.board.stream()
+                .filter(cell -> color.equals(cell.color))
+                .map(cell -> cell.x + ":" + cell.y)
+                .collect(java.util.stream.Collectors.toSet());
+        java.util.Set<String> projectedOccupied = state.board.stream()
+                .map(cell -> cell.x + ":" + cell.y)
+                .collect(java.util.stream.Collectors.toSet());
+        for (BlokusRules.Cell cell : cells) {
+            projectedOwn.add(cell.x + ":" + cell.y);
+            projectedOccupied.add(cell.x + ":" + cell.y);
+        }
+        java.util.Set<String> corners = new java.util.HashSet<>();
+        int[][] diagonal = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+        int[][] orthogonal = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (BlokusRules.Cell cell : cells) {
+            for (int[] delta : diagonal) {
+                int x = cell.x + delta[0];
+                int y = cell.y + delta[1];
+                String key = x + ":" + y;
+                if (x < 0 || y < 0 || x >= state.boardSize || y >= state.boardSize || projectedOccupied.contains(key)) {
+                    continue;
+                }
+                boolean blocked = false;
+                for (int[] side : orthogonal) {
+                    if (projectedOwn.contains((x + side[0]) + ":" + (y + side[1]))) {
+                        blocked = true;
+                        break;
+                    }
+                }
+                if (!blocked) {
+                    corners.add(key);
+                }
+            }
+        }
+        return corners.size();
     }
 
     private TabletopGameRoomDto.ActionRequest place(String pieceCode, int x, int y) {

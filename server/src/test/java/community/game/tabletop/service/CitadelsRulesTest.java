@@ -86,6 +86,43 @@ class CitadelsRulesTest {
     }
 
     @Test
+    void architectBotCompletesCityWithMultipleCheapBuildsBeforeSingleExpensiveCard() {
+        CitadelsRules.State state = playingState("ASSASSIN", 1, "ARCHITECT", 2);
+        state.botSeatNos.add(2);
+        state.districtDeck.clear();
+        CitadelsRules.PlayerState bot = state.players.get(1);
+        bot.gold = 4;
+        bot.city.clear();
+        bot.city.addAll(List.of(
+                district("PALACE-1", "PALACE", "Palace", "YELLOW", 5),
+                district("CASTLE-1", "CASTLE", "Castle", "YELLOW", 4),
+                district("TEMPLE-1", "TEMPLE", "Temple", "BLUE", 1),
+                district("CATHEDRAL-1", "CATHEDRAL", "Cathedral", "BLUE", 5),
+                district("QUARRY-1", "QUARRY", "Quarry", "PURPLE", 5),
+                district("DRAGON_GATE-1", "DRAGON_GATE", "Dragon Gate", "PURPLE", 6)
+        ));
+        bot.hand.clear();
+        bot.hand.addAll(List.of(
+                district("UNIVERSITY-1", "UNIVERSITY", "University", "PURPLE", 6),
+                district("WATCHTOWER-1", "WATCHTOWER", "Watchtower", "RED", 1),
+                district("MARKET-1", "MARKET", "Market", "GREEN", 2),
+                district("TAVERN-1", "TAVERN", "Tavern", "GREEN", 1)
+        ));
+
+        rules.applyAction(state, 1, action("TAKE_GOLD", null));
+        rules.applyAction(state, 1, action("END_TURN", null));
+
+        assertThat(bot.city).extracting(card -> card.id)
+                .contains("WATCHTOWER-1", "MARKET-1")
+                .doesNotContain("UNIVERSITY-1");
+        assertThat(bot.city).hasSizeGreaterThanOrEqualTo(8);
+        assertThat(state.events).anySatisfy(event -> {
+            assertThat(event.eventType).isEqualTo("CITY_COMPLETED");
+            assertThat(event.seatNo).isEqualTo(2);
+        });
+    }
+
+    @Test
     void assassinTargetSkipsThatCharacterWhenCalled() {
         CitadelsRules.State state = playingState("ASSASSIN", 1, "THIEF", 2);
 
@@ -162,6 +199,53 @@ class CitadelsRulesTest {
         assertThat(state.districtDiscard).extracting(card -> card.id).contains(discarded.id);
         assertThatThrownBy(() -> rules.applyAction(state, 1, action("SMITHY_DRAW", null)))
                 .isInstanceOf(BusinessLogicException.class);
+    }
+
+    @Test
+    void botUsesLaboratoryAndSmithyBeforeBuildingFromRefilledHand() {
+        CitadelsRules.State state = playingState("ASSASSIN", 1, "MERCHANT", 2);
+        state.botSeatNos.add(2);
+        CitadelsRules.PlayerState bot = state.players.get(1);
+        bot.gold = 2;
+        bot.city.clear();
+        bot.city.addAll(List.of(
+                district("LABORATORY-1", "LABORATORY", "Laboratory", "PURPLE", 5),
+                district("SMITHY-1", "SMITHY", "Smithy", "PURPLE", 5),
+                district("PALACE-1", "PALACE", "Palace", "YELLOW", 5)
+        ));
+        bot.hand.clear();
+        bot.hand.addAll(List.of(
+                district("PALACE-2", "PALACE", "Palace", "YELLOW", 5),
+                district("MARKET-1", "MARKET", "Market", "GREEN", 2)
+        ));
+        state.districtDeck.clear();
+        state.districtDeck.addAll(List.of(
+                district("WATCHTOWER-1", "WATCHTOWER", "Watchtower", "RED", 1),
+                district("TAVERN-1", "TAVERN", "Tavern", "GREEN", 1),
+                district("TEMPLE-1", "TEMPLE", "Temple", "BLUE", 1)
+        ));
+
+        rules.applyAction(state, 1, action("TAKE_GOLD", null));
+        rules.applyAction(state, 1, action("END_TURN", null));
+
+        assertThat(state.events).anySatisfy(event -> {
+            assertThat(event.seatNo).isEqualTo(2);
+            assertThat(event.eventType).isEqualTo("LABORATORY_DISCARD");
+            assertThat(event.cardIds).containsExactly("PALACE-2");
+        });
+        assertThat(state.events).anySatisfy(event -> {
+            assertThat(event.seatNo).isEqualTo(2);
+            assertThat(event.eventType).isEqualTo("SMITHY_DRAW");
+            assertThat(event.amount).isEqualTo(3);
+        });
+        assertThat(state.events).anySatisfy(event -> {
+            assertThat(event.seatNo).isEqualTo(2);
+            assertThat(event.eventType).isEqualTo("BUILD_DISTRICT");
+        });
+        assertThat(bot.city).extracting(card -> card.id)
+                .doesNotContain("PALACE-2")
+                .containsAnyOf("MARKET-1", "WATCHTOWER-1", "TAVERN-1", "TEMPLE-1");
+        assertThat(state.districtDiscard).extracting(card -> card.id).contains("PALACE-2");
     }
 
     @Test

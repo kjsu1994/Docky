@@ -50,6 +50,15 @@ public class LasVegasRoomDto {
     }
 
     @Getter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class StartRequest {
+        @Min(0)
+        @Max(20)
+        private Integer botCount;
+    }
+
+    @Getter
     @Builder
     @NoArgsConstructor
     @AllArgsConstructor

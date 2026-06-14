@@ -38,6 +38,7 @@ public class DalmutiRules {
     public State newGame(TabletopGameVariant variant, int playerCount, List<Integer> botSeatNos) {
         State state = newGame(variant, playerCount);
         state.botSeatNos = sanitizedBotSeatNos(playerCount, botSeatNos);
+        state.botProfiles = TabletopBotProfile.snapshotsFor("DALMUTI", state.botSeatNos);
         playBots(state);
         return state;
     }
@@ -65,6 +66,7 @@ public class DalmutiRules {
     public State nextRound(State previousState, int playerCount, TabletopGameVariant variant, List<Integer> botSeatNos) {
         State state = nextRound(previousState, playerCount, variant);
         state.botSeatNos = sanitizedBotSeatNos(playerCount, botSeatNos);
+        state.botProfiles = TabletopBotProfile.snapshotsFor("DALMUTI", state.botSeatNos);
         playBots(state);
         return state;
     }
@@ -488,16 +490,20 @@ public class DalmutiRules {
         }
         BotPlay best = null;
         double bestScore = Double.NEGATIVE_INFINITY;
+        boolean leading = state.currentTrick == null;
         for (BotPlay candidate : candidates) {
-            double score = botPlayScore(candidate, state.currentTrick == null, profile, player.hand.size());
+            double score = botPlayScore(candidate, state, player, leading, profile);
             score += profile.noise("dalmuti-play", state.events.size(), candidate.rank * 31 + candidate.count) * 0.5;
             if (score > bestScore) {
                 best = candidate;
                 bestScore = score;
             }
         }
-        if (state.currentTrick != null && best != null && best.rank <= 3) {
+        if (state.currentTrick != null && best != null && best.rank <= 3 && player.hand.size() > best.count) {
             double conserve = profile.patience * 0.45 - profile.opportunism * 0.18;
+            if (currentLeaderHandSize(state) <= 2) {
+                conserve -= profile.disruption * 0.28;
+            }
             if (profile.noise("dalmuti-pass", state.events.size(), best.rank) < conserve) {
                 return null;
             }
@@ -545,6 +551,7 @@ public class DalmutiRules {
                 play.rank = rank;
                 play.count = count;
                 play.jesterCount = needJesters;
+                play.naturalRankCount = rankCards.size();
                 candidates.add(play);
             }
         }
@@ -554,18 +561,120 @@ public class DalmutiRules {
             play.rank = JESTER_RANK;
             play.count = count;
             play.jesterCount = count;
+            play.naturalRankCount = 0;
             candidates.add(play);
         }
         return candidates;
     }
 
-    private double botPlayScore(BotPlay play, boolean leading, TabletopBotProfile profile, int handSize) {
-        double shedWeakCards = play.rank * (leading ? 1.1 : 0.65);
-        double setPressure = play.count * (6.0 + profile.opportunism * 3.0);
-        double conserveStrongCards = (JESTER_RANK - play.rank) * profile.patience * (leading ? 0.7 : 1.2);
-        double finishPressure = handSize <= 4 ? play.count * 4.0 : 0.0;
-        double jesterPenalty = play.jesterCount * (2.0 + profile.patience * 2.0);
-        return shedWeakCards + setPressure + finishPressure - conserveStrongCards - jesterPenalty;
+    private double botPlayScore(BotPlay play,
+                                State state,
+                                PlayerState player,
+                                boolean leading,
+                                TabletopBotProfile profile) {
+        int handSize = player.hand.size();
+        int remainingCards = handSize - play.count;
+        if (remainingCards <= 0) {
+            return 300.0 + play.count * 8.0 - play.jesterCount * 0.75;
+        }
+
+        double shedWeakCards = play.rank * (leading ? 1.0 : 0.55);
+        double setPressure = play.count * (5.5 + profile.opportunism * 3.0);
+        double conserveStrongCards = (JESTER_RANK - play.rank) * profile.patience * (leading ? 0.75 : 1.25);
+        double finishPressure = remainingCards <= 3
+                ? (4 - remainingCards) * (5.0 + profile.opportunism * 2.0) + play.count * 1.5
+                : 0.0;
+        double jesterPenalty = play.jesterCount * (leading
+                ? 8.0 + profile.patience * 4.5
+                : 5.0 + profile.patience * 4.0);
+        if (remainingCards <= 2) {
+            jesterPenalty *= 0.4;
+        }
+        if (play.jesterCount > 0 && play.naturalRankCount > 0 && remainingCards > 2) {
+            jesterPenalty += play.jesterCount * (12.0 + profile.patience * 6.0);
+        }
+        double allJesterPenalty = play.rank == JESTER_RANK
+                ? 14.0 + profile.patience * 6.0
+                : 0.0;
+
+        return shedWeakCards
+                + setPressure
+                + finishPressure
+                + tablePressureScore(state, player.seatNo, play, leading, profile)
+                + remainingShapeScore(player, play, profile)
+                - conserveStrongCards
+                - setBreakPenalty(play, remainingCards, profile)
+                - jesterPenalty
+                - allJesterPenalty;
+    }
+
+    private double setBreakPenalty(BotPlay play, int remainingCards, TabletopBotProfile profile) {
+        if (remainingCards <= 0 || play.rank == JESTER_RANK || play.naturalRankCount <= play.count) {
+            return 0.0;
+        }
+        int brokenCards = play.naturalRankCount - play.count;
+        return (brokenCards + 1) * (4.5 + profile.patience * 5.0);
+    }
+
+    private double remainingShapeScore(PlayerState player, BotPlay play, TabletopBotProfile profile) {
+        Set<String> playedIds = new HashSet<>(play.cardIds);
+        Map<Integer, Integer> rankCounts = new LinkedHashMap<>();
+        int remainingJesters = 0;
+        for (Card card : player.hand) {
+            if (playedIds.contains(card.id)) {
+                continue;
+            }
+            if (card.jester) {
+                remainingJesters++;
+            } else {
+                rankCounts.merge(card.rank, 1, Integer::sum);
+            }
+        }
+        double score = remainingJesters * (2.0 + profile.patience * 2.0);
+        for (Integer count : rankCounts.values()) {
+            if (count >= 2) {
+                score += count * (1.2 + profile.patience);
+            } else {
+                score -= 0.25;
+            }
+        }
+        return score;
+    }
+
+    private double tablePressureScore(State state,
+                                      int seatNo,
+                                      BotPlay play,
+                                      boolean leading,
+                                      TabletopBotProfile profile) {
+        int smallestOpponentHand = smallestOpponentHandSize(state, seatNo);
+        double pressure = 0.0;
+        if (smallestOpponentHand <= 3) {
+            pressure += play.count * (1.5 + profile.disruption * 2.5);
+        }
+        if (leading && play.count >= 2) {
+            pressure += play.count * (0.8 + profile.opportunism);
+        }
+        if (!leading && currentLeaderHandSize(state) <= 2) {
+            pressure += 7.0 + profile.disruption * 5.0;
+        }
+        return pressure;
+    }
+
+    private int smallestOpponentHandSize(State state, int seatNo) {
+        return state.players.stream()
+                .filter(player -> player.seatNo != seatNo)
+                .filter(this::hasCards)
+                .mapToInt(player -> player.hand.size())
+                .min()
+                .orElse(Integer.MAX_VALUE);
+    }
+
+    private int currentLeaderHandSize(State state) {
+        if (state.currentTrick == null) {
+            return Integer.MAX_VALUE;
+        }
+        PlayerState leader = player(state, state.currentTrick.seatNo);
+        return hasCards(leader) ? leader.hand.size() : 0;
     }
 
     private boolean isBot(State state, int seatNo) {
@@ -865,6 +974,7 @@ public class DalmutiRules {
         public List<Integer> turnOrderSeatNos = new ArrayList<>();
         public List<Integer> nextTurnOrderSeatNos = new ArrayList<>();
         public List<Integer> botSeatNos = new ArrayList<>();
+        public List<TabletopBotProfile.Snapshot> botProfiles = new ArrayList<>();
         public List<PlayerState> players = new ArrayList<>();
         public List<TaxExchange> taxExchanges = new ArrayList<>();
         public List<PlayedSet> playPile = new ArrayList<>();
@@ -925,5 +1035,6 @@ public class DalmutiRules {
         private int rank;
         private int count;
         private int jesterCount;
+        private int naturalRankCount;
     }
 }

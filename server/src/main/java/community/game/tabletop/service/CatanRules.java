@@ -213,6 +213,7 @@ public class CatanRules {
         state.variantName = variant.getDisplayName();
         state.playerCount = playerCount;
         state.botSeatNos = sanitizedBotSeatNos(botSeatNos, playerCount);
+        state.botProfiles = TabletopBotProfile.snapshotsFor("CATAN", state.botSeatNos);
         state.phase = "SETUP";
         state.setupStepIndex = 0;
         state.activeSeatNo = 1;
@@ -569,7 +570,18 @@ public class CatanRules {
             if ("ACTION".equals(state.phase)
                     && state.pendingDomesticTrade != null
                     && isBot(state, state.pendingDomesticTrade.targetSeatNo)) {
-                rejectDomesticTrade(state, state.pendingDomesticTrade.targetSeatNo);
+                DomesticTrade trade = state.pendingDomesticTrade;
+                if (shouldBotAcceptDomesticTrade(state, trade)) {
+                    try {
+                        acceptDomesticTrade(state, trade.targetSeatNo);
+                    } catch (BusinessLogicException ignored) {
+                        if (state.pendingDomesticTrade != null) {
+                            rejectDomesticTrade(state, trade.targetSeatNo);
+                        }
+                    }
+                } else {
+                    rejectDomesticTrade(state, trade.targetSeatNo);
+                }
                 continue;
             }
             if ("SETUP".equals(state.phase)) {
@@ -604,6 +616,14 @@ public class CatanRules {
                 discardBotProgressCard(state, seatNo);
                 continue;
             }
+            if ("DEFENDER_PROGRESS_CHOICE".equals(state.phase)) {
+                Integer seatNo = firstPendingBot(state, state.pendingDefenderProgressSeatNos);
+                if (seatNo == null) {
+                    return;
+                }
+                chooseDefenderProgressCard(state, seatNo, chooseBotDefenderImprovement(state, seatNo));
+                continue;
+            }
             if ("GOLD_CHOICE".equals(state.phase)) {
                 GoldChoice choice = state.pendingGoldChoices.stream()
                         .filter(item -> isBot(state, item.seatNo))
@@ -624,6 +644,112 @@ public class CatanRules {
                     return;
                 }
                 chooseAqueductResource(state, choice.seatNo, botSimpleRequest("CHOOSE_AQUEDUCT_RESOURCE", null, null, null, null, chooseBotResource(state, player(state, choice.seatNo))));
+                continue;
+            }
+            if ("COMMERCIAL_HARBOR".equals(state.phase)) {
+                Integer seatNo = firstPendingBot(state, state.pendingCommercialHarborSeatNos);
+                if (seatNo == null) {
+                    return;
+                }
+                String commodity = chooseBotCommercialHarborCommodity(state, seatNo);
+                if (commodity == null) {
+                    return;
+                }
+                respondCommercialHarbor(state, seatNo, commodity);
+                continue;
+            }
+            if ("WEDDING_GIVE".equals(state.phase)) {
+                Integer seatNo = firstPendingBot(state, state.pendingWeddingSeatNos);
+                if (seatNo == null) {
+                    return;
+                }
+                respondWeddingCards(state, seatNo, botWeddingGiveRequest(state, seatNo));
+                continue;
+            }
+            if ("DISPLACED_KNIGHT_MOVE".equals(state.phase)) {
+                int seatNo = state.pendingDisplacedKnightTargetSeatNo;
+                if (!isBot(state, seatNo)) {
+                    return;
+                }
+                Vertex destination = chooseBotKnightDestination(state, seatNo, state.pendingDisplacedKnightSourceVertexId, "displaced");
+                if (destination == null) {
+                    return;
+                }
+                moveDisplacedKnight(state, seatNo, destination.id);
+                continue;
+            }
+            if ("INTRIGUE_MOVE".equals(state.phase)) {
+                int seatNo = state.pendingIntrigueTargetSeatNo;
+                if (!isBot(state, seatNo)) {
+                    return;
+                }
+                Vertex destination = chooseBotKnightDestination(state, seatNo, state.pendingIntrigueSourceVertexId, "intrigue");
+                if (destination == null) {
+                    return;
+                }
+                moveIntrigueKnight(state, seatNo, destination.id);
+                continue;
+            }
+            if ("DESERTER_REMOVE".equals(state.phase)) {
+                int seatNo = state.pendingDeserterTargetSeatNo;
+                if (!isBot(state, seatNo)) {
+                    return;
+                }
+                Vertex knight = chooseBotDeserterKnightToRemove(state, seatNo);
+                if (knight == null) {
+                    return;
+                }
+                removeDeserterKnight(state, seatNo, knight.id);
+                continue;
+            }
+            if ("DESERTER_PLACE".equals(state.phase)) {
+                int seatNo = state.pendingDeserterAttackerSeatNo;
+                if (!isBot(state, seatNo)) {
+                    return;
+                }
+                Vertex destination = chooseBotDeserterPlacement(state, seatNo);
+                if (destination == null) {
+                    return;
+                }
+                placeDeserterKnight(state, seatNo, destination.id);
+                continue;
+            }
+            if ("MASTER_MERCHANT_CHOOSE".equals(state.phase)) {
+                int seatNo = state.pendingMasterMerchantAttackerSeatNo;
+                if (!isBot(state, seatNo)) {
+                    return;
+                }
+                chooseMasterMerchantCards(state, seatNo, botMasterMerchantRequest(state, seatNo));
+                continue;
+            }
+            if ("SPY_CHOOSE".equals(state.phase)) {
+                int seatNo = state.pendingSpyAttackerSeatNo;
+                if (!isBot(state, seatNo)) {
+                    return;
+                }
+                TabletopGameRoomDto.ActionRequest request = botSpyProgressRequest(state, seatNo);
+                if (request == null) {
+                    return;
+                }
+                chooseSpyProgressCard(state, seatNo, request);
+                continue;
+            }
+            if ("CAMEL_BID".equals(state.phase)) {
+                if (!isBot(state, state.activeSeatNo)) {
+                    return;
+                }
+                bidCamel(state, state.activeSeatNo, botCamelBidRequest(state, state.activeSeatNo));
+                continue;
+            }
+            if ("PLACE_CAMEL".equals(state.phase)) {
+                if (!isBot(state, state.activeSeatNo)) {
+                    return;
+                }
+                Edge edge = chooseBotCamelEdge(state, state.activeSeatNo);
+                if (edge == null) {
+                    return;
+                }
+                placeCamel(state, state.activeSeatNo, edge.id);
                 continue;
             }
             if ("ROBBER".equals(state.phase)) {
@@ -836,16 +962,24 @@ public class CatanRules {
     }
 
     private double robberHexScore(State state, int seatNo, Hex hex) {
-        double score = productionWeight(Optional.ofNullable(hex.numberToken).orElse(7));
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("CATAN", seatNo);
+        PlayerState bot = player(state, seatNo);
+        double production = productionWeight(Optional.ofNullable(hex.numberToken).orElse(7));
+        double score = production;
         for (Integer vertexId : hex.vertexIds) {
             Vertex vertex = vertex(state, vertexId);
             if (vertex.ownerSeatNo == null) {
                 continue;
             }
             if (vertex.ownerSeatNo == seatNo) {
-                score -= 8.0;
+                score -= 8.5 + production * 0.8;
             } else {
-                score += 2.0 + cardTotal(player(state, vertex.ownerSeatNo)) * 0.15;
+                PlayerState target = player(state, vertex.ownerSeatNo);
+                int pointLead = Math.max(0, target.victoryPoints - bot.victoryPoints);
+                score += 2.0
+                        + cardTotal(target) * 0.18
+                        + pointLead * (0.45 + profile.disruption * 0.4)
+                        + ("CITY".equals(vertex.buildingType) ? 0.8 : 0);
             }
         }
         return score;
@@ -860,10 +994,165 @@ public class CatanRules {
     }
 
     private Integer bestRobberTarget(State state, int seatNo, Hex hex) {
+        PlayerState bot = player(state, seatNo);
         return robberTargets(state, seatNo, hex).stream()
                 .filter(target -> stealableTotal(state, player(state, target)) > 0)
-                .max(Comparator.comparingInt(target -> stealableTotal(state, player(state, target))))
+                .max(Comparator.comparingDouble(target -> {
+                    PlayerState targetPlayer = player(state, target);
+                    return stealableTotal(state, targetPlayer)
+                            + Math.max(0, targetPlayer.victoryPoints - bot.victoryPoints) * 1.4
+                            + targetPlayer.publicVictoryPoints * 0.15;
+                }))
                 .orElse(null);
+    }
+
+    private boolean shouldBotAcceptDomesticTrade(State state, DomesticTrade trade) {
+        if (trade == null || !isBot(state, trade.targetSeatNo)) {
+            return false;
+        }
+        PlayerState proposer = player(state, trade.proposerSeatNo);
+        PlayerState target = player(state, trade.targetSeatNo);
+        if (!hasResourceBundle(target, trade.requestResources)) {
+            return false;
+        }
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("CATAN", target.seatNo);
+        Map<String, Integer> before = resourceSnapshot(target.resources);
+        Map<String, Integer> after = projectedResourcesAfterTrade(before, trade.offerResources, trade.requestResources);
+
+        double score = botResourcePlanScore(state, target, after, profile)
+                - botResourcePlanScore(state, target, before, profile);
+        score += (resourceCountTotal(trade.offerResources) - resourceCountTotal(trade.requestResources))
+                * (0.65 + profile.opportunism * 0.35);
+        score += resourceAccessSwing(state, target.seatNo, before, after)
+                * (0.75 + profile.opportunism * 0.25);
+
+        int proposerPoints = Math.max(proposer.victoryPoints, proposer.publicVictoryPoints);
+        int botPoints = Math.max(target.victoryPoints, target.publicVictoryPoints);
+        score -= Math.max(0, proposerPoints - botPoints) * (0.35 + profile.disruption * 0.35);
+        score += profile.noise("domestic-trade", state.turnNo, trade.tradeNo) * 0.4 - 0.2;
+
+        double threshold = 0.35 + profile.patience * 0.45 - profile.riskTolerance * 0.2;
+        return score >= threshold;
+    }
+
+    private boolean hasResourceBundle(PlayerState player, Map<String, Integer> resources) {
+        if (player == null || resources == null) {
+            return false;
+        }
+        for (Map.Entry<String, Integer> entry : resources.entrySet()) {
+            int amount = Math.max(0, Optional.ofNullable(entry.getValue()).orElse(0));
+            if (player.resources.getOrDefault(entry.getKey(), 0) < amount) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private Map<String, Integer> resourceSnapshot(Map<String, Integer> source) {
+        Map<String, Integer> snapshot = emptyResources();
+        if (source == null) {
+            return snapshot;
+        }
+        for (String resource : RESOURCE_LABELS.keySet()) {
+            snapshot.put(resource, Math.max(0, source.getOrDefault(resource, 0)));
+        }
+        return snapshot;
+    }
+
+    private Map<String, Integer> projectedResourcesAfterTrade(Map<String, Integer> before,
+                                                              Map<String, Integer> gain,
+                                                              Map<String, Integer> loss) {
+        Map<String, Integer> after = resourceSnapshot(before);
+        if (gain != null) {
+            for (Map.Entry<String, Integer> entry : gain.entrySet()) {
+                int amount = Math.max(0, Optional.ofNullable(entry.getValue()).orElse(0));
+                after.put(entry.getKey(), after.getOrDefault(entry.getKey(), 0) + amount);
+            }
+        }
+        if (loss != null) {
+            for (Map.Entry<String, Integer> entry : loss.entrySet()) {
+                int amount = Math.max(0, Optional.ofNullable(entry.getValue()).orElse(0));
+                after.put(entry.getKey(), Math.max(0, after.getOrDefault(entry.getKey(), 0) - amount));
+            }
+        }
+        return after;
+    }
+
+    private double botResourcePlanScore(State state,
+                                        PlayerState player,
+                                        Map<String, Integer> resources,
+                                        TabletopBotProfile profile) {
+        double score = 0.0;
+        if (!state.explorersPiratesRule && hasUpgradeableSettlement(state, player.seatNo)) {
+            score += buildCompletionScore(resources, CITY_COST, 20.0 + profile.patience * 3.0);
+        }
+        if (hasReachableSettlementSite(state, player.seatNo)) {
+            score += buildCompletionScore(resources, SETTLEMENT_COST, 11.0 + profile.opportunism * 2.0);
+        }
+        if (hasExpandableRoadLine(state, player.seatNo)) {
+            score += buildCompletionScore(resources, ROAD_COST, 5.5 + profile.opportunism);
+        }
+        if (!state.citiesKnightsRule
+                && !state.explorersPiratesRule
+                && !state.developmentDeck.isEmpty()) {
+            score += buildCompletionScore(resources, DEVELOPMENT_CARD_COST, 4.5 + profile.patience);
+        }
+        Set<String> productive = productiveResourcesForSeat(state, player.seatNo);
+        for (String resource : RESOURCE_LABELS.keySet()) {
+            int count = resources.getOrDefault(resource, 0);
+            if (count > 0 && !productive.contains(resource)) {
+                score += Math.min(2, count) * 0.65;
+            }
+            if (count >= 4) {
+                score -= (count - 3) * (0.15 + profile.riskTolerance * 0.1);
+            }
+        }
+        score -= Math.max(0, resourceMapTotal(resources) - discardLimit(player)) * 0.25;
+        return score;
+    }
+
+    private double buildCompletionScore(Map<String, Integer> resources,
+                                        Map<String, Integer> cost,
+                                        double completeValue) {
+        int requiredTotal = cost.values().stream().mapToInt(Integer::intValue).sum();
+        if (requiredTotal <= 0) {
+            return 0.0;
+        }
+        int missingTotal = 0;
+        for (Map.Entry<String, Integer> entry : cost.entrySet()) {
+            missingTotal += Math.max(0, entry.getValue() - resources.getOrDefault(entry.getKey(), 0));
+        }
+        if (missingTotal == 0) {
+            return completeValue;
+        }
+        int presentTotal = requiredTotal - missingTotal;
+        return completeValue * 0.55 * presentTotal / requiredTotal;
+    }
+
+    private double resourceAccessSwing(State state,
+                                       int seatNo,
+                                       Map<String, Integer> before,
+                                       Map<String, Integer> after) {
+        Set<String> productive = productiveResourcesForSeat(state, seatNo);
+        double score = 0.0;
+        for (String resource : RESOURCE_LABELS.keySet()) {
+            boolean hadBefore = before.getOrDefault(resource, 0) > 0;
+            boolean hasAfter = after.getOrDefault(resource, 0) > 0;
+            if (!hadBefore && hasAfter && !productive.contains(resource)) {
+                score += 1.0;
+            }
+            if (hadBefore && !hasAfter) {
+                score -= productive.contains(resource) ? 0.45 : 0.75;
+            }
+        }
+        return score;
+    }
+
+    private int resourceMapTotal(Map<String, Integer> resources) {
+        if (resources == null) {
+            return 0;
+        }
+        return resources.values().stream().mapToInt(value -> Math.max(0, Optional.ofNullable(value).orElse(0))).sum();
     }
 
     private void playBotAction(State state, int seatNo) {
@@ -917,7 +1206,7 @@ public class CatanRules {
                 .filter(vertex -> vertex.ownerSeatNo == null)
                 .filter(vertex -> vertex.knightOwnerSeatNo == null)
                 .filter(vertex -> touchesOwnRoad(state, seatNo, vertex.id))
-                .sorted(Comparator.comparingDouble((Vertex vertex) -> vertexProductionScore(state, vertex)).reversed())
+                .sorted(Comparator.comparingDouble((Vertex vertex) -> settlementTargetScore(state, seatNo, vertex)).reversed())
                 .collect(Collectors.toList());
         for (Vertex vertex : candidates) {
             try {
@@ -979,15 +1268,64 @@ public class CatanRules {
         return score + resources.size();
     }
 
+    private double settlementTargetScore(State state, int seatNo, Vertex vertex) {
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("CATAN", seatNo);
+        Set<String> currentResources = productiveResourcesForSeat(state, seatNo);
+        Map<String, Double> candidateResources = vertexResourceWeights(state, vertex);
+        double score = vertexProductionScore(state, vertex) + profile.noise("settlement", state.turnNo, vertex.id) * 0.35;
+        for (Map.Entry<String, Double> entry : candidateResources.entrySet()) {
+            String resource = entry.getKey();
+            double production = entry.getValue();
+            if (!currentResources.contains(resource)) {
+                score += 2.2 + production * 0.28;
+            } else {
+                score += 0.25;
+            }
+            if ("ORE".equals(resource) || "GRAIN".equals(resource)) {
+                score += 0.25 + profile.patience * 0.35;
+            }
+            if ("BRICK".equals(resource) || "LUMBER".equals(resource)) {
+                score += profile.opportunism * 0.22;
+            }
+        }
+        if (vertex.portType != null) {
+            if ("ANY".equals(vertex.portType)) {
+                score += 1.1;
+            } else if (currentResources.contains(vertex.portType) || candidateResources.containsKey(vertex.portType)) {
+                score += 0.9;
+            } else {
+                score += 0.35;
+            }
+        }
+        return score;
+    }
+
     private double routeExpansionScore(State state, int seatNo, Edge edge) {
-        double score = TabletopBotProfile.forSeat("CATAN", seatNo).noise("route", state.turnNo, edge.id);
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("CATAN", seatNo);
+        double score = profile.noise("route", state.turnNo, edge.id) * 0.4;
         for (Integer vertexId : List.of(edge.vertexAId, edge.vertexBId)) {
             Vertex vertex = vertex(state, vertexId);
             if (Objects.equals(vertex.ownerSeatNo, seatNo)) {
                 score += 1.2;
             }
             if (vertex.ownerSeatNo == null && distanceRulePasses(state, vertex.id)) {
-                score += vertexProductionScore(state, vertex);
+                score += settlementTargetScore(state, seatNo, vertex);
+            }
+            if (vertex.ownerSeatNo == null) {
+                for (Integer nextEdgeId : vertex.edgeIds) {
+                    if (nextEdgeId == edge.id) {
+                        continue;
+                    }
+                    Edge nextEdge = edge(state, nextEdgeId);
+                    int nextVertexId = nextEdge.vertexAId == vertex.id ? nextEdge.vertexBId : nextEdge.vertexAId;
+                    Vertex nextVertex = vertex(state, nextVertexId);
+                    if (nextEdge.ownerSeatNo == null
+                            && nextVertex.ownerSeatNo == null
+                            && nextVertex.knightOwnerSeatNo == null
+                            && distanceRulePasses(state, nextVertex.id)) {
+                        score += settlementTargetScore(state, seatNo, nextVertex) * 0.35;
+                    }
+                }
             }
         }
         return score;
@@ -1010,20 +1348,100 @@ public class CatanRules {
     private String chooseBotResource(State state, PlayerState player, Map<String, Integer> alreadyChosen) {
         return RESOURCE_LABELS.keySet().stream()
                 .filter(resource -> availableResourceCards(state, resource) - alreadyChosen.getOrDefault(resource, 0) > 0)
-                .max(Comparator.comparingDouble(resource -> botResourceNeedScore(player, resource)))
+                .max(Comparator.comparingDouble(resource -> botResourceNeedScore(state, player, resource, alreadyChosen)))
                 .orElse("ORE");
     }
 
-    private double botResourceNeedScore(PlayerState player, String resource) {
+    private double botResourceNeedScore(State state, PlayerState player, String resource, Map<String, Integer> alreadyChosen) {
+        Map<String, Integer> projected = new LinkedHashMap<>(player.resources);
+        alreadyChosen.forEach((key, value) -> projected.put(key, projected.getOrDefault(key, 0) + value));
         double score = 0;
-        score += Math.max(0, CITY_COST.getOrDefault(resource, 0) - player.resources.getOrDefault(resource, 0)) * 1.4;
-        score += Math.max(0, SETTLEMENT_COST.getOrDefault(resource, 0) - player.resources.getOrDefault(resource, 0)) * 1.1;
-        score += Math.max(0, ROAD_COST.getOrDefault(resource, 0) - player.resources.getOrDefault(resource, 0)) * 0.8;
-        score += Math.max(0, DEVELOPMENT_CARD_COST.getOrDefault(resource, 0) - player.resources.getOrDefault(resource, 0)) * 0.7;
+        if (hasUpgradeableSettlement(state, player.seatNo)) {
+            score += buildCompletionNeedScore(projected, CITY_COST, resource, 4.0);
+        }
+        if (hasReachableSettlementSite(state, player.seatNo)) {
+            score += buildCompletionNeedScore(projected, SETTLEMENT_COST, resource, 4.8);
+        }
+        if (hasExpandableRoadLine(state, player.seatNo)) {
+            score += buildCompletionNeedScore(projected, ROAD_COST, resource, 2.0);
+        }
+        if (!state.citiesKnightsRule && !state.explorersPiratesRule && !state.developmentDeck.isEmpty()) {
+            score += buildCompletionNeedScore(projected, DEVELOPMENT_CARD_COST, resource, 1.4);
+        }
+        if (!productiveResourcesForSeat(state, player.seatNo).contains(resource)) {
+            score += 1.0;
+        }
         if ("ORE".equals(resource) || "GRAIN".equals(resource)) {
             score += 0.4;
         }
         return score;
+    }
+
+    private double buildCompletionNeedScore(Map<String, Integer> resources, Map<String, Integer> cost, String resource, double weight) {
+        int required = cost.getOrDefault(resource, 0);
+        if (required <= 0) {
+            return 0;
+        }
+        int missingTotal = 0;
+        for (Map.Entry<String, Integer> entry : cost.entrySet()) {
+            missingTotal += Math.max(0, entry.getValue() - resources.getOrDefault(entry.getKey(), 0));
+        }
+        int missingResource = Math.max(0, required - resources.getOrDefault(resource, 0));
+        if (missingResource <= 0) {
+            return 0.15;
+        }
+        return weight * missingResource / Math.max(1, missingTotal);
+    }
+
+    private boolean hasUpgradeableSettlement(State state, int seatNo) {
+        return state.vertices.stream()
+                .anyMatch(vertex -> Objects.equals(vertex.ownerSeatNo, seatNo) && "SETTLEMENT".equals(vertex.buildingType));
+    }
+
+    private boolean hasReachableSettlementSite(State state, int seatNo) {
+        return state.vertices.stream()
+                .anyMatch(vertex -> vertex.ownerSeatNo == null
+                        && vertex.knightOwnerSeatNo == null
+                        && touchesBuildableLandHex(state, vertex)
+                        && distanceRulePasses(state, vertex.id)
+                        && touchesOwnRoad(state, seatNo, vertex.id));
+    }
+
+    private boolean hasExpandableRoadLine(State state, int seatNo) {
+        return state.edges.stream()
+                .filter(edge -> edge.ownerSeatNo == null)
+                .filter(edge -> !isWaterEdge(state, edge))
+                .anyMatch(edge -> canBuildRoadAt(state, seatNo, edge));
+    }
+
+    private Set<String> productiveResourcesForSeat(State state, int seatNo) {
+        Set<String> resources = new HashSet<>();
+        for (Vertex vertex : state.vertices) {
+            if (!Objects.equals(vertex.ownerSeatNo, seatNo)) {
+                continue;
+            }
+            for (Integer hexId : vertex.hexIds) {
+                Hex hex = hex(state, hexId);
+                String resource = RESOURCE_BY_TERRAIN.get(hex.terrain);
+                if (resource != null && hex.numberToken != null) {
+                    resources.add(resource);
+                }
+            }
+        }
+        return resources;
+    }
+
+    private Map<String, Double> vertexResourceWeights(State state, Vertex vertex) {
+        Map<String, Double> weights = new LinkedHashMap<>();
+        for (Integer hexId : vertex.hexIds) {
+            Hex hex = hex(state, hexId);
+            String resource = RESOURCE_BY_TERRAIN.get(hex.terrain);
+            if (resource == null || hex.numberToken == null) {
+                continue;
+            }
+            weights.put(resource, weights.getOrDefault(resource, 0.0) + productionWeight(hex.numberToken));
+        }
+        return weights;
     }
 
     private boolean canPay(PlayerState player, Map<String, Integer> cost) {
@@ -2836,6 +3254,86 @@ public class CatanRules {
         advanceTurnAfterEnd(state, turnSeatNo);
     }
 
+    private TabletopGameRoomDto.ActionRequest botCamelBidRequest(State state, int seatNo) {
+        PlayerState player = player(state, seatNo);
+        Map<String, Integer> bid = emptyResources();
+        int available = player.resources.getOrDefault("WOOL", 0) + player.resources.getOrDefault("GRAIN", 0);
+        if (available <= 0) {
+            return botFullRequest("BID_CAMEL", null, null, null, null, null, null, null, bid, null);
+        }
+        int topBid = state.camelBids.stream().mapToInt(item -> item.total).max().orElse(0);
+        if (topBid >= available) {
+            return botFullRequest("BID_CAMEL", null, null, null, null, null, null, null, bid, null);
+        }
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("CATAN", seatNo);
+        double placementScore = state.edges.stream()
+                .filter(edge -> isLegalCamelPlacement(state, edge))
+                .mapToDouble(edge -> botCamelPlacementScore(state, seatNo, edge, profile))
+                .max()
+                .orElse(0.0);
+        double bidLine = 0.7 + topBid * (0.85 + profile.patience * 0.45) - profile.opportunism * 0.45;
+        bidLine += profile.noise("camel-bid", state.turnNo, state.camelBids.size()) * 0.3;
+        int amount = placementScore >= bidLine ? Math.min(available, topBid + 1) : 0;
+        int wool = Math.min(player.resources.getOrDefault("WOOL", 0), amount);
+        int grain = Math.min(player.resources.getOrDefault("GRAIN", 0), amount - wool);
+        bid.put("WOOL", wool);
+        bid.put("GRAIN", grain);
+        return botFullRequest("BID_CAMEL", null, null, null, null, null, null, null, bid, null);
+    }
+
+    private Edge chooseBotCamelEdge(State state, int seatNo) {
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("CATAN", seatNo);
+        return state.edges.stream()
+                .filter(edge -> isLegalCamelPlacement(state, edge))
+                .max(Comparator.comparingDouble(edge -> botCamelPlacementScore(state, seatNo, edge, profile)))
+                .orElse(null);
+    }
+
+    private double botCamelPlacementScore(State state, int seatNo, Edge edge, TabletopBotProfile profile) {
+        boolean hasCamel = state.edges.stream().anyMatch(item -> item.camel);
+        double score = profile.noise("camel-place", state.turnNo, edge.id) * 0.5;
+        if (!hasCamel && state.camelStartEdgeIds.contains(edge.id)) {
+            score += 8.0;
+        }
+        if (edge.ownerSeatNo != null) {
+            score += Objects.equals(edge.ownerSeatNo, seatNo)
+                    ? 2.0 + profile.opportunism
+                    : profile.disruption * 0.7;
+        }
+        for (Integer vertexId : List.of(edge.vertexAId, edge.vertexBId)) {
+            Vertex vertex = vertex(state, vertexId);
+            if (Objects.equals(vertex.ownerSeatNo, seatNo)) {
+                score += 4.0;
+            } else if (vertex.ownerSeatNo != null) {
+                score += profile.disruption * 0.8;
+            } else if (distanceRulePasses(state, vertex.id)) {
+                score += 0.5;
+            }
+            long ownRoutes = vertex.edgeIds.stream()
+                    .map(routeId -> edge(state, routeId))
+                    .filter(route -> Objects.equals(route.ownerSeatNo, seatNo))
+                    .count();
+            score += ownRoutes * (0.9 + profile.opportunism * 0.4);
+        }
+        if (sharesCamelEndpoint(state, edge)) {
+            score += 4.5 + profile.patience;
+        }
+        return score;
+    }
+
+    private boolean sharesCamelEndpoint(State state, Edge edge) {
+        return state.edges.stream()
+                .filter(item -> item.camel)
+                .anyMatch(item -> sharesVertex(edge, item));
+    }
+
+    private boolean sharesVertex(Edge first, Edge second) {
+        return first.vertexAId == second.vertexAId
+                || first.vertexAId == second.vertexBId
+                || first.vertexBId == second.vertexAId
+                || first.vertexBId == second.vertexBId;
+    }
+
     private boolean isLegalCamelPlacement(State state, Edge edge) {
         if (!state.caravansRule || edge == null || edge.camel || state.camelSupply <= 0) {
             return false;
@@ -3525,6 +4023,34 @@ public class CatanRules {
         if (!"PROGRESS_DISCARD".equals(state.phase)) {
             resolvePippedDiceResult(state);
         }
+    }
+
+    private String chooseBotDefenderImprovement(State state, int seatNo) {
+        PlayerState bot = player(state, seatNo);
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("CATAN", seatNo);
+        return CITY_IMPROVEMENT_LABELS.keySet().stream()
+                .max(Comparator.comparingDouble(type -> botDefenderImprovementScore(state, bot, type, profile)))
+                .orElse("SCIENCE");
+    }
+
+    private double botDefenderImprovementScore(State state,
+                                               PlayerState bot,
+                                               String improvementType,
+                                               TabletopBotProfile profile) {
+        int level = bot.cityImprovements.getOrDefault(improvementType, 0);
+        double score = profile.noise("defender-progress", state.turnNo, improvementType.hashCode()) * 0.25;
+        score += level * (0.7 + profile.patience * 0.25);
+        if ("SCIENCE".equals(improvementType)) {
+            score += 0.5 + profile.patience * 0.4;
+        } else if ("TRADE".equals(improvementType)) {
+            score += 0.35 + profile.opportunism * 0.45;
+        } else if ("POLITICS".equals(improvementType)) {
+            score += 0.35 + profile.disruption * 0.45;
+        }
+        if (progressHandSize(bot) >= 4) {
+            score -= 0.2;
+        }
+        return score;
     }
 
     private List<Integer> orderedSeatNosFromActive(State state, Set<Integer> seatNos) {
@@ -4741,6 +5267,35 @@ public class CatanRules {
         }
     }
 
+    private String chooseBotCommercialHarborCommodity(State state, int seatNo) {
+        PlayerState bot = player(state, seatNo);
+        return COMMODITY_LABELS.keySet().stream()
+                .filter(commodity -> bot.commodities.getOrDefault(commodity, 0) > 0)
+                .min(Comparator.comparingDouble(commodity -> botCommodityKeepScore(state, bot, commodity)))
+                .orElse(null);
+    }
+
+    private double botCommodityKeepScore(State state, PlayerState bot, String commodity) {
+        String improvement = improvementForCommodity(commodity);
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("CATAN", bot.seatNo);
+        double score = hasCity(state, bot.seatNo) ? 1.0 : 0.25;
+        int level = improvement == null ? 0 : bot.cityImprovements.getOrDefault(improvement, 0);
+        if (improvement != null && level < 5) {
+            score += (5 - level) * (0.25 + profile.patience * 0.1);
+        }
+        score += bot.commodities.getOrDefault(commodity, 0) <= 1 ? 0.45 : 0.0;
+        score += profile.noise("commodity-keep", state.turnNo, commodity.hashCode()) * 0.2;
+        return score;
+    }
+
+    private String improvementForCommodity(String commodity) {
+        return CITY_IMPROVEMENT_COMMODITY.entrySet().stream()
+                .filter(entry -> Objects.equals(entry.getValue(), commodity))
+                .map(Map.Entry::getKey)
+                .findFirst()
+                .orElse(null);
+    }
+
     private void clearCommercialHarbor(State state) {
         state.pendingCommercialHarborSeatNo = 0;
         state.pendingCommercialHarborResourceType = null;
@@ -5087,6 +5642,244 @@ public class CatanRules {
             clearWedding(state);
             state.phase = "ACTION";
         }
+    }
+
+    private TabletopGameRoomDto.ActionRequest botWeddingGiveRequest(State state, int seatNo) {
+        PlayerState giver = player(state, seatNo);
+        Map<String, Integer> resources = emptyResources();
+        Map<String, Integer> commodities = emptyCommodities();
+        int required = Math.min(2, cardTotal(giver));
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("CATAN", seatNo);
+        for (int index = 0; index < required; index++) {
+            String selected = null;
+            boolean commodity = false;
+            double bestScore = Double.MAX_VALUE;
+            for (String resource : RESOURCE_LABELS.keySet()) {
+                int available = giver.resources.getOrDefault(resource, 0) - resources.getOrDefault(resource, 0);
+                if (available <= 0) {
+                    continue;
+                }
+                double score = botCardKeepScore(resource, false)
+                        + profile.noise("wedding-resource", state.turnNo, resource.hashCode()) * 0.2;
+                if (score < bestScore) {
+                    selected = resource;
+                    commodity = false;
+                    bestScore = score;
+                }
+            }
+            for (String item : COMMODITY_LABELS.keySet()) {
+                int available = giver.commodities.getOrDefault(item, 0) - commodities.getOrDefault(item, 0);
+                if (available <= 0) {
+                    continue;
+                }
+                double score = botCommodityKeepScore(state, giver, item)
+                        + profile.noise("wedding-commodity", state.turnNo, item.hashCode()) * 0.2;
+                if (score < bestScore) {
+                    selected = item;
+                    commodity = true;
+                    bestScore = score;
+                }
+            }
+            if (selected == null) {
+                break;
+            }
+            if (commodity) {
+                commodities.put(selected, commodities.getOrDefault(selected, 0) + 1);
+            } else {
+                resources.put(selected, resources.getOrDefault(selected, 0) + 1);
+            }
+        }
+        return botFullRequest("RESPOND_WEDDING_CARDS", null, null, null, null, null, null, null, resources, commodities);
+    }
+
+    private Vertex chooseBotKnightDestination(State state, int seatNo, int sourceVertexId, String reason) {
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("CATAN", seatNo);
+        return displacedKnightDestinations(state, sourceVertexId, seatNo).stream()
+                .map(destinationId -> vertex(state, destinationId))
+                .max(Comparator.comparingDouble(destination -> botKnightDestinationScore(state, seatNo, destination, reason, profile)))
+                .orElse(null);
+    }
+
+    private double botKnightDestinationScore(State state,
+                                             int seatNo,
+                                             Vertex destination,
+                                             String reason,
+                                             TabletopBotProfile profile) {
+        double score = vertexProductionScore(state, destination) * 0.35
+                + profile.noise("knight-" + reason, state.turnNo, destination.id) * 0.35;
+        long ownRoutes = destination.edgeIds.stream()
+                .map(edgeId -> edge(state, edgeId))
+                .filter(edge -> Objects.equals(edge.ownerSeatNo, seatNo))
+                .count();
+        long opponentRoutes = destination.edgeIds.stream()
+                .map(edgeId -> edge(state, edgeId))
+                .filter(edge -> edge.ownerSeatNo != null && !Objects.equals(edge.ownerSeatNo, seatNo))
+                .count();
+        score += ownRoutes * (1.1 + profile.opportunism * 0.25);
+        score += opponentRoutes * (0.25 + profile.disruption * 0.25);
+        for (Integer neighborId : destination.adjacentVertexIds) {
+            Vertex neighbor = vertex(state, neighborId);
+            if (Objects.equals(neighbor.ownerSeatNo, seatNo)) {
+                score += "CITY".equals(neighbor.buildingType) || "METROPOLIS".equals(neighbor.buildingType) ? 1.1 : 0.65;
+            } else if (neighbor.ownerSeatNo != null) {
+                PlayerState opponent = player(state, neighbor.ownerSeatNo);
+                score += 0.25 + Math.max(0, opponent.victoryPoints - player(state, seatNo).victoryPoints) * 0.18;
+            }
+        }
+        if (destination.hexIds.contains(state.robberHexId)) {
+            score += 0.45 + profile.disruption * 0.2;
+        }
+        return score;
+    }
+
+    private Vertex chooseBotDeserterKnightToRemove(State state, int seatNo) {
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("CATAN", seatNo);
+        return knightsOf(state, seatNo).stream()
+                .min(Comparator.comparingDouble(vertex -> botKnightKeepScore(state, seatNo, vertex, profile)))
+                .orElse(null);
+    }
+
+    private double botKnightKeepScore(State state, int seatNo, Vertex knight, TabletopBotProfile profile) {
+        double score = knight.knightLevel * (2.0 + profile.patience * 0.35)
+                + (knight.knightActive ? 1.0 : 0.15)
+                + vertexProductionScore(state, knight) * 0.2
+                + profile.noise("knight-keep", state.turnNo, knight.id) * 0.2;
+        long ownRoutes = knight.edgeIds.stream()
+                .map(edgeId -> edge(state, edgeId))
+                .filter(edge -> Objects.equals(edge.ownerSeatNo, seatNo))
+                .count();
+        score += ownRoutes * 0.55;
+        if (knight.hexIds.contains(state.robberHexId)) {
+            score += 0.3 + profile.disruption * 0.2;
+        }
+        return score;
+    }
+
+    private Vertex chooseBotDeserterPlacement(State state, int seatNo) {
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("CATAN", seatNo);
+        return state.vertices.stream()
+                .filter(vertex -> canPlaceDeserterKnightAt(state, seatNo, vertex))
+                .max(Comparator.comparingDouble(vertex -> botDeserterPlacementScore(state, seatNo, vertex, profile)))
+                .orElse(null);
+    }
+
+    private double botDeserterPlacementScore(State state, int seatNo, Vertex destination, TabletopBotProfile profile) {
+        return botKnightDestinationScore(state, seatNo, destination, "deserter", profile)
+                + state.pendingDeserterKnightLevel * 0.35
+                + (state.pendingDeserterKnightActive ? 0.45 : 0.0);
+    }
+
+    private TabletopGameRoomDto.ActionRequest botMasterMerchantRequest(State state, int seatNo) {
+        PlayerState target = player(state, state.pendingMasterMerchantTargetSeatNo);
+        Map<String, Integer> resources = emptyResources();
+        Map<String, Integer> commodities = emptyCommodities();
+        Map<String, Integer> remainingResources = resourceSnapshot(target.resources);
+        Map<String, Integer> remainingCommodities = commoditySnapshot(target.commodities);
+        int required = Math.min(state.pendingMasterMerchantCount, cardTotal(target));
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("CATAN", seatNo);
+        for (int index = 0; index < required; index++) {
+            String selected = null;
+            boolean commodity = false;
+            double bestScore = Double.NEGATIVE_INFINITY;
+            for (String resource : RESOURCE_LABELS.keySet()) {
+                if (remainingResources.getOrDefault(resource, 0) <= 0) {
+                    continue;
+                }
+                double score = botTakeCardScore(state, target, resource, false, profile, index);
+                if (score > bestScore) {
+                    selected = resource;
+                    commodity = false;
+                    bestScore = score;
+                }
+            }
+            for (String item : COMMODITY_LABELS.keySet()) {
+                if (remainingCommodities.getOrDefault(item, 0) <= 0) {
+                    continue;
+                }
+                double score = botTakeCardScore(state, target, item, true, profile, index);
+                if (score > bestScore) {
+                    selected = item;
+                    commodity = true;
+                    bestScore = score;
+                }
+            }
+            if (selected == null) {
+                break;
+            }
+            if (commodity) {
+                commodities.put(selected, commodities.getOrDefault(selected, 0) + 1);
+                remainingCommodities.put(selected, remainingCommodities.getOrDefault(selected, 0) - 1);
+            } else {
+                resources.put(selected, resources.getOrDefault(selected, 0) + 1);
+                remainingResources.put(selected, remainingResources.getOrDefault(selected, 0) - 1);
+            }
+        }
+        return botFullRequest("CHOOSE_MASTER_MERCHANT_CARDS", null, null, null, null, null, null, null, resources, commodities);
+    }
+
+    private Map<String, Integer> commoditySnapshot(Map<String, Integer> source) {
+        Map<String, Integer> snapshot = emptyCommodities();
+        if (source == null) {
+            return snapshot;
+        }
+        for (String commodity : COMMODITY_LABELS.keySet()) {
+            snapshot.put(commodity, Math.max(0, source.getOrDefault(commodity, 0)));
+        }
+        return snapshot;
+    }
+
+    private double botTakeCardScore(State state,
+                                    PlayerState target,
+                                    String cardType,
+                                    boolean commodity,
+                                    TabletopBotProfile profile,
+                                    int index) {
+        double score = commodity
+                ? botCommodityKeepScore(state, target, cardType)
+                : botCardKeepScore(cardType, false);
+        score += Math.max(target.victoryPoints, target.publicVictoryPoints) * 0.12;
+        score += profile.noise("master-merchant", state.turnNo + index, cardType.hashCode()) * 0.18;
+        if (commodity) {
+            score += profile.patience * 0.2;
+        } else if ("ORE".equals(cardType) || "GRAIN".equals(cardType)) {
+            score += profile.patience * 0.18;
+        } else if ("BRICK".equals(cardType) || "LUMBER".equals(cardType)) {
+            score += profile.opportunism * 0.18;
+        }
+        return score;
+    }
+
+    private TabletopGameRoomDto.ActionRequest botSpyProgressRequest(State state, int seatNo) {
+        PlayerState target = player(state, state.pendingSpyTargetSeatNo);
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("CATAN", seatNo);
+        ProgressCard card = stealableProgressCards(target).stream()
+                .max(Comparator.comparingDouble(item -> botProgressCardStealScore(state, seatNo, item, profile)))
+                .orElse(null);
+        if (card == null) {
+            return null;
+        }
+        return botFullRequest("CHOOSE_SPY_PROGRESS_CARD", null, null, null, null, List.of(card.id), null, null, null, null);
+    }
+
+    private double botProgressCardStealScore(State state, int seatNo, ProgressCard card, TabletopBotProfile profile) {
+        double score = profile.noise("spy-progress", state.turnNo, Objects.hashCode(card.id)) * 0.2;
+        if ("SCIENCE".equals(card.deckType)) {
+            score += 2.0 + profile.patience * 0.45;
+        } else if ("TRADE".equals(card.deckType)) {
+            score += 1.8 + profile.opportunism * 0.45;
+        } else if ("POLITICS".equals(card.deckType)) {
+            score += 1.7 + profile.disruption * 0.45;
+        }
+        if (Set.of("ALCHEMIST", "CRANE", "MEDICINE", "MINING", "IRRIGATION").contains(card.type)) {
+            score += 0.75;
+        } else if (Set.of("MASTER_MERCHANT", "COMMERCIAL_HARBOR", "RESOURCE_MONOPOLY", "TRADE_MONOPOLY").contains(card.type)) {
+            score += 0.85 + profile.opportunism * 0.2;
+        } else if (Set.of("DESERTER", "SPY", "SABOTEUR", "WEDDING", "BISHOP").contains(card.type)) {
+            score += 0.8 + profile.disruption * 0.2;
+        } else if ("SMITH".equals(card.type) && !knightsOf(state, seatNo).isEmpty()) {
+            score += 0.55;
+        }
+        return score;
     }
 
     private void clearWedding(State state) {
@@ -6995,6 +7788,7 @@ public class CatanRules {
         public String variantName;
         public int playerCount;
         public List<Integer> botSeatNos = new ArrayList<>();
+        public List<TabletopBotProfile.Snapshot> botProfiles = new ArrayList<>();
         public String phase;
         public int activeSeatNo;
         public int turnNo;

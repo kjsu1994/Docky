@@ -389,6 +389,53 @@ class DalmutiRulesTest {
     }
 
     @Test
+    void botLeadPreservesJesterInsteadOfInflatingNonFinishingSet() {
+        DalmutiRules.State state = playingState();
+        state.botSeatNos = new java.util.ArrayList<>(List.of(2));
+        state.currentTrick = null;
+        state.activeSeatNo = 2;
+        state.leadSeatNo = 2;
+        player(state, 2).hand = cards(
+                card("T1", 10, false),
+                card("T2", 10, false),
+                card("T3", 10, false),
+                card("J1", 13, true),
+                card("S1", 6, false),
+                card("S2", 7, false),
+                card("S3", 8, false));
+
+        rules.playBots(state);
+
+        assertThat(state.currentTrick.seatNo).isEqualTo(2);
+        assertThat(state.currentTrick.rank).isEqualTo(10);
+        assertThat(state.currentTrick.count).isEqualTo(3);
+        assertThat(state.currentTrick.cardIds).containsExactly("T1", "T2", "T3");
+        assertThat(player(state, 2).hand).extracting(card -> card.id).contains("J1");
+    }
+
+    @Test
+    void botResponseUsesLooseStrongCardBeforeBreakingTriple() {
+        DalmutiRules.State state = playingState();
+        state.botSeatNos = new java.util.ArrayList<>(List.of(2));
+        state.currentTrick = trick(1, 12, 1);
+        state.activeSeatNo = 2;
+        state.leadSeatNo = 1;
+        player(state, 2).hand = cards(
+                card("T1", 10, false),
+                card("T2", 10, false),
+                card("T3", 10, false),
+                card("S1", 5, false));
+
+        rules.playBots(state);
+
+        assertThat(state.currentTrick.seatNo).isEqualTo(2);
+        assertThat(state.currentTrick.rank).isEqualTo(5);
+        assertThat(state.currentTrick.count).isEqualTo(1);
+        assertThat(state.currentTrick.cardIds).containsExactly("S1");
+        assertThat(player(state, 2).hand).extracting(card -> card.id).containsExactly("T1", "T2", "T3");
+    }
+
+    @Test
     void botDalmutiReturnsTaxAfterTheHumanTaxReturn() {
         DalmutiRules.State state = playingState();
         state.botSeatNos = new java.util.ArrayList<>(List.of(2, 3, 4));

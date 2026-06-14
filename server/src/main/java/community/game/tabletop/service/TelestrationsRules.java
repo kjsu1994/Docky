@@ -14,6 +14,7 @@ import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -56,6 +57,7 @@ public class TelestrationsRules {
     public State newGame(TabletopGameVariant variant, int playerCount, List<Integer> botSeatNos) {
         State state = newGame(variant, playerCount);
         state.botSeatNos = sanitizedBotSeatNos(playerCount, botSeatNos);
+        state.botProfiles = TabletopBotProfile.snapshotsFor("TELESTRATIONS", state.botSeatNos);
         playBots(state);
         return state;
     }
@@ -237,13 +239,18 @@ public class TelestrationsRules {
         } else if (lower.startsWith("data:image/jpeg;base64,")) {
             mimeType = "jpeg";
             payload = imageData.substring("data:image/jpeg;base64,".length());
+        } else if (lower.startsWith("data:image/jpg;base64,")) {
+            mimeType = "jpeg";
+            payload = imageData.substring("data:image/jpg;base64,".length());
         } else if (lower.startsWith("data:image/webp;base64,")) {
             mimeType = "webp";
             payload = imageData.substring("data:image/webp;base64,".length());
         } else {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
-        if (imageData.length() > MAX_IMAGE_DATA_LENGTH || payload.isBlank()) {
+        payload = payload.replaceAll("\\s+", "");
+        String normalized = "data:image/" + ("jpeg".equals(mimeType) ? "jpeg" : mimeType) + ";base64," + payload;
+        if (normalized.length() > MAX_IMAGE_DATA_LENGTH || payload.isBlank()) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
         byte[] decoded;
@@ -255,7 +262,10 @@ public class TelestrationsRules {
         if (!hasSupportedImageMagic(decoded, mimeType)) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
-        return imageData;
+        if (!canDecodeCommonRaster(decoded, mimeType)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        return normalized;
     }
 
     private boolean hasSupportedImageMagic(byte[] bytes, String mimeType) {
@@ -293,6 +303,17 @@ public class TelestrationsRules {
         return false;
     }
 
+    private boolean canDecodeCommonRaster(byte[] bytes, String mimeType) {
+        if (!"png".equals(mimeType) && !"jpeg".equals(mimeType)) {
+            return true;
+        }
+        try {
+            return ImageIO.read(new ByteArrayInputStream(bytes)) != null;
+        } catch (Exception exception) {
+            return false;
+        }
+    }
+
     private String currentTask(State state, int viewerSeatNo) {
         if ("PROMPT".equals(state.phase)) {
             return "내 비밀 시작 문장을 입력하세요.";
@@ -322,6 +343,7 @@ public class TelestrationsRules {
         target.phase = source.phase;
         target.activeSeatNo = source.activeSeatNo;
         target.botSeatNos = new ArrayList<>(source.botSeatNos);
+        target.botProfiles = TabletopBotProfile.copySnapshots(source.botProfiles, "TELESTRATIONS", target.botSeatNos);
         target.completedSeatNos = new ArrayList<>(source.completedSeatNos);
         target.events = source.events.stream().map(this::copyEvent).collect(Collectors.toList());
         return target;
@@ -395,6 +417,12 @@ public class TelestrationsRules {
 
     private String botText(State state, int seatNo, String kind) {
         TabletopBotProfile profile = TabletopBotProfile.forSeat("TELESTRATIONS", seatNo);
+        if ("guess".equals(kind)) {
+            String hint = botGuessHint(state, seatNo);
+            if (!hint.isBlank()) {
+                return "Maybe " + conciseBotText(hint);
+            }
+        }
         int bucket = (int) Math.floor(profile.noise(kind, state.currentStep, state.events.size()) * 6);
         List<String> subjects = List.of(
                 "rocket bakery",
@@ -409,6 +437,35 @@ public class TelestrationsRules {
             return "Maybe " + subject;
         }
         return subject + " at seat " + seatNo;
+    }
+
+    private String botGuessHint(State state, int seatNo) {
+        try {
+            Book book = activeBook(state, seatNo);
+            for (int stepNo = state.currentStep - 1; stepNo >= 0; stepNo--) {
+                int current = stepNo;
+                String text = book.entries.stream()
+                        .filter(entry -> entry.stepNo == current)
+                        .map(entry -> entry.text)
+                        .filter(value -> value != null && !value.isBlank())
+                        .findFirst()
+                        .orElse("");
+                if (!text.isBlank()) {
+                    return text;
+                }
+            }
+        } catch (BusinessLogicException exception) {
+            return "";
+        }
+        return "";
+    }
+
+    private String conciseBotText(String text) {
+        String normalized = text == null ? "" : text.replaceAll("\\s+", " ").trim();
+        if (normalized.length() <= 80) {
+            return normalized;
+        }
+        return normalized.substring(0, 80).trim();
     }
 
     private String botImageData(State state, int seatNo) {
@@ -434,13 +491,7 @@ public class TelestrationsRules {
                 graphics.setStroke(new BasicStroke(8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 graphics.setColor(new Color(226, 232, 240));
                 graphics.drawRoundRect(22, 22, 436, 271, 28, 28);
-                graphics.setColor(primary);
-                graphics.fillOval(72 + seed % 38, 70, 118, 94);
-                graphics.setColor(accent);
-                graphics.fillRoundRect(244, 74 + (seed / 5) % 24, 118, 96, 26, 26);
-                graphics.setColor(new Color(15, 23, 42));
-                graphics.drawLine(86, 225, 390, 110 + (seed / 11) % 76);
-                graphics.drawLine(112, 104, 384, 230);
+                drawSubjectSketch(graphics, subject, seed, primary, accent);
                 graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 22));
                 graphics.drawString("AI sketch", 42, 52);
                 graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 18));
@@ -468,6 +519,192 @@ public class TelestrationsRules {
         } catch (BusinessLogicException exception) {
             return botText(state, seatNo, "drawing");
         }
+    }
+
+    private void drawSubjectSketch(Graphics2D graphics, String subject, int seed, Color primary, Color accent) {
+        String lower = subject == null ? "" : subject.toLowerCase(Locale.ROOT);
+        graphics.setStroke(new BasicStroke(5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        graphics.setColor(new Color(203, 213, 225));
+        graphics.drawLine(48, 222, 432, 222);
+        if (lower.contains("rain")) {
+            drawRain(graphics);
+        }
+        if (lower.contains("moon")) {
+            drawMoon(graphics, accent);
+        }
+        if (lower.contains("rocket")) {
+            drawRocket(graphics, primary, accent);
+        }
+        if (lower.contains("bakery")) {
+            drawBakery(graphics, primary, accent);
+        }
+        if (lower.contains("wizard")) {
+            drawWizard(graphics, primary, accent);
+        }
+        if (lower.contains("market")) {
+            drawMarket(graphics, primary, accent);
+        }
+        if (lower.contains("robot")) {
+            drawRobot(graphics, primary, accent);
+        }
+        if (lower.contains("bridge")) {
+            drawBridge(graphics, primary, accent);
+        }
+        if (lower.contains("picnic")) {
+            drawPicnic(graphics, primary, accent);
+        }
+        if (lower.contains("submarine")) {
+            drawSubmarine(graphics, primary, accent);
+        }
+        if (!lower.contains("rocket")
+                && !lower.contains("bakery")
+                && !lower.contains("wizard")
+                && !lower.contains("market")
+                && !lower.contains("robot")
+                && !lower.contains("bridge")
+                && !lower.contains("picnic")
+                && !lower.contains("submarine")) {
+            drawGenericSketch(graphics, seed, primary, accent);
+        }
+    }
+
+    private void drawRocket(Graphics2D graphics, Color primary, Color accent) {
+        graphics.setColor(primary);
+        graphics.fillPolygon(new int[] {120, 164, 208}, new int[] {178, 72, 178}, 3);
+        graphics.setColor(new Color(255, 255, 255));
+        graphics.fillOval(148, 116, 32, 32);
+        graphics.setColor(accent);
+        graphics.fillPolygon(new int[] {128, 104, 132}, new int[] {164, 202, 188}, 3);
+        graphics.fillPolygon(new int[] {200, 228, 196}, new int[] {164, 202, 188}, 3);
+        graphics.setColor(new Color(251, 146, 60));
+        graphics.fillPolygon(new int[] {146, 164, 182}, new int[] {180, 224, 180}, 3);
+    }
+
+    private void drawBakery(Graphics2D graphics, Color primary, Color accent) {
+        graphics.setColor(new Color(255, 255, 255));
+        graphics.fillRoundRect(244, 112, 128, 92, 16, 16);
+        graphics.setColor(primary);
+        graphics.fillRect(244, 112, 128, 24);
+        graphics.setColor(accent);
+        for (int x = 250; x < 366; x += 28) {
+            graphics.fillArc(x, 122, 28, 28, 0, 180);
+        }
+        graphics.setColor(new Color(120, 53, 15));
+        graphics.fillOval(266, 164, 36, 18);
+        graphics.fillOval(314, 164, 32, 18);
+        graphics.drawString("BAKE", 284, 104);
+    }
+
+    private void drawWizard(Graphics2D graphics, Color primary, Color accent) {
+        graphics.setColor(primary);
+        graphics.fillPolygon(new int[] {225, 264, 303}, new int[] {86, 28, 86}, 3);
+        graphics.setColor(accent);
+        graphics.fillOval(236, 86, 56, 56);
+        graphics.setColor(primary.darker());
+        graphics.fillRoundRect(224, 136, 80, 78, 30, 30);
+        drawStars(graphics, 76, 82);
+        drawStars(graphics, 360, 88);
+    }
+
+    private void drawMarket(Graphics2D graphics, Color primary, Color accent) {
+        graphics.setColor(primary);
+        graphics.fillRect(76, 118, 152, 28);
+        graphics.setColor(accent);
+        for (int x = 80; x < 220; x += 38) {
+            graphics.fillArc(x, 132, 38, 34, 0, 180);
+        }
+        graphics.setColor(new Color(255, 255, 255));
+        graphics.fillRect(92, 148, 118, 54);
+        graphics.setColor(new Color(22, 101, 52));
+        graphics.fillOval(104, 166, 22, 18);
+        graphics.setColor(new Color(220, 38, 38));
+        graphics.fillOval(138, 166, 22, 18);
+        graphics.setColor(new Color(234, 179, 8));
+        graphics.fillOval(172, 166, 22, 18);
+    }
+
+    private void drawRobot(Graphics2D graphics, Color primary, Color accent) {
+        graphics.setColor(primary);
+        graphics.fillRoundRect(176, 80, 128, 86, 18, 18);
+        graphics.fillRoundRect(194, 166, 92, 52, 18, 18);
+        graphics.setColor(Color.WHITE);
+        graphics.fillOval(206, 112, 20, 20);
+        graphics.fillOval(254, 112, 20, 20);
+        graphics.setColor(accent);
+        graphics.fillRect(234, 58, 12, 26);
+        graphics.fillOval(226, 44, 28, 18);
+        graphics.setColor(new Color(15, 23, 42));
+        graphics.drawLine(218, 148, 262, 148);
+    }
+
+    private void drawBridge(Graphics2D graphics, Color primary, Color accent) {
+        graphics.setColor(primary);
+        graphics.setStroke(new BasicStroke(12f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        graphics.drawArc(82, 116, 300, 130, 0, 180);
+        graphics.drawLine(76, 184, 394, 184);
+        graphics.setStroke(new BasicStroke(5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        graphics.setColor(accent);
+        for (int x = 118; x <= 354; x += 48) {
+            graphics.drawLine(x, 130, x, 184);
+        }
+    }
+
+    private void drawPicnic(Graphics2D graphics, Color primary, Color accent) {
+        graphics.setColor(accent);
+        graphics.fillRoundRect(112, 174, 156, 42, 14, 14);
+        graphics.setColor(primary);
+        graphics.drawLine(128, 184, 252, 206);
+        graphics.drawLine(128, 206, 252, 184);
+        graphics.setColor(new Color(120, 53, 15));
+        graphics.fillRoundRect(300, 160, 64, 48, 14, 14);
+        graphics.setColor(new Color(255, 255, 255));
+        graphics.drawArc(310, 142, 44, 36, 0, 180);
+    }
+
+    private void drawSubmarine(Graphics2D graphics, Color primary, Color accent) {
+        graphics.setColor(new Color(186, 230, 253));
+        graphics.fillRoundRect(62, 158, 356, 54, 24, 24);
+        graphics.setColor(primary);
+        graphics.fillRoundRect(126, 132, 220, 68, 34, 34);
+        graphics.setColor(accent);
+        graphics.fillRect(220, 106, 48, 32);
+        graphics.fillPolygon(new int[] {344, 416, 344}, new int[] {152, 166, 188}, 3);
+        graphics.setColor(new Color(255, 255, 255));
+        for (int x = 162; x <= 282; x += 42) {
+            graphics.fillOval(x, 154, 24, 24);
+        }
+    }
+
+    private void drawRain(Graphics2D graphics) {
+        graphics.setColor(new Color(56, 189, 248));
+        graphics.setStroke(new BasicStroke(4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        for (int x = 58; x <= 420; x += 38) {
+            graphics.drawLine(x, 70, x - 14, 102);
+        }
+    }
+
+    private void drawMoon(Graphics2D graphics, Color accent) {
+        graphics.setColor(accent);
+        graphics.fillOval(356, 52, 54, 54);
+        graphics.setColor(new Color(255, 251, 235));
+        graphics.fillOval(372, 46, 54, 62);
+    }
+
+    private void drawStars(Graphics2D graphics, int x, int y) {
+        graphics.setColor(new Color(234, 179, 8));
+        graphics.fillPolygon(new int[] {x, x + 6, x + 18, x + 8, x + 12, x, x - 12, x - 8, x - 18, x - 6},
+                new int[] {y - 18, y - 6, y - 6, y + 2, y + 16, y + 7, y + 16, y + 2, y - 6, y - 6},
+                10);
+    }
+
+    private void drawGenericSketch(Graphics2D graphics, int seed, Color primary, Color accent) {
+        graphics.setColor(primary);
+        graphics.fillOval(72 + seed % 38, 70, 118, 94);
+        graphics.setColor(accent);
+        graphics.fillRoundRect(244, 74 + (seed / 5) % 24, 118, 96, 26, 26);
+        graphics.setColor(new Color(15, 23, 42));
+        graphics.drawLine(86, 225, 390, 110 + (seed / 11) % 76);
+        graphics.drawLine(112, 104, 384, 230);
     }
 
     private void drawWrappedText(Graphics2D graphics, String text, int x, int y, int maxWidth, int lineHeight) {
@@ -513,6 +750,7 @@ public class TelestrationsRules {
         public String phase;
         public int activeSeatNo;
         public List<Integer> botSeatNos = new ArrayList<>();
+        public List<TabletopBotProfile.Snapshot> botProfiles = new ArrayList<>();
         public List<Integer> completedSeatNos = new ArrayList<>();
         public List<Book> books = new ArrayList<>();
         public List<Event> events = new ArrayList<>();

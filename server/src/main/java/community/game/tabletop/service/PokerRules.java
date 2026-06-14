@@ -23,14 +23,22 @@ import java.util.stream.Collectors;
 @Component
 public class PokerRules {
     private static final String[] SUITS = {"SPADES", "HEARTS", "DIAMONDS", "CLUBS"};
-    private static final String[] BOT_NAMES = {"AI 레이즈", "AI 콜", "AI 리버", "AI 칩"};
     private static final int MAX_EVENTS = 80;
 
     public State newGame(TabletopGameVariant variant, int humanCount) {
         TabletopGameVariant effectiveVariant = variant == null ? TabletopGameVariant.POKER_BASE : variant;
+        int defaultBotCount = humanCount == 1 ? Math.min(4, effectiveVariant.getMaxPlayers()) - humanCount : 0;
+        return newGame(effectiveVariant, humanCount, defaultBotCount);
+    }
+
+    public State newGame(TabletopGameVariant variant, int humanCount, int botCount) {
+        TabletopGameVariant effectiveVariant = variant == null ? TabletopGameVariant.POKER_BASE : variant;
+        int playerCount = humanCount + botCount;
         if (effectiveVariant.getGameCode() != TabletopGameCode.POKER
                 || humanCount < effectiveVariant.getMinPlayers()
-                || humanCount > effectiveVariant.getMaxPlayers()) {
+                || botCount < 0
+                || playerCount < effectiveVariant.getMinPlayers()
+                || playerCount > effectiveVariant.getMaxPlayers()) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
 
@@ -41,16 +49,21 @@ public class PokerRules {
         state.mode = modeFor(effectiveVariant);
         state.humanCount = humanCount;
         applyPreset(state, effectiveVariant);
-        state.playerCount = humanCount == 1 ? Math.min(4, effectiveVariant.getMaxPlayers()) : humanCount;
+        state.playerCount = playerCount;
 
+        List<Integer> botSeatNos = new ArrayList<>();
         for (int seatNo = 1; seatNo <= state.playerCount; seatNo++) {
             PlayerState player = new PlayerState();
             player.seatNo = seatNo;
             player.bot = seatNo > humanCount;
-            player.name = player.bot ? BOT_NAMES[Math.min(seatNo - humanCount - 1, BOT_NAMES.length - 1)] : "플레이어 " + seatNo;
+            player.name = player.bot ? TabletopBotProfile.forSeat("POKER", seatNo).name : "플레이어 " + seatNo;
             player.chips = state.initialChips;
+            if (player.bot) {
+                botSeatNos.add(seatNo);
+            }
             state.players.add(player);
         }
+        state.botProfiles = TabletopBotProfile.snapshotsFor("POKER", botSeatNos);
 
         addEvent(state, "GAME_STARTED", 0, isFiveCardDraw(state) ? "5장 드로우 포커를 시작했습니다." : "리밋 텍사스 홀덤을 시작했습니다.");
         startNextHand(state);
@@ -125,6 +138,7 @@ public class PokerRules {
         target.resultTitle = source.resultTitle;
         target.resultDetail = source.resultDetail;
         target.viewerSeatNo = viewerSeatNo;
+        target.botProfiles = TabletopBotProfile.copySnapshots(source.botProfiles, "POKER", botSeatNos(source));
         target.communityCards = source.communityCards.stream().map(this::copyCard).collect(Collectors.toList());
         target.winners = new ArrayList<>(source.winners);
         target.events = source.events.stream().map(this::copyEvent).collect(Collectors.toList());
@@ -400,7 +414,7 @@ public class PokerRules {
                 break;
             }
             if ("DRAW".equals(state.phase)) {
-                applyDrawAction(state, active, drawCardIdsForBot(active), true);
+                applyDrawAction(state, active, drawCardIdsForBot(state, active), true);
             } else {
                 if (active.allIn) {
                     break;
@@ -415,14 +429,15 @@ public class PokerRules {
         int toCall = Math.max(0, state.currentBet - bot.currentBet);
         boolean canRaise = toCall + fixedBetAmount(state) <= bot.chips;
         int strength = botHandStrength(state, bot);
-        BotProfile profile = BotProfile.forSeat(bot.seatNo);
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("POKER", bot.seatNo);
         int noise = botDecisionNoise(state, bot);
-        int adjustedStrength = clamp(strength + profile.patience + noise, 0, 100);
+        int adjustedStrength = clamp(strength + pokerPatienceShift(profile) + noise, 0, 100);
+        int drawScore = botDrawPotentialScore(state, bot);
         int potOdds = toCall <= 0 ? 0 : toCall * 100 / Math.max(1, state.pot + toCall);
         int stackPressure = toCall <= 0 ? 0 : toCall * 100 / Math.max(1, bot.chips + toCall);
-        int callLine = profile.callLine + potOdds + stackPressure / 2;
-        int raiseLine = profile.raiseLine - (state.communityCards.size() >= 4 ? 4 : 0);
-        int bluffChance = profile.bluffChance + (remainingContenders(state).size() <= 2 ? 4 : 0);
+        int callLine = pokerCallLine(profile) + potOdds + stackPressure / 2;
+        int raiseLine = pokerRaiseLine(profile) - (state.communityCards.size() >= 4 ? 4 : 0);
+        int bluffChance = pokerBluffChance(profile) + (remainingContenders(state).size() <= 2 ? 4 : 0);
 
         if (toCall == 0) {
             if (canRaise && (adjustedStrength >= raiseLine || noise < bluffChance)) {
@@ -436,10 +451,33 @@ public class PokerRules {
         if (adjustedStrength >= callLine) {
             return "CALL";
         }
-        if (canRaise && adjustedStrength >= callLine - 6 && noise < profile.semiBluffChance && hasDrawPotential(state, bot)) {
+        if (drawScore >= 14 && potOdds <= 34 && adjustedStrength >= callLine - 10 - drawScore / 2) {
+            return "CALL";
+        }
+        if (canRaise && adjustedStrength >= callLine - 6 && noise < pokerSemiBluffChance(profile) && drawScore >= 10) {
             return "RAISE";
         }
         return "FOLD";
+    }
+
+    private int pokerPatienceShift(TabletopBotProfile profile) {
+        return (int) Math.round((profile.patience - 0.55) * 16.0 - profile.riskTolerance * 2.0);
+    }
+
+    private int pokerCallLine(TabletopBotProfile profile) {
+        return clamp(34 + (int) Math.round(profile.patience * 12.0 - profile.riskTolerance * 8.0), 28, 46);
+    }
+
+    private int pokerRaiseLine(TabletopBotProfile profile) {
+        return clamp(74 + (int) Math.round(profile.patience * 8.0 - profile.opportunism * 10.0 - profile.riskTolerance * 7.0), 64, 82);
+    }
+
+    private int pokerBluffChance(TabletopBotProfile profile) {
+        return clamp(3 + (int) Math.round(profile.riskTolerance * 5.0 + profile.opportunism * 5.0 - profile.patience * 4.0), 1, 14);
+    }
+
+    private int pokerSemiBluffChance(TabletopBotProfile profile) {
+        return clamp(7 + (int) Math.round(profile.opportunism * 8.0 + profile.riskTolerance * 5.0 - profile.patience * 3.0), 5, 20);
     }
 
     private int botHandStrength(State state, PlayerState bot) {
@@ -841,7 +879,7 @@ public class PokerRules {
         return null;
     }
 
-    private List<String> drawCardIdsForBot(PlayerState player) {
+    private List<String> drawCardIdsForBot(State state, PlayerState player) {
         if (player.holeCards.size() < 5) {
             return List.of();
         }
@@ -849,6 +887,7 @@ public class PokerRules {
         if (current.category >= 4) {
             return List.of();
         }
+        int maxDraw = Math.max(0, state.maxDrawCards <= 0 ? 3 : state.maxDrawCards);
 
         Map<Integer, Long> counts = player.holeCards.stream()
                 .collect(Collectors.groupingBy(card -> card.value, Collectors.counting()));
@@ -860,7 +899,7 @@ public class PokerRules {
             return player.holeCards.stream()
                     .filter(card -> !keepRanks.contains(card.value))
                     .sorted(Comparator.comparingInt(card -> card.value))
-                    .limit(3)
+                    .limit(maxDraw)
                     .map(card -> card.id)
                     .collect(Collectors.toList());
         }
@@ -875,17 +914,84 @@ public class PokerRules {
         if (fourFlushSuit != null) {
             return player.holeCards.stream()
                     .filter(card -> !Objects.equals(card.suit, fourFlushSuit))
-                    .limit(1)
+                    .limit(maxDraw)
+                    .map(card -> card.id)
+                    .collect(Collectors.toList());
+        }
+
+        Set<Integer> straightKeepValues = bestStraightDrawValues(player.holeCards);
+        if (straightKeepValues.size() >= 4) {
+            return player.holeCards.stream()
+                    .filter(card -> !straightKeepValues.contains(card.value) && !(card.value == 14 && straightKeepValues.contains(1)))
+                    .sorted(Comparator.comparingInt(card -> card.value))
+                    .limit(maxDraw)
+                    .map(card -> card.id)
+                    .collect(Collectors.toList());
+        }
+
+        String threeFlushSuit = suitCounts.entrySet().stream()
+                .filter(entry -> entry.getValue() == 3)
+                .map(Map.Entry::getKey)
+                .max(Comparator.comparingInt(suit -> player.holeCards.stream()
+                        .filter(card -> Objects.equals(card.suit, suit))
+                        .mapToInt(card -> card.value)
+                        .max()
+                        .orElse(0)))
+                .orElse(null);
+        if (threeFlushSuit != null && shouldKeepThreeFlush(player, threeFlushSuit)) {
+            return player.holeCards.stream()
+                    .filter(card -> !Objects.equals(card.suit, threeFlushSuit))
+                    .sorted(Comparator.comparingInt(card -> card.value))
+                    .limit(maxDraw)
                     .map(card -> card.id)
                     .collect(Collectors.toList());
         }
 
         return player.holeCards.stream()
                 .sorted(Comparator.comparingInt(card -> card.value))
-                .filter(card -> card.value < 11)
-                .limit(3)
+                .limit(maxDraw)
                 .map(card -> card.id)
                 .collect(Collectors.toList());
+    }
+
+    private Set<Integer> bestStraightDrawValues(List<Card> cards) {
+        Set<Integer> values = cards.stream()
+                .map(card -> card.value)
+                .filter(value -> value > 0)
+                .collect(Collectors.toSet());
+        if (values.contains(14)) {
+            values.add(1);
+        }
+        Set<Integer> best = new HashSet<>();
+        int bestScore = 0;
+        for (int start = 1; start <= 10; start++) {
+            Set<Integer> present = new HashSet<>();
+            for (int value = start; value < start + 5; value++) {
+                if (values.contains(value)) {
+                    present.add(value);
+                }
+            }
+            boolean openEnded = present.contains(start + 1) && present.contains(start + 2) && present.contains(start + 3)
+                    && (start > 1 || start + 4 < 14);
+            int high = start + 4 == 5 && present.contains(1) ? 5 : start + 4;
+            int score = present.size() * 10 + (openEnded ? 3 : 0) + high;
+            if (present.size() >= 4 && score > bestScore) {
+                bestScore = score;
+                best = present;
+            }
+        }
+        if (best.contains(1)) {
+            best.add(14);
+        }
+        return best;
+    }
+
+    private boolean shouldKeepThreeFlush(PlayerState player, String suit) {
+        List<Card> suited = player.holeCards.stream()
+                .filter(card -> Objects.equals(card.suit, suit))
+                .collect(Collectors.toList());
+        int highCards = (int) suited.stream().filter(card -> card.value >= 11).count();
+        return highCards >= 2 || straightDrawPotential(suited, 0) >= 5;
     }
 
     private int madeHandScore(HandValue value) {
@@ -960,13 +1066,14 @@ public class PokerRules {
         return 0;
     }
 
-    private boolean hasDrawPotential(State state, PlayerState bot) {
+    private int botDrawPotentialScore(State state, PlayerState bot) {
         if (isFiveCardDraw(state)) {
-            return fiveCardDrawPotential(bot) >= 12;
+            return fiveCardDrawPotential(bot);
         }
         return !state.communityCards.isEmpty()
                 && state.communityCards.size() < 5
-                && drawPotential(visibleCards(bot, state.communityCards), state.communityCards.size()) >= 10;
+                ? drawPotential(visibleCards(bot, state.communityCards), state.communityCards.size())
+                : 0;
     }
 
     private int preflopStrengthScore(PlayerState player) {
@@ -1012,30 +1119,6 @@ public class PokerRules {
 
     private int clamp(int value, int min, int max) {
         return Math.max(min, Math.min(max, value));
-    }
-
-    private static class BotProfile {
-        final int patience;
-        final int callLine;
-        final int raiseLine;
-        final int bluffChance;
-        final int semiBluffChance;
-
-        private BotProfile(int patience, int callLine, int raiseLine, int bluffChance, int semiBluffChance) {
-            this.patience = patience;
-            this.callLine = callLine;
-            this.raiseLine = raiseLine;
-            this.bluffChance = bluffChance;
-            this.semiBluffChance = semiBluffChance;
-        }
-
-        static BotProfile forSeat(int seatNo) {
-            int profileNo = Math.floorMod(seatNo - 1, 4);
-            if (profileNo == 0) return new BotProfile(2, 38, 73, 4, 12);
-            if (profileNo == 1) return new BotProfile(-4, 32, 66, 11, 18);
-            if (profileNo == 2) return new BotProfile(6, 44, 80, 2, 8);
-            return new BotProfile(0, 36, 70, 7, 14);
-        }
     }
 
     HandValue bestHand(List<Card> cards) {
@@ -1170,6 +1253,16 @@ public class PokerRules {
         return "FIVE_CARD_DRAW".equals(state.mode) || "FIVE_CARD_DRAW".equals(state.variantCode);
     }
 
+    private List<Integer> botSeatNos(State state) {
+        if (state == null || state.players == null) {
+            return List.of();
+        }
+        return state.players.stream()
+                .filter(player -> player.bot)
+                .map(player -> player.seatNo)
+                .collect(Collectors.toList());
+    }
+
     private String rankLabel(int value) {
         if (value == 14) return "A";
         if (value == 13) return "K";
@@ -1259,6 +1352,7 @@ public class PokerRules {
         public Integer callAmount;
         public Integer fixedBet;
         public List<String> availableActions = new ArrayList<>();
+        public List<TabletopBotProfile.Snapshot> botProfiles = new ArrayList<>();
         public List<Card> deck = new ArrayList<>();
         public List<Card> communityCards = new ArrayList<>();
         public List<PlayerState> players = new ArrayList<>();

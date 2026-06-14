@@ -103,6 +103,7 @@ public class BlokusRules {
     public State newGame(TabletopGameVariant variant, int playerCount, List<Integer> botSeatNos) {
         State state = newGame(variant, playerCount);
         state.botSeatNos = sanitizedBotSeatNos(playerCount, botSeatNos);
+        state.botProfiles = TabletopBotProfile.snapshotsFor("BLOKUS", state.botSeatNos);
         playBots(state);
         return state;
     }
@@ -295,7 +296,7 @@ public class BlokusRules {
                         if (!isLegalPlacement(boardContext, colorState, cells)) {
                             continue;
                         }
-                        double score = botPlacementScore(state, colorState, piece, cells, profile);
+                        double score = botPlacementScore(state, boardContext, colorState, piece, cells, profile);
                         score += profile.noise("blokus", state.turnNumber, pieceCode.hashCode() + x * 31 + y) * 3.0;
                         if (score > bestScore) {
                             BotMove move = new BotMove();
@@ -315,6 +316,7 @@ public class BlokusRules {
     }
 
     private double botPlacementScore(State state,
+                                     BoardContext boardContext,
                                      ColorState colorState,
                                      PieceDef piece,
                                      List<Cell> cells,
@@ -329,11 +331,85 @@ public class BlokusRules {
         int edgePressure = cells.stream()
                 .mapToInt(cell -> cell.x == 0 || cell.y == 0 || cell.x == state.boardSize - 1 || cell.y == state.boardSize - 1 ? 1 : 0)
                 .sum();
+        int futureCorners = futureCornerCount(boardContext, colorState.color, cells);
+        int opponentPressure = opponentCornerPressure(boardContext, colorState.color, cells);
         return piece.cells.size() * (12.0 + profile.opportunism * 4.0)
                 - averageDistance * (0.45 + profile.patience * 0.2)
                 + diagonalContacts * (4.0 + profile.disruption * 2.0)
+                + futureCorners * (3.2 + profile.patience)
+                + opponentPressure * (0.9 + profile.disruption)
                 + edgePressure * (profile.riskTolerance - 0.4)
                 + (firstPiece ? piece.cells.size() * 3.0 : 0.0);
+    }
+
+    private int futureCornerCount(BoardContext boardContext, String color, List<Cell> cells) {
+        Set<String> projectedOwn = new HashSet<>();
+        for (Map.Entry<String, String> entry : boardContext.colorByCell.entrySet()) {
+            if (Objects.equals(color, entry.getValue())) {
+                projectedOwn.add(entry.getKey());
+            }
+        }
+        Set<String> projectedOccupied = new HashSet<>(boardContext.occupied);
+        for (Cell cell : cells) {
+            projectedOwn.add(key(cell.x, cell.y));
+            projectedOccupied.add(key(cell.x, cell.y));
+        }
+
+        Set<String> corners = new HashSet<>();
+        int[][] diagonal = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+        int[][] orthogonal = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (Cell cell : cells) {
+            for (int[] delta : diagonal) {
+                int x = cell.x + delta[0];
+                int y = cell.y + delta[1];
+                String candidate = key(x, y);
+                if (x < 0 || y < 0 || x >= boardContext.boardSize || y >= boardContext.boardSize || projectedOccupied.contains(candidate)) {
+                    continue;
+                }
+                boolean orthogonallyBlocked = false;
+                for (int[] side : orthogonal) {
+                    if (projectedOwn.contains(key(x + side[0], y + side[1]))) {
+                        orthogonallyBlocked = true;
+                        break;
+                    }
+                }
+                if (!orthogonallyBlocked) {
+                    corners.add(candidate);
+                }
+            }
+        }
+        return corners.size();
+    }
+
+    private int opponentCornerPressure(BoardContext boardContext, String color, List<Cell> cells) {
+        Set<String> placed = cells.stream()
+                .map(cell -> key(cell.x, cell.y))
+                .collect(Collectors.toSet());
+        int pressure = 0;
+        int[][] diagonal = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+        for (Cell opponent : opponentCells(boardContext, color)) {
+            for (int[] delta : diagonal) {
+                if (placed.contains(key(opponent.x + delta[0], opponent.y + delta[1]))) {
+                    pressure++;
+                }
+            }
+        }
+        return pressure;
+    }
+
+    private List<Cell> opponentCells(BoardContext boardContext, String color) {
+        List<Cell> cells = new ArrayList<>();
+        for (Map.Entry<String, String> entry : boardContext.colorByCell.entrySet()) {
+            if (Objects.equals(color, entry.getValue())) {
+                continue;
+            }
+            String[] parts = entry.getKey().split(":");
+            if (parts.length != 2) {
+                continue;
+            }
+            cells.add(new Cell(Integer.parseInt(parts[0]), Integer.parseInt(parts[1])));
+        }
+        return cells;
     }
 
     private int diagonalContactCount(State state, String color, List<Cell> cells) {
@@ -672,6 +748,7 @@ public class BlokusRules {
         public int turnNumber;
         public int sharedGreenTurnIndex;
         public List<Integer> botSeatNos = new ArrayList<>();
+        public List<TabletopBotProfile.Snapshot> botProfiles = new ArrayList<>();
         public List<String> colorOrder = new ArrayList<>();
         public List<StartPoint> startPoints = new ArrayList<>();
         public List<ColorState> colors = new ArrayList<>();

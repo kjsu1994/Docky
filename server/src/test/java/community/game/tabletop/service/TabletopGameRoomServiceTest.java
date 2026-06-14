@@ -560,6 +560,70 @@ class TabletopGameRoomServiceTest {
     }
 
     @Test
+    void startCatanBaseRoomWithReadyGuestAndRequestedBotsCreatesMixedAiState() throws Exception {
+        TabletopGameRoom room = waitingTabletopRoom(TabletopGameCode.CATAN, TabletopGameVariant.CATAN_BASE);
+        setRoomId(room, 10L);
+        Member host = memberEntity(100L);
+        List<TabletopGameRoomMember> members = List.of(
+                member(1, 100L, false),
+                member(2, 200L, true)
+        );
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(10L)).thenReturn(members);
+
+        service.startGame("catan", 10L, new TabletopGameRoomDto.StartRequest(2));
+
+        CatanRules.State state = new ObjectMapper().readValue(room.getGameStateJson(), CatanRules.State.class);
+        assertThat(room.getRoomStatus()).isEqualTo(TabletopGameRoom.RoomStatus.PLAYING);
+        assertThat(state.playerCount).isEqualTo(4);
+        assertThat(state.players).extracting(player -> player.seatNo).containsExactly(1, 2, 3, 4);
+        assertThat(state.botSeatNos).containsExactly(3, 4);
+        verify(roomRepository).save(room);
+    }
+
+    @Test
+    void startCatanBaseRoomRejectsRequestedBotsWhenTotalWouldExceedMaxPlayers() {
+        TabletopGameRoom room = waitingTabletopRoom(TabletopGameCode.CATAN, TabletopGameVariant.CATAN_BASE);
+        setRoomIdUnchecked(room, 10L);
+        Member host = memberEntity(100L);
+        List<TabletopGameRoomMember> members = List.of(
+                member(1, 100L, false),
+                member(2, 200L, true)
+        );
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(10L)).thenReturn(members);
+
+        assertThatThrownBy(() -> service.startGame("catan", 10L, new TabletopGameRoomDto.StartRequest(3)))
+                .isInstanceOf(BusinessLogicException.class)
+                .extracting("exceptionCode")
+                .isEqualTo(ExceptionCode.INVALID_INPUT_VALUE);
+
+        assertThat(room.getRoomStatus()).isEqualTo(TabletopGameRoom.RoomStatus.WAITING);
+        assertThat(room.getGameStateJson()).isNull();
+    }
+
+    @Test
+    void startCatanBaseRoomRejectsRequestedBotsWhenTotalWouldStayBelowMinimumPlayers() {
+        TabletopGameRoom room = waitingTabletopRoom(TabletopGameCode.CATAN, TabletopGameVariant.CATAN_BASE);
+        setRoomIdUnchecked(room, 10L);
+        Member host = memberEntity(100L);
+        List<TabletopGameRoomMember> members = List.of(member(1, 100L, false));
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(10L)).thenReturn(members);
+
+        assertThatThrownBy(() -> service.startGame("catan", 10L, new TabletopGameRoomDto.StartRequest(1)))
+                .isInstanceOf(BusinessLogicException.class)
+                .extracting("exceptionCode")
+                .isEqualTo(ExceptionCode.INVALID_INPUT_VALUE);
+
+        assertThat(room.getRoomStatus()).isEqualTo(TabletopGameRoom.RoomStatus.WAITING);
+        assertThat(room.getGameStateJson()).isNull();
+    }
+
+    @Test
     void startCatanExpansionRoomCreatesStateForTheSelectedVariant() throws Exception {
         TabletopGameRoom room = waitingTabletopRoom(TabletopGameCode.CATAN, TabletopGameVariant.CATAN_SEAFARERS);
         setRoomId(room, 10L);
@@ -828,6 +892,26 @@ class TabletopGameRoomServiceTest {
         state.players.forEach(player -> player.hand.forEach(card -> values.add(card.value)));
         assertThat(values).hasSize(104).doesNotHaveDuplicates();
         assertThat(values).contains(1, 55, 104);
+        verify(roomRepository).save(room);
+    }
+
+    @Test
+    void startPokerBaseRoomWithRequestedBotCreatesRequestedAiOpponentCount() throws Exception {
+        TabletopGameRoom room = waitingTabletopRoom(TabletopGameCode.POKER, TabletopGameVariant.POKER_BASE);
+        setRoomId(room, 10L);
+        Member host = memberEntity(100L);
+        List<TabletopGameRoomMember> members = List.of(member(1, 100L, false));
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(10L)).thenReturn(members);
+
+        service.startGame("poker", 10L, new TabletopGameRoomDto.StartRequest(1));
+
+        assertThat(room.getRoomStatus()).isEqualTo(TabletopGameRoom.RoomStatus.PLAYING);
+        PokerRules.State state = new ObjectMapper().readValue(room.getGameStateJson(), PokerRules.State.class);
+        assertThat(state.playerCount).isEqualTo(2);
+        assertThat(state.humanCount).isEqualTo(1);
+        assertThat(state.players).filteredOn(player -> player.bot).hasSize(1);
         verify(roomRepository).save(room);
     }
 

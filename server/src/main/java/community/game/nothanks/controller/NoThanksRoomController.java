@@ -69,8 +69,9 @@ public class NoThanksRoomController {
     }
 
     @PostMapping("/rooms/{roomId}/start")
-    public ResponseEntity<Void> startGame(@Positive @PathVariable("roomId") Long roomId) {
-        noThanksGameService.startGame(roomId);
+    public ResponseEntity<Void> startGame(@Positive @PathVariable("roomId") Long roomId,
+                                          @Valid @RequestBody(required = false) NoThanksRoomDto.StartRequest request) {
+        noThanksGameService.startGame(roomId, request);
         return ResponseEntity.ok().build();
     }
 

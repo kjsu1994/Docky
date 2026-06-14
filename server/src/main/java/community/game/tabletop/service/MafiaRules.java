@@ -49,6 +49,7 @@ public class MafiaRules {
     public State newGame(TabletopGameVariant variant, int playerCount, int turnSeconds, List<Integer> botSeatNos) {
         State state = newGame(variant, playerCount, turnSeconds);
         state.botSeatNos = sanitizedBotSeatNos(playerCount, botSeatNos);
+        state.botProfiles = TabletopBotProfile.snapshotsFor("MAFIA", state.botSeatNos);
         playBots(state);
         return state;
     }
@@ -141,6 +142,7 @@ public class MafiaRules {
         target.policeEnabled = source.policeEnabled;
         target.doctorEnabled = source.doctorEnabled;
         target.botSeatNos = new ArrayList<>(source.botSeatNos);
+        target.botProfiles = TabletopBotProfile.copySnapshots(source.botProfiles, "MAFIA", target.botSeatNos);
         target.winnerTeam = source.winnerTeam;
         target.outcomeMessage = source.outcomeMessage;
         target.narratorLine = source.narratorLine;
@@ -549,9 +551,18 @@ public class MafiaRules {
     }
 
     private PlayerState chooseBotVoteTarget(State state, PlayerState actor) {
-        return bestBotTarget(state, actor, state.players.stream()
+        List<PlayerState> candidates = state.players.stream()
                 .filter(player -> player.alive && player.seatNo != actor.seatNo)
-                .collect(Collectors.toList()), "vote");
+                .collect(Collectors.toList());
+        if ("MAFIA".equals(actor.role)) {
+            List<PlayerState> townCandidates = candidates.stream()
+                    .filter(player -> !"MAFIA".equals(player.role))
+                    .collect(Collectors.toList());
+            if (!townCandidates.isEmpty()) {
+                candidates = townCandidates;
+            }
+        }
+        return bestBotTarget(state, actor, candidates, "vote");
     }
 
     private PlayerState bestBotTarget(State state, PlayerState actor, List<PlayerState> candidates, String context) {
@@ -562,22 +573,15 @@ public class MafiaRules {
         PlayerState best = null;
         double bestScore = Double.NEGATIVE_INFINITY;
         for (PlayerState candidate : candidates) {
-            double score = profile.noise(context, state.roundNo, candidate.seatNo) * 2.0;
+            double score = profile.noise(context, state.roundNo, candidate.seatNo) * 1.2;
             if ("mafia".equals(context)) {
-                if ("POLICE".equals(candidate.role)) score += 5.0 + profile.opportunism;
-                if ("DOCTOR".equals(candidate.role)) score += 3.0 + profile.disruption;
-                if (!isBot(state, candidate.seatNo)) score += 1.4 + profile.riskTolerance;
+                score += mafiaNightTargetScore(state, actor, candidate, profile);
             } else if ("police".equals(context)) {
-                if ("MAFIA".equals(candidate.role)) score += 2.0 + profile.opportunism;
-                if (!isBot(state, candidate.seatNo)) score += 0.4;
+                score += investigationTargetScore(state, candidate, profile);
             } else if ("doctor".equals(context)) {
-                if (candidate.seatNo == actor.seatNo) score += 1.0 + profile.patience;
-                if (!isBot(state, candidate.seatNo)) score += 1.2;
-                if ("POLICE".equals(candidate.role)) score += 1.5;
+                score += doctorProtectionScore(state, actor, candidate, profile);
             } else if ("vote".equals(context)) {
-                if ("MAFIA".equals(actor.role) && !"MAFIA".equals(candidate.role)) score += 2.4 + profile.disruption;
-                if (!"MAFIA".equals(actor.role) && "MAFIA".equals(candidate.role)) score += 0.9 + profile.opportunism;
-                if (!isBot(state, candidate.seatNo)) score += profile.riskTolerance * 0.7;
+                score += voteTargetScore(state, actor, candidate, profile);
             }
             if (score > bestScore) {
                 bestScore = score;
@@ -585,6 +589,136 @@ public class MafiaRules {
             }
         }
         return best;
+    }
+
+    private double mafiaNightTargetScore(State state,
+                                         PlayerState actor,
+                                         PlayerState candidate,
+                                         TabletopBotProfile profile) {
+        double score = 0.5 + profile.disruption;
+        score += votesAgainstMafiaTeam(state, candidate.seatNo) * (2.2 + profile.opportunism);
+        score -= lastTrialVoteCount(state, candidate.seatNo) * (0.55 + profile.patience * 0.4);
+        score -= currentVoteCount(state, candidate.seatNo) * 0.45;
+        if (!isBot(state, candidate.seatNo)) {
+            score += 0.6 + profile.riskTolerance * 0.6;
+        }
+        if (candidate.seatNo == actor.seatNo) {
+            score -= 100.0;
+        }
+        return score;
+    }
+
+    private double investigationTargetScore(State state,
+                                            PlayerState candidate,
+                                            TabletopBotProfile profile) {
+        double score = publicSuspicionScore(state, candidate, profile);
+        if (state.policeInvestigation != null && state.policeInvestigation.targetSeatNo == candidate.seatNo) {
+            score -= 3.0 + profile.patience;
+        }
+        if (!isBot(state, candidate.seatNo)) {
+            score += 0.35;
+        }
+        return score;
+    }
+
+    private double doctorProtectionScore(State state,
+                                         PlayerState actor,
+                                         PlayerState candidate,
+                                         TabletopBotProfile profile) {
+        double score = 0.0;
+        if (candidate.seatNo == actor.seatNo) {
+            score += 0.8 + profile.patience;
+        }
+        if (state.lastNightResult != null && state.lastNightResult.protectedByDoctor) {
+            if (candidate.seatNo == state.lastNightResult.targetSeatNo
+                    || candidate.seatNo == state.lastNightResult.doctorTargetSeatNo) {
+                score += 4.0 + profile.patience;
+            }
+        }
+        score += Math.max(0.0, 2.5 - publicSuspicionScore(state, candidate, profile)) * 0.35;
+        if (!isBot(state, candidate.seatNo)) {
+            score += 0.45;
+        }
+        return score;
+    }
+
+    private double voteTargetScore(State state,
+                                   PlayerState actor,
+                                   PlayerState candidate,
+                                   TabletopBotProfile profile) {
+        if ("MAFIA".equals(actor.role)) {
+            double score = 1.2 + profile.disruption;
+            score += currentVoteCount(state, candidate.seatNo) * (2.0 + profile.opportunism * 0.5);
+            score += lastTrialVoteCount(state, candidate.seatNo) * (0.9 + profile.disruption * 0.5);
+            score += votedForSeat(state, candidate.seatNo, actor.seatNo) ? 1.4 + profile.riskTolerance : 0.0;
+            if (!isBot(state, candidate.seatNo)) {
+                score += 0.4 + profile.riskTolerance * 0.4;
+            }
+            return score;
+        }
+
+        double score = publicSuspicionScore(state, candidate, profile);
+        if ("POLICE".equals(actor.role) && state.policeInvestigation != null) {
+            if (state.policeInvestigation.targetSeatNo == candidate.seatNo && state.policeInvestigation.mafia) {
+                score += 8.0 + profile.opportunism;
+            } else if (state.policeInvestigation.targetSeatNo == candidate.seatNo) {
+                score -= 6.0 + profile.patience;
+            }
+        }
+        if (votedForSeat(state, candidate.seatNo, actor.seatNo)) {
+            score += 0.6 + profile.riskTolerance * 0.4;
+        }
+        return score;
+    }
+
+    private double publicSuspicionScore(State state, PlayerState candidate, TabletopBotProfile profile) {
+        double score = currentVoteCount(state, candidate.seatNo) * (2.2 + profile.opportunism * 0.4);
+        score += lastTrialVoteCount(state, candidate.seatNo) * (1.0 + profile.disruption * 0.35);
+        score += state.roundNo > 1 ? 0.2 : 0.0;
+        if (!isBot(state, candidate.seatNo)) {
+            score += profile.riskTolerance * 0.35;
+        }
+        return score;
+    }
+
+    private int currentVoteCount(State state, int targetSeatNo) {
+        return (int) state.votes.values().stream()
+                .filter(voteTargetSeatNo -> voteTargetSeatNo == targetSeatNo)
+                .count();
+    }
+
+    private int lastTrialVoteCount(State state, int targetSeatNo) {
+        if (state.lastTrialResult == null) {
+            return 0;
+        }
+        if (state.lastTrialResult.voteCounts != null && !state.lastTrialResult.voteCounts.isEmpty()) {
+            return state.lastTrialResult.voteCounts.getOrDefault(targetSeatNo, 0);
+        }
+        if (state.lastTrialResult.votes == null) {
+            return 0;
+        }
+        return (int) state.lastTrialResult.votes.values().stream()
+                .filter(voteTargetSeatNo -> voteTargetSeatNo == targetSeatNo)
+                .count();
+    }
+
+    private int votesAgainstMafiaTeam(State state, int voterSeatNo) {
+        if (state.lastTrialResult == null || state.lastTrialResult.votes == null) {
+            return 0;
+        }
+        Integer targetSeatNo = state.lastTrialResult.votes.get(voterSeatNo);
+        if (targetSeatNo == null) {
+            return 0;
+        }
+        PlayerState target = player(state, targetSeatNo);
+        return target != null && "MAFIA".equals(target.role) ? 1 : 0;
+    }
+
+    private boolean votedForSeat(State state, int voterSeatNo, int targetSeatNo) {
+        if (state.lastTrialResult == null || state.lastTrialResult.votes == null) {
+            return false;
+        }
+        return Objects.equals(state.lastTrialResult.votes.get(voterSeatNo), targetSeatNo);
     }
 
     private boolean hasHumanActionPending(State state) {
@@ -837,6 +971,7 @@ public class MafiaRules {
         public List<PlayerState> players = new ArrayList<>();
         public List<Integer> mafiaSeatNos = new ArrayList<>();
         public List<Integer> botSeatNos = new ArrayList<>();
+        public List<TabletopBotProfile.Snapshot> botProfiles = new ArrayList<>();
         public List<Integer> completedSeatNos = new ArrayList<>();
         public List<Integer> votedSeatNos = new ArrayList<>();
         public Map<Integer, Integer> mafiaVotes = new LinkedHashMap<>();

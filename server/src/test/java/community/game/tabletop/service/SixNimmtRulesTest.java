@@ -317,6 +317,39 @@ class SixNimmtRulesTest {
         assertThat(player(state, 2).roundPenalty).isEqualTo(1);
     }
 
+    @Test
+    void botSeatUsesLowResetCardWhenEveryCardIsBelowAllRows() {
+        SixNimmtRules rules = new SixNimmtRules();
+        SixNimmtRules.State state = controlledState(2);
+        state.botSeatNos = new ArrayList<>(List.of(2));
+        setRows(state, row(50), row(70), row(80), row(90));
+        state.players.get(0).hand = cards(100);
+        state.players.get(1).hand = cards(10, 41);
+
+        rules.applyAction(state, 1, select("C100"));
+
+        assertThat(state.rows)
+                .flatExtracting(row -> row.cards)
+                .extracting(card -> card.value)
+                .contains(10)
+                .doesNotContain(41);
+    }
+
+    @Test
+    void botSeatAvoidsCreatingTheFifthCardWhenSafeAlternativeExists() {
+        SixNimmtRules rules = new SixNimmtRules();
+        SixNimmtRules.State state = controlledState(2);
+        state.botSeatNos = new ArrayList<>(List.of(2));
+        setRows(state, row(10, 20, 30, 54), row(60), row(80), row(100));
+        state.players.get(0).hand = cards(104);
+        state.players.get(1).hand = cards(55, 65);
+
+        rules.applyAction(state, 1, select("C104"));
+
+        assertThat(state.rows.get(0).cards).extracting(card -> card.value).containsExactly(10, 20, 30, 54);
+        assertThat(state.rows.get(1).cards).extracting(card -> card.value).containsExactly(60, 65);
+    }
+
     private SixNimmtRules.State controlledState(int playerCount) {
         SixNimmtRules.State state = new SixNimmtRules.State();
         state.game = "SIX_NIMMT";

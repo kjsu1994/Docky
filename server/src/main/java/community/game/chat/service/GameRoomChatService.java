@@ -8,6 +8,8 @@ import community.game.lasvegas.repository.LasVegasRoomMemberRepository;
 import community.game.nothanks.repository.NoThanksRoomMemberRepository;
 import community.game.tabletop.entity.TabletopGameCode;
 import community.game.tabletop.repository.TabletopGameRoomMemberRepository;
+import community.game.video.entity.VideoGameCode;
+import community.game.video.repository.VideoGameRoomMemberRepository;
 import community.member.entity.Member;
 import community.member.service.MemberService;
 import community.member.support.ProfileUrlNormalizer;
@@ -42,6 +44,7 @@ public class GameRoomChatService {
     private final LasVegasRoomMemberRepository lasVegasRoomMemberRepository;
     private final NoThanksRoomMemberRepository noThanksRoomMemberRepository;
     private final TabletopGameRoomMemberRepository tabletopGameRoomMemberRepository;
+    private final VideoGameRoomMemberRepository videoGameRoomMemberRepository;
     private final RealtimeFanoutPublisher realtimeFanoutPublisher;
 
     public List<GameChatMessageDto> getMessages(String gameCode, Long roomId) {
@@ -103,6 +106,13 @@ public class GameRoomChatService {
             authorized = lasVegasRoomMemberRepository.existsByRoomLasVegasRoomIdAndMemberMemberId(roomId, memberId);
         } else if ("no-thanks".equals(gameCode)) {
             authorized = noThanksRoomMemberRepository.existsByRoomNoThanksRoomIdAndMemberMemberId(roomId, memberId);
+        } else if (isVideoGameCode(gameCode)) {
+            VideoGameCode videoGameCode = VideoGameCode.fromPath(gameCode);
+            authorized = videoGameRoomMemberRepository.existsByRoomVideoGameRoomIdAndRoomGameCodeAndMemberMemberId(
+                    roomId,
+                    videoGameCode,
+                    memberId
+            );
         } else {
             TabletopGameCode tabletopGameCode = TabletopGameCode.fromPath(gameCode);
             authorized = tabletopGameRoomMemberRepository.existsByRoomTabletopGameRoomIdAndRoomGameCodeAndMemberMemberId(
@@ -121,10 +131,19 @@ public class GameRoomChatService {
         if (!StringUtils.hasText(normalized)) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
-        if (!"las-vegas".equals(normalized) && !"no-thanks".equals(normalized)) {
+        if (!"las-vegas".equals(normalized) && !"no-thanks".equals(normalized) && !isVideoGameCode(normalized)) {
             TabletopGameCode.fromPath(normalized);
         }
         return normalized;
+    }
+
+    private boolean isVideoGameCode(String gameCode) {
+        for (VideoGameCode code : VideoGameCode.values()) {
+            if (code.getPath().equals(gameCode)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private String normalizeMessage(String message) {

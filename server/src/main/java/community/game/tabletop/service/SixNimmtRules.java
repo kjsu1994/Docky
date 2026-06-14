@@ -50,6 +50,7 @@ public class SixNimmtRules {
     public State newGame(TabletopGameVariant variant, int playerCount, List<Integer> botSeatNos) {
         State state = newGame(variant, playerCount);
         state.botSeatNos = sanitizedBotSeatNos(playerCount, botSeatNos);
+        state.botProfiles = TabletopBotProfile.snapshotsFor("SIX_NIMMT", state.botSeatNos);
         playBots(state, null);
         return state;
     }
@@ -117,6 +118,7 @@ public class SixNimmtRules {
         target.activeSeatNo = source.activeSeatNo;
         target.pendingCard = copyCard(source.pendingCard);
         target.botSeatNos = new ArrayList<>(source.botSeatNos);
+        target.botProfiles = TabletopBotProfile.copySnapshots(source.botProfiles, "SIX_NIMMT", target.botSeatNos);
         target.selectedSeatNos = new ArrayList<>(source.selectedSeatNos);
         target.rows = source.rows.stream().map(this::copyRow).collect(Collectors.toList());
         target.events = source.events.stream().map(this::copyEvent).collect(Collectors.toList());
@@ -376,15 +378,36 @@ public class SixNimmtRules {
                     .mapToInt(row -> rowPenalty(row.cards))
                     .min()
                     .orElse(0);
-            return 90 + lowestPenalty * 8 - profile.riskTolerance * 8 + card.bulls;
+            return lowestPenalty * (8.0 + profile.patience * 2.0)
+                    + card.value * (0.16 + profile.patience * 0.04)
+                    + card.bulls * 1.4
+                    - profile.riskTolerance * 3.0;
         }
         Row row = state.rows.get(rowIndex);
-        int immediatePenalty = row.cards.size() >= ROW_LIMIT ? rowPenalty(row.cards) : 0;
+        int rowSize = row.cards.size();
+        int rowPenalty = rowPenalty(row.cards);
+        int immediatePenalty = rowSize >= ROW_LIMIT ? rowPenalty : 0;
         int gap = card.value - tailValue(row);
-        double crowdingRisk = row.cards.size() * 3.2;
+        int projectedSize = rowSize + 1;
+        double crowdingRisk = rowSize * (2.3 + profile.patience * 0.8);
+        double fifthCardRisk = projectedSize == ROW_LIMIT
+                ? (9.0 + rowPenalty * 1.7) * (1.0 + profile.patience * 0.35 - profile.riskTolerance * 0.2)
+                : 0.0;
+        double fourthCardRisk = projectedSize == ROW_LIMIT - 1
+                ? (2.2 + rowPenalty * 0.35) * (1.0 + profile.patience * 0.25)
+                : 0.0;
+        double gapRisk = Math.max(0, gap - 10) * (0.18 + profile.riskTolerance * 0.08);
         double closeFitBonus = Math.max(0, 12 - gap) * (0.45 + profile.patience * 0.25);
-        double disruptBonus = card.bulls >= 5 ? profile.disruption * 2.5 : 0;
-        return immediatePenalty * 12 + crowdingRisk - closeFitBonus - disruptBonus;
+        double highBullUnloadBonus = immediatePenalty == 0 && projectedSize < ROW_LIMIT
+                ? card.bulls * (0.28 + profile.disruption * 0.35)
+                : 0.0;
+        return immediatePenalty * (12.0 + profile.patience * 2.0)
+                + crowdingRisk
+                + fifthCardRisk
+                + fourthCardRisk
+                + gapRisk
+                - closeFitBonus
+                - highBullUnloadBonus;
     }
 
     private int chooseBotRowIndex(State state, int seatNo) {
@@ -527,6 +550,7 @@ public class SixNimmtRules {
         public int activeSeatNo;
         public Card pendingCard;
         public List<Integer> botSeatNos = new ArrayList<>();
+        public List<TabletopBotProfile.Snapshot> botProfiles = new ArrayList<>();
         public List<Card> deck = new ArrayList<>();
         public List<Row> rows = new ArrayList<>();
         public List<PlayerState> players = new ArrayList<>();
