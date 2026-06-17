@@ -56,8 +56,8 @@ chat-gpt:
 ollama:
   enabled: false
   base-url: http://localhost:11434
-  chat-model: gemma4:e2b-it-q4_K_M
-  vision-model: gemma4:e2b-it-q4_K_M
+  chat-model: qwen3.5:2b-q4_K_M
+  vision-model: qwen3.5:2b-q4_K_M
 
 jasypt:
   encryptor:

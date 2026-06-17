@@ -51,7 +51,7 @@ class AiControllerIntegrationTest {
 
         when(ollamaChatService.chat(any(AiChatDto.ChatRequest.class)))
                 .thenReturn(AiChatDto.ChatResponse.builder()
-                        .model("gemma4:e2b-it-q4_K_M")
+                        .model("qwen3.5:2b-q4_K_M")
                         .reply("안녕하세요.")
                         .finishReason("stop")
                         .latencyMs(123L)
@@ -66,7 +66,7 @@ class AiControllerIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.model").value("gemma4:e2b-it-q4_K_M"))
+                .andExpect(jsonPath("$.data.model").value("qwen3.5:2b-q4_K_M"))
                 .andExpect(jsonPath("$.data.reply").value("안녕하세요."))
                 .andExpect(jsonPath("$.data.usage.total_tokens").value(15));
     }

@@ -73,6 +73,53 @@ class AiChatRoomServiceTest {
         assertThat(aiMember.getName()).isEqualTo("AI 도우미");
     }
 
+    @Test
+    void generateReplyKeepsMessageCountWithinAiRequestLimit() {
+        ChatMessageRepository chatMessageRepository = mock(ChatMessageRepository.class);
+        MemberRepository memberRepository = mock(MemberRepository.class);
+        OllamaChatService ollamaChatService = mock(OllamaChatService.class);
+        AiChatRoomService service = new AiChatRoomService(
+                mock(ChatRoomRepository.class),
+                mock(ChatRoomMemberRepository.class),
+                chatMessageRepository,
+                memberRepository,
+                mock(PasswordEncoder.class),
+                ollamaChatService,
+                mock(AmazonS3Client.class)
+        );
+
+        ChatRoom room = ChatRoom.builder()
+                .title("AI")
+                .type(ChatRoom.ChatRoomType.AI)
+                .build();
+        ReflectionTestUtils.setField(room, "chatRoomId", 3L);
+
+        Member aiMember = member(1000L, "ai-assistant@system.local", "AI");
+        Member user = member(2000L, "chat-user@test.com", "User");
+        List<ChatMessage> recentMessages = java.util.stream.IntStream.iterate(AiChatDto.CHAT_MESSAGE_COUNT_MAX, index -> index - 1)
+                .limit(AiChatDto.CHAT_MESSAGE_COUNT_MAX)
+                .mapToObj(index -> talk(room, user, "message " + index))
+                .collect(Collectors.toList());
+
+        when(memberRepository.findByEmail("ai-assistant@system.local")).thenReturn(Optional.of(aiMember));
+        when(chatMessageRepository.findTop20ByChatRoomChatRoomIdOrderByCreatedAtDescMessageIdDesc(3L))
+                .thenReturn(recentMessages);
+        when(ollamaChatService.chat(any(AiChatDto.ChatRequest.class))).thenReturn(
+                AiChatDto.ChatResponse.builder().reply("reply").build()
+        );
+
+        service.generateReply(room);
+
+        ArgumentCaptor<AiChatDto.ChatRequest> requestCaptor = ArgumentCaptor.forClass(AiChatDto.ChatRequest.class);
+        verify(ollamaChatService).chat(requestCaptor.capture());
+        List<AiChatDto.Message> requestMessages = requestCaptor.getValue().getMessages();
+
+        assertThat(requestMessages).hasSize(AiChatDto.CHAT_MESSAGE_COUNT_MAX);
+        assertThat(requestMessages.get(0).getRole()).isEqualTo("system");
+        assertThat(requestMessages.get(1).getContent()).isEqualTo("message 2");
+        assertThat(requestMessages.get(requestMessages.size() - 1).getContent()).isEqualTo("message 20");
+    }
+
     private Member member(Long memberId, String email, String name) {
         Member member = new Member();
         member.setMemberId(memberId);

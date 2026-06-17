@@ -81,7 +81,7 @@ class OllamaChatServiceTest {
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(content().json("{\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}],\"stream\":false,\"temperature\":0.7}"))
-                .andRespond(withSuccess("{\"model\":\"gemma4:e2b-it-q4_K_M\",\"choices\":[{\"message\":{\"content\":\"hello back\"},\"finish_reason\":\"stop\"}],\"created\":1,\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":2,\"total_tokens\":3}}",
+                .andRespond(withSuccess("{\"model\":\"qwen3.5:2b-q4_K_M\",\"choices\":[{\"message\":{\"content\":\"hello back\"},\"finish_reason\":\"stop\"}],\"created\":1,\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":2,\"total_tokens\":3}}",
                         MediaType.APPLICATION_JSON));
 
         AiChatDto.ChatResponse response = service.chat(request(List.of(new AiChatDto.Message("user", "hello", null))));

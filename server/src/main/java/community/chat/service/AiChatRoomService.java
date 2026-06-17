@@ -76,8 +76,7 @@ public class AiChatRoomService {
         List<ChatMessage> orderedMessages = new ArrayList<>(recentMessages);
         Collections.reverse(orderedMessages);
 
-        List<AiChatDto.Message> aiMessages = new ArrayList<>();
-        aiMessages.add(new AiChatDto.Message("system", AI_SYSTEM_PROMPT, null));
+        List<AiChatDto.Message> conversationMessages = new ArrayList<>();
 
         for (ChatMessage chatMessage : orderedMessages) {
             if (chatMessage.getType() == ChatMessage.MessageType.ENTER || chatMessage.getType() == ChatMessage.MessageType.LEAVE) {
@@ -87,8 +86,15 @@ public class AiChatRoomService {
             String role = isAiSender(chatMessage, aiMember) ? "assistant" : "user";
             List<String> images = resolveImages(chatMessage);
             String content = resolveContent(chatMessage);
-            aiMessages.add(new AiChatDto.Message(role, content, images.isEmpty() ? null : images));
+            conversationMessages.add(new AiChatDto.Message(role, content, images.isEmpty() ? null : images));
         }
+
+        int maxConversationMessages = AiChatDto.CHAT_MESSAGE_COUNT_MAX - 1;
+        int fromIndex = Math.max(0, conversationMessages.size() - maxConversationMessages);
+
+        List<AiChatDto.Message> aiMessages = new ArrayList<>();
+        aiMessages.add(new AiChatDto.Message("system", AI_SYSTEM_PROMPT, null));
+        aiMessages.addAll(conversationMessages.subList(fromIndex, conversationMessages.size()));
 
         AiChatDto.ChatResponse response = ollamaChatService.chat(new AiChatDto.ChatRequest(
                 null,

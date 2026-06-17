@@ -308,8 +308,8 @@ invest:
 ollama:
   enabled: ${OLLAMA_ENABLED:false}
   base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
-  chat-model: ${OLLAMA_CHAT_MODEL:gemma4:e2b-it-q4_K_M}
-  vision-model: ${OLLAMA_VISION_MODEL:gemma4:e2b-it-q4_K_M}
+  chat-model: ${OLLAMA_CHAT_MODEL:qwen3.5:2b-q4_K_M}
+  vision-model: ${OLLAMA_VISION_MODEL:qwen3.5:2b-q4_K_M}
   connect-timeout-ms: ${OLLAMA_CONNECT_TIMEOUT_MS:3000}
   read-timeout-ms: ${OLLAMA_READ_TIMEOUT_MS:120000}
   max-image-bytes: ${OLLAMA_MAX_IMAGE_BYTES:5242880}
