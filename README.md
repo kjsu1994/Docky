@@ -193,7 +193,7 @@ STOMP 메시지:
 | 관리자 회원 | `/admin/members/*` |
 | 관리자 권한 | `/admin/roles/*` |
 | 관리자 감사 | `/admin/audits` |
-| 관리자 시설 CSV import | `/admin/parking/import`, `/admin/restroom/import`, `/admin/library/import`, `/admin/bunker/import`, `/admin/medical/import` |
+| 관리자 시설 CSV import | `/admin/parking/import`, `/admin/restroom/import`, `/admin/library/import`, `/admin/bunker/import`, `/admin/medical/import`, `POST /admin/{parking,restroom,library,bunker,medical}/import-file` |
 
 `/admin/roles/*`는 `ROLE_MASTER`, 그 외 관리자 API는 대체로 `ROLE_ADMIN` 또는 `ROLE_MASTER` 권한을 요구합니다.
 

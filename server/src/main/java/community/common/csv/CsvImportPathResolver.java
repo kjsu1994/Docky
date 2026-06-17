@@ -13,6 +13,7 @@ import java.util.Locale;
 
 public final class CsvImportPathResolver {
     private static final Path CONTAINER_CSV_ROOT = Path.of("/data/csv_data");
+    private static final Path CONTAINER_CSV_UPLOAD_ROOT = Path.of("/data/streaming/csv_imports");
     private static final Path COMPOSE_HOST_CSV_ROOT = Path.of("C:/compose/minio-data/csv_data");
     private static final int CSV_PATH_MAX_LENGTH = 512;
     private static final String INVALID_CSV_PATH_MESSAGE = "CSV 파일은 /data/csv_data 또는 설정된 CSV 디렉터리 안의 .csv 파일만 사용할 수 있습니다.";
@@ -67,6 +68,7 @@ public final class CsvImportPathResolver {
             }
         }
         addIfAbsent(roots, normalizeAbsolute(CONTAINER_CSV_ROOT));
+        addIfAbsent(roots, normalizeAbsolute(CONTAINER_CSV_UPLOAD_ROOT));
         addIfAbsent(roots, normalizeAbsolute(COMPOSE_HOST_CSV_ROOT));
         return roots;
     }

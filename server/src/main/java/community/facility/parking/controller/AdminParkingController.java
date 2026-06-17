@@ -1,21 +1,26 @@
 package community.facility.parking.controller;
 
 import community.common.dto.SingleResponseDto;
+import community.common.csv.CsvImportUploadService;
 import community.facility.parking.dto.ParkingDto;
 import community.facility.parking.service.ParkingService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.nio.file.Path;
 
 @RestController
 @RequestMapping("/admin/parking")
 @RequiredArgsConstructor
 public class AdminParkingController {
     private final ParkingService parkingService;
+    private final CsvImportUploadService csvImportUploadService;
 
     @Value("${parking.csv.path}")
     private String defaultCsvPath;
@@ -27,6 +32,20 @@ public class AdminParkingController {
 
         ParkingDto.ImportResponse response = ParkingDto.ImportResponse.builder()
                 .csvPath(targetPath)
+                .importedCount(importResult.getImportedCount())
+                .geocodeJobStarted(importResult.isGeocodeJobStarted())
+                .estimatedTargetCount(importResult.getEstimatedTargetCount())
+                .build();
+        return new ResponseEntity<>(new SingleResponseDto<>(response), HttpStatus.OK);
+    }
+
+    @PostMapping(path = "/import-file", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<?> importParkingCsvFile(@RequestParam("file") MultipartFile file) throws IOException {
+        Path savedPath = csvImportUploadService.saveUploadedCsv(file, "parking", defaultCsvPath);
+        ParkingService.ImportResult importResult = parkingService.importFromCsv(savedPath.toString());
+
+        ParkingDto.ImportResponse response = ParkingDto.ImportResponse.builder()
+                .csvPath(savedPath.toString())
                 .importedCount(importResult.getImportedCount())
                 .geocodeJobStarted(importResult.isGeocodeJobStarted())
                 .estimatedTargetCount(importResult.getEstimatedTargetCount())
