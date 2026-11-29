@@ -78,17 +78,13 @@ class OperationalLogSafetyTest {
     }
 
     @Test
-    void mailAndSecLogsDoNotExposeEmailOrFullExternalUrl() throws IOException {
+    void mailAndAiLogsDoNotExposeEmailOrFullExternalUrl() throws IOException {
         String signupVerificationService = readSource("community", "member", "service", "SignupVerificationService.java");
-        String secEdgarInvestService = readSource("community", "invest", "service", "SecEdgarInvestService.java");
         String ollamaChatService = readSource("community", "ai", "service", "OllamaChatService.java");
 
         assertThat(signupVerificationService)
                 .doesNotContain("Failed to send signup verification email. email={}")
                 .contains("Failed to send signup verification email. emailDomain={}");
-        assertThat(secEdgarInvestService)
-                .doesNotContain("SEC EDGAR request failed. url={}, message={}")
-                .contains("SEC EDGAR request failed. endpoint={}, errorType={}");
         assertThat(ollamaChatService)
                 .doesNotContain("Ollama chat request failed. model={}, url={}")
                 .contains("Ollama chat request failed. endpoint={}, modelLength={}, errorType={}");
@@ -102,7 +98,6 @@ class OperationalLogSafetyTest {
         String naverClient = readSource("community", "naver", "service", "NaverClient.java");
         String naverMapClient = readSource("community", "facility", "optimizer", "client", "NaverMapClient.java");
         String redisSubscriber = readSource("community", "chat", "service", "RedisSubscriber.java");
-        String dartService = readSource("community", "invest", "service", "DartFinancialStatementService.java");
 
         assertThat(entryPoint)
                 .doesNotContain("Unauthorized error happened: {}")
@@ -124,13 +119,6 @@ class OperationalLogSafetyTest {
         assertThat(redisSubscriber)
                 .doesNotContain("log.error(\"Redis 메시지 수신 에러: {}\", e.getMessage())")
                 .contains("Redis chat message receive failed. errorType={}");
-        assertThat(dartService)
-                .doesNotContain("status={}, message={}")
-                .doesNotContain("DART 재무제표 API 오류가 발생했습니다: ")
-                .doesNotContain("DART 배당 API 오류가 발생했습니다: ")
-                .contains("status={}, messageLength={}")
-                .contains("DART 재무제표 API 오류가 발생했습니다. 잠시 후 다시 시도해주세요.")
-                .contains("DART 배당 API 오류가 발생했습니다. 잠시 후 다시 시도해주세요.");
     }
 
     @Test

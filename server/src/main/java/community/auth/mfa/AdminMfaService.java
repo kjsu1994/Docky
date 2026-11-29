@@ -86,6 +86,10 @@ public class AdminMfaService {
                 && member.getRoles().stream().anyMatch(role -> "ROLE_ADMIN".equals(role) || "ROLE_MASTER".equals(role));
     }
 
+    public boolean isAdmin(community.auth.service.MemberAuthCacheService.AuthMemberSnapshot snapshot) {
+        return snapshot != null && snapshot.isAdmin();
+    }
+
     public String sessionKey(HttpServletRequest request) {
         Object sessionId = request.getAttribute(AuthSessionService.SESSION_ID_REQUEST_ATTRIBUTE);
         if (sessionId instanceof String && StringUtils.hasText((String) sessionId)) {

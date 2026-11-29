@@ -343,13 +343,13 @@ public class MedicalService {
         );
     }
 
-    @Transactional
     public DistributedBackfillChunkResult processDistributedBackfillChunk(int batchSize,
                                                                           String workerId,
                                                                           int leaseSeconds) {
         int safeBatchSize = Math.max(1, batchSize);
         int safeLeaseSeconds = Math.max(15, leaseSeconds);
-        List<MedicalGeocodeQueue> claimedChunk = medicalGeocodeQueueRepository.claimForDistributedProcessing(
+        // 선점은 REQUIRES_NEW 짧은 트랜잭션으로 즉시 커밋해 외부 HTTP 지오코딩 동안 행 락/자기 데드락을 방지한다.
+        List<MedicalGeocodeQueue> claimedChunk = medicalImportBatchWriter.claimGeocodeQueueChunk(
                 safeBatchSize,
                 Math.max(1, maxGeocodeAttemptsPerLot),
                 workerId,

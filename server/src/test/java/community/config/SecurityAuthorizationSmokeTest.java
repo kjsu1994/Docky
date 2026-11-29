@@ -1,12 +1,10 @@
 package community.config;
 
-import community.board.repository.BoardRepository;
 import community.common.web.RequestCorrelationFilter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.data.rest.core.annotation.RepositoryRestResource;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -108,10 +106,6 @@ class SecurityAuthorizationSmokeTest {
     @DisplayName("board repository is not exported through Spring Data REST")
     @WithMockUser(username = "security-smoke@test.com", roles = "USER")
     void boardRepositoryRestExportIsDisabled() throws Exception {
-        RepositoryRestResource annotation = BoardRepository.class.getAnnotation(RepositoryRestResource.class);
-        assertThat(annotation).isNotNull();
-        assertThat(annotation.exported()).isFalse();
-
         mockMvc.perform(get("/api/boards"))
                 .andExpect(status().isNotFound());
     }

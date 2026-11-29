@@ -1,6 +1,9 @@
 package community.auth.utils;
 
-import com.google.gson.Gson;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import community.admin.sanction.dto.AdminSanctionDto;
 import community.exception.ErrorResponse;
 import community.exception.ExceptionCode;
@@ -14,29 +17,31 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 public class ErrorResponder {
+    // 오류 응답 직렬화에 매번 Gson 인스턴스를 만들지 않고 공유 Jackson ObjectMapper를 재사용한다.
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper()
+            .registerModule(new JavaTimeModule())
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+            .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
+
     public static void sendErrorResponse(HttpServletResponse response, HttpStatus httpStatus) throws IOException {
-        Gson gson = new Gson();
         ErrorResponse errorResponse = ErrorResponse.of(httpStatus, koreanReasonPhrase(httpStatus));
         prepareJsonResponse(response, httpStatus.value());
-        response.getWriter().write(gson.toJson(errorResponse, ErrorResponse.class));
+        response.getWriter().write(OBJECT_MAPPER.writeValueAsString(errorResponse));
     }
 
     public static void sendErrorResponse(HttpServletResponse response, ExceptionCode exceptionCode) throws IOException {
-        Gson gson = new Gson();
         ErrorResponse errorResponse = ErrorResponse.of(exceptionCode);
         prepareJsonResponse(response, exceptionCode.getStatus());
-        response.getWriter().write(gson.toJson(errorResponse, ErrorResponse.class));
+        response.getWriter().write(OBJECT_MAPPER.writeValueAsString(errorResponse));
     }
 
     public static void sendErrorResponse(HttpServletResponse response, ExceptionCode exceptionCode, String message) throws IOException {
-        Gson gson = new Gson();
         ErrorResponse errorResponse = ErrorResponse.of(exceptionCode, message);
         prepareJsonResponse(response, exceptionCode.getStatus());
-        response.getWriter().write(gson.toJson(errorResponse, ErrorResponse.class));
+        response.getWriter().write(OBJECT_MAPPER.writeValueAsString(errorResponse));
     }
 
     public static void sendAccountLockedResponse(HttpServletResponse response, AdminSanctionDto.ActiveInfoResponse sanctionInfo) throws IOException {
-        Gson gson = new Gson();
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("status", ExceptionCode.ACCOUNT_LOCKED.getStatus());
         payload.put("code", ExceptionCode.ACCOUNT_LOCKED.name());
@@ -44,7 +49,7 @@ public class ErrorResponder {
         payload.put("sanction_info", sanctionInfo);
 
         prepareJsonResponse(response, ExceptionCode.ACCOUNT_LOCKED.getStatus());
-        response.getWriter().write(gson.toJson(payload));
+        response.getWriter().write(OBJECT_MAPPER.writeValueAsString(payload));
     }
 
     private static void prepareJsonResponse(HttpServletResponse response, int status) {

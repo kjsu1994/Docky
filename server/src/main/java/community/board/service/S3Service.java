@@ -14,16 +14,18 @@ import community.member.entity.Member;
 import community.member.service.MemberService;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
@@ -32,7 +34,6 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 @RequiredArgsConstructor
-@Transactional
 @Service
 public class S3Service {
     public static final int BOARD_ATTACHMENT_MAX_FILES = 5;
@@ -65,6 +66,9 @@ public class S3Service {
     private final BoardRepository boardRepository;
     private final MemberService memberService;
 
+    @Autowired(required = false)
+    private TransactionOperations transactionOperations;
+
     /* ── 게시판 다중파일 업로드 ─────────────────────────── */
     public List<UploadFile> uploadFiles(MultipartFile[] multipartFileList, Board board) throws Exception {
         List<MultipartFile> uploadCandidates = boardAttachmentFiles(multipartFileList);
@@ -73,43 +77,61 @@ public class S3Service {
         }
         validateBoardAttachmentFiles(uploadCandidates, uploadFileRepository.countByBoardBoardId(board.getBoardId()));
 
+        // MinIO 업로드는 DB 트랜잭션 바깥에서 수행해 대용량 파일 전송 중 커넥션 점유를 막는다.
+        List<UploadedBoardObject> uploadedObjects = new ArrayList<>(uploadCandidates.size());
         String lastImagePath = null;
+        try {
+            for (MultipartFile multipartFile : uploadCandidates) {
+                String fileName = BoardFileNames.buildBoardObjectKey(board.getBoardId(), multipartFile.getOriginalFilename());
+                long size = multipartFile.getSize();
 
-        for (MultipartFile multipartFile : uploadCandidates) {
-            String fileName = BoardFileNames.buildBoardObjectKey(board.getBoardId(), multipartFile.getOriginalFilename());
-            long size = multipartFile.getSize();
+                ObjectMetadata objectMetaData = new ObjectMetadata();
+                objectMetaData.setContentType(normalizeStoredContentType(multipartFile.getContentType()));
+                objectMetaData.setContentLength(size);
 
-            ObjectMetadata objectMetaData = new ObjectMetadata();
-            objectMetaData.setContentType(normalizeStoredContentType(multipartFile.getContentType()));
-            objectMetaData.setContentLength(size);
+                amazonS3Client.putObject(
+                        new PutObjectRequest(S3Bucket, fileName, multipartFile.getInputStream(), objectMetaData)
+                );
 
-            amazonS3Client.putObject(
-                    new PutObjectRequest(S3Bucket, fileName, multipartFile.getInputStream(), objectMetaData)
-            );
+                String imagePath = amazonS3Client.getUrl(S3Bucket, fileName).toString();
+                uploadedObjects.add(new UploadedBoardObject(fileName, imagePath));
 
-            String imagePath = amazonS3Client.getUrl(S3Bucket, fileName).toString();
-
-            UploadFile uploadFile = new UploadFile();
-            uploadFile.setBoard(board);
-            uploadFile.setFileName(fileName);
-            uploadFile.setImagePath(imagePath);
-            uploadFileRepository.save(uploadFile);
-
-            // 이미지 파일일 때만 대표이미지로 추적
-            String contentType = normalizeContentType(multipartFile.getContentType());
-            if (isAllowedRasterImageContentType(contentType)) {
-                lastImagePath = imagePath;
+                // 이미지 파일일 때만 대표이미지로 추적
+                String contentType = normalizeContentType(multipartFile.getContentType());
+                if (isAllowedRasterImageContentType(contentType)) {
+                    lastImagePath = imagePath;
+                }
             }
-        }
 
-        // 대표이미지 저장 - boardRepository로 명시적 save
-        if (lastImagePath != null) {
-            Board managedBoard = boardRepository.findById(board.getBoardId()).orElse(board);
-            managedBoard.setDelegateImagePath(lastImagePath);
-            boardRepository.save(managedBoard);
-        }
+            final String resolvedLastImagePath = lastImagePath;
+            return txOps().execute(status -> {
+                for (UploadedBoardObject uploaded : uploadedObjects) {
+                    UploadFile uploadFile = new UploadFile();
+                    uploadFile.setBoard(board);
+                    uploadFile.setFileName(uploaded.fileName);
+                    uploadFile.setImagePath(uploaded.imagePath);
+                    uploadFileRepository.save(uploadFile);
+                }
 
-        return findBoardUploadFiles(board.getBoardId());
+                // 대표이미지 저장 - boardRepository로 명시적 save
+                if (resolvedLastImagePath != null) {
+                    Board managedBoard = boardRepository.findById(board.getBoardId()).orElse(board);
+                    managedBoard.setDelegateImagePath(resolvedLastImagePath);
+                    boardRepository.save(managedBoard);
+                }
+
+                return findBoardUploadFiles(board.getBoardId());
+            });
+        } catch (Exception ex) {
+            for (UploadedBoardObject uploaded : uploadedObjects) {
+                try {
+                    deleteObjectIfExists(uploaded.fileName);
+                } catch (Exception ignored) {
+                    // 보상 삭제 실패가 원래 예외를 덮지 않도록 무시한다.
+                }
+            }
+            throw ex;
+        }
     }
 
     public void validateBoardAttachmentRequest(MultipartFile[] multipartFileList, int existingFileCount) {
@@ -248,38 +270,41 @@ public class S3Service {
 
     /* ── 유저 프로필 업로드 ─────────────────────────────── */
     public Member userProfile(MultipartFile[] multipartFileList) throws Exception {
-        Member member = memberService.loginMemberFindByToken();
+        Member initialMember = memberService.loginMemberFindByToken();
         List<MultipartFile> uploadCandidates = nonEmptyFiles(multipartFileList);
         if (uploadCandidates.isEmpty()) {
-            return member;
+            return initialMember;
         }
         if (uploadCandidates.size() > 1) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "profile image upload accepts one file at a time.");
         }
-        multipartFileList = uploadCandidates.toArray(MultipartFile[]::new);
 
-        for (MultipartFile multipartFile : multipartFileList) {
-            String contentType = normalizeContentType(multipartFile.getContentType());
-            validateRasterImageContentType(contentType, "프로필 이미지는 JPG, PNG, GIF, WebP, BMP 형식만 업로드할 수 있습니다.");
-            validateImageSize(multipartFile, "프로필 이미지는 5MB 이하로 업로드할 수 있습니다.");
+        MultipartFile multipartFile = uploadCandidates.get(0);
+        String contentType = normalizeContentType(multipartFile.getContentType());
+        validateRasterImageContentType(contentType, "프로필 이미지는 JPG, PNG, GIF, WebP, BMP 형식만 업로드할 수 있습니다.");
+        validateImageSize(multipartFile, "프로필 이미지는 5MB 이하로 업로드할 수 있습니다.");
 
-            validateRasterImageSignature(multipartFile, contentType);
-            String fileName = "profile/" + UUID.randomUUID() + resolveRasterImageExtension(contentType, multipartFile.getOriginalFilename());
-            long size = multipartFile.getSize();
+        validateRasterImageSignature(multipartFile, contentType);
+        String fileName = "profile/" + UUID.randomUUID() + resolveRasterImageExtension(contentType, multipartFile.getOriginalFilename());
+        long size = multipartFile.getSize();
 
-            ObjectMetadata objectMetaData = new ObjectMetadata();
-            objectMetaData.setContentType(contentType);
-            objectMetaData.setContentLength(size);
+        ObjectMetadata objectMetaData = new ObjectMetadata();
+        objectMetaData.setContentType(contentType);
+        objectMetaData.setContentLength(size);
 
-            amazonS3Client.putObject(
-                    new PutObjectRequest(S3Bucket, fileName, multipartFile.getInputStream(), objectMetaData)
-            );
+        // MinIO 업로드는 DB 트랜잭션 바깥에서 수행한 뒤, 프로필 URL만 짧은 트랜잭션으로 반영한다.
+        amazonS3Client.putObject(
+                new PutObjectRequest(S3Bucket, fileName, multipartFile.getInputStream(), objectMetaData)
+        );
 
-            // 프로필 이미지는 same-origin proxy URL로 저장해서 운영 도메인/프록시에서도 inline 렌더를 보장한다.
-            // Store proxy URL for stable rendering across reverse proxy + mixed-content environments.
-            member.setProfileUrl("/api/image/view?path=" + URLEncoder.encode(fileName, StandardCharsets.UTF_8));
-        }
-        return member;
+        // 프로필 이미지는 same-origin proxy URL로 저장해서 운영 도메인/프록시에서도 inline 렌더를 보장한다.
+        // Store proxy URL for stable rendering across reverse proxy + mixed-content environments.
+        String profileUrl = "/api/image/view?path=" + URLEncoder.encode(fileName, StandardCharsets.UTF_8);
+        return txOps().execute(status -> {
+            Member managedMember = memberService.loginMemberFindByToken();
+            managedMember.setProfileUrl(profileUrl);
+            return managedMember;
+        });
     }
 
     private String resolveExtension(String originalName) {
@@ -499,19 +524,31 @@ public class S3Service {
     }
 
     public List<UploadFile> deleteBoardFile(Long boardId, Long fileId) {
-        Board board = boardRepository.findById(boardId)
-                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
-        verifyBoardEditAuthority(board);
+        String targetFileName = txOps().execute(status -> {
+            Board board = boardRepository.findById(boardId)
+                    .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
+            verifyBoardEditAuthority(board);
 
-        UploadFile uploadFile = uploadFileRepository.findByFileIdAndBoardBoardId(fileId, boardId)
-                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.UPLOAD_FILE_NOT_FOUND));
+            UploadFile uploadFile = uploadFileRepository.findByFileIdAndBoardBoardId(fileId, boardId)
+                    .orElseThrow(() -> new BusinessLogicException(ExceptionCode.UPLOAD_FILE_NOT_FOUND));
+            return uploadFile.getFileName();
+        });
 
-        deleteObjectIfExists(uploadFile.getFileName());
+        deleteObjectIfExists(targetFileName);
 
-        uploadFileRepository.delete(uploadFile);
-        updateDelegateImagePath(board);
+        return txOps().execute(status -> {
+            Board board = boardRepository.findById(boardId)
+                    .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
+            UploadFile uploadFile = uploadFileRepository.findByFileIdAndBoardBoardId(fileId, boardId)
+                    .orElseThrow(() -> new BusinessLogicException(ExceptionCode.UPLOAD_FILE_NOT_FOUND));
+            uploadFileRepository.delete(uploadFile);
+            updateDelegateImagePath(board);
+            return findBoardUploadFiles(boardId);
+        });
+    }
 
-        return findBoardUploadFiles(boardId);
+    private TransactionOperations txOps() {
+        return transactionOperations != null ? transactionOperations : TransactionOperations.withoutTransaction();
     }
 
     private void deleteObjectIfExists(String fileName) {
@@ -562,5 +599,15 @@ public class S3Service {
         private final String originalFileName;
         private final String contentType;
         private final long size;
+    }
+
+    private static class UploadedBoardObject {
+        private final String fileName;
+        private final String imagePath;
+
+        private UploadedBoardObject(String fileName, String imagePath) {
+            this.fileName = fileName;
+            this.imagePath = imagePath;
+        }
     }
 }

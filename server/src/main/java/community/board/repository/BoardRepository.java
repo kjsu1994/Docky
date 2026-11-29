@@ -17,14 +17,12 @@ import org.springframework.data.querydsl.QuerydslPredicateExecutor;
 import org.springframework.data.querydsl.binding.QuerydslBinderCustomizer;
 import org.springframework.data.querydsl.binding.QuerydslBindings;
 import org.springframework.data.repository.query.Param;
-import org.springframework.data.rest.core.annotation.RepositoryRestResource;
 
 import javax.persistence.LockModeType;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
-@RepositoryRestResource(exported = false)
 public interface BoardRepository extends JpaRepository<Board, Long>,
         QuerydslPredicateExecutor<Board>,
         QuerydslBinderCustomizer<QBoard> {

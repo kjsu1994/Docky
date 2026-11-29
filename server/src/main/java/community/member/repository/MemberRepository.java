@@ -1,6 +1,7 @@
 package community.member.repository;
 
 import community.member.entity.Member;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -16,6 +17,11 @@ import java.util.Optional;
 // DB에서 email로 사용자 정보 모두 조회
 public interface MemberRepository extends JpaRepository<Member, Long> {
     Optional<Member> findByEmail(String email);
+
+    @EntityGraph(attributePaths = {"level", "roles"})
+    @Query("select m from Member m where m.email = :email")
+    Optional<Member> findWithLevelByEmail(@Param("email") String email);
+
     boolean existsByEmail(String email);
     List<Member> findByNameAndPhoneAndMemberStatus(String name, String phone, Member.MemberStatus memberStatus);
 

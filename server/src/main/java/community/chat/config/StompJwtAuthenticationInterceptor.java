@@ -1,14 +1,14 @@
 package community.chat.config;
 
 import community.auth.jwt.JwtTokenizer;
+import community.auth.service.MemberAuthCacheService;
 import community.auth.utils.CustomAuthorityUtils;
-import community.member.entity.Member;
 import community.member.repository.MemberRepository;
 import community.realtime.RealtimeDestinationAccessService;
 import community.realtime.RealtimeOperationsService;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.messaging.Message;
@@ -25,9 +25,9 @@ import org.springframework.util.StringUtils;
 
 import java.security.Principal;
 import java.util.List;
+import java.util.Map;
 
 @Component
-@RequiredArgsConstructor
 public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
     private static final String BEARER_PREFIX = "Bearer ";
     private static final String AUTHENTICATION_REQUIRED_MESSAGE = "Realtime authentication is required.";
@@ -41,9 +41,40 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
     private final JwtTokenizer jwtTokenizer;
     private final CustomAuthorityUtils authorityUtils;
     private final RedisTemplate<String, String> redisTemplate;
-    private final MemberRepository memberRepository;
+    private final MemberAuthCacheService memberAuthCacheService;
     private final RealtimeDestinationAccessService destinationAccessService;
     private final RealtimeOperationsService realtimeOperationsService;
+
+    @Autowired
+    public StompJwtAuthenticationInterceptor(JwtTokenizer jwtTokenizer,
+                                             CustomAuthorityUtils authorityUtils,
+                                             RedisTemplate<String, String> redisTemplate,
+                                             MemberAuthCacheService memberAuthCacheService,
+                                             RealtimeDestinationAccessService destinationAccessService,
+                                             RealtimeOperationsService realtimeOperationsService) {
+        this.jwtTokenizer = jwtTokenizer;
+        this.authorityUtils = authorityUtils;
+        this.redisTemplate = redisTemplate;
+        this.memberAuthCacheService = memberAuthCacheService;
+        this.destinationAccessService = destinationAccessService;
+        this.realtimeOperationsService = realtimeOperationsService;
+    }
+
+    public StompJwtAuthenticationInterceptor(JwtTokenizer jwtTokenizer,
+                                             CustomAuthorityUtils authorityUtils,
+                                             RedisTemplate<String, String> redisTemplate,
+                                             MemberRepository memberRepository,
+                                             RealtimeDestinationAccessService destinationAccessService,
+                                             RealtimeOperationsService realtimeOperationsService) {
+        this(
+                jwtTokenizer,
+                authorityUtils,
+                redisTemplate,
+                MemberAuthCacheService.direct(memberRepository),
+                destinationAccessService,
+                realtimeOperationsService
+        );
+    }
 
     @Override
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
@@ -86,10 +117,24 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
                 throw new AccessDeniedException(AUTHENTICATION_REQUIRED_MESSAGE);
             }
             List<GrantedAuthority> authorities = authorityUtils.createAuthorities(extractRoleNames(claims.get("roles")));
+            cacheSessionMemberId(accessor, username);
             return new UsernamePasswordAuthenticationToken(username, null, authorities);
         } catch (JwtException | IllegalArgumentException ex) {
             throw new AccessDeniedException(AUTHENTICATION_REQUIRED_MESSAGE, ex);
         }
+    }
+
+    private void cacheSessionMemberId(StompHeaderAccessor accessor, String username) {
+        Map<String, Object> sessionAttributes = accessor.getSessionAttributes();
+        if (sessionAttributes == null) {
+            return;
+        }
+        memberAuthCacheService.findByEmail(username)
+                .filter(MemberAuthCacheService.AuthMemberSnapshot::isActive)
+                .ifPresent(member -> sessionAttributes.put(
+                        MemberAuthCacheService.STOMP_SESSION_MEMBER_ID_ATTRIBUTE,
+                        member.getMemberId()
+                ));
     }
 
     private String extractBearerToken(String authorization) {
@@ -120,7 +165,7 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
 
         Long memberId;
         try {
-            memberId = resolveActiveMemberId(accessor.getUser(), SEND_NOT_ALLOWED_MESSAGE);
+            memberId = resolveActiveMemberId(accessor, SEND_NOT_ALLOWED_MESSAGE);
         } catch (AccessDeniedException ex) {
             recordClientSendRejected(destination);
             throw ex;
@@ -142,7 +187,7 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
 
         Long memberId;
         try {
-            memberId = resolveActiveMemberId(accessor.getUser(), SUBSCRIPTION_NOT_ALLOWED_MESSAGE);
+            memberId = resolveActiveMemberId(accessor, SUBSCRIPTION_NOT_ALLOWED_MESSAGE);
         } catch (AccessDeniedException ex) {
             recordClientSubscribeRejected(destination);
             throw ex;
@@ -170,13 +215,19 @@ public class StompJwtAuthenticationInterceptor implements ChannelInterceptor {
         realtimeOperationsService.recordClientSubscribeRejected(destination);
     }
 
-    private Long resolveActiveMemberId(Principal principal, String deniedMessage) {
+    private Long resolveActiveMemberId(StompHeaderAccessor accessor, String deniedMessage) {
+        Principal principal = accessor.getUser();
         if (principal == null || !StringUtils.hasText(principal.getName())) {
             throw new AccessDeniedException(deniedMessage);
         }
-        Member member = memberRepository.findByEmail(principal.getName())
-                .filter(foundMember -> foundMember.getMemberStatus() == Member.MemberStatus.MEMBER_ACTIVE)
+        // Redis 단기 인증 캐시로 활성 회원 ID를 조회하고, 세션 속성에도 보관해 반복 DB 조회를 방지한다.
+        MemberAuthCacheService.AuthMemberSnapshot member = memberAuthCacheService.findByEmail(principal.getName())
+                .filter(MemberAuthCacheService.AuthMemberSnapshot::isActive)
                 .orElseThrow(() -> new AccessDeniedException(deniedMessage));
+        Map<String, Object> sessionAttributes = accessor.getSessionAttributes();
+        if (sessionAttributes != null) {
+            sessionAttributes.put(MemberAuthCacheService.STOMP_SESSION_MEMBER_ID_ATTRIBUTE, member.getMemberId());
+        }
         return member.getMemberId();
     }
 

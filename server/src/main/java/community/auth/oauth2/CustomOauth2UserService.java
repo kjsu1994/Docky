@@ -1,11 +1,13 @@
 package community.auth.oauth2;
 
 import community.auth.dto.OauthAttributes;
+import community.auth.service.MemberAuthCacheService;
 import community.auth.utils.CustomAuthorityUtils;
 import community.member.entity.Level;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -31,6 +33,9 @@ import java.util.stream.Collectors;
 public class CustomOauth2UserService implements OAuth2UserService<OAuth2UserRequest, OAuth2User> {
     private final MemberRepository memberRepository;
     private final CustomAuthorityUtils authorityUtils;
+
+    @Autowired(required = false)
+    private MemberAuthCacheService memberAuthCacheService;
 
     public PasswordEncoder getPasswordEncoder() {
         return new BCryptPasswordEncoder();
@@ -116,6 +121,9 @@ public class CustomOauth2UserService implements OAuth2UserService<OAuth2UserRequ
         if (changed) {
             member.setRoles(currentRoles.stream().distinct().sorted().collect(Collectors.toList()));
             memberRepository.save(member);
+            if (memberAuthCacheService != null) {
+                memberAuthCacheService.evict(member.getEmail());
+            }
         }
     }
 

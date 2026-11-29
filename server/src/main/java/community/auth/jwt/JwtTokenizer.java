@@ -4,6 +4,7 @@ import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jws;
+import io.jsonwebtoken.JwtParser;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.io.Encoders;
@@ -39,8 +40,21 @@ public class JwtTokenizer {     // 헤더로
     @Value("${jwt.remember-refresh-token-expiration-minutes:${jwt.refresh-token-expiration-minutes:20160}}")
     private int rememberRefreshTokenExpirationMinutes;
 
+    // 매 요청마다 Base64 인코딩/디코딩과 HMAC Key·JwtParser 생성을 반복하지 않도록 불변 캐시를 유지한다.
+    private volatile String cachedRawSecret;
+    private volatile String cachedEncodedSecret;
+    private volatile String cachedParserEncodedSecret;
+    private volatile Key cachedSigningKey;
+    private volatile JwtParser cachedJwtParser;
+
     public String encodeBase64SecretKey(String secretKey) {
-        return Encoders.BASE64.encode(secretKey.getBytes(StandardCharsets.UTF_8));
+        if (secretKey != null && secretKey.equals(cachedRawSecret) && cachedEncodedSecret != null) {
+            return cachedEncodedSecret;
+        }
+        String encoded = Encoders.BASE64.encode(secretKey.getBytes(StandardCharsets.UTF_8));
+        cachedRawSecret = secretKey;
+        cachedEncodedSecret = encoded;
+        return encoded;
     }
 
     public String generateAccessToken(Map<String, Object> claims,
@@ -84,14 +98,8 @@ public class JwtTokenizer {     // 헤더로
     }
 
     public Jws<Claims> getClaims(String jws, String base64EncodedSecretKey){
-        Key key=getKeyFromBase64EncodedKey(base64EncodedSecretKey);
-
-        Jws<Claims> claims=Jwts.parserBuilder()
-                .setSigningKey(key)
-                .build()
-                .parseClaimsJws(jws);
-
-        return claims;
+        JwtParser parser = getParserForEncodedKey(base64EncodedSecretKey);
+        return parser.parseClaimsJws(jws);
     }
 
     public Date getTokenExpiration(int expirationMinutes){
@@ -102,10 +110,37 @@ public class JwtTokenizer {     // 헤더로
     }
 
     private Key getKeyFromBase64EncodedKey(String base64EncodedSecretKey){
+        if (base64EncodedSecretKey != null
+                && base64EncodedSecretKey.equals(cachedParserEncodedSecret)
+                && cachedSigningKey != null) {
+            return cachedSigningKey;
+        }
         byte[] decodedKey= Decoders.BASE64.decode(base64EncodedSecretKey);
         Key key= Keys.hmacShaKeyFor(decodedKey);
-
+        if (base64EncodedSecretKey != null && base64EncodedSecretKey.equals(cachedEncodedSecret)) {
+            cachedSigningKey = key;
+            cachedJwtParser = Jwts.parserBuilder().setSigningKey(key).build();
+            cachedParserEncodedSecret = base64EncodedSecretKey;
+        }
         return key;
+    }
+
+    private JwtParser getParserForEncodedKey(String base64EncodedSecretKey) {
+        if (base64EncodedSecretKey != null
+                && base64EncodedSecretKey.equals(cachedParserEncodedSecret)
+                && cachedJwtParser != null) {
+            return cachedJwtParser;
+        }
+        Key key = getKeyFromBase64EncodedKey(base64EncodedSecretKey);
+        JwtParser parser = Jwts.parserBuilder()
+                .setSigningKey(key)
+                .build();
+        if (base64EncodedSecretKey != null) {
+            cachedSigningKey = key;
+            cachedJwtParser = parser;
+            cachedParserEncodedSecret = base64EncodedSecretKey;
+        }
+        return parser;
     }
 
     /*토큰 유효성 검증*/

@@ -13,12 +13,15 @@ import community.member.service.MemberService;
 import community.streaming.dto.StreamingVideoDto;
 import community.streaming.entity.StreamingVideo;
 import community.streaming.repository.StreamingVideoRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
@@ -43,7 +46,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
 @Service
-@Transactional
 public class StreamingVideoService {
 
     private static final String READY_VIDEOS_CACHE_KEY = "ready-videos";
@@ -74,6 +76,9 @@ public class StreamingVideoService {
     private final Object readyVideosCacheLock = new Object();
     private final Map<String, CachedValue<StreamingVideoDto.ListResponse>> readyVideosCache = new ConcurrentHashMap<>();
     private final AtomicLong readyVideosCacheSequence = new AtomicLong();
+
+    @Autowired(required = false)
+    private TransactionOperations transactionOperations;
 
     public StreamingVideoService(StreamingVideoRepository streamingVideoRepository,
                                  MemberService memberService,
@@ -157,29 +162,32 @@ public class StreamingVideoService {
         String resolvedTitle = StringUtils.hasText(request.getTitle())
                 ? request.getTitle()
                 : deriveTitleFromFilename(fileName);
-        StreamingVideo video = new StreamingVideo();
-        video.setCreatedBy(loginMember);
-        video.setTitle(normalizeVideoTitle(resolvedTitle));
-        video.setDescription(normalizeVideoDescription(request.getDescription()));
-        video.setStatus(StreamingVideo.Status.UPLOADING);
-        video.setSourceExtension(extension);
-        video.setContentType(resolveDirectContentType(metadata, request.getContentType()));
-        video.setFileSize(actualFileSize);
-        video.setSourcePath("pending");
+        StreamingVideo savedVideo = txOps().execute(status -> {
+            StreamingVideo video = new StreamingVideo();
+            video.setCreatedBy(loginMember);
+            video.setTitle(normalizeVideoTitle(resolvedTitle));
+            video.setDescription(normalizeVideoDescription(request.getDescription()));
+            video.setStatus(StreamingVideo.Status.UPLOADING);
+            video.setSourceExtension(extension);
+            video.setContentType(resolveDirectContentType(metadata, request.getContentType()));
+            video.setFileSize(actualFileSize);
+            video.setSourcePath("pending");
+            return streamingVideoRepository.save(video);
+        });
 
-        StreamingVideo savedVideo = streamingVideoRepository.save(video);
+        // 대용량(최대 3GB) S3 스트림 복사는 DB 트랜잭션 바깥에서 수행해 커넥션 고갈을 방지한다.
         S3Object uploadedObject = amazonS3Client.getObject(s3Bucket, objectKey);
         if (uploadedObject == null || uploadedObject.getObjectContent() == null) {
+            markUploadFailedQuietly(savedVideo.getVideoId(), "direct upload object cannot be read.");
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "direct upload object cannot be read.");
         }
+        Path sourcePath;
         boolean copied = false;
         try (InputStream inputStream = uploadedObject.getObjectContent()) {
-            Path sourcePath = streamingStorageService.saveSourceStream(savedVideo.getVideoId(), extension, inputStream);
-            savedVideo.setSourcePath(relativeStoragePath(sourcePath));
-            savedVideo.markProcessing();
-            streamingVideoRepository.save(savedVideo);
+            sourcePath = streamingStorageService.saveSourceStream(savedVideo.getVideoId(), extension, inputStream);
             copied = true;
         } catch (IOException e) {
+            markUploadFailedQuietly(savedVideo.getVideoId(), "failed to read direct upload object.");
             throw new BusinessLogicException(ExceptionCode.INTERNAL_SERVER_ERROR, "failed to read direct upload object.");
         } finally {
             if (copied) {
@@ -187,9 +195,17 @@ public class StreamingVideoService {
             }
         }
 
+        final String relativePath = relativeStoragePath(sourcePath);
+        StreamingVideo updatedVideo = txOps().execute(status -> {
+            StreamingVideo managed = streamingVideoRepository.findById(savedVideo.getVideoId()).orElse(savedVideo);
+            managed.setSourcePath(relativePath);
+            managed.markProcessing();
+            return streamingVideoRepository.save(managed);
+        });
+
         clearReadyVideosCache();
-        queueVideoProcessing(savedVideo.getVideoId());
-        return StreamingVideoDto.fromEntity(savedVideo, true);
+        queueVideoProcessing(updatedVideo.getVideoId());
+        return StreamingVideoDto.fromEntity(updatedVideo, true);
     }
 
     @Transactional(readOnly = true)
@@ -295,10 +311,33 @@ public class StreamingVideoService {
     }
 
     public void deleteVideo(Long videoId) {
-        StreamingVideo video = findVideo(videoId);
+        StreamingVideo video = txOps().execute(status -> findVideo(videoId));
         streamingStorageService.deleteVideoFiles(videoId);
-        streamingVideoRepository.delete(video);
+        txOps().executeWithoutResult(status -> streamingVideoRepository.delete(video));
         clearReadyVideosCache();
+    }
+
+    @EventListener
+    public void onVideoStatusChanged(StreamingProcessingService.VideoStatusChangedEvent event) {
+        clearReadyVideosCache();
+    }
+
+    private TransactionOperations txOps() {
+        return transactionOperations != null ? transactionOperations : TransactionOperations.withoutTransaction();
+    }
+
+    private void markUploadFailedQuietly(Long videoId, String reason) {
+        if (videoId == null) {
+            return;
+        }
+        try {
+            txOps().executeWithoutResult(status -> streamingVideoRepository.findById(videoId).ifPresent(video -> {
+                video.markFailed(reason);
+                streamingVideoRepository.save(video);
+            }));
+        } catch (Exception ignored) {
+            // 실패 상태 기록 중 오류가 원 예외를 덮지 않도록 무시한다.
+        }
     }
 
     public StreamingVideoDto.ListResponse importInboxFiles(List<String> fileNames, String description) {
@@ -372,25 +411,37 @@ public class StreamingVideoService {
 
         String extension = streamingStorageService.detectExtension(file);
 
-        StreamingVideo video = new StreamingVideo();
-        video.setCreatedBy(loginMember);
-        video.setTitle(normalizedTitle);
-        video.setDescription(normalizedDescription);
-        video.setStatus(StreamingVideo.Status.UPLOADING);
-        video.setSourceExtension(extension.toLowerCase(Locale.ROOT));
-        video.setContentType(file.getContentType());
-        video.setFileSize(file.getSize());
-        video.setSourcePath("pending");
+        StreamingVideo savedVideo = txOps().execute(status -> {
+            StreamingVideo video = new StreamingVideo();
+            video.setCreatedBy(loginMember);
+            video.setTitle(normalizedTitle);
+            video.setDescription(normalizedDescription);
+            video.setStatus(StreamingVideo.Status.UPLOADING);
+            video.setSourceExtension(extension.toLowerCase(Locale.ROOT));
+            video.setContentType(file.getContentType());
+            video.setFileSize(file.getSize());
+            video.setSourcePath("pending");
+            return streamingVideoRepository.save(video);
+        });
 
-        StreamingVideo savedVideo = streamingVideoRepository.save(video);
-        Path sourcePath = streamingStorageService.saveSourceFile(savedVideo.getVideoId(), extension, file);
-        savedVideo.setSourcePath(relativeStoragePath(sourcePath));
-        savedVideo.markProcessing();
-        streamingVideoRepository.save(savedVideo);
+        Path sourcePath;
+        try {
+            sourcePath = streamingStorageService.saveSourceFile(savedVideo.getVideoId(), extension, file);
+        } catch (RuntimeException ex) {
+            markUploadFailedQuietly(savedVideo.getVideoId(), ex.getMessage());
+            throw ex;
+        }
+        final String relativePath = relativeStoragePath(sourcePath);
+        StreamingVideo updatedVideo = txOps().execute(status -> {
+            StreamingVideo managed = streamingVideoRepository.findById(savedVideo.getVideoId()).orElse(savedVideo);
+            managed.setSourcePath(relativePath);
+            managed.markProcessing();
+            return streamingVideoRepository.save(managed);
+        });
         clearReadyVideosCache();
 
-        queueVideoProcessing(savedVideo.getVideoId());
-        return StreamingVideoDto.fromEntity(savedVideo, true);
+        queueVideoProcessing(updatedVideo.getVideoId());
+        return StreamingVideoDto.fromEntity(updatedVideo, true);
     }
 
     private StreamingVideoDto.Response importInboxFile(String fileName, String description, Member loginMember) {
@@ -404,25 +455,37 @@ public class StreamingVideoService {
             );
         }
 
-        StreamingVideo video = new StreamingVideo();
-        video.setCreatedBy(loginMember);
-        video.setTitle(normalizeVideoTitle(inboxFile.getTitle()));
-        video.setDescription(normalizeVideoDescription(description));
-        video.setStatus(StreamingVideo.Status.UPLOADING);
-        video.setSourceExtension(inboxFile.getSourceExtension());
-        video.setContentType(probeContentType(inboxFilePath));
-        video.setFileSize(inboxFile.getFileSize());
-        video.setSourcePath("pending");
+        StreamingVideo savedVideo = txOps().execute(status -> {
+            StreamingVideo video = new StreamingVideo();
+            video.setCreatedBy(loginMember);
+            video.setTitle(normalizeVideoTitle(inboxFile.getTitle()));
+            video.setDescription(normalizeVideoDescription(description));
+            video.setStatus(StreamingVideo.Status.UPLOADING);
+            video.setSourceExtension(inboxFile.getSourceExtension());
+            video.setContentType(probeContentType(inboxFilePath));
+            video.setFileSize(inboxFile.getFileSize());
+            video.setSourcePath("pending");
+            return streamingVideoRepository.save(video);
+        });
 
-        StreamingVideo savedVideo = streamingVideoRepository.save(video);
-        Path sourcePath = streamingStorageService.moveInboxFileToRaw(savedVideo.getVideoId(), inboxFile.getSourceExtension(), inboxFilePath);
-        savedVideo.setSourcePath(relativeStoragePath(sourcePath));
-        savedVideo.markProcessing();
-        streamingVideoRepository.save(savedVideo);
+        Path sourcePath;
+        try {
+            sourcePath = streamingStorageService.moveInboxFileToRaw(savedVideo.getVideoId(), inboxFile.getSourceExtension(), inboxFilePath);
+        } catch (RuntimeException ex) {
+            markUploadFailedQuietly(savedVideo.getVideoId(), ex.getMessage());
+            throw ex;
+        }
+        final String relativePath = relativeStoragePath(sourcePath);
+        StreamingVideo updatedVideo = txOps().execute(status -> {
+            StreamingVideo managed = streamingVideoRepository.findById(savedVideo.getVideoId()).orElse(savedVideo);
+            managed.setSourcePath(relativePath);
+            managed.markProcessing();
+            return streamingVideoRepository.save(managed);
+        });
         clearReadyVideosCache();
 
-        queueVideoProcessing(savedVideo.getVideoId());
-        return StreamingVideoDto.fromEntity(savedVideo, true);
+        queueVideoProcessing(updatedVideo.getVideoId());
+        return StreamingVideoDto.fromEntity(updatedVideo, true);
     }
 
     private List<String> normalizeInboxFileNames(List<String> fileNames) {

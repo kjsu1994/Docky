@@ -18,12 +18,13 @@ import community.auth.oauth2.CookieOAuth2AuthorizationRequestRepository;
 import community.auth.oauth2.CustomOauth2UserService;
 import community.auth.oauth2.Oauth2MemberSuccessHandler;
 import community.auth.refreshtoken.RefreshTokenRepository;
+import community.auth.service.MemberAuthCacheService;
 import community.auth.session.AuthSessionService;
 import community.auth.utils.CustomAuthorityUtils;
-import community.member.repository.MemberRepository;
 import community.stats.filter.VisitorTrackingFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -57,7 +58,7 @@ public class SecurityConfiguration {
     private final CookieOAuth2AuthorizationRequestRepository cookieOAuth2AuthorizationRequestRepository;
     private final MemberAuthenticationFailureHandler memberAuthenticationFailureHandler;
     private final LoginAttemptRateLimiter loginAttemptRateLimiter;
-    private final MemberRepository memberRepository;
+    private final MemberAuthCacheService memberAuthCacheService;
     private final RefreshTokenRepository refreshTokenRepository;
     private final RefreshTokenCookieService refreshTokenCookieService;
     private final AuthSessionService authSessionService;
@@ -119,7 +120,7 @@ public class SecurityConfiguration {
                         .antMatchers("/game/**").hasAnyRole(USER_ROLES)
                         .antMatchers("/realtime/**").hasAnyRole(USER_ROLES)
                         .antMatchers("/optimizer/**", "/api/optimizer/**").hasAnyRole(USER_ROLES)
-                        .antMatchers("/addresses/**", "/places/**", "/news/**", "/invest/**").hasAnyRole(USER_ROLES)
+                        .antMatchers("/addresses/**", "/places/**", "/news/**").hasAnyRole(USER_ROLES)
                         .antMatchers("/parking/**", "/restrooms/**", "/libraries/**", "/medical/**", "/bunkers/**").hasAnyRole(USER_ROLES)
                         .antMatchers(HttpMethod.POST, "/reports").hasAnyRole(USER_ROLES)
                         .antMatchers(HttpMethod.GET, "/reports/my").hasAnyRole(USER_ROLES)
@@ -168,6 +169,14 @@ public class SecurityConfiguration {
         return PasswordEncoderFactories.createDelegatingPasswordEncoder();
     }
 
+    // SecurityFilterChain에 명시 등록된 VisitorTrackingFilter가 서블릿 필터 체인에 이중 등록되지 않도록 차단한다.
+    @Bean
+    public FilterRegistrationBean<VisitorTrackingFilter> visitorTrackingFilterRegistration(VisitorTrackingFilter filter) {
+        FilterRegistrationBean<VisitorTrackingFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
     @Bean
     CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration corsConfiguration = new CorsConfiguration();
@@ -199,8 +208,8 @@ public class SecurityConfiguration {
             jwtAuthenticationFilter.setAuthenticationSuccessHandler(new MemberAuthenticationSuccessHandler());
             jwtAuthenticationFilter.setAuthenticationFailureHandler(memberAuthenticationFailureHandler);
 
-            JwtVerificationFilter jwtVerificationFilter = new JwtVerificationFilter(jwtTokenizer, authorityUtils, redisTemplate, memberRepository);
-            AdminMfaFilter adminMfaFilter = new AdminMfaFilter(adminMfaService, memberRepository);
+            JwtVerificationFilter jwtVerificationFilter = new JwtVerificationFilter(jwtTokenizer, authorityUtils, redisTemplate, memberAuthCacheService);
+            AdminMfaFilter adminMfaFilter = new AdminMfaFilter(adminMfaService, memberAuthCacheService);
 
             JwtLogoutFilter jwtLogoutFilter =
                     new JwtLogoutFilter(
@@ -213,7 +222,7 @@ public class SecurityConfiguration {
                     .addFilterAfter(jwtVerificationFilter, JwtAuthenticationFilter.class)
                     .addFilterAfter(adminMfaFilter, JwtVerificationFilter.class)
                     .addFilterAfter(visitorTrackingFilter, AdminMfaFilter.class)
-                    .addFilterAfter(jwtLogoutFilter, JwtLogoutFilter.class);
+                    .addFilterAfter(jwtLogoutFilter, VisitorTrackingFilter.class);
         }
     }
 }

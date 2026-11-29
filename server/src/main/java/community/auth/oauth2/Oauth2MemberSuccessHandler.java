@@ -6,6 +6,7 @@ import community.auth.refreshtoken.RefreshToken;
 import community.auth.refreshtoken.RefreshTokenCookieService;
 import community.auth.refreshtoken.RefreshTokenHasher;
 import community.auth.refreshtoken.RefreshTokenRepository;
+import community.auth.service.MemberAuthCacheService;
 import community.auth.session.AuthSessionService;
 import community.auth.support.OauthProfile;
 import community.auth.support.OauthProfileExtractor;
@@ -15,6 +16,7 @@ import community.member.entity.Level;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -53,6 +55,9 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
     private final CookieOAuth2AuthorizationRequestRepository authorizationRequestRepository;
     private final RefreshTokenCookieService refreshTokenCookieService;
     private final AuthSessionService authSessionService;
+
+    @Autowired(required = false)
+    private MemberAuthCacheService memberAuthCacheService;
 
     public Oauth2MemberSuccessHandler(JwtTokenizer jwtTokenizer,
                                       CustomAuthorityUtils customAuthorityUtils,
@@ -101,6 +106,9 @@ public class Oauth2MemberSuccessHandler extends SimpleUrlAuthenticationSuccessHa
         }
         if (memberChanged) {
             member = memberRepository.save(member);
+            if (memberAuthCacheService != null) {
+                memberAuthCacheService.evict(member.getEmail());
+            }
         }
         if (member.getRoles() != null && !member.getRoles().isEmpty() && "BAN".equals(member.getRoles().get(0))) {
             ErrorResponder.sendErrorResponse(response, HttpStatus.FORBIDDEN);

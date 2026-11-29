@@ -1,11 +1,11 @@
 package community.auth.filter;
 
 import community.auth.jwt.JwtTokenizer;
+import community.auth.service.MemberAuthCacheService;
 import community.auth.session.AuthSessionService;
 import community.auth.utils.ErrorResponder;
 import community.auth.utils.CustomAuthorityUtils;
 import community.exception.ExceptionCode;
-import community.member.entity.Member;
 import community.member.repository.MemberRepository;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ExpiredJwtException;
@@ -35,17 +35,23 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
     private final CustomAuthorityUtils customAuthorityUtils;
 
     private final RedisTemplate<String, String> redisTemplate;
-    private final MemberRepository memberRepository;
+    private final MemberAuthCacheService memberAuthCacheService;
+
+    public JwtVerificationFilter(JwtTokenizer jwtTokenizer,
+                                 CustomAuthorityUtils customAuthorityUtils,
+                                 RedisTemplate<String, String> redisTemplate,
+                                 MemberAuthCacheService memberAuthCacheService) {
+        this.jwtTokenizer = jwtTokenizer;
+        this.customAuthorityUtils = customAuthorityUtils;
+        this.redisTemplate = redisTemplate;
+        this.memberAuthCacheService = memberAuthCacheService;
+    }
 
     public JwtVerificationFilter(JwtTokenizer jwtTokenizer,
                                  CustomAuthorityUtils customAuthorityUtils,
                                  RedisTemplate<String, String> redisTemplate,
                                  MemberRepository memberRepository) {
-
-        this.jwtTokenizer = jwtTokenizer;
-        this.customAuthorityUtils = customAuthorityUtils;
-        this.redisTemplate = redisTemplate;
-        this.memberRepository = memberRepository;
+        this(jwtTokenizer, customAuthorityUtils, redisTemplate, MemberAuthCacheService.direct(memberRepository));
     }
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) throws ServletException {
@@ -104,8 +110,9 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
             if (!StringUtils.hasText(username)) {
                 return true;
             }
-            Member member = memberRepository.findByEmail(username).orElse(null);
-            if (member == null || member.getMemberStatus() == Member.MemberStatus.MEMBER_QUIT) {
+            // 매 요청마다 Oracle을 조회하지 않고 Redis 단기 캐시(미스 시 DB 조회)로 인증 상태를 검증한다.
+            MemberAuthCacheService.AuthMemberSnapshot member = memberAuthCacheService.findByEmail(username).orElse(null);
+            if (member == null || member.isQuit()) {
                 ErrorResponder.sendErrorResponse(response, ExceptionCode.NOT_VALIDATE);
                 return false;
             }
@@ -117,6 +124,8 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
                 ErrorResponder.sendErrorResponse(response, ExceptionCode.PASSWORD_RESET_REQUIRED);
                 return false;
             }
+            // 후속 필터(AdminMfaFilter 등)에서 중복 DB 조회를 막기 위해 요청 속성에 인증 스냅샷을 공유한다.
+            request.setAttribute(MemberAuthCacheService.REQUEST_ATTRIBUTE, member);
             Object sessionId = claimsBody.get(AuthSessionService.SESSION_ID_CLAIM);
             if (sessionId instanceof String && StringUtils.hasText((String) sessionId)) {
                 request.setAttribute(AuthSessionService.SESSION_ID_REQUEST_ATTRIBUTE, sessionId);

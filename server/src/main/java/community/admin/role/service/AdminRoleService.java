@@ -4,12 +4,14 @@ import community.admin.notification.service.AdminNotificationService;
 import community.admin.role.dto.AdminRoleDto;
 import community.admin.role.entity.AdminRoleAudit;
 import community.admin.role.repository.AdminRoleAuditRepository;
+import community.auth.service.MemberAuthCacheService;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
 import community.member.service.MemberService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -36,6 +38,9 @@ public class AdminRoleService {
     private final MemberService memberService;
     private final AdminRoleAuditRepository adminRoleAuditRepository;
     private final AdminNotificationService adminNotificationService;
+
+    @Autowired(required = false)
+    private MemberAuthCacheService memberAuthCacheService;
 
     @Transactional(readOnly = true)
     public AdminRoleDto.RoleMemberPageResponse getRoleMembers(String keyword, int page, int size) {
@@ -93,6 +98,9 @@ public class AdminRoleService {
 
         target.setRoles(afterRoles);
         Member savedTarget = memberRepository.save(target);
+        if (memberAuthCacheService != null) {
+            memberAuthCacheService.evict(savedTarget.getEmail());
+        }
 
         AdminRoleAudit audit = new AdminRoleAudit();
         audit.setTargetMemberId(savedTarget.getMemberId());

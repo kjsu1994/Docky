@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
@@ -19,6 +20,20 @@ public class MedicalImportBatchWriter {
     private final MedicalLotRepository medicalLotRepository;
     private final MedicalEquipmentRepository medicalEquipmentRepository;
     private final MedicalGeocodeQueueRepository medicalGeocodeQueueRepository;
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public List<MedicalGeocodeQueue> claimGeocodeQueueChunk(int batchSize,
+                                                            int maxAttempts,
+                                                            String workerId,
+                                                            LocalDateTime leaseUntil) {
+        // 선점(FOR UPDATE SKIP LOCKED) 후 즉시 커밋해 외부 Naver Geocode 호출 동안 행 락·커넥션을 잡지 않는다.
+        return medicalGeocodeQueueRepository.claimForDistributedProcessing(
+                batchSize,
+                maxAttempts,
+                workerId,
+                leaseUntil
+        );
+    }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void clearAll() {

@@ -1,6 +1,7 @@
 package community.member.service;
 
 import community.auth.jwt.JwtTokenizer;
+import community.auth.service.MemberAuthCacheService;
 import community.auth.utils.CustomAuthorityUtils;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
@@ -11,6 +12,7 @@ import community.notification.service.MemberNotificationService;
 import community.utils.CustomBeanUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.ToString;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -41,6 +43,9 @@ public class MemberService {
     private final SignupVerificationService signupVerificationService;
     private final PasswordHistoryService passwordHistoryService;
     private final MemberNotificationService memberNotificationService;
+
+    @Autowired(required = false)
+    private MemberAuthCacheService memberAuthCacheService;
 
     public Member createMember(Member member) {
         Optional<Member> existingMember = memberRepository.findByEmail(member.getEmail());
@@ -108,6 +113,7 @@ public class MemberService {
         List<String> roles = authorityUtils.createRoles(quitMember.getEmail());
         quitMember.setRoles(new ArrayList<>(roles));
         Member savedMember = memberRepository.save(quitMember);
+        evictAuthCache(savedMember.getEmail());
         memberNotificationService.createNotification(
                 savedMember.getMemberId(),
                 "ACCOUNT",
@@ -132,6 +138,7 @@ public class MemberService {
                 member.setPassword(encodedPassword);
                 findMember.setCredentialsInvalidatedAt(java.time.LocalDateTime.now().minusSeconds(1));
                 redisTemplate.delete(findMember.getEmail());
+                evictAuthCache(findMember.getEmail());
                 passwordHistoryService.recordPassword(findMember.getMemberId(), encodedPassword);
                 memberNotificationService.createNotification(
                         findMember.getMemberId(),
@@ -168,6 +175,13 @@ public class MemberService {
             redisTemplate.delete(key);
         }
         findMember.setMemberStatus(Member.MemberStatus.MEMBER_QUIT);
+        evictAuthCache(findMember.getEmail());
+    }
+
+    private void evictAuthCache(String email) {
+        if (memberAuthCacheService != null) {
+            memberAuthCacheService.evict(email);
+        }
     }
 
     public void grantWithdrawReauth(long memberId) {

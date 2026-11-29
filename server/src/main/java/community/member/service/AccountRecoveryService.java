@@ -1,6 +1,7 @@
 package community.member.service;
 
 import community.admin.notification.service.AdminNotificationService;
+import community.auth.service.MemberAuthCacheService;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.member.dto.MemberDto;
@@ -10,6 +11,7 @@ import community.member.repository.MemberRepository;
 import community.notification.service.MemberNotificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.mail.MailException;
@@ -53,6 +55,9 @@ public class AccountRecoveryService {
     private final RedisTemplate<String, String> redisTemplate;
     private final AdminNotificationService adminNotificationService;
     private final PasswordHistoryService passwordHistoryService;
+
+    @Autowired(required = false)
+    private MemberAuthCacheService memberAuthCacheService;
     private final MemberNotificationService memberNotificationService;
 
     @Value("${mail.address.master:${mail.address.admin:no-reply@docky.co.kr}}")
@@ -166,6 +171,7 @@ public class AccountRecoveryService {
 
         sendTemporaryPasswordMail(email, temporaryPassword, expiresAt);
         redisTemplate.delete(email);
+        evictAuthCache(email);
         signupVerificationService.consumeVerifiedEmail(email, SignupVerification.Purpose.RESET_PASSWORD);
         recordRecoveryAudit(
                 "TEMPORARY_PASSWORD_ISSUED",
@@ -175,6 +181,12 @@ public class AccountRecoveryService {
         );
 
         return new MemberDto.TemporaryPasswordIssueResponse(true, expiresAt, TEMP_PASSWORD_MESSAGE);
+    }
+
+    private void evictAuthCache(String email) {
+        if (memberAuthCacheService != null) {
+            memberAuthCacheService.evict(email);
+        }
     }
 
     public MemberDto.RequiredPasswordChangeResponse changeRequiredPassword(long memberId,
@@ -201,6 +213,7 @@ public class AccountRecoveryService {
         memberRepository.save(member);
         passwordHistoryService.recordPassword(member.getMemberId(), encodedPassword);
         redisTemplate.delete(member.getEmail());
+        evictAuthCache(member.getEmail());
         memberNotificationService.createNotification(
                 member.getMemberId(),
                 "SECURITY",

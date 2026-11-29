@@ -1,11 +1,13 @@
 package community.auth.userdetails;
 
 import community.admin.sanction.service.AdminSanctionService;
+import community.auth.service.MemberAuthCacheService;
 import community.auth.utils.CustomAuthorityUtils;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.CredentialsExpiredException;
 import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.DisabledException;
@@ -30,6 +32,9 @@ public class MemberDetailsService implements UserDetailsService { // 계정정�
     private final CustomAuthorityUtils authorityUtils;
     private final AdminSanctionService adminSanctionService;
 
+    @Autowired(required = false)
+    private MemberAuthCacheService memberAuthCacheService;
+
     public MemberDetailsService(MemberRepository memberRepository,
                                 CustomAuthorityUtils authorityUtils,
                                 AdminSanctionService adminSanctionService) {
@@ -40,7 +45,11 @@ public class MemberDetailsService implements UserDetailsService { // 계정정�
 
     @Override
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
-        Optional<Member> memberByEmail = memberRepository.findByEmail(username);
+        // 로그인 성공 응답에서 level을 즉시 사용하므로 LAZY 전환 이후에도 안전하게 level을 함께 조회한다.
+        Optional<Member> memberByEmail = memberRepository.findWithLevelByEmail(username);
+        if (memberByEmail.isEmpty()) {
+            memberByEmail = memberRepository.findByEmail(username);
+        }
         Member findMember = memberByEmail.orElseThrow(() ->
                 new BusinessLogicException(MEMBER_NOT_FOUND));
         if (findMember.getMemberStatus() == Member.MemberStatus.MEMBER_QUIT) {
@@ -70,6 +79,9 @@ public class MemberDetailsService implements UserDetailsService { // 계정정�
             if (changed) {
                 findMember.setRoles(roles.stream().distinct().sorted().collect(Collectors.toList()));
                 memberRepository.save(findMember);
+                if (memberAuthCacheService != null) {
+                    memberAuthCacheService.evict(findMember.getEmail());
+                }
             }
         }
 

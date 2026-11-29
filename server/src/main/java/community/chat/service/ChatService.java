@@ -191,8 +191,8 @@ public class ChatService {
 
     private void dispatchAiReply(Long roomId, Long senderId) {
         try {
-            chatAiReplyExecutor.execute(() -> transactionOperations.executeWithoutResult(status ->
-                    generateAndPublishAiReply(roomId, senderId)));
+            // Ollama 호출(최대 120초) 동안 DB 트랜잭션을 붙잡지 않도록 바깥 트랜잭션 없이 비동기 작업을 실행한다.
+            chatAiReplyExecutor.execute(() -> generateAndPublishAiReply(roomId, senderId));
         } catch (RejectedExecutionException ex) {
             log.warn("AI reply executor rejected task. roomId={}, senderId={}", roomId, senderId, ex);
             transactionOperations.executeWithoutResult(status ->
@@ -201,15 +201,15 @@ public class ChatService {
     }
 
     private void generateAndPublishAiReply(Long roomId, Long senderId) {
-        ChatRoom room = chatRoomRepository.findById(roomId).orElse(null);
+        ChatRoom room = transactionOperations.execute(status -> chatRoomRepository.findById(roomId).orElse(null));
         if (room == null || !aiChatRoomService.isAiRoom(room)) {
             return;
         }
 
         AiChatRoomService.AiReply aiReply;
         if (!tryAcquireAiReplyLock(roomId)) {
-            aiReply = aiChatRoomService.createFailureReply(AI_REPLY_BUSY_MESSAGE);
-            publishAiReply(room, aiReply);
+            transactionOperations.executeWithoutResult(status ->
+                    publishAiReply(roomId, aiChatRoomService.createFailureReply(AI_REPLY_BUSY_MESSAGE)));
             return;
         }
 
@@ -217,19 +217,20 @@ public class ChatService {
             aiReply = aiChatRoomService.generateReply(room);
         } catch (BusinessLogicException ex) {
             log.error("AI reply generation failed. roomId={}, senderId={}", roomId, senderId, ex);
-            aiReply = aiChatRoomService.createFailureReply(
+            aiReply = transactionOperations.execute(status -> aiChatRoomService.createFailureReply(
                     "AI 응답 생성에 실패했습니다. 현재 로컬 Ollama 모델 메모리가 부족하거나 설정 문제가 있습니다."
-            );
+            ));
         } catch (Exception ex) {
             log.error("Unexpected AI reply generation failure. roomId={}, senderId={}", roomId, senderId, ex);
-            aiReply = aiChatRoomService.createFailureReply(
+            aiReply = transactionOperations.execute(status -> aiChatRoomService.createFailureReply(
                     "AI 응답 생성 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요."
-            );
+            ));
         } finally {
             releaseAiReplyLock(roomId);
         }
 
-        publishAiReply(room, aiReply);
+        final AiChatRoomService.AiReply finalReply = aiReply;
+        transactionOperations.executeWithoutResult(status -> publishAiReply(roomId, finalReply));
     }
 
     private boolean tryAcquireAiReplyLock(Long roomId) {

@@ -1,6 +1,6 @@
 # Docky CommunityServer API
 
-Docky 백엔드 API 서버입니다. Spring Boot 기반으로 인증, 커뮤니티, 채팅, 게임, 시설 검색, 투자 도구, 통계, 스트리밍, 관리자 운영 API를 제공합니다.
+Docky 백엔드 API 서버입니다. Spring Boot 기반으로 인증, 커뮤니티, 채팅, 게임, 시설 검색, 통계, 스트리밍, 관리자 운영 API를 제공합니다.
 
 이 README는 GitHub 메인에 표시되는 API 개요 문서입니다. 날짜별 작업 로그, 검증 명령 누적 기록, 임시 운영 메모, PR 요약은 이 파일에 남기지 않습니다. 상세 요청/응답 스키마는 실행 중인 OpenAPI 문서를 기준으로 확인합니다.
 
@@ -146,19 +146,13 @@ STOMP 메시지:
 | 대피소 | `GET /bunkers/lots` |
 | Todo | `GET /todos`, `POST /todos`, `PATCH /todos/{todo-id}`, `DELETE /todos/{todo-id}` |
 
-## 뉴스와 투자
+## 뉴스
 
 | 기능 | 주요 API |
 | --- | --- |
 | 뉴스 검색 | `GET /news` |
-| 투자 분석 v1 | `GET /invest/analysis` |
-| 투자 분석 v2 | `GET /invest/analysis/v2` |
-| 투자 분석 v3 | `GET /invest/analysis/v3` |
-| 투자 차트 | `GET /invest/chart` |
-| 종목 제안 | `GET /invest/symbols/suggest` |
-| 포트폴리오 | `GET /invest/portfolio`, `POST /invest/portfolio`, `PATCH /invest/portfolio/{item-id}`, `DELETE /invest/portfolio/{item-id}` |
 
-외부 연동은 Naver, DART, KIS, SEC EDGAR 설정을 사용합니다. 운영 키는 코드에 넣지 않고 환경변수로 주입합니다.
+외부 연동은 Naver API 설정을 사용합니다. 운영 키는 코드에 넣지 않고 환경변수로 주입합니다.
 
 ## 스트리밍
 

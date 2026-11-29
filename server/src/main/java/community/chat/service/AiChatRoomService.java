@@ -16,10 +16,12 @@ import community.member.repository.MemberRepository;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -57,6 +59,9 @@ public class AiChatRoomService {
     @Value("${cloud.aws.s3.bucket}")
     private String s3Bucket;
 
+    @Autowired(required = false)
+    private TransactionOperations transactionOperations;
+
     @Transactional
     public ChatRoom getOrCreateAiRoom(Member loginMember) {
         return chatRoomRepository.findRoomByMemberIdAndType(loginMember.getMemberId(), ChatRoom.ChatRoomType.AI)
@@ -68,25 +73,21 @@ public class AiChatRoomService {
         return room != null && room.getType() == ChatRoom.ChatRoomType.AI;
     }
 
-    @Transactional
     public AiReply generateReply(ChatRoom room) {
-        Member aiMember = ensureAiMember();
-        List<ChatMessage> recentMessages = chatMessageRepository
-                .findTop20ByChatRoomChatRoomIdOrderByCreatedAtDescMessageIdDesc(room.getChatRoomId());
-        List<ChatMessage> orderedMessages = new ArrayList<>(recentMessages);
-        Collections.reverse(orderedMessages);
+        // 1단계: 짧은 트랜잭션으로 AI 회원과 최근 대화 메타데이터만 읽고 DB 커넥션을 즉시 반환한다.
+        PreparedConversation prepared = txOps().execute(status -> loadConversationSnapshot(room));
 
-        List<AiChatDto.Message> conversationMessages = new ArrayList<>();
-
-        for (ChatMessage chatMessage : orderedMessages) {
-            if (chatMessage.getType() == ChatMessage.MessageType.ENTER || chatMessage.getType() == ChatMessage.MessageType.LEAVE) {
-                continue;
-            }
-
-            String role = isAiSender(chatMessage, aiMember) ? "assistant" : "user";
-            List<String> images = resolveImages(chatMessage);
-            String content = resolveContent(chatMessage);
-            conversationMessages.add(new AiChatDto.Message(role, content, images.isEmpty() ? null : images));
+        // 2단계: S3 이미지 다운로드 및 Ollama LLM 호출(최대 120초)은 DB 트랜잭션 바깥에서 수행한다.
+        List<AiChatDto.Message> conversationMessages = new ArrayList<>(prepared.messages.size());
+        for (PreparedMessage item : prepared.messages) {
+            List<String> images = item.attachmentObjectKey == null
+                    ? List.of()
+                    : downloadChatImageAsBase64(item.attachmentObjectKey);
+            conversationMessages.add(new AiChatDto.Message(
+                    item.role,
+                    item.content,
+                    images.isEmpty() ? null : images
+            ));
         }
 
         int maxConversationMessages = AiChatDto.CHAT_MESSAGE_COUNT_MAX - 1;
@@ -104,7 +105,31 @@ public class AiChatRoomService {
                 0.7
         ));
 
-        return new AiReply(aiMember, response.getReply());
+        return new AiReply(prepared.aiMember, response.getReply());
+    }
+
+    private PreparedConversation loadConversationSnapshot(ChatRoom room) {
+        Member aiMember = ensureAiMember();
+        List<ChatMessage> recentMessages = chatMessageRepository
+                .findTop20ByChatRoomChatRoomIdOrderByCreatedAtDescMessageIdDesc(room.getChatRoomId());
+        List<ChatMessage> orderedMessages = new ArrayList<>(recentMessages);
+        Collections.reverse(orderedMessages);
+
+        List<PreparedMessage> preparedMessages = new ArrayList<>(orderedMessages.size());
+        for (ChatMessage chatMessage : orderedMessages) {
+            if (chatMessage.getType() == ChatMessage.MessageType.ENTER || chatMessage.getType() == ChatMessage.MessageType.LEAVE) {
+                continue;
+            }
+            String role = isAiSender(chatMessage, aiMember) ? "assistant" : "user";
+            String attachmentObjectKey = extractValidRasterImageObjectKey(chatMessage);
+            String content = resolveContent(chatMessage);
+            preparedMessages.add(new PreparedMessage(role, content, attachmentObjectKey));
+        }
+        return new PreparedConversation(aiMember, preparedMessages);
+    }
+
+    private TransactionOperations txOps() {
+        return transactionOperations != null ? transactionOperations : TransactionOperations.withoutTransaction();
     }
 
     @Transactional
@@ -178,16 +203,15 @@ public class AiChatRoomService {
         return chatMessage.getMessage() == null ? "" : chatMessage.getMessage();
     }
 
-    private List<String> resolveImages(ChatMessage chatMessage) {
+    private String extractValidRasterImageObjectKey(ChatMessage chatMessage) {
         if (chatMessage.getType() != ChatMessage.MessageType.FILE || !isRasterImageAttachment(chatMessage)) {
-            return List.of();
+            return null;
         }
-
         String objectKey = extractObjectKey(chatMessage.getAttachmentUrl());
-        if (!isValidChatObjectKey(objectKey)) {
-            return List.of();
-        }
+        return isValidChatObjectKey(objectKey) ? objectKey : null;
+    }
 
+    private List<String> downloadChatImageAsBase64(String objectKey) {
         try (S3Object s3Object = amazonS3Client.getObject(s3Bucket, objectKey)) {
             InputStream inputStream = s3Object.getObjectContent();
             try (inputStream;
@@ -249,5 +273,27 @@ public class AiChatRoomService {
     public static class AiReply {
         private Member aiMember;
         private String message;
+    }
+
+    private static class PreparedConversation {
+        private final Member aiMember;
+        private final List<PreparedMessage> messages;
+
+        private PreparedConversation(Member aiMember, List<PreparedMessage> messages) {
+            this.aiMember = aiMember;
+            this.messages = messages;
+        }
+    }
+
+    private static class PreparedMessage {
+        private final String role;
+        private final String content;
+        private final String attachmentObjectKey;
+
+        private PreparedMessage(String role, String content, String attachmentObjectKey) {
+            this.role = role;
+            this.content = content;
+            this.attachmentObjectKey = attachmentObjectKey;
+        }
     }
 }

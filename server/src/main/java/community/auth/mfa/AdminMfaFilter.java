@@ -1,10 +1,10 @@
 package community.auth.mfa;
 
+import community.auth.service.MemberAuthCacheService;
 import community.auth.utils.ErrorResponder;
 import community.exception.ExceptionCode;
 import community.member.entity.Member;
 import community.member.repository.MemberRepository;
-import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -17,10 +17,22 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 
-@RequiredArgsConstructor
 public class AdminMfaFilter extends OncePerRequestFilter {
     private final AdminMfaService adminMfaService;
-    private final MemberRepository memberRepository;
+    private final MemberAuthCacheService memberAuthCacheService;
+    private final MemberRepository fallbackMemberRepository;
+
+    public AdminMfaFilter(AdminMfaService adminMfaService, MemberAuthCacheService memberAuthCacheService) {
+        this.adminMfaService = adminMfaService;
+        this.memberAuthCacheService = memberAuthCacheService;
+        this.fallbackMemberRepository = null;
+    }
+
+    public AdminMfaFilter(AdminMfaService adminMfaService, MemberRepository memberRepository) {
+        this.adminMfaService = adminMfaService;
+        this.memberAuthCacheService = null;
+        this.fallbackMemberRepository = memberRepository;
+    }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
@@ -40,9 +52,7 @@ public class AdminMfaFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
             return;
         }
-        String email = authentication.getName();
-        Member member = StringUtils.hasText(email) ? memberRepository.findByEmail(email).orElse(null) : null;
-        if (member == null || !adminMfaService.isAdmin(member)) {
+        if (!isVerifiedAdminMember(request, authentication.getName())) {
             filterChain.doFilter(request, response);
             return;
         }
@@ -51,6 +61,24 @@ public class AdminMfaFilter extends OncePerRequestFilter {
             return;
         }
         filterChain.doFilter(request, response);
+    }
+
+    private boolean isVerifiedAdminMember(HttpServletRequest request, String email) {
+        // JwtVerificationFilter가 이미 검증한 인증 스냅샷을 우선 재사용해 중복 DB 조회를 없앤다.
+        Object cachedAttr = request.getAttribute(MemberAuthCacheService.REQUEST_ATTRIBUTE);
+        if (cachedAttr instanceof MemberAuthCacheService.AuthMemberSnapshot) {
+            return adminMfaService.isAdmin((MemberAuthCacheService.AuthMemberSnapshot) cachedAttr);
+        }
+        if (!StringUtils.hasText(email)) {
+            return false;
+        }
+        if (memberAuthCacheService != null) {
+            return memberAuthCacheService.findByEmail(email)
+                    .map(adminMfaService::isAdmin)
+                    .orElse(false);
+        }
+        Member member = fallbackMemberRepository != null ? fallbackMemberRepository.findByEmail(email).orElse(null) : null;
+        return member != null && adminMfaService.isAdmin(member);
     }
 
     private boolean requiresAdminStepUp(String path) {
