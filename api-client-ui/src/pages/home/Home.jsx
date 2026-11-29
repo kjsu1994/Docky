@@ -67,7 +67,7 @@ const HOME_ROUTE_PREFETCHERS = {
     boardDetail: () => import("../boards/BoardDetail.jsx"),
     facility: () => import("../facility/FacilityFinder.jsx"),
     games: () => import("../games/GamesHub.jsx"),
-    invest: () => import("../facility/InvestAssistant.jsx"),
+    chat: () => import("../chat/Chat.jsx"),
 };
 
 const prefetchedHomeRoutes = new Set();
@@ -99,7 +99,7 @@ const HOME_QUICK_COMMANDS = [
     { title: "게임 허브", hint: "보드게임과 비디오게임", to: "/app/games", prefetch: "games" },
     { title: "포커", hint: "방 입장형 카드 게임", to: "/app/poker", prefetch: "games" },
     { title: "주변 찾기", hint: "시설 검색", to: "/app/facility", prefetch: "facility" },
-    { title: "투자 분석", hint: "지역·시설 분석", to: "/app/invest", prefetch: "invest" },
+    { title: "실시간 채팅", hint: "채팅방과 AI 도우미", to: "/app/chat", prefetch: "chat" },
     { title: "최신 게시글", hint: "최근 커뮤니티 글", to: "/app/boards/FREE_BOARD", prefetch: "boards" },
 ];
 
@@ -204,7 +204,7 @@ export const Home = () => {
             { to: "/app/boards/FREE_BOARD", icon: MessageSquare, title: "사용자게시판", description: "새 글, 공지, 댓글 흐름을 한눈에 따라갑니다.", color: "red", prefetch: "boards" },
             { to: "/app/facility", icon: Car, title: "주변 찾기", description: "주차장, 병원, 도서관 등 오늘 필요한 장소를 찾습니다.", color: "sky", prefetch: "facility" },
             { to: "/app/games", icon: Dices, title: "게임 허브", description: "보드게임과 비디오게임 진행 상태를 이어갑니다.", color: "amber", prefetch: "games" },
-            { to: "/app/invest", icon: Bot, title: "투자 분석", description: "지역과 시설 데이터를 바탕으로 판단을 돕습니다.", color: "blue", prefetch: "invest" },
+            { to: "/app/chat", icon: Bot, title: "실시간 채팅", description: "일반 채팅방과 AI 도우미 대화를 바로 이어갑니다.", color: "blue", prefetch: "chat" },
         ];
         if (!resumeEntries.length) return items;
         return [items[2], items[0], items[1], items[3]];

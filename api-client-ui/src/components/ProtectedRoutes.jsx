@@ -11,7 +11,6 @@ const BoardForm = lazy(() => import("../pages/boards/BoardForm.jsx").then((modul
 const Chat = lazy(() => import("../pages/chat/Chat.jsx").then((module) => ({ default: module.Chat })));
 const TodoCalendar = lazy(() => import("../pages/facility/TodoCalendar.jsx").then((module) => ({ default: module.TodoCalendar })));
 const StreamingHub = lazy(() => import("../pages/streaming/StreamingHub.jsx").then((module) => ({ default: module.StreamingHub })));
-const InvestAssistant = lazy(() => import("../pages/facility/InvestAssistant.jsx").then((module) => ({ default: module.InvestAssistant })));
 const AllMenu = lazy(() => import("../pages/home/AllMenu.jsx").then((module) => ({ default: module.AllMenu })));
 const GamesHub = lazy(() => import("../pages/games/GamesHub.jsx").then((module) => ({ default: module.GamesHub })));
 const Statistics = lazy(() => import("../pages/home/Statistics.jsx").then((module) => ({ default: module.Statistics })));
@@ -66,7 +65,6 @@ export const ProtectedRoutes = () => (
                     <Route path="chat" element={<Chat />} />
                     <Route path="todos" element={<TodoCalendar />} />
                     <Route path="streaming" element={<StreamingHub />} />
-                    <Route path="invest" element={<InvestAssistant />} />
                     <Route path="all-menu" element={<AllMenu />} />
                     <Route path="games" element={<GamesHub />} />
 

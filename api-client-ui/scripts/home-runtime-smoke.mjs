@@ -246,7 +246,7 @@ async function inspectHomeRuntime(ws, viewport) {
             hasStatsDelay: text.includes("통계 연결이 지연되고 있습니다."),
             hasBoardsDelay: text.includes("최신 게시글 연결이 지연되고 있습니다."),
             hasBannerDelay: text.includes("운영 배너 연결이 지연되고 있습니다."),
-            hasInvestKorean: text.includes("투자 분석"),
+            hasChatKorean: text.includes("실시간 채팅"),
             hasInvestEnglish: Array.from(document.querySelectorAll("a")).some((node) => (node.innerText || "").trim() === "Invest"),
             quickMenuLabel: Boolean(document.querySelector('[aria-labelledby="home-quick-menu-heading"]')),
             boardsLabel: Boolean(document.querySelector('[aria-labelledby="home-boards-heading"]')),
@@ -264,7 +264,7 @@ async function inspectHomeRuntime(ws, viewport) {
     if (state.hasGlobalError || state.hasStatsDelay || state.hasBoardsDelay || state.hasBannerDelay) {
         throw new Error(`home runtime ${viewport.name}: delayed/error state is visible ${JSON.stringify(state)}`);
     }
-    if (!state.hasInvestKorean || state.hasInvestEnglish) {
+    if (!state.hasChatKorean || state.hasInvestEnglish) {
         throw new Error(`home runtime ${viewport.name}: quick menu is not Korean-first ${JSON.stringify(state)}`);
     }
     if (!state.quickMenuLabel || !state.boardsLabel || !state.latestAllLabel) {

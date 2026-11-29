@@ -44,7 +44,6 @@ const allMenuLinks = [
     "/app/streaming",
     "/app/boards/FREE_BOARD",
     "/app/boards/QUESTION_ANSWER",
-    "/app/invest",
     "/app/optimizer",
     "/app/facility",
     "/app/ranks",

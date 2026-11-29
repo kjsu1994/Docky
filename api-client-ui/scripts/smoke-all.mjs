@@ -30,7 +30,6 @@ const checks = [
     ["run", "smoke:las-vegas-ui"],
     ["run", "smoke:facility-ui"],
     ["run", "smoke:optimizer-ui"],
-    ["run", "smoke:invest-ui"],
     ["run", "smoke:stats-ui"],
     ["run", "smoke:todo-ui"],
     ["run", "smoke:tabletop-ui"],

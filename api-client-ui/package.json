@@ -35,7 +35,6 @@
     "smoke:las-vegas-ui": "node scripts/las-vegas-ui-smoke.mjs",
     "smoke:facility-ui": "node scripts/facility-ui-smoke.mjs",
     "smoke:optimizer-ui": "node scripts/optimizer-ui-smoke.mjs",
-    "smoke:invest-ui": "node scripts/invest-ui-smoke.mjs",
     "smoke:stats-ui": "node scripts/stats-ui-smoke.mjs",
     "smoke:todo-ui": "node scripts/todo-ui-smoke.mjs",
     "smoke:tabletop-ui": "node scripts/tabletop-ui-smoke.mjs",
