@@ -68,7 +68,8 @@ public class BoardLikeService {
         levelService.grantBoardLikeReceivedExp(boardMember, boardId, member.getMemberId(), liked);
         boardLikeRepository.save(boardLike);
         memberRepository.save(boardMember);
-        boardService.clearBoardReadCaches();
+        // 좋아요 변동 시 전체 게시판 캐시를 지우지 않고 해당 게시판 랭킹 캐시만 선택 무효화한다.
+        boardService.clearRankBoardsCache(board.getKindOfBoard());
 
         return board;
     }

@@ -17,7 +17,8 @@ public class AsyncExecutionConfig {
         // Large video transcoding should stay serialized first to protect API responsiveness.
         executor.setCorePoolSize(1);
         executor.setMaxPoolSize(1);
-        executor.setQueueCapacity(8);
+        // 최대 8개 일괄 업로드가 진행 중 인코딩과 겹쳐도 TaskRejectedException으로 PROCESSING 고착이 생기지 않도록 큐 여유를 확보한다.
+        executor.setQueueCapacity(32);
         executor.setThreadNamePrefix("streaming-transcode-");
         executor.initialize();
         return executor;

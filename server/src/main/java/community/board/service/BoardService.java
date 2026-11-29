@@ -1,5 +1,6 @@
 package community.board.service;
 
+import community.board.dto.BoardDto;
 import community.board.entity.Board;
 import community.board.repository.BoardRepository;
 import community.board.search.SearchType;
@@ -32,8 +33,8 @@ import java.util.stream.Collectors;
 @Transactional
 @Service
 public class BoardService {
-    private static final long RANK_CACHE_TTL_MILLIS = 5_000L;
-    private static final long LATEST_CACHE_TTL_MILLIS = 5_000L;
+    private static final long RANK_CACHE_TTL_MILLIS = 30_000L;
+    private static final long LATEST_CACHE_TTL_MILLIS = 10_000L;
     private static final int RANK_CACHE_MAX_SIZE = 100;
     private static final int LATEST_CACHE_MAX_SIZE = 100;
     private static final int MIN_RANK_CANDIDATE_SIZE = 100;
@@ -47,6 +48,7 @@ public class BoardService {
     private final Object rankCacheLock = new Object();
     private final Object latestCacheLock = new Object();
     private final Map<String, CachedValue<RankedBoards>> rankBoardsCache = new ConcurrentHashMap<>();
+    private final Map<String, CachedValue<RankedBoardDtos>> rankBoardDtosCache = new ConcurrentHashMap<>();
     private final Map<String, CachedValue<LatestBoards>> latestBoardsCache = new ConcurrentHashMap<>();
 
     public Board createBoard(Board board, Board.KindOfBoard kindOfBoard) {
@@ -79,6 +81,7 @@ public class BoardService {
         return findBoard;
     }
 
+    @Transactional(readOnly = true)
     public Board findBoard(long boardId) {
         Board board = findBoardByIdIncludingHidden(boardId);
         if (board.isHiddenYn()) {
@@ -87,6 +90,7 @@ public class BoardService {
         return board;
     }
 
+    @Transactional(readOnly = true)
     public Board findBoardIncludingHidden(long boardId) {
         return findBoardByIdIncludingHidden(boardId);
     }
@@ -150,6 +154,81 @@ public class BoardService {
     public Page<Board> findMemberBoards(Pageable pageable) {
         Member member = memberService.loginMemberFindByToken();
         return boardRepository.findAllByMemberAndHiddenYnFalse(member, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<BoardDto.RankResponse> rankBoardDtos(Board.KindOfBoard kindOfBoard, Pageable pageable) {
+        int candidateLimit = rankCandidateLimit(pageable);
+        RankedBoardDtos ranked = getRankedBoardDtos(kindOfBoard, candidateLimit);
+        List<BoardDto.RankResponse> items = ranked.items;
+        int start = (int) pageable.getOffset();
+        int end = Math.min(start + pageable.getPageSize(), items.size());
+        if (start >= items.size()) {
+            return new PageImpl<>(List.of(), pageable, ranked.totalElements);
+        }
+        return new PageImpl<>(items.subList(start, end), pageable, ranked.totalElements);
+    }
+
+    private RankedBoardDtos getRankedBoardDtos(Board.KindOfBoard kindOfBoard, int candidateLimit) {
+        long nowMillis = System.currentTimeMillis();
+        String cacheKey = rankCacheKey(kindOfBoard, candidateLimit);
+        CachedValue<RankedBoardDtos> cached = rankBoardDtosCache.get(cacheKey);
+        if (isFresh(cached, nowMillis)) {
+            return cached.value;
+        }
+
+        synchronized (rankCacheLock) {
+            cached = rankBoardDtosCache.get(cacheKey);
+            if (isFresh(cached, nowMillis)) {
+                return cached.value;
+            }
+
+            if (rankBoardDtosCache.size() >= RANK_CACHE_MAX_SIZE) {
+                rankBoardDtosCache.entrySet().removeIf(entry -> !isFresh(entry.getValue(), nowMillis));
+                if (rankBoardDtosCache.size() >= RANK_CACHE_MAX_SIZE) {
+                    rankBoardDtosCache.clear();
+                }
+            }
+
+            Pageable candidatePageable = PageRequest.of(
+                    0,
+                    candidateLimit,
+                    Sort.by(
+                            Sort.Order.desc("likeCount"),
+                            Sort.Order.desc("viewCount"),
+                            Sort.Order.desc("createdAt"),
+                            Sort.Order.desc("boardId")
+                    )
+            );
+            Page<BoardRepository.BoardRankProjection> candidatePage =
+                    boardRepository.findRankCandidatesByKind(kindOfBoard, candidatePageable);
+            List<BoardRepository.BoardRankProjection> candidates = new ArrayList<>(candidatePage.getContent());
+            LocalDateTime now = LocalDateTime.now();
+            candidates.sort(
+                    Comparator.<BoardRepository.BoardRankProjection>comparingDouble(
+                                    row -> rankingScoreService.score(row.getLikeCount(), row.getViewCount(), row.getCreatedAt(), now)
+                            ).reversed()
+                            .thenComparing(BoardRepository.BoardRankProjection::getLikeCount, Comparator.reverseOrder())
+                            .thenComparing(BoardRepository.BoardRankProjection::getViewCount, Comparator.reverseOrder())
+                            .thenComparing(BoardRepository.BoardRankProjection::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder()))
+                            .thenComparing(BoardRepository.BoardRankProjection::getBoardId, Comparator.nullsLast(Comparator.reverseOrder()))
+            );
+
+            List<BoardDto.RankResponse> responses = candidates.stream()
+                    .map(row -> {
+                        BoardDto.RankResponse dto = new BoardDto.RankResponse();
+                        dto.setBoardId(row.getBoardId());
+                        dto.setTitle(row.getTitle());
+                        dto.setLikeCount(row.getLikeCount());
+                        dto.setViewCount(row.getViewCount());
+                        return dto;
+                    })
+                    .collect(Collectors.toList());
+
+            RankedBoardDtos ranked = new RankedBoardDtos(List.copyOf(responses), candidatePage.getTotalElements());
+            rankBoardDtosCache.put(cacheKey, new CachedValue<>(ranked, nowMillis + RANK_CACHE_TTL_MILLIS));
+            return ranked;
+        }
     }
 
     @Transactional(readOnly = true)
@@ -224,6 +303,7 @@ public class BoardService {
         clearBoardReadCaches();
     }
 
+    @Transactional(readOnly = true)
     public Board findBoardByIdIncludingHidden(long boardId) {
         Optional<Board> optionalQuestion = boardRepository.findByBoardId(boardId);
         return optionalQuestion.orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));
@@ -254,6 +334,17 @@ public class BoardService {
 
     public void clearRankBoardsCache() {
         rankBoardsCache.clear();
+        rankBoardDtosCache.clear();
+    }
+
+    public void clearRankBoardsCache(Board.KindOfBoard kindOfBoard) {
+        if (kindOfBoard == null) {
+            clearRankBoardsCache();
+            return;
+        }
+        String prefix = kindOfBoard.name() + ":";
+        rankBoardsCache.keySet().removeIf(key -> key.startsWith(prefix));
+        rankBoardDtosCache.keySet().removeIf(key -> key.startsWith(prefix));
     }
 
     public void clearLatestBoardsCache() {
@@ -322,6 +413,16 @@ public class BoardService {
         private final long totalElements;
 
         private RankedBoards(List<Board> items, long totalElements) {
+            this.items = items;
+            this.totalElements = totalElements;
+        }
+    }
+
+    private static class RankedBoardDtos {
+        private final List<BoardDto.RankResponse> items;
+        private final long totalElements;
+
+        private RankedBoardDtos(List<BoardDto.RankResponse> items, long totalElements) {
             this.items = items;
             this.totalElements = totalElements;
         }

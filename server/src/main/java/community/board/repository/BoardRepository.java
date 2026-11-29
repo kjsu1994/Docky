@@ -35,6 +35,23 @@ public interface BoardRepository extends JpaRepository<Board, Long>,
     @EntityGraph(attributePaths = "member")
     @Query("select b from Board b where b.kindOfBoard = :kindOfBoard and b.hiddenYn = false")
     Page<Board> findVisibleListByKindWithMember(@Param("kindOfBoard") Board.KindOfBoard kindOfBoard, Pageable pageable);
+
+    // 랭킹 계산 및 응답에 필요한 최소 컬럼만 조회해 100KB CLOB 본문 과다 로딩을 제거한다.
+    @Query(
+            value = "select b.boardId as boardId, b.title as title, b.likeCount as likeCount, " +
+                    "b.viewCount as viewCount, b.createdAt as createdAt " +
+                    "from Board b where b.kindOfBoard = :kindOfBoard and b.hiddenYn = false",
+            countQuery = "select count(b) from Board b where b.kindOfBoard = :kindOfBoard and b.hiddenYn = false"
+    )
+    Page<BoardRankProjection> findRankCandidatesByKind(@Param("kindOfBoard") Board.KindOfBoard kindOfBoard, Pageable pageable);
+
+    interface BoardRankProjection {
+        Long getBoardId();
+        String getTitle();
+        int getLikeCount();
+        int getViewCount();
+        LocalDateTime getCreatedAt();
+    }
     @EntityGraph(attributePaths = "member")
     Page<Board> findByKindOfBoardInAndHiddenYnFalse(List<Board.KindOfBoard> kindOfBoards, Pageable pageable);
     @EntityGraph(attributePaths = "member")

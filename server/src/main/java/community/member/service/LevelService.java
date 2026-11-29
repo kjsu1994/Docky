@@ -9,20 +9,27 @@ import community.member.repository.LevelRepository;
 import community.member.support.ProfileUrlNormalizer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import javax.transaction.Transactional;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 @RequiredArgsConstructor
 @Transactional
 @Service
 public class LevelService {
+    private static final long LEVEL_RANKS_CACHE_TTL_MILLIS = 30_000L;
+    private static final int LEVEL_RANKS_CACHE_MAX_KEYS = 32;
     private static final int LEVEL_CAP = 100;
     private static final int LEVEL_ONE_REQUIRED_EXP = 100;
     private static final int BOARD_CREATE_EXP = 18;
@@ -37,14 +44,23 @@ public class LevelService {
 
     private final LevelRepository levelRepository;
     private final LevelExperienceLedgerRepository levelExperienceLedgerRepository;
+    private final Map<String, CachedRankPage> levelRanksCache = new ConcurrentHashMap<>();
 
     public Level memberlevel(Member member) {
         Level level = ensureLevel(member);
         if (!String.valueOf(level.getUserName()).equals(member.getName())) {
             level.setUserName(member.getName());
         }
-        refreshLevelFromLedger(member, level);
+        // 일반 조회마다 전체 XP 원장을 SUM 집계하지 않고, 과거 카운트 기반 미동기화 계정에 한해서만 보정한다.
+        if (needsLegacyXpSync(member, level)) {
+            refreshLevelFromLedger(member, level);
+        }
         return level;
+    }
+
+    private boolean needsLegacyXpSync(Member member, Level level) {
+        return level.getTotalExp() == 0
+                && (member.getBoardCount() > 0 || member.getCommentCount() > 0);
     }
 
     public Level grantBoardCreationExp(Member member, long boardId) {
@@ -203,18 +219,54 @@ public class LevelService {
         return dto;
     }
 
+    @Transactional(readOnly = true)
     public Page<LevelDto.HistoryResponse> getMyHistory(long memberId, Pageable pageable) {
         Page<LevelExperienceLedger> page = levelExperienceLedgerRepository
                 .findByMemberMemberIdOrderByCreatedAtDescLedgerIdDesc(memberId, pageable);
         return page.map(this::toHistoryDto);
     }
 
+    @Transactional(readOnly = true)
     public Level findLevel(long memberId) {
         return levelRepository.findByMemberMemberId(memberId);
     }
 
+    @Transactional(readOnly = true)
     public Page<Level> levelRanks(Pageable pageable) {
-        Pageable rankPageable = PageRequest.of(
+        Pageable rankPageable = levelRankPageable(pageable);
+        return levelRepository.findAll(rankPageable);
+    }
+
+    @Transactional(readOnly = true)
+    public List<LevelDto> levelRankDtos(Pageable pageable) {
+        Pageable rankPageable = levelRankPageable(pageable);
+        String cacheKey = rankPageable.getPageNumber() + ":" + rankPageable.getPageSize();
+        long now = System.currentTimeMillis();
+        CachedRankPage cached = levelRanksCache.get(cacheKey);
+        if (cached != null && cached.expiresAtMillis > now) {
+            return cached.items;
+        }
+
+        Page<LevelRepository.LevelRankProjection> page = levelRepository.findRankRows(rankPageable);
+        List<LevelDto> items = page.getContent().stream()
+                .map(this::toLevelDto)
+                .collect(Collectors.toList());
+        if (levelRanksCache.size() >= LEVEL_RANKS_CACHE_MAX_KEYS) {
+            levelRanksCache.entrySet().removeIf(entry -> entry.getValue().expiresAtMillis <= now);
+            if (levelRanksCache.size() >= LEVEL_RANKS_CACHE_MAX_KEYS) {
+                levelRanksCache.clear();
+            }
+        }
+        levelRanksCache.put(cacheKey, new CachedRankPage(List.copyOf(items), now + LEVEL_RANKS_CACHE_TTL_MILLIS));
+        return items;
+    }
+
+    public void clearLevelRanksCache() {
+        levelRanksCache.clear();
+    }
+
+    private Pageable levelRankPageable(Pageable pageable) {
+        return PageRequest.of(
                 pageable.getPageNumber(),
                 pageable.getPageSize(),
                 Sort.by(
@@ -223,7 +275,48 @@ public class LevelService {
                         Sort.Order.desc("levelId")
                 )
         );
-        return levelRepository.findAll(rankPageable);
+    }
+
+    private LevelDto toLevelDto(LevelRepository.LevelRankProjection row) {
+        LevelDto dto = new LevelDto();
+        dto.setLevelId(row.getLevelId());
+        dto.setMemberId(row.getMemberId());
+        dto.setUserName(row.getUserName());
+        dto.setProfileUrl(ProfileUrlNormalizer.normalize(row.getProfileUrl()));
+        dto.setLevel(row.getLevel());
+        dto.setLevelExp(row.getLevelExp());
+        dto.setTotalExp(row.getTotalExp());
+        dto.setRequiredExp(row.getRequiredExp());
+
+        int required = Math.max(row.getRequiredExp(), 1);
+        int previousThreshold = Math.max(required - requiredExpDeltaForNextLevel(row.getLevel()), 0);
+        int currentExp = Math.max(row.getTotalExp() - previousThreshold, 0);
+        int nextLevelExp = Math.max(required - previousThreshold, 1);
+        int remainingExp = Math.max(required - row.getTotalExp(), 0);
+
+        dto.setCurrentExp(currentExp);
+        dto.setNextLevelExp(nextLevelExp);
+        dto.setRemainingExp(remainingExp);
+        dto.setProgressPercent(Math.max(0, Math.min(100, row.getLevelExp())));
+        TierMeta tier = resolveTier(row.getLevel());
+        dto.setRewardTier(tier.code);
+        dto.setTierName(tier.name);
+        dto.setTierMinLevel(tier.minLevel);
+        dto.setTierMaxLevel(tier.maxLevel);
+        dto.setFrameCode("FRAME_" + tier.code);
+        dto.setFrameLabel(tier.name + " 프레임");
+        dto.setBadgeCode("BADGE_" + tier.code);
+        return dto;
+    }
+
+    private static class CachedRankPage {
+        private final List<LevelDto> items;
+        private final long expiresAtMillis;
+
+        private CachedRankPage(List<LevelDto> items, long expiresAtMillis) {
+            this.items = items;
+            this.expiresAtMillis = expiresAtMillis;
+        }
     }
 
     private Level grantExperience(
@@ -351,6 +444,7 @@ public class LevelService {
         int neededInLevel = Math.max(nextThreshold - prevThreshold, 1);
         int progressPercent = (int) Math.floor((currentInLevel * 100.0d) / neededInLevel);
         level.setLevelExp(Math.max(0, Math.min(100, progressPercent)));
+        levelRanksCache.clear();
     }
 
     private int requiredExpDeltaForNextLevel(int level) {

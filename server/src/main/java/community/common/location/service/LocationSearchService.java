@@ -22,7 +22,12 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
@@ -37,6 +42,14 @@ public class LocationSearchService {
     private static final int CONNECT_TIMEOUT_MS = 2_000;
     private static final int READ_TIMEOUT_MS = 5_000;
     private static final int NAVER_JSON_MAX_BYTES = 4 * 1024 * 1024;
+    private static final long GEOCODE_CACHE_TTL_MILLIS = 10 * 60 * 1000L;
+    private static final int GEOCODE_CACHE_MAX_SIZE = 1_000;
+    private static final ExecutorService NEARBY_GEOCODE_EXECUTOR = Executors.newFixedThreadPool(6, runnable -> {
+        Thread thread = new Thread(runnable, "location-nearby-geocode");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final Map<String, CachedGeocode> geocodeSafeCache = new ConcurrentHashMap<>();
     static final int MAX_ADDRESS_QUERY_LENGTH = 120;
     static final int MAX_PLACE_KEYWORD_LENGTH = 60;
     static final double DEFAULT_NEARBY_RADIUS_KM = 3.0d;
@@ -223,7 +236,12 @@ public class LocationSearchService {
         }
 
         // Normalize apartment/brand suffixes before external place fallback.
+        String trimmedQuery = query == null ? "" : query.trim();
         for (String candidate : buildGeocodeCandidates(query)) {
+            // 직전에 실패한 원문 query와 동일한 첫 후보는 중복 외부 호출하지 않고 건너뛴다.
+            if (trimmedQuery.equals(candidate)) {
+                continue;
+            }
             List<AddressNode> relaxedRows = geocodeQueryStrict(candidate, 1);
             if (!relaxedRows.isEmpty()) {
                 return relaxedRows.get(0);
@@ -266,15 +284,29 @@ public class LocationSearchService {
                 return List.of();
             }
 
+            List<JsonNode> itemNodes = new ArrayList<>();
+            items.forEach(itemNodes::add);
+
+            // 최대 50건의 순차 지오코딩 대기를 줄이기 위해 제한 스레드풀(6스레드)로 병렬 지오코딩한다.
+            List<CompletableFuture<LocationSearchDto.GeocodeResponse>> geocodeFutures = itemNodes.stream()
+                    .map(item -> {
+                        String address = item.path("address").asText("");
+                        String roadAddress = item.path("roadAddress").asText("");
+                        String targetAddress = StringUtils.hasText(roadAddress) ? roadAddress : address;
+                        return CompletableFuture.supplyAsync(() -> geocodeSafe(targetAddress), NEARBY_GEOCODE_EXECUTOR);
+                    })
+                    .collect(Collectors.toList());
+
             List<LocationSearchDto.NearbyItem> rows = new ArrayList<>();
-            for (JsonNode item : items) {
+            for (int i = 0; i < itemNodes.size(); i++) {
+                JsonNode item = itemNodes.get(i);
                 String name = stripHtml(item.path("title").asText(""));
                 String address = item.path("address").asText("");
                 String roadAddress = item.path("roadAddress").asText("");
                 String category = item.path("category").asText("");
 
                 // Place search may return non-WGS84 coords; geocode by address for stable lat/lng in map rendering.
-                LocationSearchDto.GeocodeResponse geocoded = geocodeSafe(StringUtils.hasText(roadAddress) ? roadAddress : address);
+                LocationSearchDto.GeocodeResponse geocoded = geocodeFutures.get(i).join();
                 if (geocoded == null || geocoded.getLatitude() == null || geocoded.getLongitude() == null) continue;
 
                 double distance = calculateDistanceKm(latitude, longitude, geocoded.getLatitude(), geocoded.getLongitude());
@@ -489,17 +521,45 @@ public class LocationSearchService {
 
     private LocationSearchDto.GeocodeResponse geocodeSafe(String address) {
         if (!StringUtils.hasText(address)) return null;
-        List<AddressNode> rows = geocodeQuery(normalizeExternalQuery(address, "", MAX_ADDRESS_QUERY_LENGTH), 1);
-        if (rows.isEmpty()) return null;
+        String normalizedAddress = normalizeExternalQuery(address, "", MAX_ADDRESS_QUERY_LENGTH);
+        if (!StringUtils.hasText(normalizedAddress)) return null;
 
-        AddressNode row = rows.get(0);
-        return LocationSearchDto.GeocodeResponse.builder()
-                .address(resolveAddress(row))
-                .roadAddress(emptyToNull(row.roadAddress))
-                .jibunAddress(emptyToNull(row.jibunAddress))
-                .latitude(row.latitude)
-                .longitude(row.longitude)
-                .build();
+        long now = System.currentTimeMillis();
+        CachedGeocode cached = geocodeSafeCache.get(normalizedAddress);
+        if (cached != null && cached.expiresAtMillis > now) {
+            return cached.response;
+        }
+
+        List<AddressNode> rows = geocodeQuery(normalizedAddress, 1);
+        LocationSearchDto.GeocodeResponse result = null;
+        if (!rows.isEmpty()) {
+            AddressNode row = rows.get(0);
+            result = LocationSearchDto.GeocodeResponse.builder()
+                    .address(resolveAddress(row))
+                    .roadAddress(emptyToNull(row.roadAddress))
+                    .jibunAddress(emptyToNull(row.jibunAddress))
+                    .latitude(row.latitude)
+                    .longitude(row.longitude)
+                    .build();
+        }
+        if (geocodeSafeCache.size() >= GEOCODE_CACHE_MAX_SIZE) {
+            geocodeSafeCache.entrySet().removeIf(entry -> entry.getValue().expiresAtMillis <= now);
+            if (geocodeSafeCache.size() >= GEOCODE_CACHE_MAX_SIZE) {
+                geocodeSafeCache.clear();
+            }
+        }
+        geocodeSafeCache.put(normalizedAddress, new CachedGeocode(result, now + GEOCODE_CACHE_TTL_MILLIS));
+        return result;
+    }
+
+    private static class CachedGeocode {
+        private final LocationSearchDto.GeocodeResponse response;
+        private final long expiresAtMillis;
+
+        private CachedGeocode(LocationSearchDto.GeocodeResponse response, long expiresAtMillis) {
+            this.response = response;
+            this.expiresAtMillis = expiresAtMillis;
+        }
     }
 
     private HttpHeaders buildHeaders() {

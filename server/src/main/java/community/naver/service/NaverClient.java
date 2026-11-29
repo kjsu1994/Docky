@@ -50,6 +50,7 @@ public class NaverClient {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final Object newsCacheLock = new Object();
     private final Map<String, CachedValue<SearchNewsDto.Response>> newsCache = new ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicLong newsCacheSequence = new java.util.concurrent.atomic.AtomicLong();
     private volatile long lastNewsCacheTrimAtMillis;
 
     /**
@@ -118,17 +119,12 @@ public class NaverClient {
             return cached.value;
         }
 
-        synchronized (newsCacheLock) {
-            pruneNewsCacheIfNeeded(now);
-            cached = newsCache.get(cacheKey);
-            if (isFresh(cached, now)) {
-                return cached.value;
-            }
-            SearchNewsDto.Response response = searchNews(post);
-            ensureNewsCacheCapacity(now);
-            newsCache.put(cacheKey, new CachedValue<>(response, now + NEWS_CACHE_TTL_MILLIS));
-            return response;
-        }
+        // 서로 다른 검색어의 외부 HTTP 호출이 단일 synchronized 락에 직렬화되지 않도록 락 바깥에서 호출한다.
+        SearchNewsDto.Response response = searchNews(post);
+        long completedAt = System.currentTimeMillis();
+        ensureNewsCacheCapacity(completedAt);
+        newsCache.put(cacheKey, new CachedValue<>(response, completedAt + NEWS_CACHE_TTL_MILLIS, newsCacheSequence.incrementAndGet()));
+        return response;
     }
 
     private String normalizeQuery(String query) {
@@ -163,26 +159,43 @@ public class NaverClient {
         }
         lastNewsCacheTrimAtMillis = now;
         newsCache.entrySet().removeIf(entry -> !isFresh(entry.getValue(), now));
-        if (newsCache.size() > NEWS_CACHE_MAX_SIZE) {
-            newsCache.clear();
-        }
+        evictExcessNewsCacheEntries();
     }
 
     private void ensureNewsCacheCapacity(long now) {
-        newsCache.entrySet().removeIf(entry -> !isFresh(entry.getValue(), now));
-        if (newsCache.size() >= NEWS_CACHE_MAX_SIZE) {
-            newsCache.clear();
-            lastNewsCacheTrimAtMillis = now;
+        if (newsCache.size() < NEWS_CACHE_MAX_SIZE) {
+            return;
         }
+        newsCache.entrySet().removeIf(entry -> !isFresh(entry.getValue(), now));
+        evictExcessNewsCacheEntries();
+        lastNewsCacheTrimAtMillis = now;
+    }
+
+    private void evictExcessNewsCacheEntries() {
+        // 상한 초과 시 전체 clear() 대신 가장 오래된 상위 25%만 선별 제거해 캐시 스탬피드를 줄인다.
+        int overflow = newsCache.size() - NEWS_CACHE_MAX_SIZE + 1;
+        if (overflow <= 0) {
+            return;
+        }
+        int targetRemove = Math.max(overflow, NEWS_CACHE_MAX_SIZE / 4);
+        newsCache.entrySet().stream()
+                .sorted(java.util.Comparator
+                        .comparingLong((Map.Entry<String, CachedValue<SearchNewsDto.Response>> e) -> e.getValue().expiresAtMillis)
+                        .thenComparingLong(e -> e.getValue().sequence))
+                .limit(targetRemove)
+                .map(Map.Entry::getKey)
+                .forEach(newsCache::remove);
     }
 
     private static class CachedValue<T> {
         private final T value;
         private final long expiresAtMillis;
+        private final long sequence;
 
-        private CachedValue(T value, long expiresAtMillis) {
+        private CachedValue(T value, long expiresAtMillis, long sequence) {
             this.value = value;
             this.expiresAtMillis = expiresAtMillis;
+            this.sequence = sequence;
         }
     }
 }

@@ -70,7 +70,9 @@ public class StreamingVideoController {
     public ResponseEntity<Resource> getHlsSegment(
             @PathVariable("video-id") @Positive Long videoId,
             @PathVariable("file-name") String fileName) {
-        return fileResponse(streamingVideoService.resolveHlsAssetPath(videoId, fileName), detectMediaType(fileName), 30);
+        // 완료된 .ts 세그먼트는 불변 파일이므로 장기 immutable 캐시를 적용해 재요청 부하를 줄인다.
+        int cacheSeconds = fileName != null && fileName.endsWith(".ts") ? STREAMING_THUMBNAIL_CACHE_SECONDS : 30;
+        return fileResponse(streamingVideoService.resolveHlsAssetPath(videoId, fileName), detectMediaType(fileName), cacheSeconds);
     }
 
     @GetMapping("/{video-id}/thumbnail")

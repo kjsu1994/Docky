@@ -279,10 +279,7 @@ public class MemberController {
     public ResponseEntity<?> rankBoards(
             @PageableDefault(size = 10, sort = {"totalExp", "level", "levelId"}, direction = Sort.Direction.DESC) Pageable pageable
     ) {
-        Page<Level> levelPage = levelService.levelRanks(clampPageable(pageable, RANK_PAGE_SIZE_MAX, LEVEL_RANK_SORT));
-        List<LevelDto> response = levelPage.getContent().stream()
-                .map(levelService::toLevelDto)
-                .collect(Collectors.toList());
+        List<LevelDto> response = levelService.levelRankDtos(clampPageable(pageable, RANK_PAGE_SIZE_MAX, LEVEL_RANK_SORT));
         return new ResponseEntity<>(response, HttpStatus.OK);
     }
 

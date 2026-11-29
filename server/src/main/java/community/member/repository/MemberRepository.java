@@ -39,6 +39,10 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
             "where m.memberStatus = :memberStatus")
     long countByMemberStatus(@Param("memberStatus") Member.MemberStatus memberStatus);
 
+    // 대시보드 통계 요약에서 member 테이블 3중 풀스캔 대신 단일 GROUP BY로 상태별 건수를 집계한다.
+    @Query("select m.memberStatus, count(m) from Member m group by m.memberStatus")
+    List<Object[]> countGroupedByMemberStatus();
+
     @Query("select count(distinct m) " +
             "from Member m join m.roles role " +
             "where m.memberStatus = :memberStatus " +

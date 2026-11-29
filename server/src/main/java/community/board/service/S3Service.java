@@ -145,6 +145,13 @@ public class S3Service {
         return (int) Math.min(Integer.MAX_VALUE, uploadFileRepository.countByBoardBoardId(boardId));
     }
 
+    public List<UploadFile> findBoardAttachments(Long boardId) {
+        if (boardId == null) {
+            return List.of();
+        }
+        return findBoardUploadFiles(boardId);
+    }
+
     public void deleteBoardStorageObjects(Long boardId) {
         Board board = boardRepository.findById(boardId)
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND));

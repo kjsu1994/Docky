@@ -12,8 +12,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import javax.transaction.Transactional;
 import java.util.Optional;
 
 @Transactional
@@ -56,6 +56,7 @@ public class CommentService {
         return commentRepository.save(findComment);
     }
 
+    @Transactional(readOnly = true)
     public Comment findComment(long commentId) {
         Comment comment = findByCommentIncludingHidden(commentId);
         if (comment.isHiddenYn() || comment.getBoard() == null || comment.getBoard().isHiddenYn()) {
@@ -64,6 +65,7 @@ public class CommentService {
         return comment;
     }
 
+    @Transactional(readOnly = true)
     public Comment findCommentIncludingHidden(long commentId) {
         return findByCommentIncludingHidden(commentId);
     }
@@ -79,6 +81,7 @@ public class CommentService {
         commentRepository.deleteById(commentId);
     }
 
+    @Transactional(readOnly = true)
     public Page<Comment> findCommentsByBoard(long boardId, int page, int size) {
         int safePage = Math.max(1, page);
         int safeSize = Math.min(Math.max(1, size <= 0 ? DEFAULT_COMMENT_PAGE_SIZE : size), MAX_COMMENT_PAGE_SIZE);
@@ -88,6 +91,7 @@ public class CommentService {
         );
     }
 
+    @Transactional(readOnly = true)
     public Comment findByCommentIncludingHidden(long commentId) {
         Optional<Comment> optionalComment = commentRepository.findById(commentId);
         return optionalComment.orElseThrow(() -> new BusinessLogicException(ExceptionCode.COMMENT_NOT_FOUND));

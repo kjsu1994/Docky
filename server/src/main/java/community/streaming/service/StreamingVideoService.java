@@ -51,6 +51,8 @@ public class StreamingVideoService {
     private static final String READY_VIDEOS_CACHE_KEY = "ready-videos";
     private static final long READY_VIDEOS_CACHE_TTL_MILLIS = 5_000L;
     private static final int READY_VIDEOS_CACHE_MAX_KEYS = 64;
+    private static final long READY_VIDEO_META_CACHE_TTL_MILLIS = 60_000L;
+    private static final int READY_VIDEO_META_CACHE_MAX_KEYS = 512;
     private static final int DEFAULT_READY_VIDEO_PAGE_SIZE = 24;
     private static final int MAX_READY_VIDEO_PAGE_SIZE = 50;
     private static final int DEFAULT_ADMIN_VIDEO_PAGE_SIZE = 50;
@@ -75,6 +77,7 @@ public class StreamingVideoService {
     private final StreamingProperties streamingProperties;
     private final Object readyVideosCacheLock = new Object();
     private final Map<String, CachedValue<StreamingVideoDto.ListResponse>> readyVideosCache = new ConcurrentHashMap<>();
+    private final Map<Long, CachedReadyVideoMeta> readyVideoMetaCache = new ConcurrentHashMap<>();
     private final AtomicLong readyVideosCacheSequence = new AtomicLong();
 
     @Autowired(required = false)
@@ -314,11 +317,15 @@ public class StreamingVideoService {
         StreamingVideo video = txOps().execute(status -> findVideo(videoId));
         streamingStorageService.deleteVideoFiles(videoId);
         txOps().executeWithoutResult(status -> streamingVideoRepository.delete(video));
+        readyVideoMetaCache.remove(videoId);
         clearReadyVideosCache();
     }
 
     @EventListener
     public void onVideoStatusChanged(StreamingProcessingService.VideoStatusChangedEvent event) {
+        if (event != null && event.getVideoId() != null) {
+            readyVideoMetaCache.remove(event.getVideoId());
+        }
         clearReadyVideosCache();
     }
 
@@ -357,30 +364,60 @@ public class StreamingVideoService {
         return new StreamingVideoDto.ListResponse(items);
     }
 
-    @Transactional(readOnly = true)
     public Path resolvePlaylistPath(Long videoId) {
-        requireReadyVideo(videoId);
+        requireReadyVideoMeta(videoId);
         return streamingStorageService.resolvePlaylistPath(videoId);
     }
 
-    @Transactional(readOnly = true)
     public Path resolveThumbnailPath(Long videoId) {
-        StreamingVideo video = requireReadyVideo(videoId);
-        if (!StringUtils.hasText(video.getThumbnailPath())) {
+        CachedReadyVideoMeta meta = requireReadyVideoMeta(videoId);
+        if (!meta.hasThumbnail) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "아직 썸네일이 준비되지 않았습니다.");
         }
         return streamingStorageService.resolveThumbnailPath(videoId);
     }
 
-    @Transactional(readOnly = true)
     public Path resolveHlsAssetPath(Long videoId, String fileName) {
-        requireReadyVideo(videoId);
+        requireReadyVideoMeta(videoId);
         return streamingStorageService.resolveHlsAssetPath(videoId, fileName);
     }
 
     private StreamingVideo findVideo(Long videoId) {
         return streamingVideoRepository.findById(videoId)
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "영상을 찾을 수 없습니다."));
+    }
+
+    private CachedReadyVideoMeta requireReadyVideoMeta(Long videoId) {
+        long now = System.currentTimeMillis();
+        CachedReadyVideoMeta cached = videoId == null ? null : readyVideoMetaCache.get(videoId);
+        if (cached != null && cached.expiresAtMillis > now) {
+            return cached;
+        }
+        StreamingVideo video = txOps().execute(status -> requireReadyVideo(videoId));
+        CachedReadyVideoMeta fresh = new CachedReadyVideoMeta(
+                StringUtils.hasText(video.getThumbnailPath()),
+                now + READY_VIDEO_META_CACHE_TTL_MILLIS
+        );
+        if (videoId != null) {
+            if (readyVideoMetaCache.size() >= READY_VIDEO_META_CACHE_MAX_KEYS) {
+                readyVideoMetaCache.entrySet().removeIf(entry -> entry.getValue().expiresAtMillis <= now);
+                if (readyVideoMetaCache.size() >= READY_VIDEO_META_CACHE_MAX_KEYS) {
+                    readyVideoMetaCache.clear();
+                }
+            }
+            readyVideoMetaCache.put(videoId, fresh);
+        }
+        return fresh;
+    }
+
+    private static class CachedReadyVideoMeta {
+        private final boolean hasThumbnail;
+        private final long expiresAtMillis;
+
+        private CachedReadyVideoMeta(boolean hasThumbnail, long expiresAtMillis) {
+            this.hasThumbnail = hasThumbnail;
+            this.expiresAtMillis = expiresAtMillis;
+        }
     }
 
     private StreamingVideo requireReadyVideo(Long videoId) {

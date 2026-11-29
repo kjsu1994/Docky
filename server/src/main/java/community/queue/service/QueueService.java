@@ -8,11 +8,14 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisOperations;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.SessionCallback;
+import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -67,7 +70,8 @@ public class QueueService {
         saveResumeScore(userId, joinScore);
 
         log.info("[QUEUE] joined waiting queue. actorType={}, actorHash={}", queueActorType(userId), queueActorHash(userId));
-        return getQueueStatus(userId);
+        // 재귀적으로 getQueueStatus를 호출해 cleanup/이상징후/스냅샷을 2회 실행하지 않고 방금 추가한 대기 스냅샷만 1회 읽는다.
+        return waitingResponse(userId, readQueueStatusSnapshot(userId));
     }
 
     public QueueResponseDto getQueueStatus(String userId) {
@@ -92,7 +96,12 @@ public class QueueService {
             if (shouldAllowImmediateEntry(snapshot.totalWaiting)) {
                 return allowImmediateEntry(userId, snapshot.totalWaiting, false);
             }
-            return joinQueue(userId);
+            // 미진입 상태에서 joinQueue -> getQueueStatus로 3중 증폭되는 호출을 막고 즉시 대기열 등록 후 스냅샷 1회만 조회한다.
+            long joinScore = resolveJoinScore(userId);
+            redisTemplate.opsForZSet().add(WAITING_KEY, userId, joinScore);
+            saveResumeScore(userId, joinScore);
+            log.info("[QUEUE] joined waiting queue. actorType={}, actorHash={}", queueActorType(userId), queueActorHash(userId));
+            return waitingResponse(userId, readQueueStatusSnapshot(userId));
         }
 
         return waitingResponse(userId, snapshot);
@@ -230,30 +239,95 @@ public class QueueService {
         int permitCount = (int) Math.min(count, availableSlots);
         int candidateWindow = Math.max(permitCount * 3, permitCount);
 
-        Set<Object> candidates = redisTemplate.opsForZSet().range(WAITING_KEY, 0, candidateWindow - 1);
-        if (candidates == null || candidates.isEmpty()) {
+        // rangeWithScores로 후보와 점수를 1회 Redis 호출로 함께 읽어 정렬 중 O(M log M) ZSCORE 왕복을 제거한다.
+        Map<String, Double> candidateScores = fetchWaitingCandidatesWithScores(candidateWindow);
+        if (candidateScores.isEmpty()) {
             return;
         }
 
         long now = System.currentTimeMillis();
-        List<String> selected = new ArrayList<>(candidates.stream()
-                .map(String.class::cast)
-                .filter(Objects::nonNull)
-                .filter(userId -> {
-                    if (isQueueBlocked(userId)) {
-                        evictBlockedUser(userId);
-                        return false;
-                    }
-                    return true;
-                })
-                .sorted(Comparator.comparingDouble(userId -> effectiveQueueScore(userId, now)))
+        List<String> candidateIds = new ArrayList<>(candidateScores.keySet());
+        Map<String, Boolean> blockedMap = fetchBlockedFlags(candidateIds);
+        List<String> openCandidates = new ArrayList<>(candidateIds.size());
+        for (String userId : candidateIds) {
+            if (Boolean.TRUE.equals(blockedMap.get(userId))) {
+                evictBlockedUser(userId);
+            } else {
+                openCandidates.add(userId);
+            }
+        }
+
+        // 정렬 전에 유효 점수를 미리 계산해 비교 중 추가 Redis 호출이 발생하지 않게 한다.
+        Map<String, Double> effectiveScores = new LinkedHashMap<>(openCandidates.size());
+        for (String userId : openCandidates) {
+            Double rawScore = candidateScores.get(userId);
+            if (rawScore == null) {
+                rawScore = redisTemplate.opsForZSet().score(WAITING_KEY, userId);
+            }
+            effectiveScores.put(userId, effectiveQueueScore(rawScore, now));
+        }
+
+        List<String> selected = openCandidates.stream()
+                .sorted(Comparator.comparingDouble(userId -> effectiveScores.getOrDefault(userId, Double.MAX_VALUE)))
                 .limit(permitCount)
-                .collect(Collectors.toList()));
+                .collect(Collectors.toList());
 
         promoteSelectedUsers(selected, now);
         for (String userId : selected) {
             log.info("[QUEUE] allowed entry. actorType={}, actorHash={}", queueActorType(userId), queueActorHash(userId));
         }
+    }
+
+    private Map<String, Double> fetchWaitingCandidatesWithScores(int candidateWindow) {
+        Map<String, Double> scores = new LinkedHashMap<>();
+        Set<ZSetOperations.TypedTuple<Object>> tuples =
+                redisTemplate.opsForZSet().rangeWithScores(WAITING_KEY, 0, candidateWindow - 1);
+        if (tuples != null && !tuples.isEmpty()) {
+            for (ZSetOperations.TypedTuple<Object> tuple : tuples) {
+                if (tuple == null || tuple.getValue() == null) {
+                    continue;
+                }
+                scores.put(String.valueOf(tuple.getValue()), tuple.getScore());
+            }
+            return scores;
+        }
+        Set<Object> fallbackCandidates = redisTemplate.opsForZSet().range(WAITING_KEY, 0, candidateWindow - 1);
+        if (fallbackCandidates != null) {
+            for (Object candidate : fallbackCandidates) {
+                if (candidate != null) {
+                    scores.put(String.valueOf(candidate), null);
+                }
+            }
+        }
+        return scores;
+    }
+
+    private Map<String, Boolean> fetchBlockedFlags(List<String> userIds) {
+        Map<String, Boolean> result = new LinkedHashMap<>(userIds.size());
+        if (userIds.isEmpty()) {
+            return result;
+        }
+        List<Object> pipelined = redisTemplate.executePipelined(new SessionCallback<Object>() {
+            @Override
+            @SuppressWarnings({"rawtypes", "unchecked"})
+            public <K, V> Object execute(RedisOperations<K, V> operations) {
+                RedisOperations rawOperations = operations;
+                for (String userId : userIds) {
+                    rawOperations.hasKey(QUEUE_BLOCK_PREFIX + userId);
+                }
+                return null;
+            }
+        });
+        if (pipelined != null && pipelined.size() == userIds.size()) {
+            for (int i = 0; i < userIds.size(); i++) {
+                result.put(userIds.get(i), Boolean.TRUE.equals(pipelined.get(i)));
+            }
+            return result;
+        }
+        for (String userId : userIds) {
+            result.put(userId, isQueueBlocked(userId));
+        }
+        return result;
     }
 
     private void promoteSelectedUsers(List<String> selected, long now) {
@@ -377,8 +451,7 @@ public class QueueService {
         return waitedMillis / 1000L;
     }
 
-    private double effectiveQueueScore(String userId, long nowMillis) {
-        Double rawScore = redisTemplate.opsForZSet().score(WAITING_KEY, userId);
+    private double effectiveQueueScore(Double rawScore, long nowMillis) {
         if (rawScore == null) {
             return Double.MAX_VALUE;
         }

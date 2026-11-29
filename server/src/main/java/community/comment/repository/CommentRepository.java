@@ -27,9 +27,10 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
     @EntityGraph(attributePaths = "member")
     Page<Comment> findVisibleByBoardId(@Param("boardId") Long boardId, Pageable pageable);
 
-    @EntityGraph(attributePaths = {"board", "member"})
+    // 관리자/회원 댓글 목록은 boardId(FK)만 참조하므로 board(100KB CLOB 포함) 조인 로딩을 제거한다.
+    @EntityGraph(attributePaths = "member")
     Page<Comment> findByHiddenYnOrderByCreatedAtDescCommentIdDesc(boolean hiddenYn, Pageable pageable);
-    @EntityGraph(attributePaths = {"board", "member"})
+    @EntityGraph(attributePaths = "member")
     Page<Comment> findAllByOrderByCreatedAtDescCommentIdDesc(Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -39,9 +40,7 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
             "and c.board.hiddenYn = false")
     Optional<Comment> findVisibleByCommentIdForUpdate(@Param("commentId") Long commentId);
 
-    @EntityGraph(attributePaths = "board")
     List<Comment> findTop10ByMemberOrderByCreatedAtDescCommentIdDesc(Member member);
-    @EntityGraph(attributePaths = "board")
     Page<Comment> findByMemberOrderByCreatedAtDescCommentIdDesc(Member member, Pageable pageable);
 
     // 기간별 신규 댓글 수 집계를 명시적 JPQL로 조회

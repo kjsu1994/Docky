@@ -103,7 +103,7 @@ class QueueServiceTest {
         verify(setOperations).add(ACTIVE_KEY, "open-user");
         verify(zSetOperations).remove(WAITING_KEY, "open-user");
         verify(zSetOperations).add(eq(ACTIVE_EXPIRES_KEY), eq("open-user"), anyDouble());
-        verify(redisTemplate).executePipelined(any(SessionCallback.class));
+        verify(redisTemplate, org.mockito.Mockito.atLeastOnce()).executePipelined(any(SessionCallback.class));
     }
 
     @Test

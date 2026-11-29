@@ -35,12 +35,13 @@ import java.util.stream.Collectors;
 @Transactional
 public class AdminBannerService {
     private static final int ADMIN_BANNER_PAGE_SIZE_MAX = 50;
-    private static final long PUBLIC_BANNER_CACHE_TTL_MILLIS = 5_000L;
+    private static final long PUBLIC_BANNER_CACHE_TTL_MILLIS = 60_000L;
     private static final int PUBLIC_BANNER_CACHE_MAX_SIZE = 128;
     private static final long IMPRESSION_DEDUP_TTL_MILLIS = 30_000L;
     private static final long IMPRESSION_DEDUP_TRIM_INTERVAL_MILLIS = 5_000L;
     private static final int IMPRESSION_DEDUP_CACHE_MAX_SIZE = 50_000;
     private static final long BANNER_EVENT_RATE_LIMIT_WINDOW_MILLIS = 30_000L;
+    private static final long BANNER_EVENT_RATE_LIMIT_TRIM_INTERVAL_MILLIS = 60_000L;
     private static final int BANNER_EVENT_RATE_LIMIT_MAX = 120;
     private static final int BANNER_EVENT_RATE_LIMIT_CACHE_MAX_SIZE = 20_000;
     private static final int BANNER_EVENT_PLACEMENT_LENGTH_MAX = 40;
@@ -62,6 +63,7 @@ public class AdminBannerService {
     private final Map<String, Long> recentImpressionEventKeys = new ConcurrentHashMap<>();
     private final Map<String, EventRateBucket> bannerEventRateBuckets = new ConcurrentHashMap<>();
     private volatile long lastImpressionDedupTrimAtMillis;
+    private volatile long lastEventRateBucketTrimAtMillis;
 
     @Autowired
     public AdminBannerService(AdminBannerRepository adminBannerRepository,
@@ -300,6 +302,12 @@ public class AdminBannerService {
         if (bannerEventRateBuckets.isEmpty()) {
             return;
         }
+        // 매 배너 이벤트 요청마다 최대 2만건 맵을 전체 순회하지 않도록 60초 주기 가드를 적용한다.
+        boolean overCapacity = bannerEventRateBuckets.size() > BANNER_EVENT_RATE_LIMIT_CACHE_MAX_SIZE;
+        if (!overCapacity && now - lastEventRateBucketTrimAtMillis < BANNER_EVENT_RATE_LIMIT_TRIM_INTERVAL_MILLIS) {
+            return;
+        }
+        lastEventRateBucketTrimAtMillis = now;
         bannerEventRateBuckets.entrySet().removeIf(entry -> entry.getValue().expiresAtMillis <= now);
     }
 

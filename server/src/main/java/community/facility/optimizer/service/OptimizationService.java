@@ -16,6 +16,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
 
 /**
@@ -31,9 +35,17 @@ public class OptimizationService {
     private static final int MIN_PARTICIPANT_COUNT = 2;
     private static final int MAX_PARTICIPANT_COUNT = 8;
     private static final int ADDRESS_MAX_LENGTH = 120;
+    private static final long TRAVEL_TIME_CACHE_TTL_MILLIS = 10 * 60 * 1000L;
+    private static final int TRAVEL_TIME_CACHE_MAX_SIZE = 2_000;
     private static final List<String> HUB_KEYWORDS = List.of("역", "시청", "터미널", "환승센터", "광장");
+    private static final ExecutorService NAVER_FANOUT_EXECUTOR = Executors.newFixedThreadPool(6, runnable -> {
+        Thread thread = new Thread(runnable, "optimizer-naver-io");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     private final NaverMapClient naverMapClient;
+    private final Map<String, CachedTravelTime> travelTimeCache = new ConcurrentHashMap<>();
 
     public OptimizationResponseDto optimize(List<String> addresses) {
         List<String> normalizedAddresses = normalizeAddresses(addresses);
@@ -41,8 +53,12 @@ public class OptimizationService {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "주소는 최소 2개 이상 입력해주세요.");
         }
 
-        List<LocationDto> userLocations = normalizedAddresses.stream()
-                .map(naverMapClient::getCoordinates)
+        // 최대 8명 출발지 지오코딩을 제한 병렬로 실행해 순차 대기를 줄인다.
+        List<CompletableFuture<LocationDto>> geocodeFutures = normalizedAddresses.stream()
+                .map(addr -> CompletableFuture.supplyAsync(() -> naverMapClient.getCoordinates(addr), NAVER_FANOUT_EXECUTOR))
+                .collect(Collectors.toList());
+        List<LocationDto> userLocations = geocodeFutures.stream()
+                .map(CompletableFuture::join)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toList());
 
@@ -55,8 +71,16 @@ public class OptimizationService {
 
         List<LocationDto> candidatePool = buildCandidatePool(userLocations, centerLat, centerLon);
 
-        List<CandidateEvaluation> ranked = candidatePool.stream()
-                .map(candidate -> evaluateCandidate(candidate, userLocations))
+        // 최대 8후보 x 8참가자 길찾기를 제한 병렬로 평가해 응답 지연을 크게 줄인다.
+        List<CompletableFuture<CandidateEvaluation>> evaluationFutures = candidatePool.stream()
+                .map(candidate -> CompletableFuture.supplyAsync(
+                        () -> evaluateCandidate(candidate, userLocations),
+                        NAVER_FANOUT_EXECUTOR
+                ))
+                .collect(Collectors.toList());
+
+        List<CandidateEvaluation> ranked = evaluationFutures.stream()
+                .map(CompletableFuture::join)
                 .filter(Objects::nonNull)
                 .sorted(Comparator.comparingDouble(CandidateEvaluation::score))
                 .limit(CANDIDATE_LIMIT)
@@ -168,7 +192,7 @@ public class OptimizationService {
         List<Integer> travelTimes = new ArrayList<>();
 
         for (LocationDto user : userLocations) {
-            Integer time = naverMapClient.getTravelTimeMinutes(
+            Integer time = resolveTravelTimeCached(
                     user.getLatitude(),
                     user.getLongitude(),
                     candidate.getLatitude(),
@@ -200,6 +224,36 @@ public class OptimizationService {
         double score = (max * 0.6) + (avg * 0.3) + (stdDev * 0.1);
 
         return new CandidateEvaluation(candidate, travelTimes, avg, stdDev, max, score);
+    }
+
+    private Integer resolveTravelTimeCached(double startLat, double startLon, double goalLat, double goalLon) {
+        String key = String.format(Locale.ROOT, "%.5f,%.5f->%.5f,%.5f", startLat, startLon, goalLat, goalLon);
+        long now = System.currentTimeMillis();
+        CachedTravelTime cached = travelTimeCache.get(key);
+        if (cached != null && cached.expiresAtMillis > now) {
+            return cached.minutes;
+        }
+        Integer minutes = naverMapClient.getTravelTimeMinutes(startLat, startLon, goalLat, goalLon);
+        if (minutes != null) {
+            if (travelTimeCache.size() >= TRAVEL_TIME_CACHE_MAX_SIZE) {
+                travelTimeCache.entrySet().removeIf(entry -> entry.getValue().expiresAtMillis <= now);
+                if (travelTimeCache.size() >= TRAVEL_TIME_CACHE_MAX_SIZE) {
+                    travelTimeCache.clear();
+                }
+            }
+            travelTimeCache.put(key, new CachedTravelTime(minutes, now + TRAVEL_TIME_CACHE_TTL_MILLIS));
+        }
+        return minutes;
+    }
+
+    private static class CachedTravelTime {
+        private final Integer minutes;
+        private final long expiresAtMillis;
+
+        private CachedTravelTime(Integer minutes, long expiresAtMillis) {
+            this.minutes = minutes;
+            this.expiresAtMillis = expiresAtMillis;
+        }
     }
 
     private OptimizationResponseDto buildResponse(

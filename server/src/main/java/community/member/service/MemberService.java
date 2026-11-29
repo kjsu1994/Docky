@@ -196,10 +196,12 @@ public class MemberService {
         return member.getAuthProvider() != null && member.getAuthProvider() != Member.AuthProvider.LOCAL;
     }
 
+    @Transactional(readOnly = true)
     public Member findMember(long memberId) {
         return findVerifiedMember(memberId);
     }
 
+    @Transactional(readOnly = true)
     public Member findVerifiedMember(long memberId) {
         Optional<Member> optionalMember = memberRepository.findById(memberId);
         return optionalMember.orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));
@@ -210,6 +212,7 @@ public class MemberService {
         return optionalMember.orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));
     }
 
+    @Transactional(readOnly = true)
     public Member findActiveMemberByEmail(String email) {
         Member member = findVerifiedEmail(email);
         verifyActiveMember(member);
@@ -221,10 +224,12 @@ public class MemberService {
         return findMember.orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));
     }
 
+    @Transactional(readOnly = true)
     public Page<Member> findMembers(String keyword, Pageable pageable) {
         return findMembers(keyword, pageable, true);
     }
 
+    @Transactional(readOnly = true)
     public Page<Member> findMembers(String keyword, Pageable pageable, boolean includeEmailSearch) {
         String normalizedKeyword = normalizeSearchKeyword(keyword);
         if (normalizedKeyword != null) {
@@ -254,6 +259,7 @@ public class MemberService {
         }
     }
 
+    @Transactional(readOnly = true)
     public boolean isEmailAvailable(String email) {
         Optional<Member> member = memberRepository.findByEmail(email);
         if (member.isEmpty()) {
@@ -262,6 +268,7 @@ public class MemberService {
         return member.get().getMemberStatus() == Member.MemberStatus.MEMBER_QUIT;
     }
 
+    @Transactional(readOnly = true)
     public Member loginMemberFindByToken() {
         String loginEmail = SecurityContextHolder.getContext().getAuthentication().getName();
         Member member = findVerifiedEmail(loginEmail);

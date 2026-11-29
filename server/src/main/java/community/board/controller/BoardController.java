@@ -137,12 +137,10 @@ public class BoardController {
     @GetMapping("/rankBoards")
     public ResponseEntity<?> rankBoards(@RequestParam Board.KindOfBoard kind,
                                         @PageableDefault(size = 5, sort = {"likeCount", "viewCount", "createdAt"}, direction = Sort.Direction.DESC) Pageable pageable) {
-        Page<Board> boardPage = boardService.rankBoards(kind, clampPageable(pageable, BOARD_RANK_PAGE_SIZE_MAX, BOARD_RANK_SORT));
-        List<Board> boards = boardPage.getContent();
-        List<BoardDto.RankResponse> response = boardMapper.boardToBoardRankListResponse(boards);
+        Page<BoardDto.RankResponse> boardPage = boardService.rankBoardDtos(kind, clampPageable(pageable, BOARD_RANK_PAGE_SIZE_MAX, BOARD_RANK_SORT));
         return ResponseEntity.ok()
                 .headers(paginationHeaders(boardPage))
-                .body(response);
+                .body(boardPage.getContent());
     }
 
     @GetMapping("/{board-id}")
@@ -154,7 +152,7 @@ public class BoardController {
         }
         Board board = boardService.findBoard(boardId);
 
-        List<UploadFile> uploadFiles = s3Service.uploadFiles(null, board);
+        List<UploadFile> uploadFiles = s3Service.findBoardAttachments(board.getBoardId());
         List<UploadDto> uploadResponse = boardMapper.uploadFilesToUploadDtoList(uploadFiles);
         BoardDto.DetailPageResponse response = boardMapper.boardToBoardDetailPageResponse(board, uploadResponse);
 

@@ -50,7 +50,7 @@ class BoardLikeServiceTest {
         assertThat(author.getPoint()).isEqualTo(150);
         verify(boardService).findVisibleBoardForUpdate(10L);
         verify(memberService).findVerifiedMemberForUpdate(2L);
-        verify(boardService).clearBoardReadCaches();
+        verify(boardService).clearRankBoardsCache(board.getKindOfBoard());
     }
 
     @Test

@@ -13,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -25,13 +26,14 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Service
+@Transactional(readOnly = true)
 @RequiredArgsConstructor
 @Slf4j
 public class StatsService {
     private static final DateTimeFormatter REDIS_DATE_KEY_FORMAT = DateTimeFormatter.BASIC_ISO_DATE;
     private static final DateTimeFormatter RESPONSE_DATE_FORMAT = DateTimeFormatter.ISO_LOCAL_DATE;
     private static final String DAILY_VISITOR_KEY_PREFIX = "stats:visitors:";
-    private static final long DASHBOARD_CACHE_TTL_MILLIS = 5_000L;
+    private static final long DASHBOARD_CACHE_TTL_MILLIS = 30_000L;
     private static final int TREND_CACHE_MAX_SIZE = 64;
     private static final int TREND_DAYS_MIN = 1;
     private static final int TREND_DAYS_MAX = 365;
@@ -102,12 +104,31 @@ public class StatsService {
     }
 
     private StatsDto.SummaryResponse loadSummary(long todayVisitors) {
-        long totalMembers = memberRepository.count();
         long totalBoards = boardRepository.count();
         long totalComments = commentRepository.count();
 
-        long activeMembers = memberRepository.countByMemberStatus(Member.MemberStatus.MEMBER_ACTIVE);
-        long quitMembers = memberRepository.countByMemberStatus(Member.MemberStatus.MEMBER_QUIT);
+        long totalMembers = 0L;
+        long activeMembers = 0L;
+        long quitMembers = 0L;
+        List<Object[]> grouped = memberRepository.countGroupedByMemberStatus();
+        if (grouped != null && !grouped.isEmpty()) {
+            for (Object[] row : grouped) {
+                if (row == null || row.length < 2 || row[1] == null) {
+                    continue;
+                }
+                long count = ((Number) row[1]).longValue();
+                totalMembers += count;
+                if (row[0] == Member.MemberStatus.MEMBER_ACTIVE) {
+                    activeMembers = count;
+                } else if (row[0] == Member.MemberStatus.MEMBER_QUIT) {
+                    quitMembers = count;
+                }
+            }
+        } else {
+            totalMembers = memberRepository.count();
+            activeMembers = memberRepository.countByMemberStatus(Member.MemberStatus.MEMBER_ACTIVE);
+            quitMembers = memberRepository.countByMemberStatus(Member.MemberStatus.MEMBER_QUIT);
+        }
 
         return new StatsDto.SummaryResponse(
                 totalMembers,

@@ -239,9 +239,9 @@ public class StreamingStorageService {
         if (path == null || !Files.exists(path)) {
             return;
         }
-        try {
-            Files.walk(path)
-                    .sorted(Comparator.reverseOrder())
+        // Files.walk 스트림을 try-with-resources로 닫아 디렉터리 파일 핸들 누수를 방지한다.
+        try (Stream<Path> walk = Files.walk(path)) {
+            walk.sorted(Comparator.reverseOrder())
                     .forEach(target -> {
                         try {
                             Files.deleteIfExists(target);

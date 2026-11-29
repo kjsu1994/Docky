@@ -19,21 +19,17 @@ class CommentRepositoryFetchGraphTest {
         );
         assertEntityGraph(
                 CommentRepository.class.getMethod("findAllByOrderByCreatedAtDescCommentIdDesc", Pageable.class),
-                "board",
                 "member"
         );
         assertEntityGraph(
                 CommentRepository.class.getMethod("findByHiddenYnOrderByCreatedAtDescCommentIdDesc", boolean.class, Pageable.class),
-                "board",
                 "member"
         );
-        assertEntityGraph(
-                CommentRepository.class.getMethod(
-                        "findTop10ByMemberOrderByCreatedAtDescCommentIdDesc",
-                        community.member.entity.Member.class
-                ),
-                "board"
+        Method top10ByMember = CommentRepository.class.getMethod(
+                "findTop10ByMemberOrderByCreatedAtDescCommentIdDesc",
+                community.member.entity.Member.class
         );
+        assertThat(top10ByMember.getAnnotation(EntityGraph.class)).isNull();
     }
 
     private void assertEntityGraph(Method method, String... attributePaths) {

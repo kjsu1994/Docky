@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -45,6 +46,9 @@ public class AdminAnomalyService {
     private final AnomalyActionLogRepository anomalyActionLogRepository;
     private final RedisTemplate<String, Object> redisTemplate;
     private final AdminNotificationService adminNotificationService;
+    // 매 대기열 폴링/좋아요 평가마다 Oracle anomaly_rule_tb를 반복 조회하지 않도록 30초 단기 캐시를 유지한다.
+    private static final long RULE_CACHE_TTL_MILLIS = 30_000L;
+    private final Map<String, CachedAnomalyRule> ruleCache = new ConcurrentHashMap<>();
 
     public void registerIncident(String metric,
                                  String actorId,
@@ -262,7 +266,9 @@ public class AdminAnomalyService {
         rule.setUpdatedBy(adminActor);
         rule.setUpdatedAt(LocalDateTime.now());
 
-        return toRuleResponse(anomalyRuleRepository.save(rule));
+        AnomalyRule saved = anomalyRuleRepository.save(rule);
+        ruleCache.remove(request.getMetric());
+        return toRuleResponse(saved);
     }
 
     @Transactional(readOnly = true)
@@ -299,17 +305,50 @@ public class AdminAnomalyService {
 
     @Transactional(readOnly = true)
     public RuleDecision resolveRule(String metric, long defaultHardLimit, double defaultZThreshold) {
-        Optional<AnomalyRule> optionalRule = anomalyRuleRepository.findByMetric(metric);
-        if (optionalRule.isEmpty()) {
+        long now = System.currentTimeMillis();
+        CachedAnomalyRule cached = metric == null ? null : ruleCache.get(metric);
+        if (cached == null || cached.expiresAtMillis <= now) {
+            Optional<AnomalyRule> optionalRule = anomalyRuleRepository.findByMetric(metric);
+            cached = optionalRule.map(rule -> new CachedAnomalyRule(
+                            true,
+                            rule.isEnabled(),
+                            rule.getHardLimitPerMinute(),
+                            rule.getZScoreThreshold(),
+                            now + RULE_CACHE_TTL_MILLIS
+                    ))
+                    .orElseGet(() -> new CachedAnomalyRule(false, true, 0L, 0.0, now + RULE_CACHE_TTL_MILLIS));
+            if (metric != null) {
+                ruleCache.put(metric, cached);
+            }
+        }
+
+        if (!cached.present) {
             return new RuleDecision(defaultHardLimit, defaultZThreshold, true);
         }
-
-        AnomalyRule rule = optionalRule.get();
-        if (!rule.isEnabled()) {
+        if (!cached.enabled) {
             return new RuleDecision(defaultHardLimit, defaultZThreshold, false);
         }
+        return new RuleDecision(cached.hardLimitPerMinute, cached.zScoreThreshold, true);
+    }
 
-        return new RuleDecision(rule.getHardLimitPerMinute(), rule.getZScoreThreshold(), true);
+    private static class CachedAnomalyRule {
+        private final boolean present;
+        private final boolean enabled;
+        private final long hardLimitPerMinute;
+        private final double zScoreThreshold;
+        private final long expiresAtMillis;
+
+        private CachedAnomalyRule(boolean present,
+                                  boolean enabled,
+                                  long hardLimitPerMinute,
+                                  double zScoreThreshold,
+                                  long expiresAtMillis) {
+            this.present = present;
+            this.enabled = enabled;
+            this.hardLimitPerMinute = hardLimitPerMinute;
+            this.zScoreThreshold = zScoreThreshold;
+            this.expiresAtMillis = expiresAtMillis;
+        }
     }
 
     private AnomalyIncident getIncidentOrThrow(long incidentId) {

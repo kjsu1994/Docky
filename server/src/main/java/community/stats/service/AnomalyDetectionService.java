@@ -4,12 +4,15 @@ import community.stats.admin.AdminAnomalyService;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.redis.core.RedisOperations;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.SessionCallback;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -72,17 +75,39 @@ public class AnomalyDetectionService {
         return new DetectionResult(metric, actorId, count, zScore, suspicious, limitExceeded, zScoreExceeded);
     }
 
+    @SuppressWarnings("unchecked")
     public List<AnomalyEvent> getRecentEvents(int limit) {
         int safeLimit = normalizeRecentEventLimit(limit);
         Set<Object> ids = redisTemplate.opsForZSet().reverseRange(EVENT_INDEX_KEY, 0, safeLimit - 1L);
         List<AnomalyEvent> events = new ArrayList<>();
-        if (ids == null) {
+        if (ids == null || ids.isEmpty()) {
             return events;
         }
 
+        List<String> idList = new ArrayList<>(ids.size());
         for (Object idObj : ids) {
-            String id = String.valueOf(idObj);
-            Map<Object, Object> row = redisTemplate.opsForHash().entries(EVENT_PREFIX + id);
+            idList.add(String.valueOf(idObj));
+        }
+
+        // 최대 200건의 순차 HGETALL N+1 호출을 단일 파이프라인으로 통합한다.
+        List<Object> pipelinedRows = redisTemplate.executePipelined(new SessionCallback<Object>() {
+            @Override
+            @SuppressWarnings("rawtypes")
+            public <K, V> Object execute(RedisOperations<K, V> operations) {
+                RedisOperations rawOperations = operations;
+                for (String id : idList) {
+                    rawOperations.opsForHash().entries(EVENT_PREFIX + id);
+                }
+                return null;
+            }
+        });
+        boolean usePipelined = pipelinedRows != null && pipelinedRows.size() == idList.size();
+
+        for (int i = 0; i < idList.size(); i++) {
+            String id = idList.get(i);
+            Map<Object, Object> row = usePipelined
+                    ? (Map<Object, Object>) pipelinedRows.get(i)
+                    : redisTemplate.opsForHash().entries(EVENT_PREFIX + id);
             if (row == null || row.isEmpty()) {
                 redisTemplate.opsForZSet().remove(EVENT_INDEX_KEY, id);
                 continue;
@@ -112,14 +137,17 @@ public class AnomalyDetectionService {
         String eventId = now + ":" + metric + ":" + actorId;
         String eventKey = EVENT_PREFIX + eventId;
 
-        redisTemplate.opsForHash().put(eventKey, "metric", metric);
-        redisTemplate.opsForHash().put(eventKey, "actorId", actorId);
-        redisTemplate.opsForHash().put(eventKey, "count", count);
-        redisTemplate.opsForHash().put(eventKey, "zScore", zScore);
-        redisTemplate.opsForHash().put(eventKey, "limit", hardLimitPerMinute);
-        redisTemplate.opsForHash().put(eventKey, "limitExceeded", limitExceeded);
-        redisTemplate.opsForHash().put(eventKey, "zScoreExceeded", zScoreExceeded);
-        redisTemplate.opsForHash().put(eventKey, "detectedAt", LocalDateTime.now().toString());
+        Map<String, Object> fields = new LinkedHashMap<>(8);
+        fields.put("metric", metric);
+        fields.put("actorId", actorId);
+        fields.put("count", count);
+        fields.put("zScore", zScore);
+        fields.put("limit", hardLimitPerMinute);
+        fields.put("limitExceeded", limitExceeded);
+        fields.put("zScoreExceeded", zScoreExceeded);
+        fields.put("detectedAt", LocalDateTime.now().toString());
+        // 8회 개별 HSET 대신 HSET/HMSET 1회(putAll)로 왕복을 줄인다.
+        redisTemplate.opsForHash().putAll(eventKey, fields);
         redisTemplate.expire(eventKey, EVENT_RETENTION_DAYS, TimeUnit.DAYS);
 
         redisTemplate.opsForZSet().add(EVENT_INDEX_KEY, eventId, now);
