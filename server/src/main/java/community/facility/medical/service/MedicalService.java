@@ -829,10 +829,22 @@ public class MedicalService {
         }
 
         String addressHash = sha256Hex(normalizedAddress.toLowerCase(Locale.ROOT));
-        AddressCoordinateService.Coordinate persistentCached = loadFromPersistentGeocodeCache(addressHash);
-        if (persistentCached != null || hasPersistentFailedCache(addressHash)) {
-            coordinateCache.put(normalizedAddress, persistentCached);
-            return persistentCached;
+        // 주소 해시당 영구 지오코드 캐시를 1회만 조회해(기존 최대 3회 SELECT) 대량 적재 지연을 줄인다.
+        java.util.Optional<MedicalGeocodeCache> existingCacheOpt = medicalGeocodeCacheRepository.findByAddressHash(addressHash);
+        if (existingCacheOpt.isPresent()) {
+            MedicalGeocodeCache existingCache = existingCacheOpt.get();
+            if (CACHE_STATUS_SUCCESS.equals(existingCache.getStatus())
+                    && existingCache.getLatitude() != null
+                    && existingCache.getLongitude() != null) {
+                AddressCoordinateService.Coordinate cached =
+                        new AddressCoordinateService.Coordinate(existingCache.getLatitude(), existingCache.getLongitude());
+                coordinateCache.put(normalizedAddress, cached);
+                return cached;
+            }
+            if (CACHE_STATUS_FAILED.equals(existingCache.getStatus())) {
+                coordinateCache.put(normalizedAddress, null);
+                return null;
+            }
         }
 
         if (counter.apiCallCount >= counter.maxApiCalls) {
@@ -848,7 +860,7 @@ public class MedicalService {
             counter.successCount++;
         }
         coordinateCache.put(normalizedAddress, resolved);
-        savePersistentGeocodeCache(addressHash, normalizedAddress, resolved);
+        savePersistentGeocodeCache(existingCacheOpt.orElseGet(MedicalGeocodeCache::new), addressHash, normalizedAddress, resolved);
         return resolved;
     }
 
@@ -1025,38 +1037,13 @@ public class MedicalService {
     }
 
     private String sha256Hex(String value) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] bytes = digest.digest(value.getBytes(StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder(bytes.length * 2);
-            for (byte b : bytes) {
-                sb.append(String.format("%02x", b));
-            }
-            return sb.toString();
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 algorithm unavailable", e);
-        }
+        return community.common.support.HashUtils.sha256Hex(value);
     }
 
-    private AddressCoordinateService.Coordinate loadFromPersistentGeocodeCache(String addressHash) {
-        return medicalGeocodeCacheRepository.findByAddressHash(addressHash)
-                .filter(cache -> CACHE_STATUS_SUCCESS.equals(cache.getStatus()))
-                .filter(cache -> cache.getLatitude() != null && cache.getLongitude() != null)
-                .map(cache -> new AddressCoordinateService.Coordinate(cache.getLatitude(), cache.getLongitude()))
-                .orElse(null);
-    }
-
-    private boolean hasPersistentFailedCache(String addressHash) {
-        return medicalGeocodeCacheRepository.findByAddressHash(addressHash)
-                .map(cache -> CACHE_STATUS_FAILED.equals(cache.getStatus()))
-                .orElse(false);
-    }
-
-    private void savePersistentGeocodeCache(String addressHash,
+    private void savePersistentGeocodeCache(MedicalGeocodeCache cache,
+                                            String addressHash,
                                             String normalizedAddress,
                                             AddressCoordinateService.Coordinate resolved) {
-        MedicalGeocodeCache cache = medicalGeocodeCacheRepository.findByAddressHash(addressHash)
-                .orElseGet(MedicalGeocodeCache::new);
         cache.setAddressHash(addressHash);
         cache.setNormalizedAddress(normalizedAddress);
         cache.setAttemptCount((cache.getAttemptCount() == null ? 0 : cache.getAttemptCount()) + 1);
@@ -1113,17 +1100,7 @@ public class MedicalService {
     }
 
     private Double calculateDistanceKm(double lat1, double lng1, Double lat2, Double lng2) {
-        if (lat2 == null || lng2 == null) {
-            return null;
-        }
-        double earthRadiusKm = 6371.0d;
-        double dLat = Math.toRadians(lat2 - lat1);
-        double dLng = Math.toRadians(lng2 - lng1);
-        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
-                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
-                * Math.sin(dLng / 2) * Math.sin(dLng / 2);
-        double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-        return Math.round((earthRadiusKm * c) * 1000d) / 1000d;
+        return community.common.support.GeoDistanceUtils.roundedDistanceKm(lat1, lng1, lat2, lng2);
     }
 
     private static class MedicalLocationInfo {

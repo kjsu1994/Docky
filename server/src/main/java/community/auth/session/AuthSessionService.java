@@ -243,16 +243,6 @@ public class AuthSessionService {
     }
 
     private String stableHash(String value) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hashed = digest.digest(String.valueOf(value).toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8));
-            StringBuilder builder = new StringBuilder(hashed.length * 2);
-            for (byte item : hashed) {
-                builder.append(String.format("%02x", item));
-            }
-            return builder.toString();
-        } catch (Exception ex) {
-            return Integer.toHexString(String.valueOf(value).hashCode());
-        }
+        return community.common.support.HashUtils.sha256Hex(String.valueOf(value).toLowerCase(Locale.ROOT));
     }
 }

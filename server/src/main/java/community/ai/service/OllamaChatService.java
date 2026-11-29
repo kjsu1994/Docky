@@ -16,9 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestTemplate;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -217,16 +215,57 @@ public class OllamaChatService {
             throw new BusinessLogicException(ExceptionCode.AI_IMAGE_TOO_LARGE,
                     "이미지가 허용 바이트 크기를 초과했습니다: " + ollamaProperties.getMaxImageBytes());
         }
-        try {
-            byte[] bytes = Base64.getDecoder().decode(normalized.getBytes(StandardCharsets.UTF_8));
-            if (bytes.length > ollamaProperties.getMaxImageBytes()) {
-                throw new BusinessLogicException(ExceptionCode.AI_IMAGE_TOO_LARGE,
-                        "이미지가 허용 바이트 크기를 초과했습니다: " + ollamaProperties.getMaxImageBytes());
-            }
-        } catch (IllegalArgumentException ex) {
+        // 전체 이미지를 byte[]로 디코딩 복사하지 않고 스트리밍 스캔으로 Base64 유효성과 디코딩 바이트 크기를 검증한다.
+        long decodedBytes = computeValidatedBase64ByteLength(normalized);
+        if (decodedBytes < 0L) {
             throw new BusinessLogicException(ExceptionCode.AI_INVALID_MESSAGE,
                     "이미지는 올바른 base64 문자열이어야 합니다.");
         }
+        if (decodedBytes > ollamaProperties.getMaxImageBytes()) {
+            throw new BusinessLogicException(ExceptionCode.AI_IMAGE_TOO_LARGE,
+                    "이미지가 허용 바이트 크기를 초과했습니다: " + ollamaProperties.getMaxImageBytes());
+        }
+    }
+
+    private long computeValidatedBase64ByteLength(String encoded) {
+        int len = encoded.length();
+        if (len == 0) {
+            return 0L;
+        }
+        int padding = 0;
+        int end = len;
+        if (encoded.charAt(end - 1) == '=') {
+            padding++;
+            end--;
+            if (end > 0 && encoded.charAt(end - 1) == '=') {
+                padding++;
+                end--;
+            }
+        }
+        // 패딩이 포함된 경우 전체 길이는 4의 배수여야 하고, 비패딩 데이터 길이는 4로 나눈 나머지가 1일 수 없다.
+        if (padding > 0 && (len % 4) != 0) {
+            return -1L;
+        }
+        if (end == 0 || (end % 4) == 1) {
+            return -1L;
+        }
+        for (int i = 0; i < end; i++) {
+            if (!isBase64Char(encoded.charAt(i))) {
+                return -1L;
+            }
+        }
+        int fullGroups = end / 4;
+        int remainder = end % 4;
+        long extraBytes = remainder == 0 ? 0L : (remainder - 1L);
+        return (long) fullGroups * 3L + extraBytes;
+    }
+
+    private boolean isBase64Char(char ch) {
+        return (ch >= 'A' && ch <= 'Z')
+                || (ch >= 'a' && ch <= 'z')
+                || (ch >= '0' && ch <= '9')
+                || ch == '+'
+                || ch == '/';
     }
 
     private String normalizeBase64Image(String imageValue) {

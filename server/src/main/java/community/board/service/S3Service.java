@@ -244,37 +244,6 @@ public class S3Service {
         return uploadChatAttachment(null, file);
     }
 
-    @SuppressWarnings("unused")
-    private ChatAttachmentInfo uploadLegacyChatAttachment(MultipartFile file) throws Exception {
-        if (file == null || file.isEmpty()) {
-            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "빈 파일은 업로드할 수 없습니다.");
-        }
-        if (file.getSize() > CHAT_FILE_MAX_SIZE) {
-            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "채팅 첨부파일은 20MB 이하만 업로드할 수 있습니다.");
-        }
-
-        String originalName = file.getOriginalFilename();
-        String safeOriginalName = (originalName == null || originalName.isBlank()) ? "attachment" : originalName;
-        String ext = resolveExtension(safeOriginalName);
-        String objectKey = "chat/" + UUID.randomUUID() + ext;
-        String contentType = normalizeStoredContentType(file.getContentType());
-
-        ObjectMetadata objectMetaData = new ObjectMetadata();
-        objectMetaData.setContentType(contentType);
-        objectMetaData.setContentLength(file.getSize());
-
-        amazonS3Client.putObject(
-                new PutObjectRequest(S3Bucket, objectKey, file.getInputStream(), objectMetaData)
-        );
-
-        return new ChatAttachmentInfo(
-                objectKey,
-                safeOriginalName,
-                file.getContentType(),
-                file.getSize()
-        );
-    }
-
     /* ── 유저 프로필 업로드 ─────────────────────────────── */
     public Member userProfile(MultipartFile[] multipartFileList) throws Exception {
         Member initialMember = memberService.loginMemberFindByToken();
@@ -568,11 +537,7 @@ public class S3Service {
         Member loginMember = memberService.loginMemberFindByToken();
         boolean isOwner = board.getMember() != null &&
                 board.getMember().getMemberId() == loginMember.getMemberId();
-        boolean isAdmin = loginMember.getRoles() != null &&
-                loginMember.getRoles().stream()
-                        .anyMatch(role ->
-                                "ROLE_ADMIN".equals(role) || "ADMIN".equals(role) ||
-                                        "ROLE_MASTER".equals(role) || "MASTER".equals(role));
+        boolean isAdmin = community.common.support.AdminAuthorityUtils.isAdminOrMaster(loginMember);
 
         if (!isOwner && !isAdmin) {
             throw new BusinessLogicException(ExceptionCode.BOARD_CANNOT_CHANGE);

@@ -252,22 +252,7 @@ public class RealtimeReplayService {
     }
 
     private static String computeReplayKey(String destination) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hash = digest.digest(destination.getBytes(StandardCharsets.UTF_8));
-            return REPLAY_KEY_PREFIX + toHex(hash);
-        } catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("SHA-256 is required for realtime replay keys.", ex);
-        }
-    }
-
-    private static String toHex(byte[] bytes) {
-        StringBuilder result = new StringBuilder(bytes.length * 2);
-        for (byte value : bytes) {
-            result.append(Character.forDigit((value >> 4) & 0xF, 16));
-            result.append(Character.forDigit(value & 0xF, 16));
-        }
-        return result.toString();
+        return REPLAY_KEY_PREFIX + community.common.support.HashUtils.sha256Hex(destination);
     }
 
     private static class FilterResult {

@@ -867,16 +867,7 @@ public class NoThanksGameService {
     }
 
     private void runAfterCommit(Runnable task) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            task.run();
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                task.run();
-            }
-        });
+        community.game.support.GameRoomCommonSupport.runAfterCommit(task);
     }
 
     private RuntimeState runtimeForPlaying(NoThanksRoom room) {
@@ -1073,8 +1064,7 @@ public class NoThanksGameService {
     }
 
     private LevelDto levelSnapshot(Member member) {
-        Level level = member == null ? null : member.getLevel();
-        return level == null ? null : levelService.toLevelDto(level);
+        return community.game.support.GameRoomCommonSupport.levelSnapshot(member, levelService);
     }
 
     private NoThanksGameWsDto.StatePayload payload(NoThanksRoom room, RuntimeState rt, String eventType, String message) {

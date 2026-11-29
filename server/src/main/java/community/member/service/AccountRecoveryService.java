@@ -342,21 +342,7 @@ public class AccountRecoveryService {
     }
 
     private String stableHash(String value) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hashed = digest.digest(String.valueOf(value).getBytes(StandardCharsets.UTF_8));
-            return toHex(hashed).substring(0, 16);
-        } catch (Exception exception) {
-            return Integer.toHexString(String.valueOf(value).toLowerCase(Locale.ROOT).hashCode());
-        }
-    }
-
-    private String toHex(byte[] bytes) {
-        StringBuilder builder = new StringBuilder(bytes.length * 2);
-        for (byte value : bytes) {
-            builder.append(String.format("%02x", value));
-        }
-        return builder.toString();
+        return community.common.support.HashUtils.sha256Hex(String.valueOf(value)).substring(0, 16);
     }
 
     private void recordRecoveryAudit(String action, String severity, String title, String detail) {

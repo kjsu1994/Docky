@@ -471,11 +471,11 @@ public class VideoGameRoomService {
     }
 
     private String newEventId() {
-        return UUID.randomUUID().toString();
+        return community.game.support.GameRoomCommonSupport.newEventId();
     }
 
     private String serverSentAt() {
-        return OffsetDateTime.now(KST).format(TIME_FORMATTER);
+        return community.game.support.GameRoomCommonSupport.serverSentAt();
     }
 
     private VideoGameRoomDto.GameSummary gameSummary(VideoGameCode gameCode) {
@@ -563,7 +563,6 @@ public class VideoGameRoomService {
     }
 
     private LevelDto levelSnapshot(Member member) {
-        Level level = member == null ? null : member.getLevel();
-        return level == null ? null : levelService.toLevelDto(level);
+        return community.game.support.GameRoomCommonSupport.levelSnapshot(member, levelService);
     }
 }

@@ -890,16 +890,7 @@ public class LasVegasGameService {
     }
 
     private void runAfterCommit(Runnable task) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            task.run();
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                task.run();
-            }
-        });
+        community.game.support.GameRoomCommonSupport.runAfterCommit(task);
     }
 
     private RuntimeState runtimeForPlaying(LasVegasRoom room) {
@@ -1096,8 +1087,7 @@ public class LasVegasGameService {
     }
 
     private LevelDto levelSnapshot(Member member) {
-        Level level = member == null ? null : member.getLevel();
-        return level == null ? null : levelService.toLevelDto(level);
+        return community.game.support.GameRoomCommonSupport.levelSnapshot(member, levelService);
     }
 
     private LasVegasGameWsDto.StatePayload payload(LasVegasRoom room, RuntimeState rt, String eventType, String message) {
