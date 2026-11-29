@@ -207,6 +207,27 @@ public class MemberService {
         return optionalMember.orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));
     }
 
+    @Transactional(readOnly = true)
+    public List<Member> findVerifiedMembers(List<Long> memberIds) {
+        if (memberIds == null || memberIds.isEmpty()) {
+            return List.of();
+        }
+        // 다건 초대/생성 시 단건 findById 반복을 단일 IN 조회로 통합한다.
+        java.util.Map<Long, Member> foundById = new java.util.HashMap<>();
+        for (Member member : memberRepository.findAllById(memberIds)) {
+            foundById.put(member.getMemberId(), member);
+        }
+        List<Member> ordered = new java.util.ArrayList<>(memberIds.size());
+        for (Long memberId : memberIds) {
+            Member member = foundById.get(memberId);
+            if (member == null) {
+                throw new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND);
+            }
+            ordered.add(member);
+        }
+        return ordered;
+    }
+
     public Member findVerifiedMemberForUpdate(long memberId) {
         Optional<Member> optionalMember = memberRepository.findByIdForUpdate(memberId);
         return optionalMember.orElseThrow(() -> new BusinessLogicException(ExceptionCode.MEMBER_NOT_FOUND));

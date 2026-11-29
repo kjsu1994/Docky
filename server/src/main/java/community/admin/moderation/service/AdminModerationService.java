@@ -112,29 +112,43 @@ public class AdminModerationService {
     public AdminModerationDto.BatchUpdateHiddenResponse updateBoardsHidden(AdminModerationDto.BatchUpdateHiddenRequest request) {
         Member actor = findLoginMember();
         List<Long> ids = request.getIds();
-        int processedCount = 0;
-        List<Long> failedIds = new java.util.ArrayList<>();
-
-        for (Long id : ids) {
-            try {
-                Board board = boardRepository.findById(id).orElse(null);
-                if (board != null) {
-                    board.setHiddenYn(Boolean.TRUE.equals(request.getHiddenYn()));
-                    board.setModeratedBy(actor.getEmail());
-                    board.setModeratedAt(LocalDateTime.now());
-                    board.setModerateReason(request.getReason());
-                    boardRepository.save(board);
-                    logModerationAction("BOARD", id, board.isHiddenYn() ? "HIDE" : "RECOVER", request.getReason(), actor);
-                    processedCount++;
-                } else {
-                    failedIds.add(id);
-                }
-            } catch (Exception e) {
-                log.warn("Board batch moderation failed. boardId={}, hiddenYn={}", id, request.getHiddenYn(), e);
-                failedIds.add(id);
-            }
+        if (ids == null || ids.isEmpty()) {
+            return new AdminModerationDto.BatchUpdateHiddenResponse(0, 0, List.of());
         }
+        boolean hiddenYn = Boolean.TRUE.equals(request.getHiddenYn());
+        String actionType = hiddenYn ? "HIDE" : "RECOVER";
+        LocalDateTime now = LocalDateTime.now();
+
+        // 일괄 모더레이션 대상을 findAllById로 한 번에 조회하고 saveAll로 일괄 반영해 N+1을 제거한다.
+        java.util.Map<Long, Board> boardsById = new java.util.HashMap<>();
+        for (Board board : boardRepository.findAllById(ids)) {
+            boardsById.put(board.getBoardId(), board);
+        }
+
+        List<Board> updatedBoards = new java.util.ArrayList<>();
+        List<AdminModerationAction> actions = new java.util.ArrayList<>();
+        List<Long> failedIds = new java.util.ArrayList<>();
+        for (Long id : ids) {
+            Board board = boardsById.get(id);
+            if (board == null) {
+                failedIds.add(id);
+                continue;
+            }
+            board.setHiddenYn(hiddenYn);
+            board.setModeratedBy(actor.getEmail());
+            board.setModeratedAt(now);
+            board.setModerateReason(request.getReason());
+            updatedBoards.add(board);
+            actions.add(buildModerationAction("BOARD", id, actionType, request.getReason(), actor));
+        }
+
+        int processedCount = updatedBoards.size();
         if (processedCount > 0) {
+            boardRepository.saveAll(updatedBoards);
+            adminModerationActionRepository.saveAll(actions);
+            for (AdminModerationAction action : actions) {
+                notifyModerationAction(action.getTargetType(), action.getTargetId(), action.getActionType());
+            }
             boardService.clearBoardReadCaches();
         }
         return new AdminModerationDto.BatchUpdateHiddenResponse(ids.size(), processedCount, failedIds);
@@ -143,26 +157,41 @@ public class AdminModerationService {
     public AdminModerationDto.BatchUpdateHiddenResponse updateCommentsHidden(AdminModerationDto.BatchUpdateHiddenRequest request) {
         Member actor = findLoginMember();
         List<Long> ids = request.getIds();
-        int processedCount = 0;
-        List<Long> failedIds = new java.util.ArrayList<>();
+        if (ids == null || ids.isEmpty()) {
+            return new AdminModerationDto.BatchUpdateHiddenResponse(0, 0, List.of());
+        }
+        boolean hiddenYn = Boolean.TRUE.equals(request.getHiddenYn());
+        String actionType = hiddenYn ? "HIDE" : "RECOVER";
+        LocalDateTime now = LocalDateTime.now();
 
+        java.util.Map<Long, Comment> commentsById = new java.util.HashMap<>();
+        for (Comment comment : commentRepository.findAllById(ids)) {
+            commentsById.put(comment.getCommentId(), comment);
+        }
+
+        List<Comment> updatedComments = new java.util.ArrayList<>();
+        List<AdminModerationAction> actions = new java.util.ArrayList<>();
+        List<Long> failedIds = new java.util.ArrayList<>();
         for (Long id : ids) {
-            try {
-                Comment comment = commentRepository.findById(id).orElse(null);
-                if (comment != null) {
-                    comment.setHiddenYn(Boolean.TRUE.equals(request.getHiddenYn()));
-                    comment.setModeratedBy(actor.getEmail());
-                    comment.setModeratedAt(LocalDateTime.now());
-                    comment.setModerateReason(request.getReason());
-                    commentRepository.save(comment);
-                    logModerationAction("COMMENT", id, comment.isHiddenYn() ? "HIDE" : "RECOVER", request.getReason(), actor);
-                    processedCount++;
-                } else {
-                    failedIds.add(id);
-                }
-            } catch (Exception e) {
-                log.warn("Comment batch moderation failed. commentId={}, hiddenYn={}", id, request.getHiddenYn(), e);
+            Comment comment = commentsById.get(id);
+            if (comment == null) {
                 failedIds.add(id);
+                continue;
+            }
+            comment.setHiddenYn(hiddenYn);
+            comment.setModeratedBy(actor.getEmail());
+            comment.setModeratedAt(now);
+            comment.setModerateReason(request.getReason());
+            updatedComments.add(comment);
+            actions.add(buildModerationAction("COMMENT", id, actionType, request.getReason(), actor));
+        }
+
+        int processedCount = updatedComments.size();
+        if (processedCount > 0) {
+            commentRepository.saveAll(updatedComments);
+            adminModerationActionRepository.saveAll(actions);
+            for (AdminModerationAction action : actions) {
+                notifyModerationAction(action.getTargetType(), action.getTargetId(), action.getActionType());
             }
         }
         return new AdminModerationDto.BatchUpdateHiddenResponse(ids.size(), processedCount, failedIds);
@@ -193,6 +222,15 @@ public class AdminModerationService {
     }
 
     private void logModerationAction(String targetType, Long targetId, String actionType, String reason, Member actor) {
+        adminModerationActionRepository.save(buildModerationAction(targetType, targetId, actionType, reason, actor));
+        notifyModerationAction(targetType, targetId, actionType);
+    }
+
+    private AdminModerationAction buildModerationAction(String targetType,
+                                                        Long targetId,
+                                                        String actionType,
+                                                        String reason,
+                                                        Member actor) {
         AdminModerationAction action = new AdminModerationAction();
         action.setTargetType(targetType);
         action.setTargetId(targetId);
@@ -200,8 +238,10 @@ public class AdminModerationService {
         action.setReason(reason);
         action.setActorMemberId(actor.getMemberId());
         action.setActorEmail(actor.getEmail());
-        adminModerationActionRepository.save(action);
+        return action;
+    }
 
+    private void notifyModerationAction(String targetType, Long targetId, String actionType) {
         adminNotificationService.createNotification(
                 "MODERATION_" + actionType,
                 "MEDIUM",

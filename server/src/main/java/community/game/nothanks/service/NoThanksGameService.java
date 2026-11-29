@@ -24,9 +24,13 @@ import community.member.support.ProfileUrlNormalizer;
 import community.realtime.RealtimeFanoutPublisher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import javax.annotation.PreDestroy;
 import java.time.Duration;
@@ -82,6 +86,10 @@ public class NoThanksGameService {
     private final ObjectMapper objectMapper;
     private final DistributedGameRoomLock distributedGameRoomLock;
 
+    // 스케줄러 스레드의 onTimeout 내부 호출에서도 DB 트랜잭션이 적용되도록 TransactionOperations를 주입한다.
+    @Autowired(required = false)
+    private TransactionOperations transactionOperations;
+
     private final Map<Long, RuntimeState> runtimeByRoom = new ConcurrentHashMap<>();
     private final Map<Long, ScheduledFuture<?>> timeoutByRoom = new ConcurrentHashMap<>();
     private final Map<Long, Object> lockByRoom = new ConcurrentHashMap<>();
@@ -130,13 +138,11 @@ public class NoThanksGameService {
 
     @Transactional(readOnly = true)
     public List<NoThanksRoomDto.RoomSummary> listWaitingRooms() {
-        return roomRepository.findByRoomStatusOrderByCreatedAtDescNoThanksRoomIdDesc(
-                        NoThanksRoom.RoomStatus.WAITING,
-                        PageRequest.of(0, WAITING_ROOM_LIST_LIMIT)
-                )
-                .stream()
-                .map(this::summary)
-                .collect(Collectors.toList());
+        List<NoThanksRoom> rooms = roomRepository.findByRoomStatusOrderByCreatedAtDescNoThanksRoomIdDesc(
+                NoThanksRoom.RoomStatus.WAITING,
+                PageRequest.of(0, WAITING_ROOM_LIST_LIMIT)
+        );
+        return summaries(rooms);
     }
 
     @Transactional(readOnly = true)
@@ -147,7 +153,7 @@ public class NoThanksGameService {
                 NoThanksRoom.RoomStatus.PLAYING,
                 NoThanksRoom.RoomStatus.FINISHED
         );
-        return roomMemberRepository
+        List<NoThanksRoom> rooms = roomMemberRepository
                 .findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDescNoThanksRoomMemberIdDesc(
                         me.getMemberId(),
                         statuses,
@@ -156,8 +162,8 @@ public class NoThanksGameService {
                 .stream()
                 .map(NoThanksRoomMember::getRoom)
                 .distinct()
-                .map(this::summary)
                 .collect(Collectors.toList());
+        return summaries(rooms);
     }
 
     @Transactional
@@ -166,10 +172,13 @@ public class NoThanksGameService {
         NoThanksRoom room = findRoom(roomId);
         verifyWaiting(room);
         List<NoThanksRoomMember> members = roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(roomId);
-        if (members.size() >= room.getMaxPlayers() && !roomMemberRepository.existsByRoomNoThanksRoomIdAndMemberMemberId(roomId, me.getMemberId())) {
+        // 이미 조회한 멤버 목록으로 참여 여부를 판별해 중복 EXISTS 쿼리 2회를 제거한다.
+        boolean alreadyJoined = members.stream()
+                .anyMatch(member -> member.getMember() != null && Objects.equals(member.getMember().getMemberId(), me.getMemberId()));
+        if (members.size() >= room.getMaxPlayers() && !alreadyJoined) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
-        if (!roomMemberRepository.existsByRoomNoThanksRoomIdAndMemberMemberId(roomId, me.getMemberId())) {
+        if (!alreadyJoined) {
             int nextSeat = members.stream().map(NoThanksRoomMember::getSeatNo).max(Integer::compareTo).orElse(0) + 1;
             roomMemberRepository.save(NoThanksRoomMember.builder()
                     .room(room)
@@ -278,7 +287,7 @@ public class NoThanksGameService {
         }
 
         room.markStarted();
-        roomRepository.save(room);
+        RuntimeState startedRuntime;
         synchronized (roomLock(roomId)) {
             RuntimeState rt = RuntimeState.of(room.getStartChipCount(), room.getTurnTimeSeconds(), members, playerCount);
             runtimeByRoom.put(roomId, rt);
@@ -286,8 +295,9 @@ public class NoThanksGameService {
             scheduleTimeout(roomId, rt);
             persistRuntimeState(room, rt);
             roomRepository.save(room);
+            startedRuntime = rt;
         }
-        broadcast(roomId, "game_started", "노땡스 게임이 시작되었습니다.");
+        broadcast(room, startedRuntime, "game_started", "노땡스 게임이 시작되었습니다.");
     }
 
     }
@@ -327,12 +337,13 @@ public class NoThanksGameService {
 
         cancelTimeout(roomId);
         runtimeByRoom.remove(roomId);
+        lockByRoom.remove(roomId);
         resetReadyStates(roomId);
         room.reopenWaiting();
         room.clearGameStateJson();
         roomRepository.save(room);
         gameRoomChatService.clearRoom("no-thanks", roomId);
-        broadcast(roomId, "game_forced_finished", "현재 게임이 강제 종료되어 방이 대기 상태로 돌아왔습니다.");
+        broadcast(room, null, "game_forced_finished", "현재 게임이 강제 종료되어 방이 대기 상태로 돌아왔습니다.");
         return summary(room);
     }
 
@@ -361,8 +372,9 @@ public class NoThanksGameService {
 
         cancelTimeout(roomId);
         runtimeByRoom.remove(roomId);
+        lockByRoom.remove(roomId);
         gameRoomChatService.clearRoom("no-thanks", roomId);
-        broadcast(roomId, "room_updated", "같은 방에서 다시 준비합니다.");
+        broadcast(room, null, "room_updated", "같은 방에서 다시 준비합니다.");
         return summary(room);
     }
 
@@ -404,7 +416,7 @@ public class NoThanksGameService {
                 room.touchActivity();
                 persistRuntimeState(room, rt);
                 roomRepository.save(room);
-                broadcast(roomId, "player_passed", "현재 카드에 칩을 1개 올렸습니다.");
+                broadcast(room, rt, "player_passed", "현재 카드에 칩을 1개 올렸습니다.");
                 return;
             }
             if ("TAKE".equals(type)) {
@@ -452,7 +464,7 @@ public class NoThanksGameService {
         scheduleTimeout(room.getNoThanksRoomId(), rt);
         persistRuntimeState(room, rt);
         roomRepository.save(room);
-        broadcast(room.getNoThanksRoomId(), auto ? "turn_timeout_auto_take" : "player_took_card", auto ? rt.lastMessage : "현재 카드를 가져갔습니다.");
+        broadcast(room, rt, auto ? "turn_timeout_auto_take" : "player_took_card", auto ? rt.lastMessage : "현재 카드를 가져갔습니다.");
     }
 
     private void finishGame(NoThanksRoom room, RuntimeState rt, Long roomId) {
@@ -462,9 +474,13 @@ public class NoThanksGameService {
         awardGameCompletion(rt, roomId);
         persistRuntimeState(room, rt);
         roomRepository.save(room);
+        NoThanksGameWsDto.StatePayload finishedPayload = payload(room, rt, "game_finished", "노땡스 게임이 종료되었습니다.");
         cancelTimeout(roomId);
+        // 종료된 방의 런타임·락 맵 엔트리를 즉시 해제해 24시간 청소 주기 전 메모리 누수를 방지한다.
+        runtimeByRoom.remove(roomId);
+        lockByRoom.remove(roomId);
         gameRoomChatService.clearRoom("no-thanks", roomId);
-        broadcast(roomId, "game_finished", "노땡스 게임이 종료되었습니다.");
+        publishAfterCommit(roomId, finishedPayload);
     }
 
     private void startFreshGame(RuntimeState rt) {
@@ -559,32 +575,34 @@ public class NoThanksGameService {
         }
         try (DistributedGameRoomLock.LockHandle ignored = acquired.get()) {
             synchronized (roomLock(roomId)) {
-            NoThanksRoom room = findRoom(roomId);
-            RuntimeState rt = runtimeForPlayingMutation(room);
-            if (room.getRoomStatus() != NoThanksRoom.RoomStatus.PLAYING
-                    || rt == null
-                    || rt.turnMemberId == null
-                    || !matchesTimeout(rt, expectedTurnMemberId, expectedDeadlineAt)) {
-                return;
-            }
-            RuntimePlayer player = rt.players.get(rt.turnMemberId);
-            if (player == null) {
-                return;
-            }
-            if (player.bot && shouldBotTake(rt, player)) {
-                doTake(room, rt, rt.turnMemberId, true);
-                return;
-            }
-            if (player.chips > 0) {
-                doPass(rt, rt.turnMemberId, true);
-                scheduleTimeout(roomId, rt);
-                room.touchActivity();
-                persistRuntimeState(room, rt);
-                roomRepository.save(room);
-                broadcast(roomId, "turn_timeout_auto_pass", rt.lastMessage);
-                return;
-            }
-            doTake(room, rt, rt.turnMemberId, true);
+                txOps().executeWithoutResult(status -> {
+                    NoThanksRoom room = findRoom(roomId);
+                    RuntimeState rt = runtimeForPlayingMutation(room);
+                    if (room.getRoomStatus() != NoThanksRoom.RoomStatus.PLAYING
+                            || rt == null
+                            || rt.turnMemberId == null
+                            || !matchesTimeout(rt, expectedTurnMemberId, expectedDeadlineAt)) {
+                        return;
+                    }
+                    RuntimePlayer player = rt.players.get(rt.turnMemberId);
+                    if (player == null) {
+                        return;
+                    }
+                    if (player.bot && shouldBotTake(rt, player)) {
+                        doTake(room, rt, rt.turnMemberId, true);
+                        return;
+                    }
+                    if (player.chips > 0) {
+                        doPass(rt, rt.turnMemberId, true);
+                        scheduleTimeout(roomId, rt);
+                        room.touchActivity();
+                        persistRuntimeState(room, rt);
+                        roomRepository.save(room);
+                        broadcast(room, rt, "turn_timeout_auto_pass", rt.lastMessage);
+                        return;
+                    }
+                    doTake(room, rt, rt.turnMemberId, true);
+                });
             }
         }
     }
@@ -825,9 +843,40 @@ public class NoThanksGameService {
         return lockByRoom.computeIfAbsent(roomId, key -> new Object());
     }
 
+    private TransactionOperations txOps() {
+        return transactionOperations != null ? transactionOperations : TransactionOperations.withoutTransaction();
+    }
+
     private void broadcast(Long roomId, String eventType, String message) {
         NoThanksRoom room = findRoom(roomId);
-        realtimeFanoutPublisher.convertAndSend("/sub/game/no-thanks/room/" + roomId, payload(room, runtimeByRoom.get(roomId), eventType, message));
+        broadcast(room, runtimeByRoom.get(roomId), eventType, message);
+    }
+
+    private void broadcast(NoThanksRoom room, RuntimeState rt, String eventType, String message) {
+        if (room == null || room.getNoThanksRoomId() == null) {
+            return;
+        }
+        NoThanksGameWsDto.StatePayload statePayload = payload(room, rt, eventType, message);
+        publishAfterCommit(room.getNoThanksRoomId(), statePayload);
+    }
+
+    private void publishAfterCommit(Long roomId, NoThanksGameWsDto.StatePayload statePayload) {
+        String destination = "/sub/game/no-thanks/room/" + roomId;
+        // DB 트랜잭션 커밋 이후에 Redis 팬아웃을 수행해 트랜잭션·락 점유 시간을 줄인다.
+        runAfterCommit(() -> realtimeFanoutPublisher.convertAndSend(destination, statePayload));
+    }
+
+    private void runAfterCommit(Runnable task) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            task.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                task.run();
+            }
+        });
     }
 
     private RuntimeState runtimeForPlaying(NoThanksRoom room) {
@@ -856,7 +905,10 @@ public class NoThanksGameService {
         Long roomId = room.getNoThanksRoomId();
         RuntimeState runtime = runtimeByRoom.get(roomId);
         if (room.getRoomStatus() != NoThanksRoom.RoomStatus.PLAYING) {
-            return runtime;
+            if (runtime != null) {
+                return runtime;
+            }
+            return room.getRoomStatus() == NoThanksRoom.RoomStatus.FINISHED ? restoreRuntimeState(room) : null;
         }
         RuntimeState restored = restoreRuntimeState(room);
         if (restored != null) {
@@ -938,9 +990,37 @@ public class NoThanksGameService {
         ));
     }
 
+    private List<NoThanksRoomDto.RoomSummary> summaries(List<NoThanksRoom> rooms) {
+        if (rooms == null || rooms.isEmpty()) {
+            return List.of();
+        }
+        List<Long> roomIds = rooms.stream()
+                .map(NoThanksRoom::getNoThanksRoomId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toList());
+        // 방 목록의 참여자·레벨을 단일 배치 쿼리로 읽어 N+1을 제거한다.
+        List<NoThanksRoomMember> batchMembers = roomIds.isEmpty()
+                ? List.of()
+                : roomMemberRepository.findWithMemberAndLevelByRoomIds(roomIds);
+        if (batchMembers == null || batchMembers.isEmpty()) {
+            return rooms.stream().map(this::summary).collect(Collectors.toList());
+        }
+        Map<Long, List<NoThanksRoomMember>> membersByRoomId = batchMembers.stream()
+                .filter(member -> member.getRoom() != null && member.getRoom().getNoThanksRoomId() != null)
+                .collect(Collectors.groupingBy(member -> member.getRoom().getNoThanksRoomId()));
+        return rooms.stream()
+                .map(room -> summary(room, membersByRoomId.getOrDefault(room.getNoThanksRoomId(), List.of())))
+                .collect(Collectors.toList());
+    }
+
     private NoThanksRoomDto.RoomSummary summary(NoThanksRoom room) {
-        List<NoThanksRoomMember> members = roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(room.getNoThanksRoomId());
-        List<NoThanksRoomDto.PlayerSummary> players = members.stream()
+        return summary(room, roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(room.getNoThanksRoomId()));
+    }
+
+    private NoThanksRoomDto.RoomSummary summary(NoThanksRoom room, List<NoThanksRoomMember> members) {
+        List<NoThanksRoomDto.PlayerSummary> players = (members == null ? List.<NoThanksRoomMember>of() : members)
+                .stream()
                 .map(this::playerSummary)
                 .collect(Collectors.toList());
         return NoThanksRoomDto.RoomSummary.builder()

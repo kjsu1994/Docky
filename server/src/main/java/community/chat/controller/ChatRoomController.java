@@ -56,11 +56,14 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @RequiredArgsConstructor
@@ -278,20 +281,20 @@ public class ChatRoomController {
                 .build();
         ChatRoom savedRoom = chatRoomRepository.save(room);
 
-        ChatRoomMember creatorMember = ChatRoomMember.builder()
+        List<ChatRoomMember> membersToSave = new ArrayList<>(memberIds.size() + 1);
+        membersToSave.add(ChatRoomMember.builder()
                 .chatRoom(savedRoom)
                 .member(loginMember)
-                .build();
-        chatRoomMemberRepository.save(creatorMember);
+                .build());
 
-        for (Long memberId : memberIds) {
-            Member member = memberService.findVerifiedMember(memberId);
-            ChatRoomMember roomMember = ChatRoomMember.builder()
+        // 초대 대상 회원을 단일 IN 조회로 검증한 뒤 일괄 저장한다.
+        for (Member member : memberService.findVerifiedMembers(memberIds)) {
+            membersToSave.add(ChatRoomMember.builder()
                     .chatRoom(savedRoom)
                     .member(member)
-                    .build();
-            chatRoomMemberRepository.save(roomMember);
+                    .build());
         }
+        chatRoomMemberRepository.saveAll(membersToSave);
 
         chatService.enterChatRoom(savedRoom.getChatRoomId());
 
@@ -319,32 +322,35 @@ public class ChatRoomController {
         Member loginMember = memberService.loginMemberFindByToken();
         findCurrentRoomMember(roomId, loginMember);
         List<Long> normalizedMemberIds = normalizeMemberIds(memberIds, loginMember.getMemberId());
+        if (normalizedMemberIds.isEmpty()) {
+            return ResponseEntity.ok().build();
+        }
 
         ChatRoom room = chatRoomRepository.findByIdForUpdate(roomId)
                 .orElseThrow(() -> new BusinessLogicException(ExceptionCode.CHAT_ROOM_NOT_FOUND));
-        long existingMemberCount = chatRoomMemberRepository.countByChatRoomChatRoomId(roomId);
-        long remainingSlots = ROOM_MEMBER_TOTAL_MAX - existingMemberCount;
-        int newMemberCount = 0;
-
-        for (Long memberId : normalizedMemberIds) {
-            if (chatRoomMemberRepository.findByChatRoomChatRoomIdAndMemberMemberId(roomId, memberId).isPresent()) {
-                continue;
-            }
-            if (newMemberCount >= remainingSlots) {
-                throw new BusinessLogicException(
-                        ExceptionCode.INVALID_INPUT_VALUE,
-                        "채팅방은 최대 " + ROOM_MEMBER_TOTAL_MAX + "명까지 참여할 수 있습니다."
-                );
-            }
-
-            Member member = memberService.findVerifiedMember(memberId);
-            ChatRoomMember roomMember = ChatRoomMember.builder()
-                    .chatRoom(room)
-                    .member(member)
-                    .build();
-            chatRoomMemberRepository.save(roomMember);
-            newMemberCount += 1;
+        // 기존 참여자 ID를 한 번에 조회해 초대 루프 내 중복 확인·회원 조회 N+1을 제거한다.
+        Set<Long> existingMemberIds = new HashSet<>(chatRoomMemberRepository.findMemberIdsByChatRoomId(roomId));
+        long remainingSlots = ROOM_MEMBER_TOTAL_MAX - existingMemberIds.size();
+        List<Long> candidateIds = normalizedMemberIds.stream()
+                .filter(memberId -> !existingMemberIds.contains(memberId))
+                .collect(Collectors.toList());
+        if (candidateIds.isEmpty()) {
+            return ResponseEntity.ok().build();
         }
+        if (candidateIds.size() > remainingSlots) {
+            throw new BusinessLogicException(
+                    ExceptionCode.INVALID_INPUT_VALUE,
+                    "채팅방은 최대 " + ROOM_MEMBER_TOTAL_MAX + "명까지 참여할 수 있습니다."
+            );
+        }
+
+        List<ChatRoomMember> newMembers = memberService.findVerifiedMembers(candidateIds).stream()
+                .map(member -> ChatRoomMember.builder()
+                        .chatRoom(room)
+                        .member(member)
+                        .build())
+                .collect(Collectors.toList());
+        chatRoomMemberRepository.saveAll(newMembers);
 
         return ResponseEntity.ok().build();
     }

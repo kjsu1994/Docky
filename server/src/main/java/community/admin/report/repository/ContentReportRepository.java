@@ -52,4 +52,8 @@ public interface ContentReportRepository extends JpaRepository<ContentReport, Lo
                                                                              long targetId,
                                                                              ContentReport.ReportStatus reportStatus);
     Page<ContentReport> findByHandledAtIsNotNullOrderByHandledAtDescReportIdDesc(Pageable pageable);
+
+    // ALL 통합 감사 풀 조회에서 불필요한 COUNT(*)를 생략한다.
+    @Query("select r from ContentReport r where r.handledAt is not null order by r.handledAt desc, r.reportId desc")
+    List<ContentReport> findRecentHandledForAudit(Pageable pageable);
 }

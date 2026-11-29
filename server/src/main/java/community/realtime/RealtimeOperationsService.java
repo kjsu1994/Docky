@@ -5,18 +5,27 @@ import io.micrometer.core.instrument.MeterRegistry;
 import community.admin.notification.service.OperationalAlertService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.RedisOperations;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.SessionCallback;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import javax.annotation.PreDestroy;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -31,6 +40,7 @@ public class RealtimeOperationsService {
     private static final int MIN_WINDOW_MINUTES = 1;
     private static final int MAX_WINDOW_MINUTES = 1440;
     private static final long METRIC_TTL_HOURS = 72L;
+    private static final int METRIC_WRITE_QUEUE_CAPACITY = 2048;
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter BUCKET_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmm");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
@@ -44,32 +54,69 @@ public class RealtimeOperationsService {
     private final Clock clock;
     private final MeterRegistry meterRegistry;
     private final OperationalAlertService operationalAlertService;
+    private final Executor metricWriteExecutor;
+    private final ExecutorService managedMetricExecutor;
+    private final ConcurrentHashMap<String, Counter> operationCounters = new ConcurrentHashMap<>();
 
     @Autowired
     public RealtimeOperationsService(RedisTemplate<String, Object> redisTemplate,
                                      MeterRegistry meterRegistry,
                                      OperationalAlertService operationalAlertService) {
-        this(redisTemplate, Clock.system(KST), meterRegistry, operationalAlertService);
+        this(redisTemplate, Clock.system(KST), meterRegistry, operationalAlertService, createAsyncMetricExecutor());
     }
 
     RealtimeOperationsService(RedisTemplate<String, Object> redisTemplate, Clock clock) {
-        this(redisTemplate, clock, null, null);
+        this(redisTemplate, clock, null, null, null);
     }
 
     RealtimeOperationsService(RedisTemplate<String, Object> redisTemplate,
                               Clock clock,
                               MeterRegistry meterRegistry) {
-        this(redisTemplate, clock, meterRegistry, null);
+        this(redisTemplate, clock, meterRegistry, null, null);
     }
 
     RealtimeOperationsService(RedisTemplate<String, Object> redisTemplate,
                               Clock clock,
                               MeterRegistry meterRegistry,
                               OperationalAlertService operationalAlertService) {
+        this(redisTemplate, clock, meterRegistry, operationalAlertService, null);
+    }
+
+    private RealtimeOperationsService(RedisTemplate<String, Object> redisTemplate,
+                                      Clock clock,
+                                      MeterRegistry meterRegistry,
+                                      OperationalAlertService operationalAlertService,
+                                      ExecutorService managedMetricExecutor) {
         this.redisTemplate = redisTemplate;
         this.clock = clock;
         this.meterRegistry = meterRegistry;
         this.operationalAlertService = operationalAlertService;
+        this.managedMetricExecutor = managedMetricExecutor;
+        // 운영 환경에서는 Pub/Sub·STOMP 핫패스를 막지 않도록 비동기 단스레드 풀로 메트릭을 기록한다.
+        this.metricWriteExecutor = managedMetricExecutor != null ? managedMetricExecutor : Runnable::run;
+    }
+
+    private static ExecutorService createAsyncMetricExecutor() {
+        return new ThreadPoolExecutor(
+                1,
+                1,
+                0L,
+                TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(METRIC_WRITE_QUEUE_CAPACITY),
+                runnable -> {
+                    Thread thread = new Thread(runnable, "realtime-ops-metrics");
+                    thread.setDaemon(true);
+                    return thread;
+                },
+                new ThreadPoolExecutor.DiscardPolicy()
+        );
+    }
+
+    @PreDestroy
+    void shutdownMetricExecutor() {
+        if (managedMetricExecutor != null) {
+            managedMetricExecutor.shutdown();
+        }
     }
 
     public void recordPublishSuccess(String destination) {
@@ -137,13 +184,11 @@ public class RealtimeOperationsService {
         OffsetDateTime now = now();
         Map<String, CounterAccumulator> counters = new HashMap<>();
         try {
+            List<String> bucketKeys = new ArrayList<>(windowMinutes);
             for (int offset = 0; offset < windowMinutes; offset++) {
-                Map<Object, Object> entries = redisTemplate.opsForHash().entries(bucketKey(now.minusMinutes(offset)));
-                if (entries == null || entries.isEmpty()) {
-                    continue;
-                }
-                entries.forEach((field, value) -> addCounter(counters, String.valueOf(field), toLong(value)));
+                bucketKeys.add(bucketKey(now.minusMinutes(offset)));
             }
+            RealtimeOperationsDto.LastFailure lastFailure = loadSummaryBucketsAndLastFailure(bucketKeys, counters);
             List<RealtimeOperationsDto.Counter> result = counters.values().stream()
                     .map(CounterAccumulator::toResponse)
                     .sorted((left, right) -> Long.compare(right.getCount(), left.getCount()))
@@ -158,7 +203,6 @@ public class RealtimeOperationsService {
                             && "full_sync_required".equals(counter.getOutcome()))
                     .mapToLong(RealtimeOperationsDto.Counter::getCount)
                     .sum();
-            RealtimeOperationsDto.LastFailure lastFailure = lastFailure();
             recordSummaryRead("success", "none");
             return RealtimeOperationsDto.SummaryResponse.builder()
                     .minutes(windowMinutes)
@@ -194,12 +238,53 @@ public class RealtimeOperationsService {
     private void record(String operation, String outcome, String destination, Throwable error) {
         String route = routeOf(destination);
         recordMeter(operation, outcome, route);
+        OffsetDateTime bucketTime = now();
+        String key = bucketKey(bucketTime);
+        String fieldName = field(operation, outcome, route);
+        String errorType = error == null ? null : error.getClass().getSimpleName();
+        String occurredAt = error == null ? null : bucketTime.format(TIME_FORMATTER);
+        metricWriteExecutor.execute(() -> writeMetricToRedis(operation, outcome, route, key, fieldName, errorType, occurredAt));
+    }
+
+    private void writeMetricToRedis(String operation,
+                                    String outcome,
+                                    String route,
+                                    String key,
+                                    String fieldName,
+                                    String errorType,
+                                    String occurredAt) {
         try {
-            String key = bucketKey(now());
-            redisTemplate.opsForHash().increment(key, field(operation, outcome, route), 1L);
-            redisTemplate.expire(key, METRIC_TTL_HOURS, TimeUnit.HOURS);
-            if (error != null) {
-                writeLastFailure(operation, route, error);
+            Map<String, String> failureValues = errorType == null
+                    ? null
+                    : Map.of(
+                            "operation", operation,
+                            "route", route,
+                            "errorType", errorType,
+                            "occurredAt", occurredAt
+                    );
+            boolean[] pipelined = {false};
+            // HINCRBY + EXPIRE(+ 실패 해시 기록)를 단일 파이프라인(1 RTT)으로 묶는다.
+            redisTemplate.executePipelined(new SessionCallback<Object>() {
+                @Override
+                @SuppressWarnings({"unchecked", "rawtypes"})
+                public Object execute(RedisOperations operations) {
+                    pipelined[0] = true;
+                    operations.opsForHash().increment(key, fieldName, 1L);
+                    operations.expire(key, METRIC_TTL_HOURS, TimeUnit.HOURS);
+                    if (failureValues != null) {
+                        operations.opsForHash().putAll(LAST_FAILURE_KEY, failureValues);
+                        operations.expire(LAST_FAILURE_KEY, METRIC_TTL_HOURS, TimeUnit.HOURS);
+                    }
+                    return null;
+                }
+            });
+            if (!pipelined[0]) {
+                redisTemplate.opsForHash().increment(key, fieldName, 1L);
+                redisTemplate.expire(key, METRIC_TTL_HOURS, TimeUnit.HOURS);
+                if (failureValues != null) {
+                    redisTemplate.opsForHash().putAll(LAST_FAILURE_KEY, failureValues);
+                    redisTemplate.expire(LAST_FAILURE_KEY, METRIC_TTL_HOURS, TimeUnit.HOURS);
+                }
             }
         } catch (RuntimeException ex) {
             log.debug("Realtime operations metric write skipped. operation={}, outcome={}, errorType={}",
@@ -209,17 +294,59 @@ public class RealtimeOperationsService {
         }
     }
 
+    private RealtimeOperationsDto.LastFailure loadSummaryBucketsAndLastFailure(List<String> bucketKeys,
+                                                                               Map<String, CounterAccumulator> counters) {
+        boolean[] pipelined = {false};
+        // 최대 1,440개 버킷과 마지막 실패 정보를 단일 Redis 파이프라인(1 RTT)으로 일괄 조회한다.
+        List<Object> pipelinedResults = redisTemplate.executePipelined(new SessionCallback<Object>() {
+            @Override
+            @SuppressWarnings({"unchecked", "rawtypes"})
+            public Object execute(RedisOperations operations) {
+                pipelined[0] = true;
+                for (String key : bucketKeys) {
+                    operations.opsForHash().entries(key);
+                }
+                operations.opsForHash().entries(LAST_FAILURE_KEY);
+                return null;
+            }
+        });
+        if (pipelined[0] && pipelinedResults != null && pipelinedResults.size() == bucketKeys.size() + 1) {
+            for (int i = 0; i < bucketKeys.size(); i++) {
+                accumulateMapEntries(counters, pipelinedResults.get(i));
+            }
+            return toLastFailure(pipelinedResults.get(bucketKeys.size()));
+        }
+        for (String key : bucketKeys) {
+            accumulateMapEntries(counters, redisTemplate.opsForHash().entries(key));
+        }
+        return lastFailure();
+    }
+
+    private void accumulateMapEntries(Map<String, CounterAccumulator> counters, Object rawEntries) {
+        if (!(rawEntries instanceof Map<?, ?>)) {
+            return;
+        }
+        Map<?, ?> entries = (Map<?, ?>) rawEntries;
+        if (entries.isEmpty()) {
+            return;
+        }
+        entries.forEach((field, value) -> addCounter(counters, String.valueOf(field), toLong(value)));
+    }
+
     private void recordMeter(String operation, String outcome, String route) {
         if (meterRegistry == null) {
             return;
         }
-        Counter.builder("realtime.operation.events")
-                .description("Realtime fanout and replay operation events")
-                .tag("operation", operation)
-                .tag("outcome", outcome)
-                .tag("route", route)
-                .register(meterRegistry)
-                .increment();
+        String cacheKey = field(operation, outcome, route);
+        Counter counter = operationCounters.computeIfAbsent(cacheKey, ignored ->
+                Counter.builder("realtime.operation.events")
+                        .description("Realtime fanout and replay operation events")
+                        .tag("operation", operation)
+                        .tag("outcome", outcome)
+                        .tag("route", route)
+                        .register(meterRegistry)
+        );
+        counter.increment();
     }
 
     private void recordSummaryRead(String outcome, String errorType) {
@@ -234,20 +361,16 @@ public class RealtimeOperationsService {
                 .increment();
     }
 
-    private void writeLastFailure(String operation, String route, Throwable error) {
-        Map<String, String> values = Map.of(
-                "operation", operation,
-                "route", route,
-                "errorType", error.getClass().getSimpleName(),
-                "occurredAt", now().format(TIME_FORMATTER)
-        );
-        redisTemplate.opsForHash().putAll(LAST_FAILURE_KEY, values);
-        redisTemplate.expire(LAST_FAILURE_KEY, METRIC_TTL_HOURS, TimeUnit.HOURS);
+    private RealtimeOperationsDto.LastFailure lastFailure() {
+        return toLastFailure(redisTemplate.opsForHash().entries(LAST_FAILURE_KEY));
     }
 
-    private RealtimeOperationsDto.LastFailure lastFailure() {
-        Map<Object, Object> values = redisTemplate.opsForHash().entries(LAST_FAILURE_KEY);
-        if (values == null || values.isEmpty()) {
+    private RealtimeOperationsDto.LastFailure toLastFailure(Object rawValues) {
+        if (!(rawValues instanceof Map<?, ?>)) {
+            return null;
+        }
+        Map<?, ?> values = (Map<?, ?>) rawValues;
+        if (values.isEmpty()) {
             return null;
         }
         return RealtimeOperationsDto.LastFailure.builder()

@@ -57,8 +57,7 @@ class ChatServiceTest {
         verify(context.chatMessageRepository).saveAndFlush(messageCaptor.capture());
         assertThat(messageCaptor.getValue().getMessage()).isEqualTo("안녕하세요");
         assertThat(messageCaptor.getValue().getType()).isEqualTo(ChatMessage.MessageType.TALK);
-        verify(context.chatRoomMemberRepository).touchRoomActivity(eq(3L), any());
-        verify(context.chatRoomMemberRepository).incrementUnreadCountForRoomExceptSender(3L, 7L);
+        verify(context.chatRoomMemberRepository).touchRoomActivityAndIncrementUnreadExceptSender(eq(3L), any(), eq(7L));
         ArgumentCaptor<ChatMessageDto> payloadCaptor = ArgumentCaptor.forClass(ChatMessageDto.class);
         verify(context.realtimeFanoutPublisher).convertAndSend(eq("/sub/chat/room/3"), payloadCaptor.capture());
         assertThat(payloadCaptor.getValue().getMessage()).isEqualTo("안녕하세요");

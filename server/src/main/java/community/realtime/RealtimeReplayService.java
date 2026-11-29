@@ -5,7 +5,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import community.admin.notification.service.OperationalAlertService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.RedisOperations;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.SessionCallback;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -18,6 +20,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -28,7 +31,9 @@ public class RealtimeReplayService {
     private static final int DEFAULT_LIMIT = 50;
     private static final int MIN_LIMIT = 1;
     private static final long EVENT_TTL_HOURS = 2L;
+    private static final int REPLAY_KEY_CACHE_MAX_SIZE = 2048;
     private static final String REPLAY_KEY_PREFIX = "stomp:replay:";
+    private static final ConcurrentHashMap<String, String> REPLAY_KEY_CACHE = new ConcurrentHashMap<>();
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
 
@@ -69,9 +74,25 @@ public class RealtimeReplayService {
         }
         try {
             String key = replayKey(destination);
-            redisTemplate.opsForList().rightPush(key, normalizedMessage(message, destination));
-            redisTemplate.opsForList().trim(key, -MAX_EVENTS_PER_DESTINATION, -1);
-            redisTemplate.expire(key, EVENT_TTL_HOURS, TimeUnit.HOURS);
+            RealtimeFanoutMessage recordMessage = normalizedMessage(message, destination);
+            boolean[] pipelined = {false};
+            // RPUSH + LTRIM + EXPIRE를 단일 파이프라인 왕복(1 RTT)으로 묶어 팬아웃 지연을 줄인다.
+            redisTemplate.executePipelined(new SessionCallback<Object>() {
+                @Override
+                @SuppressWarnings({"unchecked", "rawtypes"})
+                public Object execute(RedisOperations operations) {
+                    pipelined[0] = true;
+                    operations.opsForList().rightPush(key, recordMessage);
+                    operations.opsForList().trim(key, -MAX_EVENTS_PER_DESTINATION, -1);
+                    operations.expire(key, EVENT_TTL_HOURS, TimeUnit.HOURS);
+                    return null;
+                }
+            });
+            if (!pipelined[0]) {
+                redisTemplate.opsForList().rightPush(key, recordMessage);
+                redisTemplate.opsForList().trim(key, -MAX_EVENTS_PER_DESTINATION, -1);
+                redisTemplate.expire(key, EVENT_TTL_HOURS, TimeUnit.HOURS);
+            }
             if (realtimeOperationsService != null) {
                 realtimeOperationsService.recordReplayRecordSuccess(destination);
             }
@@ -218,6 +239,19 @@ public class RealtimeReplayService {
     }
 
     static String replayKey(String destination) {
+        String cached = REPLAY_KEY_CACHE.get(destination);
+        if (cached != null) {
+            return cached;
+        }
+        String computed = computeReplayKey(destination);
+        if (REPLAY_KEY_CACHE.size() >= REPLAY_KEY_CACHE_MAX_SIZE) {
+            REPLAY_KEY_CACHE.clear();
+        }
+        REPLAY_KEY_CACHE.put(destination, computed);
+        return computed;
+    }
+
+    private static String computeReplayKey(String destination) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] hash = digest.digest(destination.getBytes(StandardCharsets.UTF_8));

@@ -66,13 +66,14 @@ public class AdminAuditService {
         int poolSize = Math.min(MAX_ALL_AUDIT_POOL_PER_TYPE, Math.max(MIN_ALL_AUDIT_POOL_PER_TYPE, safeSize * ALL_AUDIT_POOL_MULTIPLIER));
         Pageable poolPageable = PageRequest.of(0, poolSize);
         List<AdminAuditDto.ItemResponse> merged = new ArrayList<>();
-        merged.addAll(mapRoleAudits(adminRoleAuditRepository.findAllByOrderByCreatedAtDescRoleAuditIdDesc(poolPageable).getContent()));
-        merged.addAll(mapModeration(adminModerationActionRepository.findAllByOrderByCreatedAtDescModerationActionIdDesc(poolPageable).getContent()));
-        merged.addAll(mapSanctions(adminSanctionRepository.findAllForAuditOrderByActionAtDesc(poolPageable).getContent()));
-        merged.addAll(mapReports(contentReportRepository.findByHandledAtIsNotNullOrderByHandledAtDescReportIdDesc(poolPageable).getContent()));
-        merged.addAll(mapAnomaly(anomalyActionLogRepository.findAllByOrderByCreatedAtDescActionLogIdDesc(poolPageable).getContent()));
-        merged.addAll(mapAccountRecovery(adminNotificationRepository.findByNotificationTypeOrderByCreatedAtDescNotificationIdDesc("ACCOUNT_RECOVERY", poolPageable).getContent()));
-        merged.addAll(mapBanner(adminBannerAuditRepository.findAllByOrderByCreatedAtDescBannerAuditIdDesc(poolPageable).getContent()));
+        // ALL 통합 피드는 페이지 메타데이터를 쓰지 않으므로 List 쿼리로 7회 불필요 COUNT(*)를 제거한다.
+        merged.addAll(mapRoleAudits(adminRoleAuditRepository.findRecentForAudit(poolPageable)));
+        merged.addAll(mapModeration(adminModerationActionRepository.findRecentForAudit(poolPageable)));
+        merged.addAll(mapSanctions(adminSanctionRepository.findRecentForAudit(poolPageable)));
+        merged.addAll(mapReports(contentReportRepository.findRecentHandledForAudit(poolPageable)));
+        merged.addAll(mapAnomaly(anomalyActionLogRepository.findRecentForAudit(poolPageable)));
+        merged.addAll(mapAccountRecovery(adminNotificationRepository.findRecentByNotificationTypeForAudit("ACCOUNT_RECOVERY", poolPageable)));
+        merged.addAll(mapBanner(adminBannerAuditRepository.findRecentForAudit(poolPageable)));
 
         merged.sort(AUDIT_ITEM_ORDER);
         int fromIndex = Math.min((safePage - 1) * safeSize, merged.size());

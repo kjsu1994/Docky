@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import community.chat.repository.ChatRoomMemberRepository;
 import community.chat.service.ChatService;
+import community.common.lock.DistributedGameRoomLock;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.game.chat.service.GameRoomChatService;
@@ -22,12 +23,14 @@ import community.member.service.MemberService;
 import community.member.support.ProfileUrlNormalizer;
 import community.realtime.RealtimeFanoutPublisher;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -50,6 +53,7 @@ public class TabletopGameRoomService {
     private static final int WAITING_ROOM_LIST_LIMIT = 50;
     private static final int MY_ACTIVE_ROOM_LIST_LIMIT = 20;
     private static final int INACTIVE_ROOM_CLEANUP_BATCH_SIZE = 100;
+    private static final Duration ROOM_MUTATION_LOCK_LEASE = Duration.ofSeconds(30);
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
     private static final Set<String> CATAN_PRIVATE_EVENT_RESOURCE_TYPES = Set.of(
@@ -77,6 +81,10 @@ public class TabletopGameRoomService {
     private final TelestrationsRules telestrationsRules;
     private final MafiaRules mafiaRules;
     private final PokerRules pokerRules;
+
+    // 기존 생성자 시그니처(단위 테스트 포함)를 유지하면서 멀티 노드 동시 액션 갱신 손실을 막는다.
+    @Autowired(required = false)
+    private DistributedGameRoomLock distributedGameRoomLock;
 
     @Transactional(readOnly = true)
     public List<TabletopGameRoomDto.VariantSummary> listVariants(String gamePath) {
@@ -113,15 +121,13 @@ public class TabletopGameRoomService {
     @Transactional(readOnly = true)
     public List<TabletopGameRoomDto.RoomSummary> listWaitingRooms(String gamePath) {
         TabletopGameCode gameCode = TabletopGameCode.fromPath(gamePath);
-        return roomRepository
+        List<TabletopGameRoom> rooms = roomRepository
                 .findByGameCodeAndRoomStatusOrderByCreatedAtDescTabletopGameRoomIdDesc(
                         gameCode,
                         TabletopGameRoom.RoomStatus.WAITING,
                         PageRequest.of(0, WAITING_ROOM_LIST_LIMIT)
-                )
-                .stream()
-                .map(this::summary)
-                .collect(Collectors.toList());
+                );
+        return summaries(rooms);
     }
 
     @Transactional(readOnly = true)
@@ -133,7 +139,7 @@ public class TabletopGameRoomService {
                 TabletopGameRoom.RoomStatus.PLAYING,
                 TabletopGameRoom.RoomStatus.FINISHED
         );
-        return roomMemberRepository
+        List<TabletopGameRoom> rooms = roomMemberRepository
                 .findByMemberMemberIdAndRoomGameCodeAndRoomRoomStatusInOrderByModifiedAtDescTabletopGameRoomMemberIdDesc(
                         me.getMemberId(),
                         gameCode,
@@ -143,8 +149,8 @@ public class TabletopGameRoomService {
                 .stream()
                 .map(TabletopGameRoomMember::getRoom)
                 .distinct()
-                .map(this::summary)
                 .collect(Collectors.toList());
+        return summaries(rooms);
     }
 
     @Transactional
@@ -154,11 +160,13 @@ public class TabletopGameRoomService {
         TabletopGameRoom room = findRoom(gameCode, roomId);
         verifyWaiting(room);
         List<TabletopGameRoomMember> members = roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(roomId);
-        if (members.size() >= room.getMaxPlayers()
-                && !roomMemberRepository.existsByRoomTabletopGameRoomIdAndMemberMemberId(roomId, me.getMemberId())) {
+        // 이미 조회한 멤버 목록으로 참여 여부를 판별해 중복 EXISTS 쿼리 2회를 제거한다.
+        boolean alreadyJoined = members.stream()
+                .anyMatch(member -> member.getMember() != null && Objects.equals(member.getMember().getMemberId(), me.getMemberId()));
+        if (members.size() >= room.getMaxPlayers() && !alreadyJoined) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
-        if (!roomMemberRepository.existsByRoomTabletopGameRoomIdAndMemberMemberId(roomId, me.getMemberId())) {
+        if (!alreadyJoined) {
             int nextSeat = nextAvailableSeatNo(members, room.getMaxPlayers());
             roomMemberRepository.save(TabletopGameRoomMember.builder().room(room).member(me).seatNo(nextSeat).ready(false).build());
         }
@@ -254,53 +262,73 @@ public class TabletopGameRoomService {
     public void startGame(String gamePath, Long roomId, TabletopGameRoomDto.StartRequest request) {
         TabletopGameCode gameCode = TabletopGameCode.fromPath(gamePath);
         Member me = memberService.loginMemberFindByToken();
-        TabletopGameRoom room = findRoom(gameCode, roomId);
-        verifyWaiting(room);
-        verifyHost(room, me.getMemberId());
-        List<TabletopGameRoomMember> members = roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(roomId);
-        Integer requestedBotCount = request == null ? null : request.getBotCount();
-        int botCount = resolveStartBotCount(gameCode, room, members.size(), requestedBotCount);
-        int playerCount = members.size() + botCount;
-        if (playerCount < room.getMinPlayers() || playerCount > room.getMaxPlayers()) {
-            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
-        }
-        List<Integer> botSeatNos = botCount > 0 && gameCode != TabletopGameCode.POKER
-                ? botSeatNos(members, playerCount)
-                : List.of();
-        boolean everyGuestReady = members.stream()
-                .filter(member -> !Objects.equals(member.getMember().getMemberId(), room.getHostMemberId()))
-                .allMatch(TabletopGameRoomMember::isReady);
-        if (!everyGuestReady) {
-            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
-        }
-        if (gameCode == TabletopGameCode.CATAN) {
-            room.updateGameStateJson(writeCatanState(catanRules.newGame(room.getVariantCode(), playerCount, botSeatNos)));
-        } else if (gameCode == TabletopGameCode.BLOKUS) {
-            room.updateGameStateJson(writeBlokusState(blokusRules.newGame(room.getVariantCode(), playerCount, botSeatNos)));
-        } else if (gameCode == TabletopGameCode.MAHE) {
-            room.updateGameStateJson(writeMaheState(maheRules.newGame(room.getVariantCode(), playerCount, botSeatNos)));
-        } else if (gameCode == TabletopGameCode.DALMUTI) {
-            room.updateGameStateJson(writeDalmutiState(dalmutiRules.nextRound(readDalmutiStateOrNull(room), playerCount, room.getVariantCode(), botSeatNos)));
-        } else if (gameCode == TabletopGameCode.CITADELS) {
-            room.updateGameStateJson(writeCitadelsState(citadelsRules.newGame(room.getVariantCode(), playerCount, botSeatNos)));
-        } else if (gameCode == TabletopGameCode.SIX_NIMMT) {
-            room.updateGameStateJson(writeSixNimmtState(sixNimmtRules.newGame(room.getVariantCode(), playerCount, botSeatNos)));
-        } else if (gameCode == TabletopGameCode.TELESTRATIONS) {
-            room.updateGameStateJson(writeTelestrationsState(telestrationsRules.newGame(room.getVariantCode(), playerCount, botSeatNos)));
-        } else if (gameCode == TabletopGameCode.MAFIA) {
-            room.updateGameStateJson(writeMafiaState(mafiaRules.newGame(room.getVariantCode(), playerCount, room.getTurnTimeSeconds(), botSeatNos)));
-        } else if (gameCode == TabletopGameCode.POKER) {
-            if (requestedBotCount == null) {
-                room.updateGameStateJson(writePokerState(pokerRules.newGame(room.getVariantCode(), members.size())));
-            } else {
-                room.updateGameStateJson(writePokerState(pokerRules.newGame(room.getVariantCode(), members.size(), botCount)));
+        try (DistributedGameRoomLock.LockHandle ignored = acquireRoomLock(gameCode.getPath(), roomId)) {
+            TabletopGameRoom room = findRoom(gameCode, roomId);
+            verifyWaiting(room);
+            verifyHost(room, me.getMemberId());
+            List<TabletopGameRoomMember> members = roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(roomId);
+            Integer requestedBotCount = request == null ? null : request.getBotCount();
+            int botCount = resolveStartBotCount(gameCode, room, members.size(), requestedBotCount);
+            int playerCount = members.size() + botCount;
+            if (playerCount < room.getMinPlayers() || playerCount > room.getMaxPlayers()) {
+                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
             }
-        } else {
-            room.updateGameStateJson(null);
+            List<Integer> botSeatNos = botCount > 0 && gameCode != TabletopGameCode.POKER
+                    ? botSeatNos(members, playerCount)
+                    : List.of();
+            boolean everyGuestReady = members.stream()
+                    .filter(member -> !Objects.equals(member.getMember().getMemberId(), room.getHostMemberId()))
+                    .allMatch(TabletopGameRoomMember::isReady);
+            if (!everyGuestReady) {
+                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+            }
+            Object startedState = null;
+            if (gameCode == TabletopGameCode.CATAN) {
+                CatanRules.State state = catanRules.newGame(room.getVariantCode(), playerCount, botSeatNos);
+                startedState = state;
+                room.updateGameStateJson(writeCatanState(state));
+            } else if (gameCode == TabletopGameCode.BLOKUS) {
+                BlokusRules.State state = blokusRules.newGame(room.getVariantCode(), playerCount, botSeatNos);
+                startedState = state;
+                room.updateGameStateJson(writeBlokusState(state));
+            } else if (gameCode == TabletopGameCode.MAHE) {
+                MaheRules.State state = maheRules.newGame(room.getVariantCode(), playerCount, botSeatNos);
+                startedState = state;
+                room.updateGameStateJson(writeMaheState(state));
+            } else if (gameCode == TabletopGameCode.DALMUTI) {
+                DalmutiRules.State state = dalmutiRules.nextRound(readDalmutiStateOrNull(room), playerCount, room.getVariantCode(), botSeatNos);
+                startedState = state;
+                room.updateGameStateJson(writeDalmutiState(state));
+            } else if (gameCode == TabletopGameCode.CITADELS) {
+                CitadelsRules.State state = citadelsRules.newGame(room.getVariantCode(), playerCount, botSeatNos);
+                startedState = state;
+                room.updateGameStateJson(writeCitadelsState(state));
+            } else if (gameCode == TabletopGameCode.SIX_NIMMT) {
+                SixNimmtRules.State state = sixNimmtRules.newGame(room.getVariantCode(), playerCount, botSeatNos);
+                startedState = state;
+                room.updateGameStateJson(writeSixNimmtState(state));
+            } else if (gameCode == TabletopGameCode.TELESTRATIONS) {
+                TelestrationsRules.State state = telestrationsRules.newGame(room.getVariantCode(), playerCount, botSeatNos);
+                startedState = state;
+                room.updateGameStateJson(writeTelestrationsState(state));
+            } else if (gameCode == TabletopGameCode.MAFIA) {
+                MafiaRules.State state = mafiaRules.newGame(room.getVariantCode(), playerCount, room.getTurnTimeSeconds(), botSeatNos);
+                startedState = state;
+                room.updateGameStateJson(writeMafiaState(state));
+            } else if (gameCode == TabletopGameCode.POKER) {
+                PokerRules.State state = requestedBotCount == null
+                        ? pokerRules.newGame(room.getVariantCode(), members.size())
+                        : pokerRules.newGame(room.getVariantCode(), members.size(), botCount);
+                startedState = state;
+                room.updateGameStateJson(writePokerState(state));
+            } else {
+                room.updateGameStateJson(null);
+            }
+            room.markStarted();
+            roomRepository.save(room);
+            TabletopGameRoomDto.RoomSummary roomSummary = summary(room, members);
+            broadcast(room, "game_started", "게임이 시작되었습니다.", roomSummary, startedState);
         }
-        room.markStarted();
-        roomRepository.save(room);
-        broadcast(room, "game_started", "게임이 시작되었습니다.");
     }
 
     private int resolveStartBotCount(TabletopGameCode gameCode,
@@ -399,130 +427,145 @@ public class TabletopGameRoomService {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
         Member me = memberService.loginMemberFindByToken();
-        TabletopGameRoom room = findRoom(gameCode, roomId);
-        if (room.getRoomStatus() != TabletopGameRoom.RoomStatus.PLAYING) {
-            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
-        }
-        TabletopGameRoomMember roomMember = roomMemberRepository
-                .findByRoomTabletopGameRoomIdAndMemberMemberId(roomId, me.getMemberId())
-                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.ACCESS_DENIED));
+        try (DistributedGameRoomLock.LockHandle ignored = acquireRoomLock(gameCode.getPath(), roomId)) {
+            TabletopGameRoom room = findRoom(gameCode, roomId);
+            if (room.getRoomStatus() != TabletopGameRoom.RoomStatus.PLAYING) {
+                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+            }
+            TabletopGameRoomMember roomMember = roomMemberRepository
+                    .findByRoomTabletopGameRoomIdAndMemberMemberId(roomId, me.getMemberId())
+                    .orElseThrow(() -> new BusinessLogicException(ExceptionCode.ACCESS_DENIED));
 
-        String message;
-        Object finishedState = null;
-        List<SixNimmtRules.State> sixNimmtResolutionSteps = new ArrayList<>();
-        if (gameCode == TabletopGameCode.CATAN) {
-            CatanRules.State catanState = readCatanState(room);
-            catanRules.applyAction(catanState, roomMember.getSeatNo(), request);
-            room.updateGameStateJson(writeCatanState(catanState));
-            message = "FINISHED".equals(catanState.phase) ? "카탄 게임이 종료되었습니다." : "카탄 액션이 적용되었습니다.";
-            if ("FINISHED".equals(catanState.phase)) {
-                finishedState = catanState;
-                room.markFinished();
-                resetReadyStates(roomId);
-            }
-        } else if (gameCode == TabletopGameCode.BLOKUS) {
-            BlokusRules.State blokusState = readBlokusState(room);
-            blokusRules.applyAction(blokusState, roomMember.getSeatNo(), request);
-            room.updateGameStateJson(writeBlokusState(blokusState));
-            message = "FINISHED".equals(blokusState.phase) ? "블로커스 게임이 종료되었습니다." : "블로커스 수가 적용되었습니다.";
-            if ("FINISHED".equals(blokusState.phase)) {
-                finishedState = blokusState;
-                room.markFinished();
-                resetReadyStates(roomId);
-            }
-        } else if (gameCode == TabletopGameCode.CITADELS) {
-            CitadelsRules.State citadelsState = readCitadelsState(room);
-            citadelsRules.applyAction(citadelsState, roomMember.getSeatNo(), request);
-            room.updateGameStateJson(writeCitadelsState(citadelsState));
-            message = "FINISHED".equals(citadelsState.phase) ? "Citadels game finished." : "Citadels action applied.";
-            if ("FINISHED".equals(citadelsState.phase)) {
-                finishedState = citadelsState;
-                room.markFinished();
-                resetReadyStates(roomId);
-            }
-        } else if (gameCode == TabletopGameCode.SIX_NIMMT) {
-            SixNimmtRules.State sixNimmtState = readSixNimmtState(room);
-            sixNimmtRules.applyAction(sixNimmtState, roomMember.getSeatNo(), request, step -> {
-                SixNimmtRules.State visibleStep = sixNimmtRules.sanitize(step, null);
-                visibleStep.phase = "RESOLVING";
-                sixNimmtResolutionSteps.add(visibleStep);
-            });
-            room.updateGameStateJson(writeSixNimmtState(sixNimmtState));
-            message = "FINISHED".equals(sixNimmtState.phase) ? "6 nimmt! game finished." : "6 nimmt! action applied.";
-            if ("FINISHED".equals(sixNimmtState.phase)) {
-                finishedState = sixNimmtState;
-                room.markFinished();
-                resetReadyStates(roomId);
-            }
-        } else if (gameCode == TabletopGameCode.TELESTRATIONS) {
-            TelestrationsRules.State telestrationsState = readTelestrationsState(room);
-            telestrationsRules.applyAction(telestrationsState, roomMember.getSeatNo(), request);
-            message = "FINISHED".equals(telestrationsState.phase) ? "텔레스트레이션 데이터가 삭제되었습니다." : "텔레스트레이션 입력이 반영되었습니다.";
-            if ("FINISHED".equals(telestrationsState.phase)) {
-                finishedState = telestrationsState;
-                room.updateGameStateJson(null);
-                room.markFinished();
-                resetReadyStates(roomId);
-            } else {
-                room.updateGameStateJson(writeTelestrationsState(telestrationsState));
-            }
-        } else if (gameCode == TabletopGameCode.POKER) {
-            PokerRules.State pokerState = readPokerState(room);
-            pokerRules.applyAction(pokerState, roomMember.getSeatNo(), request);
-            room.updateGameStateJson(writePokerState(pokerState));
-            message = "FINISHED".equals(pokerState.phase) ? "Poker game finished." : "Poker action applied.";
-            if ("FINISHED".equals(pokerState.phase)) {
-                finishedState = pokerState;
-                room.markFinished();
-                resetReadyStates(roomId);
-            }
-        } else if (gameCode == TabletopGameCode.MAFIA) {
-            MafiaRules.State mafiaState = readMafiaState(room);
-            mafiaRules.applyAction(
-                    mafiaState,
-                    roomMember.getSeatNo(),
-                    request,
-                    Objects.equals(room.getHostMemberId(), me.getMemberId()),
-                    room.getTurnTimeSeconds()
-            );
-            room.updateGameStateJson(writeMafiaState(mafiaState));
-            message = "FINISHED".equals(mafiaState.phase) ? "마피아 게임이 종료되었습니다." : "마피아 진행이 반영되었습니다.";
-            if ("FINISHED".equals(mafiaState.phase)) {
-                finishedState = mafiaState;
-                room.markFinished();
-                resetReadyStates(roomId);
-            }
-        } else {
-            if (gameCode == TabletopGameCode.MAHE) {
-                MaheRules.State maheState = readMaheState(room);
-                maheRules.applyAction(maheState, roomMember.getSeatNo(), request);
-                room.updateGameStateJson(writeMaheState(maheState));
-                message = "FINISHED".equals(maheState.phase) ? "마헤 게임이 종료되었습니다." : "마헤 액션이 적용되었습니다.";
-                if ("FINISHED".equals(maheState.phase)) {
-                    finishedState = maheState;
+            String message;
+            Object currentState;
+            Object finishedState = null;
+            List<SixNimmtRules.State> sixNimmtResolutionSteps = new ArrayList<>();
+            if (gameCode == TabletopGameCode.CATAN) {
+                CatanRules.State catanState = readCatanState(room);
+                catanRules.applyAction(catanState, roomMember.getSeatNo(), request);
+                room.updateGameStateJson(writeCatanState(catanState));
+                currentState = catanState;
+                message = "FINISHED".equals(catanState.phase) ? "카탄 게임이 종료되었습니다." : "카탄 액션이 적용되었습니다.";
+                if ("FINISHED".equals(catanState.phase)) {
+                    finishedState = catanState;
+                    room.markFinished();
+                    resetReadyStates(roomId);
+                }
+            } else if (gameCode == TabletopGameCode.BLOKUS) {
+                BlokusRules.State blokusState = readBlokusState(room);
+                blokusRules.applyAction(blokusState, roomMember.getSeatNo(), request);
+                room.updateGameStateJson(writeBlokusState(blokusState));
+                currentState = blokusState;
+                message = "FINISHED".equals(blokusState.phase) ? "블로커스 게임이 종료되었습니다." : "블로커스 수가 적용되었습니다.";
+                if ("FINISHED".equals(blokusState.phase)) {
+                    finishedState = blokusState;
+                    room.markFinished();
+                    resetReadyStates(roomId);
+                }
+            } else if (gameCode == TabletopGameCode.CITADELS) {
+                CitadelsRules.State citadelsState = readCitadelsState(room);
+                citadelsRules.applyAction(citadelsState, roomMember.getSeatNo(), request);
+                room.updateGameStateJson(writeCitadelsState(citadelsState));
+                currentState = citadelsState;
+                message = "FINISHED".equals(citadelsState.phase) ? "Citadels game finished." : "Citadels action applied.";
+                if ("FINISHED".equals(citadelsState.phase)) {
+                    finishedState = citadelsState;
+                    room.markFinished();
+                    resetReadyStates(roomId);
+                }
+            } else if (gameCode == TabletopGameCode.SIX_NIMMT) {
+                SixNimmtRules.State sixNimmtState = readSixNimmtState(room);
+                sixNimmtRules.applyAction(sixNimmtState, roomMember.getSeatNo(), request, step -> {
+                    SixNimmtRules.State visibleStep = sixNimmtRules.sanitize(step, null);
+                    visibleStep.phase = "RESOLVING";
+                    sixNimmtResolutionSteps.add(visibleStep);
+                });
+                room.updateGameStateJson(writeSixNimmtState(sixNimmtState));
+                currentState = sixNimmtState;
+                message = "FINISHED".equals(sixNimmtState.phase) ? "6 nimmt! game finished." : "6 nimmt! action applied.";
+                if ("FINISHED".equals(sixNimmtState.phase)) {
+                    finishedState = sixNimmtState;
+                    room.markFinished();
+                    resetReadyStates(roomId);
+                }
+            } else if (gameCode == TabletopGameCode.TELESTRATIONS) {
+                TelestrationsRules.State telestrationsState = readTelestrationsState(room);
+                telestrationsRules.applyAction(telestrationsState, roomMember.getSeatNo(), request);
+                message = "FINISHED".equals(telestrationsState.phase) ? "텔레스트레이션 데이터가 삭제되었습니다." : "텔레스트레이션 입력이 반영되었습니다.";
+                if ("FINISHED".equals(telestrationsState.phase)) {
+                    finishedState = telestrationsState;
+                    currentState = null;
+                    room.updateGameStateJson(null);
+                    room.markFinished();
+                    resetReadyStates(roomId);
+                } else {
+                    currentState = telestrationsState;
+                    room.updateGameStateJson(writeTelestrationsState(telestrationsState));
+                }
+            } else if (gameCode == TabletopGameCode.POKER) {
+                PokerRules.State pokerState = readPokerState(room);
+                pokerRules.applyAction(pokerState, roomMember.getSeatNo(), request);
+                room.updateGameStateJson(writePokerState(pokerState));
+                currentState = pokerState;
+                message = "FINISHED".equals(pokerState.phase) ? "Poker game finished." : "Poker action applied.";
+                if ("FINISHED".equals(pokerState.phase)) {
+                    finishedState = pokerState;
+                    room.markFinished();
+                    resetReadyStates(roomId);
+                }
+            } else if (gameCode == TabletopGameCode.MAFIA) {
+                MafiaRules.State mafiaState = readMafiaState(room);
+                mafiaRules.applyAction(
+                        mafiaState,
+                        roomMember.getSeatNo(),
+                        request,
+                        Objects.equals(room.getHostMemberId(), me.getMemberId()),
+                        room.getTurnTimeSeconds()
+                );
+                room.updateGameStateJson(writeMafiaState(mafiaState));
+                currentState = mafiaState;
+                message = "FINISHED".equals(mafiaState.phase) ? "마피아 게임이 종료되었습니다." : "마피아 진행이 반영되었습니다.";
+                if ("FINISHED".equals(mafiaState.phase)) {
+                    finishedState = mafiaState;
                     room.markFinished();
                     resetReadyStates(roomId);
                 }
             } else {
-                DalmutiRules.State dalmutiState = readDalmutiState(room);
-                dalmutiRules.applyAction(dalmutiState, roomMember.getSeatNo(), request);
-                room.updateGameStateJson(writeDalmutiState(dalmutiState));
-                message = "FINISHED".equals(dalmutiState.phase) ? "달무티 한 판이 종료되었습니다." : "달무티 액션이 적용되었습니다.";
-                if ("FINISHED".equals(dalmutiState.phase)) {
-                    finishedState = dalmutiState;
-                    room.markFinished();
-                    resetReadyStates(roomId);
+                if (gameCode == TabletopGameCode.MAHE) {
+                    MaheRules.State maheState = readMaheState(room);
+                    maheRules.applyAction(maheState, roomMember.getSeatNo(), request);
+                    room.updateGameStateJson(writeMaheState(maheState));
+                    currentState = maheState;
+                    message = "FINISHED".equals(maheState.phase) ? "마헤 게임이 종료되었습니다." : "마헤 액션이 적용되었습니다.";
+                    if ("FINISHED".equals(maheState.phase)) {
+                        finishedState = maheState;
+                        room.markFinished();
+                        resetReadyStates(roomId);
+                    }
+                } else {
+                    DalmutiRules.State dalmutiState = readDalmutiState(room);
+                    dalmutiRules.applyAction(dalmutiState, roomMember.getSeatNo(), request);
+                    room.updateGameStateJson(writeDalmutiState(dalmutiState));
+                    currentState = dalmutiState;
+                    message = "FINISHED".equals(dalmutiState.phase) ? "달무티 한 판이 종료되었습니다." : "달무티 액션이 적용되었습니다.";
+                    if ("FINISHED".equals(dalmutiState.phase)) {
+                        finishedState = dalmutiState;
+                        room.markFinished();
+                        resetReadyStates(roomId);
+                    }
                 }
             }
+            if (room.getRoomStatus() == TabletopGameRoom.RoomStatus.FINISHED) {
+                awardTabletopGameCompletion(room, finishedState);
+                gameRoomChatService.clearRoom(gameCode.getPath(), roomId);
+            }
+            roomRepository.save(room);
+            // 방 요약과 이미 갱신된 상태 객체를 재사용해 브로드캐스트·응답 생성 시 중복 JSON 파싱 2회를 제거한다.
+            TabletopGameRoomDto.RoomSummary roomSummary = summary(room);
+            sixNimmtResolutionSteps.forEach(step -> broadcastSixNimmtResolutionStep(room, step, roomSummary));
+            broadcast(room, "game_action", message, roomSummary, currentState);
+            return state(room, "game_action", message, me.getMemberId(), roomSummary, currentState);
         }
-        if (room.getRoomStatus() == TabletopGameRoom.RoomStatus.FINISHED) {
-            awardTabletopGameCompletion(room, finishedState);
-            gameRoomChatService.clearRoom(gameCode.getPath(), roomId);
-        }
-        roomRepository.save(room);
-        sixNimmtResolutionSteps.forEach(step -> broadcastSixNimmtResolutionStep(room, step));
-        broadcast(room, "game_action", message);
-        return state(room, "game_action", message, me.getMemberId());
     }
 
     private void awardTabletopGameCompletion(TabletopGameRoom room, Object finishedState) {
@@ -774,28 +817,45 @@ public class TabletopGameRoomService {
         roomMemberRepository.saveAll(members);
     }
 
-    private void broadcast(TabletopGameRoom room, String eventType, String message) {
-        runAfterCommit(() -> realtimeFanoutPublisher.convertAndSend(
-                "/sub/game/" + room.getGameCode().getPath() + "/room/" + room.getTabletopGameRoomId(),
-                state(room, eventType, message)
-        ));
+    private DistributedGameRoomLock.LockHandle acquireRoomLock(String gamePath, Long roomId) {
+        if (distributedGameRoomLock == null || roomId == null) {
+            return null;
+        }
+        return distributedGameRoomLock.acquire(gamePath, roomId, ROOM_MUTATION_LOCK_LEASE);
     }
 
-    private void broadcastSixNimmtResolutionStep(TabletopGameRoom room, SixNimmtRules.State visibleStep) {
-        runAfterCommit(() -> realtimeFanoutPublisher.convertAndSend(
-                "/sub/game/" + room.getGameCode().getPath() + "/room/" + room.getTabletopGameRoomId(),
-                TabletopGameRoomDto.StatePayload.builder()
-                        .eventType("six_nimmt_resolution_step")
-                        .eventId(newEventId())
-                        .serverSentAt(serverSentAt())
-                        .message(null)
-                        .room(summary(room))
-                        .variants(TabletopGameVariant.findAllByGame(room.getGameCode()).stream()
-                                .map(this::variantSummary)
-                                .collect(Collectors.toList()))
-                        .gameState(visibleStep)
-                        .build()
-        ));
+    private void broadcast(TabletopGameRoom room, String eventType, String message) {
+        String destination = "/sub/game/" + room.getGameCode().getPath() + "/room/" + room.getTabletopGameRoomId();
+        TabletopGameRoomDto.StatePayload payload = state(room, eventType, message);
+        runAfterCommit(() -> realtimeFanoutPublisher.convertAndSend(destination, payload));
+    }
+
+    private void broadcast(TabletopGameRoom room,
+                           String eventType,
+                           String message,
+                           TabletopGameRoomDto.RoomSummary roomSummary,
+                           Object preloadedState) {
+        String destination = "/sub/game/" + room.getGameCode().getPath() + "/room/" + room.getTabletopGameRoomId();
+        TabletopGameRoomDto.StatePayload payload = state(room, eventType, message, null, roomSummary, preloadedState);
+        runAfterCommit(() -> realtimeFanoutPublisher.convertAndSend(destination, payload));
+    }
+
+    private void broadcastSixNimmtResolutionStep(TabletopGameRoom room,
+                                                 SixNimmtRules.State visibleStep,
+                                                 TabletopGameRoomDto.RoomSummary roomSummary) {
+        String destination = "/sub/game/" + room.getGameCode().getPath() + "/room/" + room.getTabletopGameRoomId();
+        TabletopGameRoomDto.StatePayload payload = TabletopGameRoomDto.StatePayload.builder()
+                .eventType("six_nimmt_resolution_step")
+                .eventId(newEventId())
+                .serverSentAt(serverSentAt())
+                .message(null)
+                .room(roomSummary)
+                .variants(TabletopGameVariant.findAllByGame(room.getGameCode()).stream()
+                        .map(this::variantSummary)
+                        .collect(Collectors.toList()))
+                .gameState(visibleStep)
+                .build();
+        runAfterCommit(() -> realtimeFanoutPublisher.convertAndSend(destination, payload));
     }
 
     private void runAfterCommit(Runnable task) {
@@ -827,6 +887,59 @@ public class TabletopGameRoomService {
                         .collect(Collectors.toList()))
                 .gameState(gameState(room, viewerMemberId))
                 .build();
+    }
+
+    private TabletopGameRoomDto.StatePayload state(TabletopGameRoom room,
+                                                   String eventType,
+                                                   String message,
+                                                   Long viewerMemberId,
+                                                   TabletopGameRoomDto.RoomSummary roomSummary,
+                                                   Object preloadedState) {
+        return TabletopGameRoomDto.StatePayload.builder()
+                .eventType(eventType)
+                .eventId(newEventId())
+                .serverSentAt(serverSentAt())
+                .message(message)
+                .room(roomSummary)
+                .variants(TabletopGameVariant.findAllByGame(room.getGameCode()).stream()
+                        .map(this::variantSummary)
+                        .collect(Collectors.toList()))
+                .gameState(gameStateFromObject(room, preloadedState, viewerMemberId))
+                .build();
+    }
+
+    private Object gameStateFromObject(TabletopGameRoom room, Object preloadedState, Long viewerMemberId) {
+        if (preloadedState == null) {
+            return null;
+        }
+        if (room.getGameCode() == TabletopGameCode.BLOKUS && preloadedState instanceof BlokusRules.State) {
+            return preloadedState;
+        }
+        if (room.getGameCode() == TabletopGameCode.CATAN && preloadedState instanceof CatanRules.State) {
+            return sanitizeCatanState(room, (CatanRules.State) preloadedState, viewerMemberId);
+        }
+        if (room.getGameCode() == TabletopGameCode.MAHE && preloadedState instanceof MaheRules.State) {
+            return preloadedState;
+        }
+        if (room.getGameCode() == TabletopGameCode.DALMUTI && preloadedState instanceof DalmutiRules.State) {
+            return sanitizeDalmutiState(room, (DalmutiRules.State) preloadedState, viewerMemberId);
+        }
+        if (room.getGameCode() == TabletopGameCode.CITADELS && preloadedState instanceof CitadelsRules.State) {
+            return sanitizeCitadelsState(room, (CitadelsRules.State) preloadedState, viewerMemberId);
+        }
+        if (room.getGameCode() == TabletopGameCode.SIX_NIMMT && preloadedState instanceof SixNimmtRules.State) {
+            return sanitizeSixNimmtState(room, (SixNimmtRules.State) preloadedState, viewerMemberId);
+        }
+        if (room.getGameCode() == TabletopGameCode.TELESTRATIONS && preloadedState instanceof TelestrationsRules.State) {
+            return sanitizeTelestrationsState(room, (TelestrationsRules.State) preloadedState, viewerMemberId);
+        }
+        if (room.getGameCode() == TabletopGameCode.MAFIA && preloadedState instanceof MafiaRules.State) {
+            return sanitizeMafiaState(room, (MafiaRules.State) preloadedState, viewerMemberId);
+        }
+        if (room.getGameCode() == TabletopGameCode.POKER && preloadedState instanceof PokerRules.State) {
+            return sanitizePokerState(room, (PokerRules.State) preloadedState, viewerMemberId);
+        }
+        return gameState(room, viewerMemberId);
     }
 
     private String newEventId() {
@@ -1488,9 +1601,36 @@ public class TabletopGameRoomService {
         }
     }
 
+    private List<TabletopGameRoomDto.RoomSummary> summaries(List<TabletopGameRoom> rooms) {
+        if (rooms == null || rooms.isEmpty()) {
+            return List.of();
+        }
+        List<Long> roomIds = rooms.stream()
+                .map(TabletopGameRoom::getTabletopGameRoomId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toList());
+        // 방 목록의 참여자·레벨을 단일 배치 쿼리로 읽어 N+1을 제거한다.
+        List<TabletopGameRoomMember> batchMembers = roomIds.isEmpty()
+                ? List.of()
+                : roomMemberRepository.findWithMemberAndLevelByRoomIds(roomIds);
+        if (batchMembers == null || batchMembers.isEmpty()) {
+            return rooms.stream().map(this::summary).collect(Collectors.toList());
+        }
+        Map<Long, List<TabletopGameRoomMember>> membersByRoomId = batchMembers.stream()
+                .filter(member -> member.getRoom() != null && member.getRoom().getTabletopGameRoomId() != null)
+                .collect(Collectors.groupingBy(member -> member.getRoom().getTabletopGameRoomId()));
+        return rooms.stream()
+                .map(room -> summary(room, membersByRoomId.getOrDefault(room.getTabletopGameRoomId(), List.of())))
+                .collect(Collectors.toList());
+    }
+
     private TabletopGameRoomDto.RoomSummary summary(TabletopGameRoom room) {
-        List<TabletopGameRoomDto.PlayerSummary> players = roomMemberRepository
-                .findByRoomTabletopGameRoomIdOrderBySeatNoAsc(room.getTabletopGameRoomId())
+        return summary(room, roomMemberRepository.findByRoomTabletopGameRoomIdOrderBySeatNoAsc(room.getTabletopGameRoomId()));
+    }
+
+    private TabletopGameRoomDto.RoomSummary summary(TabletopGameRoom room, List<TabletopGameRoomMember> members) {
+        List<TabletopGameRoomDto.PlayerSummary> players = (members == null ? List.<TabletopGameRoomMember>of() : members)
                 .stream()
                 .map(this::playerSummary)
                 .collect(Collectors.toList());

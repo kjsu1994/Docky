@@ -19,9 +19,9 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
 
     List<ChatMessage> findTop20ByChatRoomChatRoomIdOrderByCreatedAtDescMessageIdDesc(Long chatRoomId);
 
+    // 채팅방 목록의 최신 메시지 미리보기는 sender를 사용하지 않으므로 불필요한 Member 조인을 제거한다.
     @Query("select cm from ChatMessage cm " +
             "join fetch cm.chatRoom " +
-            "join fetch cm.sender " +
             "where cm.chatRoom.chatRoomId in :roomIds " +
             "and not exists (" +
             "  select newer.messageId from ChatMessage newer " +

@@ -71,26 +71,26 @@ class AdminAuditServiceTest {
                 bannerAuditRepository
         );
 
-        when(roleAuditRepository.findAllByOrderByCreatedAtDescRoleAuditIdDesc(any(Pageable.class))).thenReturn(Page.empty());
-        when(moderationActionRepository.findAllByOrderByCreatedAtDescModerationActionIdDesc(any(Pageable.class))).thenReturn(Page.empty());
-        when(sanctionRepository.findAllForAuditOrderByActionAtDesc(any(Pageable.class))).thenReturn(Page.empty());
-        when(reportRepository.findByHandledAtIsNotNullOrderByHandledAtDescReportIdDesc(any(Pageable.class))).thenReturn(Page.empty());
-        when(anomalyActionLogRepository.findAllByOrderByCreatedAtDescActionLogIdDesc(any(Pageable.class))).thenReturn(Page.empty());
-        when(notificationRepository.findByNotificationTypeOrderByCreatedAtDescNotificationIdDesc(any(), any(Pageable.class))).thenReturn(Page.empty());
-        when(bannerAuditRepository.findAllByOrderByCreatedAtDescBannerAuditIdDesc(any(Pageable.class))).thenReturn(Page.empty());
+        when(roleAuditRepository.findRecentForAudit(any(Pageable.class))).thenReturn(List.of());
+        when(moderationActionRepository.findRecentForAudit(any(Pageable.class))).thenReturn(List.of());
+        when(sanctionRepository.findRecentForAudit(any(Pageable.class))).thenReturn(List.of());
+        when(reportRepository.findRecentHandledForAudit(any(Pageable.class))).thenReturn(List.of());
+        when(anomalyActionLogRepository.findRecentForAudit(any(Pageable.class))).thenReturn(List.of());
+        when(notificationRepository.findRecentByNotificationTypeForAudit(any(), any(Pageable.class))).thenReturn(List.of());
+        when(bannerAuditRepository.findRecentForAudit(any(Pageable.class))).thenReturn(List.of());
 
         service.getAudits("ALL", 1, 200);
 
-        verify(roleAuditRepository).findAllByOrderByCreatedAtDescRoleAuditIdDesc(argThat(AdminAuditServiceTest::isCappedPoolPage));
-        verify(moderationActionRepository).findAllByOrderByCreatedAtDescModerationActionIdDesc(argThat(AdminAuditServiceTest::isCappedPoolPage));
-        verify(sanctionRepository).findAllForAuditOrderByActionAtDesc(argThat(AdminAuditServiceTest::isCappedPoolPage));
-        verify(reportRepository).findByHandledAtIsNotNullOrderByHandledAtDescReportIdDesc(argThat(AdminAuditServiceTest::isCappedPoolPage));
-        verify(anomalyActionLogRepository).findAllByOrderByCreatedAtDescActionLogIdDesc(argThat(AdminAuditServiceTest::isCappedPoolPage));
-        verify(notificationRepository).findByNotificationTypeOrderByCreatedAtDescNotificationIdDesc(
+        verify(roleAuditRepository).findRecentForAudit(argThat(AdminAuditServiceTest::isCappedPoolPage));
+        verify(moderationActionRepository).findRecentForAudit(argThat(AdminAuditServiceTest::isCappedPoolPage));
+        verify(sanctionRepository).findRecentForAudit(argThat(AdminAuditServiceTest::isCappedPoolPage));
+        verify(reportRepository).findRecentHandledForAudit(argThat(AdminAuditServiceTest::isCappedPoolPage));
+        verify(anomalyActionLogRepository).findRecentForAudit(argThat(AdminAuditServiceTest::isCappedPoolPage));
+        verify(notificationRepository).findRecentByNotificationTypeForAudit(
                 org.mockito.ArgumentMatchers.eq("ACCOUNT_RECOVERY"),
                 argThat(AdminAuditServiceTest::isCappedPoolPage)
         );
-        verify(bannerAuditRepository).findAllByOrderByCreatedAtDescBannerAuditIdDesc(argThat(AdminAuditServiceTest::isCappedPoolPage));
+        verify(bannerAuditRepository).findRecentForAudit(argThat(AdminAuditServiceTest::isCappedPoolPage));
     }
 
     @Test
@@ -113,16 +113,16 @@ class AdminAuditServiceTest {
         );
 
         LocalDateTime sameTime = LocalDateTime.of(2026, 6, 2, 12, 0);
-        when(roleAuditRepository.findAllByOrderByCreatedAtDescRoleAuditIdDesc(any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of(roleAudit(sameTime))));
-        when(moderationActionRepository.findAllByOrderByCreatedAtDescModerationActionIdDesc(any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of(moderationAction(sameTime))));
-        when(sanctionRepository.findAllForAuditOrderByActionAtDesc(any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of(sanction(sameTime))));
-        when(reportRepository.findByHandledAtIsNotNullOrderByHandledAtDescReportIdDesc(any(Pageable.class))).thenReturn(Page.empty());
-        when(anomalyActionLogRepository.findAllByOrderByCreatedAtDescActionLogIdDesc(any(Pageable.class))).thenReturn(Page.empty());
-        when(notificationRepository.findByNotificationTypeOrderByCreatedAtDescNotificationIdDesc(any(), any(Pageable.class))).thenReturn(Page.empty());
-        when(bannerAuditRepository.findAllByOrderByCreatedAtDescBannerAuditIdDesc(any(Pageable.class))).thenReturn(Page.empty());
+        when(roleAuditRepository.findRecentForAudit(any(Pageable.class)))
+                .thenReturn(List.of(roleAudit(sameTime)));
+        when(moderationActionRepository.findRecentForAudit(any(Pageable.class)))
+                .thenReturn(List.of(moderationAction(sameTime)));
+        when(sanctionRepository.findRecentForAudit(any(Pageable.class)))
+                .thenReturn(List.of(sanction(sameTime)));
+        when(reportRepository.findRecentHandledForAudit(any(Pageable.class))).thenReturn(List.of());
+        when(anomalyActionLogRepository.findRecentForAudit(any(Pageable.class))).thenReturn(List.of());
+        when(notificationRepository.findRecentByNotificationTypeForAudit(any(), any(Pageable.class))).thenReturn(List.of());
+        when(bannerAuditRepository.findRecentForAudit(any(Pageable.class))).thenReturn(List.of());
 
         AdminAuditDto.PageResponse response = service.getAudits("ALL", 1, 10);
 

@@ -25,6 +25,12 @@ public interface AdminSanctionRepository extends JpaRepository<AdminSanction, Lo
     )
     Page<AdminSanction> findAllForAuditOrderByActionAtDesc(Pageable pageable);
 
+    // ALL 통합 감사 풀 조회에서 불필요한 COUNT(*)를 생략한다.
+    @EntityGraph(attributePaths = "targetMember")
+    @Query("select s from AdminSanction s " +
+            "order by coalesce(s.releasedAt, s.createdAt) desc, s.sanctionId desc")
+    List<AdminSanction> findRecentForAudit(Pageable pageable);
+
     @EntityGraph(attributePaths = "targetMember")
     Page<AdminSanction> findBySanctionStatusOrderByCreatedAtDescSanctionIdDesc(AdminSanction.SanctionStatus status, Pageable pageable);
 

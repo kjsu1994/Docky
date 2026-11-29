@@ -289,8 +289,11 @@ public class ChatService {
         LocalDateTime activityAt = chatMessage.getCreatedAt() == null
                 ? LocalDateTime.now()
                 : chatMessage.getCreatedAt();
-        chatRoomMemberRepository.touchRoomActivity(room.getChatRoomId(), activityAt);
-        chatRoomMemberRepository.incrementUnreadCountForRoomExceptSender(room.getChatRoomId(), sender.getMemberId());
+        chatRoomMemberRepository.touchRoomActivityAndIncrementUnreadExceptSender(
+                room.getChatRoomId(),
+                activityAt,
+                sender.getMemberId()
+        );
         return chatMessage;
     }
 

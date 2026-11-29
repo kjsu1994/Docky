@@ -90,15 +90,13 @@ public class VideoGameRoomService {
     @Transactional(readOnly = true)
     public List<VideoGameRoomDto.RoomSummary> listWaitingRooms(String gamePath) {
         VideoGameCode gameCode = VideoGameCode.fromPath(gamePath);
-        return roomRepository
+        List<VideoGameRoom> rooms = roomRepository
                 .findByGameCodeAndRoomStatusOrderByCreatedAtDescVideoGameRoomIdDesc(
                         gameCode,
                         VideoGameRoom.RoomStatus.WAITING,
                         PageRequest.of(0, WAITING_ROOM_LIST_LIMIT)
-                )
-                .stream()
-                .map(this::summary)
-                .collect(Collectors.toList());
+                );
+        return summaries(rooms);
     }
 
     @Transactional(readOnly = true)
@@ -110,7 +108,7 @@ public class VideoGameRoomService {
                 VideoGameRoom.RoomStatus.PLAYING,
                 VideoGameRoom.RoomStatus.FINISHED
         );
-        return roomMemberRepository
+        List<VideoGameRoom> rooms = roomMemberRepository
                 .findByMemberMemberIdAndRoomGameCodeAndRoomRoomStatusInOrderByModifiedAtDescVideoGameRoomMemberIdDesc(
                         me.getMemberId(),
                         gameCode,
@@ -120,8 +118,8 @@ public class VideoGameRoomService {
                 .stream()
                 .map(VideoGameRoomMember::getRoom)
                 .distinct()
-                .map(this::summary)
                 .collect(Collectors.toList());
+        return summaries(rooms);
     }
 
     @Transactional
@@ -131,11 +129,13 @@ public class VideoGameRoomService {
         VideoGameRoom room = findRoom(gameCode, roomId);
         verifyWaiting(room);
         List<VideoGameRoomMember> members = roomMemberRepository.findByRoomVideoGameRoomIdOrderBySeatNoAsc(roomId);
-        if (members.size() >= room.getMaxPlayers()
-                && !roomMemberRepository.existsByRoomVideoGameRoomIdAndMemberMemberId(roomId, me.getMemberId())) {
+        // 이미 조회한 멤버 목록으로 참여 여부를 판별해 중복 EXISTS 쿼리 2회를 제거한다.
+        boolean alreadyJoined = members.stream()
+                .anyMatch(member -> member.getMember() != null && Objects.equals(member.getMember().getMemberId(), me.getMemberId()));
+        if (members.size() >= room.getMaxPlayers() && !alreadyJoined) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
-        if (!roomMemberRepository.existsByRoomVideoGameRoomIdAndMemberMemberId(roomId, me.getMemberId())) {
+        if (!alreadyJoined) {
             int nextSeat = nextAvailableSeatNo(members, room.getMaxPlayers());
             roomMemberRepository.save(VideoGameRoomMember.builder().room(room).member(me).seatNo(nextSeat).ready(false).build());
         }
@@ -496,9 +496,36 @@ public class VideoGameRoomService {
                 : "DB room metadata, STOMP realtime state, Redis-ready transient state";
     }
 
+    private List<VideoGameRoomDto.RoomSummary> summaries(List<VideoGameRoom> rooms) {
+        if (rooms == null || rooms.isEmpty()) {
+            return List.of();
+        }
+        List<Long> roomIds = rooms.stream()
+                .map(VideoGameRoom::getVideoGameRoomId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toList());
+        // 방 목록의 참여자·레벨을 단일 배치 쿼리로 읽어 N+1을 제거한다.
+        List<VideoGameRoomMember> batchMembers = roomIds.isEmpty()
+                ? List.of()
+                : roomMemberRepository.findWithMemberAndLevelByRoomIds(roomIds);
+        if (batchMembers == null || batchMembers.isEmpty()) {
+            return rooms.stream().map(this::summary).collect(Collectors.toList());
+        }
+        Map<Long, List<VideoGameRoomMember>> membersByRoomId = batchMembers.stream()
+                .filter(member -> member.getRoom() != null && member.getRoom().getVideoGameRoomId() != null)
+                .collect(Collectors.groupingBy(member -> member.getRoom().getVideoGameRoomId()));
+        return rooms.stream()
+                .map(room -> summary(room, membersByRoomId.getOrDefault(room.getVideoGameRoomId(), List.of())))
+                .collect(Collectors.toList());
+    }
+
     private VideoGameRoomDto.RoomSummary summary(VideoGameRoom room) {
-        List<VideoGameRoomDto.PlayerSummary> players = roomMemberRepository
-                .findByRoomVideoGameRoomIdOrderBySeatNoAsc(room.getVideoGameRoomId())
+        return summary(room, roomMemberRepository.findByRoomVideoGameRoomIdOrderBySeatNoAsc(room.getVideoGameRoomId()));
+    }
+
+    private VideoGameRoomDto.RoomSummary summary(VideoGameRoom room, List<VideoGameRoomMember> members) {
+        List<VideoGameRoomDto.PlayerSummary> players = (members == null ? List.<VideoGameRoomMember>of() : members)
                 .stream()
                 .map(this::playerSummary)
                 .collect(Collectors.toList());
