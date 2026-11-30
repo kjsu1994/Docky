@@ -101,6 +101,30 @@ export const normalizeLasVegasRoom = (room) => {
     };
 };
 
+const normalizePayoutItem = (item = {}) => ({
+    memberId: toNullableNumber(pick(item, "memberId", "member_id", null)),
+    nickname: normalizeText(pick(item, "nickname", "nickname", ""), "플레이어"),
+    seatNo: toNumber(pick(item, "seatNo", "seat_no", 0)),
+    diceCount: toNumber(pick(item, "diceCount", "dice_count", 0)),
+    amount: toNumber(pick(item, "amount", "amount", 0)),
+    rank: toNumber(pick(item, "rank", "rank", 1), 1),
+});
+
+const normalizeCasinoSettlementItem = (item = {}) => ({
+    casinoNo: toNumber(pick(item, "casinoNo", "casino_no", 0)),
+    soloSweep: Boolean(pick(item, "soloSweep", "solo_sweep", false)),
+    cancelledMemberIds: asNumberArray(pick(item, "cancelledMemberIds", "cancelled_member_ids", [])),
+    payouts: asArray(pick(item, "payouts", "payouts", [])).map(normalizePayoutItem),
+});
+
+const normalizeRoundSettlement = (raw) => {
+    if (!raw || typeof raw !== "object") return null;
+    const roundNo = toNumber(pick(raw, "roundNo", "round_no", 0));
+    const casinos = asArray(pick(raw, "casinos", "casinos", [])).map(normalizeCasinoSettlementItem);
+    if (!roundNo && !casinos.length) return null;
+    return { roundNo, casinos };
+};
+
 export const normalizeLasVegasState = (state) => {
     if (!state || typeof state !== "object") return null;
     const roomStatus = normalizeText(pick(state, "roomStatus", "room_status", ""), "").toUpperCase();
@@ -127,6 +151,7 @@ export const normalizeLasVegasState = (state) => {
         lastPlacedAt: pick(state, "lastPlacedAt", "last_placed_at", null),
         players: asArray(pick(state, "players", "players", [])).map(normalizeLasVegasPlayer),
         casinos: asArray(pick(state, "casinos", "casinos", [])).map(normalizeLasVegasCasino),
+        lastRoundSettlement: normalizeRoundSettlement(pick(state, "lastRoundSettlement", "last_round_settlement", null)),
     };
 };
 

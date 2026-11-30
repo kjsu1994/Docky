@@ -181,6 +181,36 @@ export const playFoleySound = (kind = "action", options = {}) => {
       });
       return;
     }
+    if (kind === "diceCup") {
+      // 라스베가스 가죽 주사위 컵 흔들림 + 펠트 테이블 5연타 분산 착지
+      const hits = [0, 0.045, 0.095, 0.145, 0.205];
+      hits.forEach((offset, idx) => {
+        playNoiseBurst(ctx, {
+          start: now + offset,
+          duration: 0.036 + idx * 0.004,
+          filterFreq: 1200 + idx * 240,
+          q: 2.1,
+          gainPeak: 0.16 - idx * 0.018,
+        });
+      });
+      playTone(ctx, { start: now + 0.18, duration: 0.09, freqFrom: 320, freqTo: 180, type: "triangle", gainPeak: 0.08 });
+      return;
+    }
+    if (kind === "tieClash") {
+      // 라스베가스 동점 상쇄 발동: 날카로운 메탈릭 불협화음 + 전기 스파크
+      playTone(ctx, { start: now, duration: 0.18, freqFrom: 466.16, freqTo: 311.13, type: "sawtooth", gainPeak: 0.09 });
+      playTone(ctx, { start: now + 0.02, duration: 0.2, freqFrom: 440.0, freqTo: 277.18, type: "triangle", gainPeak: 0.11 });
+      playNoiseBurst(ctx, { start: now, duration: 0.12, filterFreq: 2600, q: 1.3, gainPeak: 0.11 });
+      return;
+    }
+    if (kind === "cashRegister") {
+      // 라스베가스 라운드 정산: 클래식 카지노 "차칭(Cha-Ching!)" 벨 + 지폐 스냅
+      playNoiseBurst(ctx, { start: now, duration: 0.06, filterFreq: 3100, q: 1.5, gainPeak: 0.11 });
+      playTone(ctx, { start: now + 0.04, duration: 0.24, freqFrom: 1567.98, type: "sine", gainPeak: 0.1 });
+      playTone(ctx, { start: now + 0.085, duration: 0.34, freqFrom: 2093.0, type: "sine", gainPeak: 0.12 });
+      playTone(ctx, { start: now + 0.09, duration: 0.28, freqFrom: 3135.96, type: "triangle", gainPeak: 0.05 });
+      return;
+    }
     if (kind === "turn") {
       // 부드러운 내 차례 알림 차임
       playTone(ctx, { start: now, duration: 0.14, freqFrom: 587.33, freqTo: 659.25, type: "sine", gainPeak: 0.11 });

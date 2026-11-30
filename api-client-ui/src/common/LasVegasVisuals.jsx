@@ -10,15 +10,15 @@ const pipMap = {
 };
 
 const moneyPalette = {
-    10000: { bg: "from-cyan-500 to-blue-600", text: "text-white" },
-    20000: { bg: "from-emerald-500 to-teal-600", text: "text-white" },
-    30000: { bg: "from-violet-500 to-indigo-600", text: "text-white" },
-    40000: { bg: "from-amber-500 to-orange-600", text: "text-white" },
-    50000: { bg: "from-rose-500 to-red-600", text: "text-white" },
-    60000: { bg: "from-slate-600 to-slate-800", text: "text-white" },
-    70000: { bg: "from-fuchsia-500 to-pink-600", text: "text-white" },
-    80000: { bg: "from-lime-500 to-green-600", text: "text-white" },
-    90000: { bg: "from-yellow-400 to-amber-500", text: "text-slate-900" },
+    10000: { bg: "from-cyan-500 to-blue-700", border: "border-cyan-200/50", text: "text-white", sub: "text-cyan-100" },
+    20000: { bg: "from-emerald-500 to-teal-700", border: "border-emerald-200/50", text: "text-white", sub: "text-emerald-100" },
+    30000: { bg: "from-violet-500 to-indigo-700", border: "border-violet-200/50", text: "text-white", sub: "text-violet-100" },
+    40000: { bg: "from-amber-500 to-orange-600", border: "border-amber-200/50", text: "text-white", sub: "text-amber-100" },
+    50000: { bg: "from-rose-500 to-red-700", border: "border-rose-200/50", text: "text-white", sub: "text-rose-100" },
+    60000: { bg: "from-slate-600 to-slate-800", border: "border-slate-300/40", text: "text-white", sub: "text-slate-200" },
+    70000: { bg: "from-fuchsia-500 to-pink-700", border: "border-fuchsia-200/50", text: "text-white", sub: "text-fuchsia-100" },
+    80000: { bg: "from-lime-500 to-emerald-700", border: "border-lime-200/50", text: "text-white", sub: "text-lime-100" },
+    90000: { bg: "from-yellow-300 via-amber-400 to-amber-500", border: "border-yellow-100/80", text: "text-slate-950", sub: "text-amber-950/80" },
 };
 
 export const DiceFace = ({ value = 1, size = 48, className = "" }) => {
@@ -39,20 +39,39 @@ export const DiceFace = ({ value = 1, size = 48, className = "" }) => {
     );
 };
 
-export const MoneyCard = ({ amount = 10000, className = "" }) => {
-    const palette = moneyPalette[amount] || moneyPalette[10000];
+export const MoneyCard = ({ amount = 10000, compact = false, rankLabel = "", className = "" }) => {
+    const numeric = Number(amount || 10000);
+    const palette = moneyPalette[numeric] || (numeric >= 90000 ? moneyPalette[90000] : moneyPalette[10000]);
+    const shortWon = numeric >= 10000 && numeric % 10000 === 0 ? `${numeric / 10000}만원` : `${numeric.toLocaleString("ko-KR")}원`;
+
     return (
-        <div className={`w-24 rounded-xl border border-white/30 bg-gradient-to-br ${palette.bg} p-2 shadow-lg ${className}`} data-smoke="las-vegas-money-card">
-            <div className="text-[9px] font-black text-white/80">라스베가스</div>
-            <div className={`mt-1 text-sm font-black ${palette.text}`}>{Number(amount).toLocaleString("ko-KR")}원</div>
-            <div className="mt-2 h-1.5 w-full rounded-full bg-white/30" />
+        <div
+            className={`relative overflow-hidden rounded-xl border ${palette.border} bg-gradient-to-br ${palette.bg} ${
+                compact ? "min-w-[64px] px-2 py-1.5 sm:min-w-[82px] sm:px-2.5 sm:py-2" : "w-24 p-2"
+            } shadow-lg ${className}`}
+            data-smoke="las-vegas-money-card"
+        >
+            {/* 지폐 모서리 미세 장식 */}
+            <div className="pointer-events-none absolute -right-2 -top-2 h-6 w-6 rounded-full border border-white/25 bg-white/10" aria-hidden="true" />
+            <div className="flex items-center justify-between gap-1">
+                <span className={`text-[8px] font-black tracking-tight ${palette.sub}`}>라스베가스</span>
+                {rankLabel && (
+                    <span className="rounded bg-black/25 px-1 py-0.5 text-[8px] font-black leading-none text-white">
+                        {rankLabel}
+                    </span>
+                )}
+            </div>
+            <div className={`mt-0.5 whitespace-nowrap text-xs font-black tabular-nums sm:text-sm ${palette.text}`}>
+                {compact ? shortWon : `${numeric.toLocaleString("ko-KR")}원`}
+            </div>
+            <div className="mt-1 h-1 w-full rounded-full bg-white/30" />
         </div>
     );
 };
 
 export const DiceCountBadge = ({ value = 1, count = 0 }) => {
     return (
-        <div className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2 py-1 text-[11px] font-black text-slate-700 shadow-sm" data-smoke="las-vegas-dice-count-badge">
+        <div className="inline-flex items-center gap-1 rounded-full bg-white/85 px-2 py-1 text-[11px] font-black text-slate-800 shadow-sm" data-smoke="las-vegas-dice-count-badge">
             <DiceFace value={value} size={18} />
             <span>{count}개</span>
         </div>
@@ -61,21 +80,38 @@ export const DiceCountBadge = ({ value = 1, count = 0 }) => {
 
 export const CasinoTableSign = ({ value = 1, hot = false, className = "" }) => {
     const safe = Math.max(1, Math.min(6, Number(value) || 1));
-    const accent = hot ? "#facc15" : "#22d3ee";
+    const accent = hot ? "#facc15" : "#34d399";
     return (
         <svg viewBox="0 0 96 96" className={className} data-smoke="las-vegas-casino-sign-art" role="img" aria-label={`${safe}번 카지노 표지`}>
             <defs>
                 <linearGradient id={`casino-sign-${safe}-${hot ? "hot" : "base"}`} x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor={hot ? "#78350f" : "#064e3b"} />
-                    <stop offset="100%" stopColor={hot ? "#111827" : "#0f172a"} />
+                    <stop offset="0%" stopColor={hot ? "#92400e" : "#065f46"} />
+                    <stop offset="55%" stopColor={hot ? "#451a03" : "#0f172a"} />
+                    <stop offset="100%" stopColor="#020617" />
                 </linearGradient>
             </defs>
-            <rect x="8" y="10" width="80" height="72" rx="20" fill={`url(#casino-sign-${safe}-${hot ? "hot" : "base"})`} stroke={accent} strokeWidth="4" />
-            <path d="M18 62c12 7 47 7 60 0" fill="none" stroke="rgba(255,255,255,0.32)" strokeWidth="5" strokeLinecap="round" />
-            <circle cx="25" cy="25" r="4" fill={accent} />
-            <circle cx="71" cy="25" r="4" fill={accent} />
-            <text x="48" y="56" textAnchor="middle" fontSize="34" fontWeight="900" fill="#ffffff">{safe}</text>
-            <text x="48" y="72" textAnchor="middle" fontSize="9" fontWeight="900" fill="rgba(255,255,255,0.72)">카지노</text>
+            <rect x="6" y="8" width="84" height="78" rx="22" fill={`url(#casino-sign-${safe}-${hot ? "hot" : "base"})`} stroke={accent} strokeWidth="4.5" />
+            <rect x="13" y="15" width="70" height="64" rx="16" fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="1.5" strokeDasharray="4 4" />
+            <circle cx="22" cy="24" r="3.6" fill={accent} />
+            <circle cx="74" cy="24" r="3.6" fill={accent} />
+            <circle cx="22" cy="70" r="2.8" fill={accent} opacity="0.7" />
+            <circle cx="74" cy="70" r="2.8" fill={accent} opacity="0.7" />
+            <text
+                x="48"
+                y="57"
+                textAnchor="middle"
+                fontSize="36"
+                fontWeight="900"
+                fill="#ffffff"
+                stroke="rgba(0,0,0,0.45)"
+                strokeWidth="3"
+                paintOrder="stroke"
+            >
+                {safe}
+            </text>
+            <text x="48" y="74" textAnchor="middle" fontSize="9.5" fontWeight="900" fill={hot ? "#fde68a" : "rgba(255,255,255,0.8)"}>
+                카지노
+            </text>
         </svg>
     );
 };
@@ -89,13 +125,13 @@ export const CasinoEmptyLaneArt = ({ lane = "dice", casinoNo = 0, className = ""
 
     return (
         <div
-            className={`flex min-h-[52px] w-full items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-2.5 py-2 text-slate-200 ${className}`}
+            className={`flex min-h-[48px] w-full items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-2.5 py-2 text-slate-200 ${className}`}
             data-smoke="las-vegas-casino-empty-lane"
             data-lane={lane}
         >
             <svg
                 viewBox="0 0 96 56"
-                className="h-12 w-20 shrink-0"
+                className="h-10 w-16 shrink-0 sm:h-12 sm:w-20"
                 role="img"
                 aria-label={`${casinoNo || ""}번 카지노 ${title}`}
                 data-smoke="las-vegas-casino-empty-lane-art"
@@ -123,7 +159,7 @@ export const CasinoEmptyLaneArt = ({ lane = "dice", casinoNo = 0, className = ""
             </svg>
             <div className="min-w-0">
                 <div className="text-[11px] font-black text-white">{title}</div>
-                <div className="mt-0.5 line-clamp-2 text-[10px] font-bold leading-relaxed text-slate-300">{detail}</div>
+                <div className="mt-0.5 line-clamp-2 text-[10px] font-bold leading-snug text-slate-300">{detail}</div>
             </div>
         </div>
     );
