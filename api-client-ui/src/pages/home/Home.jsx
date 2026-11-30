@@ -28,6 +28,11 @@ import { homeAdapter } from "../../adapters/homeAdapter.js";
 import { isAdsenseBanner, readStoredAdsConsent } from "../../utils/adsense.js";
 import { logClientError } from "../../utils/clientDiagnostics.js";
 import { publicImageBackgroundSet } from "../../utils/responsiveImage.js";
+import {
+    GAME_RESUME_SYNC_EVENT,
+    isLocalResumeRoomExpired,
+    syncGameResumeWithServer,
+} from "../../utils/gameResumeStorage.js";
 
 const HomeAdsenseRuntime = lazy(() =>
     import("./HomeAdsenseRuntime.jsx").then((module) => ({ default: module.HomeAdsenseRuntime }))
@@ -134,6 +139,7 @@ const summarizeProgressSave = (rawValue) => {
 
 const readHomeResumeEntries = () => {
     return HOME_RESUME_SOURCES.map((source) => {
+        if (source.type === "room" && isLocalResumeRoomExpired(source.key)) return null;
         const rawValue = readHomeStorage(source.key);
         if (!rawValue) return null;
         const roomTitle = source.titleKey ? readHomeStorage(source.titleKey).trim() : "";
@@ -277,14 +283,22 @@ export const Home = () => {
     useEffect(() => {
         if (typeof window === "undefined") return;
         const refreshResumeEntries = () => setResumeEntries(readHomeResumeEntries());
-        refreshResumeEntries();
+        const syncAndRefresh = () => {
+            refreshResumeEntries();
+            syncGameResumeWithServer().then((changed) => {
+                if (changed) refreshResumeEntries();
+            });
+        };
+        syncAndRefresh();
         window.addEventListener("storage", refreshResumeEntries);
-        window.addEventListener("focus", refreshResumeEntries);
+        window.addEventListener(GAME_RESUME_SYNC_EVENT, refreshResumeEntries);
+        window.addEventListener("focus", syncAndRefresh);
         return () => {
             window.removeEventListener("storage", refreshResumeEntries);
-            window.removeEventListener("focus", refreshResumeEntries);
+            window.removeEventListener(GAME_RESUME_SYNC_EVENT, refreshResumeEntries);
+            window.removeEventListener("focus", syncAndRefresh);
         };
-    }, []);
+    }, [user]);
 
     useEffect(() => {
         const bannerSection = bannerSectionRef.current;

@@ -10,6 +10,11 @@ import { BusinessPrivacyFooter } from "../../components/BusinessPrivacyFooter.js
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { homeAdapter } from "../../adapters/homeAdapter.js";
 import { publicImageBackgroundSet } from "../../utils/responsiveImage.js";
+import {
+  GAME_RESUME_SYNC_EVENT,
+  isLocalResumeRoomExpired,
+  syncGameResumeWithServer,
+} from "../../utils/gameResumeStorage.js";
 
 const videoGameManuals = {
   arena: {
@@ -496,6 +501,7 @@ const readGameHubResumeEntries = (games = boardGames) => {
     const storageKey = gameHubResumeStorageKeys[game.preview] || game.resumeStorageKey;
     if (!storageKey) return [];
     try {
+      if (game.resumeType !== "progress" && isLocalResumeRoomExpired(storageKey)) return [];
       const titleKey = gameHubResumeTitleStorageKey(storageKey);
       const entry = createGameHubResumeEntry(
         game,
@@ -3802,6 +3808,12 @@ export const GamesHub = () => {
   useEffect(() => {
     refreshResumeEntries();
     if (typeof window === "undefined") return undefined;
+    const syncAndRefresh = () => {
+      syncGameResumeWithServer().then((changed) => {
+        if (changed) refreshResumeEntries();
+      });
+    };
+    syncAndRefresh();
     const resumeKeys = new Set(
       Object.values(gameHubResumeStorageKeys).flatMap((key) => [key, gameHubResumeTitleStorageKey(key)].filter(Boolean))
     );
@@ -3811,8 +3823,14 @@ export const GamesHub = () => {
       }
     };
     window.addEventListener("storage", handleStorage);
-    return () => window.removeEventListener("storage", handleStorage);
-  }, [refreshResumeEntries]);
+    window.addEventListener(GAME_RESUME_SYNC_EVENT, refreshResumeEntries);
+    window.addEventListener("focus", syncAndRefresh);
+    return () => {
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener(GAME_RESUME_SYNC_EVENT, refreshResumeEntries);
+      window.removeEventListener("focus", syncAndRefresh);
+    };
+  }, [refreshResumeEntries, user]);
 
   useEffect(() => {
     const controller = new AbortController();

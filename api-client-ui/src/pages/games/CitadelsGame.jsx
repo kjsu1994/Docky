@@ -23,6 +23,7 @@ import { GameActionCueBar, GameFlowMeter, GameResultSpotlight, GameStartReadines
 import { TabletopGameArtwork } from "./TabletopGameArtwork.jsx";
 import { canUseTabletopSoloAiStart, supportsTabletopAiBotStart } from "./tabletopStartPolicy.js";
 import { GameMotionControls, GameMotionProvider, GamePhaseBanner, useGameFx } from "../../game-motion/index.js";
+import { clearGameResumeRoom, rememberGameResumeRoom } from "../../utils/gameResumeStorage.js";
 
 const GAME_CODE = "citadels";
 const ROOM_STORAGE_KEY = "citadels_last_room_id";
@@ -241,15 +242,10 @@ const roomStatusOf = getTabletopRoomStatus;
 const rememberResumeRoom = (room) => {
   const roomId = roomIdOf(room);
   if (!roomId) return;
-  localStorage.setItem(ROOM_STORAGE_KEY, String(roomId));
-  localStorage.setItem(ROOM_TITLE_STORAGE_KEY, String(room?.title || roomCodeOf(room) || "시티델 최근 방"));
+  rememberGameResumeRoom(ROOM_STORAGE_KEY, roomId, room?.title || roomCodeOf(room) || "시티델 최근 방");
 };
 const clearResumeRoom = (roomId) => {
-  const storedId = localStorage.getItem(ROOM_STORAGE_KEY);
-  if (!roomId || storedId === String(roomId)) {
-    localStorage.removeItem(ROOM_STORAGE_KEY);
-    localStorage.removeItem(ROOM_TITLE_STORAGE_KEY);
-  }
+  clearGameResumeRoom(ROOM_STORAGE_KEY, roomId || null);
 };
 const memberIdOf = (player) => Number(getTabletopMemberId(player) || 0);
 const seatNoOf = (player) => Number(getTabletopSeatNo(player) || 0);

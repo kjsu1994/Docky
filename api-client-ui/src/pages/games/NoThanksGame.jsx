@@ -35,6 +35,7 @@ import {
   TactilePlayingCard,
   useGameFx,
 } from "../../game-motion/index.js";
+import { clearGameResumeRoom, rememberGameResumeRoom } from "../../utils/gameResumeStorage.js";
 
 const ROOM_STORAGE_KEY = "no_thanks_last_room_id";
 const ROOM_TITLE_STORAGE_KEY = "no_thanks_last_room_title";
@@ -55,15 +56,10 @@ const chatRoomIdOf = getNoThanksChatRoomId;
 const rememberResumeRoom = (room) => {
   const roomId = roomIdOf(room);
   if (!roomId) return;
-  localStorage.setItem(ROOM_STORAGE_KEY, String(roomId));
-  localStorage.setItem(ROOM_TITLE_STORAGE_KEY, String(room?.title || "노 땡스 최근 방"));
+  rememberGameResumeRoom(ROOM_STORAGE_KEY, roomId, room?.title || "노 땡스 최근 방");
 };
 const clearResumeRoom = (roomId) => {
-  const storedId = localStorage.getItem(ROOM_STORAGE_KEY);
-  if (!roomId || storedId === String(roomId)) {
-    localStorage.removeItem(ROOM_STORAGE_KEY);
-    localStorage.removeItem(ROOM_TITLE_STORAGE_KEY);
-  }
+  clearGameResumeRoom(ROOM_STORAGE_KEY, roomId || null);
 };
 const parseIntSafe = (value, fallback = 0) => {
   const parsed = Number.parseInt(String(value ?? ""), 10);

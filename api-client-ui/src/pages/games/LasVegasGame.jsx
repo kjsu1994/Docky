@@ -32,6 +32,7 @@ import {
     lasVegasGameAdapter,
     normalizeLasVegasState,
 } from "../../adapters/lasVegasGameAdapter.js";
+import { clearGameResumeRoom, rememberGameResumeRoom } from "../../utils/gameResumeStorage.js";
 
 const ROOM_STORAGE_KEY = "las_vegas_last_room_id";
 const ROOM_TITLE_STORAGE_KEY = "las_vegas_last_room_title";
@@ -68,15 +69,10 @@ const normalizeChatRoomId = getLasVegasChatRoomId;
 const rememberResumeRoom = (room) => {
     const roomId = normalizeRoomId(room);
     if (!roomId) return;
-    localStorage.setItem(ROOM_STORAGE_KEY, String(roomId));
-    localStorage.setItem(ROOM_TITLE_STORAGE_KEY, String(room?.title || "라스베가스 최근 방"));
+    rememberGameResumeRoom(ROOM_STORAGE_KEY, roomId, room?.title || "라스베가스 최근 방");
 };
 const clearResumeRoom = (roomId) => {
-    const storedId = localStorage.getItem(ROOM_STORAGE_KEY);
-    if (!roomId || storedId === String(roomId)) {
-        localStorage.removeItem(ROOM_STORAGE_KEY);
-        localStorage.removeItem(ROOM_TITLE_STORAGE_KEY);
-    }
+    clearGameResumeRoom(ROOM_STORAGE_KEY, roomId || null);
 };
 const isReadyPlayer = isLasVegasReadyPlayer;
 const extractReadyMemberIds = (players) =>

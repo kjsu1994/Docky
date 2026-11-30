@@ -39,6 +39,7 @@ import { clearPageGuideContext, setPageGuideContext } from "../../common/pageGui
 import { GameActionCueBar, GameFlowMeter, GameResultSpotlight, GameUxGlyph, PlayingCardArt, playingCardSuitLabel } from "./GameUxAssets.jsx";
 import { canUseTabletopSoloAiStart, supportsTabletopAiBotStart } from "./tabletopStartPolicy.js";
 import { GameMotionControls, GameMotionProvider } from "../../game-motion/index.js";
+import { clearGameResumeRoom, rememberGameResumeRoom } from "../../utils/gameResumeStorage.js";
 
 const PokerBoard = lazy(() => import("./PokerBoard.jsx").then((module) => ({ default: module.PokerBoard })));
 const CatanBoard = lazy(() => import("./CatanBoard.jsx").then((module) => ({ default: module.CatanBoard })));
@@ -6620,8 +6621,7 @@ export const TabletopGame = ({ game }) => {
   const rememberRoomSelection = (room) => {
     const roomId = idOf(room);
     if (!roomId) return;
-    localStorage.setItem(config.storageKey, String(roomId));
-    localStorage.setItem(resumeTitleStorageKey, String(room?.title || codeOf(room) || `${config.title} 최근 방`));
+    rememberGameResumeRoom(config.storageKey, roomId, room?.title || codeOf(room) || `${config.title} 최근 방`);
   };
 
   const clearRoomSelection = (roomId) => {
@@ -6634,11 +6634,7 @@ export const TabletopGame = ({ game }) => {
     setSelectedRoom(null);
     gameStateRef.current = null;
     setGameState(null);
-    const storedId = localStorage.getItem(config.storageKey);
-    if (!roomId || storedId === String(roomId)) {
-      localStorage.removeItem(config.storageKey);
-      localStorage.removeItem(resumeTitleStorageKey);
-    }
+    clearGameResumeRoom(config.storageKey, roomId || null);
     if (gameSubRef.current) {
       gameSubRef.current.unsubscribe();
       gameSubRef.current = null;
