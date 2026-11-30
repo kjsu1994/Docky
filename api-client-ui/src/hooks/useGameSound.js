@@ -100,7 +100,7 @@ const playTone = (ctx, { start, duration, freqFrom, freqTo = freqFrom, type = "s
  * 프로시저럴 보드게임 Foley 사운드 엔진.
  * 외부 오디오 파일 없이 WebAudio로 목재 주사위·카드 스냅·세라믹 칩·승리 팡파르를 합성한다.
  */
-export const playFoleySound = (kind = "action") => {
+export const playFoleySound = (kind = "action", options = {}) => {
   if (isSoundMutedByUser()) return;
   const ctx = getSharedAudioContext();
   if (!ctx || !audioUnlocked) return;
@@ -150,6 +150,35 @@ export const playFoleySound = (kind = "action") => {
       playTone(ctx, { start: now + 0.085, duration: 0.24, freqFrom: 659.25, type: "sine", gainPeak: 0.12 });
       playTone(ctx, { start: now + 0.17, duration: 0.36, freqFrom: 783.99, type: "triangle", gainPeak: 0.14 });
       playTone(ctx, { start: now + 0.25, duration: 0.42, freqFrom: 1046.5, type: "sine", gainPeak: 0.11 });
+      return;
+    }
+    if (kind === "hop") {
+      // 마헤 거북이 칸별 점프: 스텝이 올라갈수록 펜타토닉 음정이 경쾌하게 상승!
+      const pentatonic = [392.0, 440.0, 493.88, 587.33, 659.25, 783.99, 880.0, 987.77];
+      const idx = Math.max(0, Number(options?.stepIndex || 0)) % pentatonic.length;
+      const baseFreq = pentatonic[idx];
+      playTone(ctx, { start: now, duration: 0.085, freqFrom: baseFreq * 0.92, freqTo: baseFreq * 1.12, type: "sine", gainPeak: 0.1 });
+      playNoiseBurst(ctx, { start: now + 0.015, duration: 0.024, filterFreq: 1950, q: 1.4, gainPeak: 0.045 });
+      return;
+    }
+    if (kind === "stack") {
+      // 업고 가기 착지 스쿼시 바운스
+      playTone(ctx, { start: now, duration: 0.13, freqFrom: 320, freqTo: 540, type: "triangle", gainPeak: 0.13 });
+      playTone(ctx, { start: now + 0.06, duration: 0.11, freqFrom: 540, freqTo: 460, type: "sine", gainPeak: 0.08 });
+      return;
+    }
+    if (kind === "splash") {
+      // 버스트 파도 철썩 + 코믹 하강음
+      playNoiseBurst(ctx, { start: now, duration: 0.24, filterFreq: 860, q: 0.9, gainPeak: 0.15 });
+      playTone(ctx, { start: now + 0.02, duration: 0.26, freqFrom: 420, freqTo: 135, type: "triangle", gainPeak: 0.14 });
+      return;
+    }
+    if (kind === "egg") {
+      // 황금 알 획득 영롱한 Cmaj9 하프 아르페지오
+      const notes = [523.25, 659.25, 783.99, 987.77, 1174.66];
+      notes.forEach((freq, i) => {
+        playTone(ctx, { start: now + i * 0.055, duration: 0.28, freqFrom: freq, type: "sine", gainPeak: 0.1 });
+      });
       return;
     }
     if (kind === "turn") {

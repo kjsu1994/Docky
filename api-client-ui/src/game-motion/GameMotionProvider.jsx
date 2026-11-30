@@ -116,9 +116,9 @@ export const GameMotionProvider = ({ children, className = "" }) => {
     });
   }, []);
 
-  const playFoley = useCallback((kind) => {
+  const playFoley = useCallback((kind, options) => {
     if (!soundEnabled) return;
-    playFoleySound(kind);
+    playFoleySound(kind, options);
   }, [soundEnabled]);
 
   const haptic = useCallback((pattern = "tap") => {
