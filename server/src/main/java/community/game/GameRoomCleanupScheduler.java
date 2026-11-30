@@ -25,12 +25,12 @@ public class GameRoomCleanupScheduler {
     private final VideoGameRoomService videoGameRoomService;
     private final DistributedSchedulerLock distributedSchedulerLock;
 
-    @Value("${game.room-cleanup.distributed-lock-ttl-ms:3600000}")
+    @Value("${game.room-cleanup.distributed-lock-ttl-ms:300000}")
     private long distributedLockTtlMs;
 
     @Scheduled(
             initialDelayString = "${game.room-cleanup.initial-delay-ms:60000}",
-            fixedDelayString = "${game.room-cleanup.fixed-delay-ms:3600000}"
+            fixedDelayString = "${game.room-cleanup.fixed-delay-ms:600000}"
     )
     public void cleanupInactiveRooms() {
         distributedSchedulerLock.runOncePerLease(
@@ -41,13 +41,22 @@ public class GameRoomCleanupScheduler {
     }
 
     private void cleanupInactiveRoomsOnce() {
-        int tabletop = tabletopGameRoomService.cleanupInactiveRooms();
-        int lasVegas = lasVegasGameService.cleanupInactiveRooms();
-        int noThanks = noThanksGameService.cleanupInactiveRooms();
-        int video = videoGameRoomService.cleanupInactiveRooms();
+        int tabletop = safeCleanup("tabletop", tabletopGameRoomService::cleanupInactiveRooms);
+        int lasVegas = safeCleanup("lasVegas", lasVegasGameService::cleanupInactiveRooms);
+        int noThanks = safeCleanup("noThanks", noThanksGameService::cleanupInactiveRooms);
+        int video = safeCleanup("video", videoGameRoomService::cleanupInactiveRooms);
         int total = tabletop + lasVegas + noThanks + video;
         if (total > 0) {
             log.info("Cleaned inactive game rooms: tabletop={}, lasVegas={}, noThanks={}, video={}", tabletop, lasVegas, noThanks, video);
+        }
+    }
+
+    private int safeCleanup(String domain, java.util.function.IntSupplier task) {
+        try {
+            return task.getAsInt();
+        } catch (RuntimeException ex) {
+            log.error("Failed to clean inactive {} game rooms", domain, ex);
+            return 0;
         }
     }
 }

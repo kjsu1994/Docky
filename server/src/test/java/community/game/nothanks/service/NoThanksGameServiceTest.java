@@ -144,7 +144,8 @@ class NoThanksGameServiceTest {
         List<NoThanksRoom.RoomStatus> statuses = List.of(
                 NoThanksRoom.RoomStatus.WAITING,
                 NoThanksRoom.RoomStatus.PLAYING,
-                NoThanksRoom.RoomStatus.FINISHED
+                NoThanksRoom.RoomStatus.FINISHED,
+                NoThanksRoom.RoomStatus.CANCELLED
         );
         PageRequest cleanupBatch = PageRequest.of(0, 100);
         when(roomRepository.findInactiveRooms(eq(cutoff), eq(statuses), eq(cleanupBatch))).thenReturn(List.of(room));

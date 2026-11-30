@@ -136,18 +136,24 @@ public class NoThanksGameService {
         return summary(room);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<NoThanksRoomDto.RoomSummary> listWaitingRooms() {
         List<NoThanksRoom> rooms = roomRepository.findByRoomStatusOrderByCreatedAtDescNoThanksRoomIdDesc(
                 NoThanksRoom.RoomStatus.WAITING,
                 PageRequest.of(0, WAITING_ROOM_LIST_LIMIT)
         );
+        return summaries(filterAndExpireInactive(rooms));
+    }
+
+    @Transactional
+    public List<NoThanksRoomDto.RoomSummary> listMyActiveRooms() {
+        Member me = memberService.loginMemberFindByToken();
+        List<NoThanksRoom> rooms = findActiveRoomsForMember(me.getMemberId());
         return summaries(rooms);
     }
 
-    @Transactional(readOnly = true)
-    public List<NoThanksRoomDto.RoomSummary> listMyActiveRooms() {
-        Member me = memberService.loginMemberFindByToken();
+    @Transactional
+    public List<NoThanksRoom> findActiveRoomsForMember(Long memberId) {
         List<NoThanksRoom.RoomStatus> statuses = List.of(
                 NoThanksRoom.RoomStatus.WAITING,
                 NoThanksRoom.RoomStatus.PLAYING,
@@ -155,7 +161,7 @@ public class NoThanksGameService {
         );
         List<NoThanksRoom> rooms = roomMemberRepository
                 .findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDescNoThanksRoomMemberIdDesc(
-                        me.getMemberId(),
+                        memberId,
                         statuses,
                         PageRequest.of(0, MY_ACTIVE_ROOM_LIST_LIMIT)
                 )
@@ -163,7 +169,7 @@ public class NoThanksGameService {
                 .map(NoThanksRoomMember::getRoom)
                 .distinct()
                 .collect(Collectors.toList());
-        return summaries(rooms);
+        return filterAndExpireInactive(rooms);
     }
 
     @Transactional
@@ -318,9 +324,13 @@ public class NoThanksGameService {
         return 0;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public NoThanksGameWsDto.StatePayload getSnapshot(Long roomId) {
         NoThanksRoom room = findRoom(roomId);
+        if (isInactiveExpired(room, inactivityCutoff())) {
+            destroyExpiredRooms(List.of(room));
+            throw new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND);
+        }
         return payload(room, runtimeFor(room), "snapshot", null);
     }
 
@@ -456,23 +466,30 @@ public class NoThanksGameService {
         if (auto) {
             rt.lastMessage = player.bot ? "AI가 카드를 가져갔습니다." : "제한 시간이 지나 카드를 자동으로 가져갔습니다.";
         }
+        boolean touchActivity = !auto;
         if (rt.currentCard == null) {
-            finishGame(room, rt, room.getNoThanksRoomId());
+            finishGame(room, rt, room.getNoThanksRoomId(), touchActivity);
             return;
         }
-        room.touchActivity();
+        if (touchActivity) {
+            room.touchActivity();
+        }
         scheduleTimeout(room.getNoThanksRoomId(), rt);
-        persistRuntimeState(room, rt);
+        persistRuntimeState(room, rt, touchActivity);
         roomRepository.save(room);
         broadcast(room, rt, auto ? "turn_timeout_auto_take" : "player_took_card", auto ? rt.lastMessage : "현재 카드를 가져갔습니다.");
     }
 
     private void finishGame(NoThanksRoom room, RuntimeState rt, Long roomId) {
+        finishGame(room, rt, roomId, true);
+    }
+
+    private void finishGame(NoThanksRoom room, RuntimeState rt, Long roomId, boolean touchActivity) {
         calculateScores(rt);
         resetReadyStates(roomId);
-        room.markFinished();
+        room.markFinished(touchActivity);
         awardGameCompletion(rt, roomId);
-        persistRuntimeState(room, rt);
+        persistRuntimeState(room, rt, touchActivity);
         roomRepository.save(room);
         NoThanksGameWsDto.StatePayload finishedPayload = payload(room, rt, "game_finished", "노땡스 게임이 종료되었습니다.");
         cancelTimeout(roomId);
@@ -595,8 +612,8 @@ public class NoThanksGameService {
                     if (player.chips > 0) {
                         doPass(rt, rt.turnMemberId, true);
                         scheduleTimeout(roomId, rt);
-                        room.touchActivity();
-                        persistRuntimeState(room, rt);
+                        // 자동 타임아웃/AI 턴은 실제 유저 조작이 아니므로 마지막 활동 시각을 갱신하지 않는다.
+                        persistRuntimeState(room, rt, false);
                         roomRepository.save(room);
                         broadcast(room, rt, "turn_timeout_auto_pass", rt.lastMessage);
                         return;
@@ -803,20 +820,72 @@ public class NoThanksGameService {
 
     @Transactional
     public int cleanupInactiveRooms() {
-        return cleanupInactiveRooms(LocalDateTime.now().minusDays(1));
+        return cleanupInactiveRooms(inactivityCutoff());
     }
 
     @Transactional
     int cleanupInactiveRooms(LocalDateTime cutoff) {
-        List<NoThanksRoom> rooms = roomRepository.findInactiveRooms(
-                cutoff,
-                List.of(
-                        NoThanksRoom.RoomStatus.WAITING,
-                        NoThanksRoom.RoomStatus.PLAYING,
-                        NoThanksRoom.RoomStatus.FINISHED
-                ),
-                PageRequest.of(0, INACTIVE_ROOM_CLEANUP_BATCH_SIZE)
+        List<NoThanksRoom.RoomStatus> statuses = List.of(
+                NoThanksRoom.RoomStatus.WAITING,
+                NoThanksRoom.RoomStatus.PLAYING,
+                NoThanksRoom.RoomStatus.FINISHED,
+                NoThanksRoom.RoomStatus.CANCELLED
         );
+        int totalDeleted = 0;
+        for (int batch = 0; batch < 20; batch++) {
+            List<NoThanksRoom> rooms = roomRepository.findInactiveRooms(
+                    cutoff,
+                    statuses,
+                    PageRequest.of(0, INACTIVE_ROOM_CLEANUP_BATCH_SIZE)
+            );
+            if (rooms.isEmpty()) {
+                break;
+            }
+            destroyExpiredRooms(rooms);
+            totalDeleted += rooms.size();
+            if (rooms.size() < INACTIVE_ROOM_CLEANUP_BATCH_SIZE) {
+                break;
+            }
+        }
+        return totalDeleted;
+    }
+
+    private LocalDateTime inactivityCutoff() {
+        return LocalDateTime.now().minusDays(1);
+    }
+
+    private boolean isInactiveExpired(NoThanksRoom room, LocalDateTime cutoff) {
+        if (room == null) {
+            return false;
+        }
+        LocalDateTime reference = room.getLastActivityAt() != null ? room.getLastActivityAt() : room.getModifiedAt();
+        return reference != null && reference.isBefore(cutoff);
+    }
+
+    private List<NoThanksRoom> filterAndExpireInactive(List<NoThanksRoom> rooms) {
+        if (rooms == null || rooms.isEmpty()) {
+            return List.of();
+        }
+        LocalDateTime cutoff = inactivityCutoff();
+        List<NoThanksRoom> expired = new ArrayList<>();
+        List<NoThanksRoom> active = new ArrayList<>();
+        for (NoThanksRoom room : rooms) {
+            if (isInactiveExpired(room, cutoff)) {
+                expired.add(room);
+            } else {
+                active.add(room);
+            }
+        }
+        if (!expired.isEmpty()) {
+            destroyExpiredRooms(expired);
+        }
+        return active;
+    }
+
+    private void destroyExpiredRooms(List<NoThanksRoom> rooms) {
+        if (rooms == null || rooms.isEmpty()) {
+            return;
+        }
         rooms.forEach(room -> {
             Long roomId = room.getNoThanksRoomId();
             cancelTimeout(roomId);
@@ -826,8 +895,9 @@ public class NoThanksGameService {
             deleteLegacyChatMembers(room.getChatRoomId());
             gameRoomChatService.clearRoom("no-thanks", roomId);
         });
+        roomMemberRepository.flush();
         roomRepository.deleteAll(rooms);
-        return rooms.size();
+        roomRepository.flush();
     }
 
     private void resetReadyStates(Long roomId) {
@@ -933,11 +1003,15 @@ public class NoThanksGameService {
     }
 
     private void persistRuntimeState(NoThanksRoom room, RuntimeState runtime) {
+        persistRuntimeState(room, runtime, true);
+    }
+
+    private void persistRuntimeState(NoThanksRoom room, RuntimeState runtime, boolean touchActivity) {
         if (room == null || runtime == null) {
             return;
         }
         try {
-            room.updateGameStateJson(objectMapper.writeValueAsString(RuntimeSnapshot.from(runtime)));
+            room.updateGameStateJson(objectMapper.writeValueAsString(RuntimeSnapshot.from(runtime)), touchActivity);
         } catch (JsonProcessingException ex) {
             log.warn("No Thanks runtime snapshot write failed. roomId={}, errorType={}",
                     room.getNoThanksRoomId(),

@@ -134,9 +134,15 @@ public class NoThanksRoom extends AuditingFields {
     }
 
     public void markFinished() {
+        markFinished(true);
+    }
+
+    public void markFinished(boolean touchActivity) {
         this.roomStatus = RoomStatus.FINISHED;
         this.endedAt = LocalDateTime.now();
-        touchActivity();
+        if (touchActivity) {
+            touchActivity();
+        }
     }
 
     public void reopenWaiting() {
@@ -155,8 +161,14 @@ public class NoThanksRoom extends AuditingFields {
     }
 
     public void updateGameStateJson(String gameStateJson) {
+        updateGameStateJson(gameStateJson, true);
+    }
+
+    public void updateGameStateJson(String gameStateJson, boolean touchActivity) {
         this.gameStateJson = gameStateJson;
-        touchActivity();
+        if (touchActivity) {
+            touchActivity();
+        }
     }
 
     public void clearGameStateJson() {

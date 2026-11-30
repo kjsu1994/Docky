@@ -29,6 +29,7 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -87,7 +88,7 @@ public class VideoGameRoomService {
         return summary(room);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<VideoGameRoomDto.RoomSummary> listWaitingRooms(String gamePath) {
         VideoGameCode gameCode = VideoGameCode.fromPath(gamePath);
         List<VideoGameRoom> rooms = roomRepository
@@ -96,10 +97,10 @@ public class VideoGameRoomService {
                         VideoGameRoom.RoomStatus.WAITING,
                         PageRequest.of(0, WAITING_ROOM_LIST_LIMIT)
                 );
-        return summaries(rooms);
+        return summaries(filterAndExpireInactive(rooms));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<VideoGameRoomDto.RoomSummary> listMyActiveRooms(String gamePath) {
         VideoGameCode gameCode = VideoGameCode.fromPath(gamePath);
         Member me = memberService.loginMemberFindByToken();
@@ -119,7 +120,27 @@ public class VideoGameRoomService {
                 .map(VideoGameRoomMember::getRoom)
                 .distinct()
                 .collect(Collectors.toList());
-        return summaries(rooms);
+        return summaries(filterAndExpireInactive(rooms));
+    }
+
+    @Transactional
+    public List<VideoGameRoom> findActiveRoomsForMember(Long memberId) {
+        List<VideoGameRoom.RoomStatus> statuses = List.of(
+                VideoGameRoom.RoomStatus.WAITING,
+                VideoGameRoom.RoomStatus.PLAYING,
+                VideoGameRoom.RoomStatus.FINISHED
+        );
+        List<VideoGameRoom> rooms = roomMemberRepository
+                .findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDescVideoGameRoomMemberIdDesc(
+                        memberId,
+                        statuses,
+                        PageRequest.of(0, MY_ACTIVE_ROOM_LIST_LIMIT * 3)
+                )
+                .stream()
+                .map(VideoGameRoomMember::getRoom)
+                .distinct()
+                .collect(Collectors.toList());
+        return filterAndExpireInactive(rooms);
     }
 
     @Transactional
@@ -261,38 +282,95 @@ public class VideoGameRoomService {
         return summary(room);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public VideoGameRoomDto.StatePayload getState(String gamePath, Long roomId) {
         VideoGameCode gameCode = VideoGameCode.fromPath(gamePath);
         Member me = memberService.loginMemberFindByToken();
         VideoGameRoom room = findRoom(gameCode, roomId);
+        if (isInactiveExpired(room, inactivityCutoff())) {
+            destroyExpiredRooms(List.of(room));
+            throw new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND);
+        }
         requireRoomMember(roomId, me.getMemberId());
         return state(room, "snapshot", null);
     }
 
     @Transactional
     public int cleanupInactiveRooms() {
-        return cleanupInactiveRooms(LocalDateTime.now().minusDays(1));
+        return cleanupInactiveRooms(inactivityCutoff());
     }
 
     @Transactional
     int cleanupInactiveRooms(LocalDateTime cutoff) {
-        List<VideoGameRoom> rooms = roomRepository.findInactiveRooms(
-                cutoff,
-                List.of(
-                        VideoGameRoom.RoomStatus.WAITING,
-                        VideoGameRoom.RoomStatus.PLAYING,
-                        VideoGameRoom.RoomStatus.FINISHED
-                ),
-                PageRequest.of(0, INACTIVE_ROOM_CLEANUP_BATCH_SIZE)
+        List<VideoGameRoom.RoomStatus> statuses = List.of(
+                VideoGameRoom.RoomStatus.WAITING,
+                VideoGameRoom.RoomStatus.PLAYING,
+                VideoGameRoom.RoomStatus.FINISHED,
+                VideoGameRoom.RoomStatus.CANCELLED
         );
+        int totalDeleted = 0;
+        for (int batch = 0; batch < 20; batch++) {
+            List<VideoGameRoom> rooms = roomRepository.findInactiveRooms(
+                    cutoff,
+                    statuses,
+                    PageRequest.of(0, INACTIVE_ROOM_CLEANUP_BATCH_SIZE)
+            );
+            if (rooms.isEmpty()) {
+                break;
+            }
+            destroyExpiredRooms(rooms);
+            totalDeleted += rooms.size();
+            if (rooms.size() < INACTIVE_ROOM_CLEANUP_BATCH_SIZE) {
+                break;
+            }
+        }
+        return totalDeleted;
+    }
+
+    private LocalDateTime inactivityCutoff() {
+        return LocalDateTime.now().minusDays(1);
+    }
+
+    private boolean isInactiveExpired(VideoGameRoom room, LocalDateTime cutoff) {
+        if (room == null) {
+            return false;
+        }
+        LocalDateTime reference = room.getLastActivityAt() != null ? room.getLastActivityAt() : room.getModifiedAt();
+        return reference != null && reference.isBefore(cutoff);
+    }
+
+    private List<VideoGameRoom> filterAndExpireInactive(List<VideoGameRoom> rooms) {
+        if (rooms == null || rooms.isEmpty()) {
+            return List.of();
+        }
+        LocalDateTime cutoff = inactivityCutoff();
+        List<VideoGameRoom> expired = new ArrayList<>();
+        List<VideoGameRoom> active = new ArrayList<>();
+        for (VideoGameRoom room : rooms) {
+            if (isInactiveExpired(room, cutoff)) {
+                expired.add(room);
+            } else {
+                active.add(room);
+            }
+        }
+        if (!expired.isEmpty()) {
+            destroyExpiredRooms(expired);
+        }
+        return active;
+    }
+
+    private void destroyExpiredRooms(List<VideoGameRoom> rooms) {
+        if (rooms == null || rooms.isEmpty()) {
+            return;
+        }
         rooms.forEach(room -> {
             roomMemberRepository.deleteByRoomVideoGameRoomId(room.getVideoGameRoomId());
             deleteLegacyChatMembers(room.getChatRoomId());
             gameRoomChatService.clearRoom(room.getGameCode().getPath(), room.getVideoGameRoomId());
         });
+        roomMemberRepository.flush();
         roomRepository.deleteAll(rooms);
-        return rooms.size();
+        roomRepository.flush();
     }
 
     private String sanitizeTitle(String requestedTitle, Member member, VideoGameCode gameCode) {

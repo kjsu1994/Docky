@@ -300,7 +300,8 @@ class TabletopGameRoomServiceTest {
         List<TabletopGameRoom.RoomStatus> cleanupStatuses = List.of(
                 TabletopGameRoom.RoomStatus.WAITING,
                 TabletopGameRoom.RoomStatus.PLAYING,
-                TabletopGameRoom.RoomStatus.FINISHED
+                TabletopGameRoom.RoomStatus.FINISHED,
+                TabletopGameRoom.RoomStatus.CANCELLED
         );
         PageRequest cleanupBatch = PageRequest.of(0, 100);
         when(roomRepository.findInactiveRooms(eq(cutoff), eq(cleanupStatuses), eq(cleanupBatch))).thenReturn(List.of(room));
@@ -315,6 +316,45 @@ class TabletopGameRoomServiceTest {
         inOrder.verify(chatService).releaseTopicIfRoomUnused(1L);
         inOrder.verify(gameRoomChatService).clearRoom("blokus", 10L);
         inOrder.verify(roomRepository).deleteAll(List.of(room));
+    }
+
+    @Test
+    void findActiveRoomsForMemberAutoExpiresInactivePlayingRoomOver24Hours() {
+        TabletopGameRoom stalePlaying = waitingTabletopRoom(TabletopGameCode.BLOKUS, TabletopGameVariant.BLOKUS_DUO);
+        stalePlaying.markStarted();
+        setRoomIdUnchecked(stalePlaying, 77L);
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                stalePlaying,
+                "lastActivityAt",
+                LocalDateTime.now().minusHours(25)
+        );
+
+        TabletopGameRoom freshPlaying = waitingTabletopRoom(TabletopGameCode.CATAN, TabletopGameVariant.CATAN_BASE);
+        freshPlaying.markStarted();
+        setRoomIdUnchecked(freshPlaying, 78L);
+
+        TabletopGameRoomMember staleMembership = TabletopGameRoomMember.builder()
+                .room(stalePlaying)
+                .member(memberEntity(100L))
+                .seatNo(1)
+                .ready(true)
+                .build();
+        TabletopGameRoomMember freshMembership = TabletopGameRoomMember.builder()
+                .room(freshPlaying)
+                .member(memberEntity(100L))
+                .seatNo(1)
+                .ready(true)
+                .build();
+
+        when(roomMemberRepository.findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDescTabletopGameRoomMemberIdDesc(
+                eq(100L), any(), any()
+        )).thenReturn(List.of(staleMembership, freshMembership));
+
+        List<TabletopGameRoom> active = service.findActiveRoomsForMember(100L);
+
+        assertThat(active).containsExactly(freshPlaying);
+        verify(roomMemberRepository).deleteByRoomTabletopGameRoomId(77L);
+        verify(roomRepository).deleteAll(List.of(stalePlaying));
     }
 
     @Test

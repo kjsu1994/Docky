@@ -139,18 +139,24 @@ public class LasVegasGameService {
         return summary(room);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<LasVegasRoomDto.RoomSummary> listWaitingRooms() {
         List<LasVegasRoom> rooms = roomRepository.findByRoomStatusOrderByCreatedAtDescLasVegasRoomIdDesc(
                 LasVegasRoom.RoomStatus.WAITING,
                 PageRequest.of(0, WAITING_ROOM_LIST_LIMIT)
         );
+        return summaries(filterAndExpireInactive(rooms));
+    }
+
+    @Transactional
+    public List<LasVegasRoomDto.RoomSummary> listMyActiveRooms() {
+        Member me = memberService.loginMemberFindByToken();
+        List<LasVegasRoom> rooms = findActiveRoomsForMember(me.getMemberId());
         return summaries(rooms);
     }
 
-    @Transactional(readOnly = true)
-    public List<LasVegasRoomDto.RoomSummary> listMyActiveRooms() {
-        Member me = memberService.loginMemberFindByToken();
+    @Transactional
+    public List<LasVegasRoom> findActiveRoomsForMember(Long memberId) {
         List<LasVegasRoom.RoomStatus> statuses = List.of(
                 LasVegasRoom.RoomStatus.WAITING,
                 LasVegasRoom.RoomStatus.PLAYING,
@@ -158,7 +164,7 @@ public class LasVegasGameService {
         );
         List<LasVegasRoom> rooms = roomMemberRepository
                 .findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDescLasVegasRoomMemberIdDesc(
-                        me.getMemberId(),
+                        memberId,
                         statuses,
                         PageRequest.of(0, MY_ACTIVE_ROOM_LIST_LIMIT)
                 )
@@ -166,7 +172,7 @@ public class LasVegasGameService {
                 .map(LasVegasRoomMember::getRoom)
                 .distinct()
                 .collect(Collectors.toList());
-        return summaries(rooms);
+        return filterAndExpireInactive(rooms);
     }
 
     @Transactional
@@ -316,9 +322,13 @@ public class LasVegasGameService {
         return 0;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public LasVegasGameWsDto.StatePayload getSnapshot(Long roomId) {
         LasVegasRoom room = findRoom(roomId);
+        if (isInactiveExpired(room, inactivityCutoff())) {
+            destroyExpiredRooms(List.of(room));
+            throw new BusinessLogicException(ExceptionCode.BOARD_NOT_FOUND);
+        }
         return payload(room, runtimeFor(room), "snapshot", null);
     }
 
@@ -429,15 +439,19 @@ public class LasVegasGameService {
     }
 
     private void afterPlace(LasVegasRoom room, RuntimeState rt, Long roomId) {
+        afterPlace(room, rt, roomId, true);
+    }
+
+    private void afterPlace(LasVegasRoom room, RuntimeState rt, Long roomId, boolean touchActivity) {
         if (rt.players.values().stream().allMatch(p -> p.remainingDice <= 0)) {
             settleRound(rt);
             // 다음 라운드 초기화 전에 정산 스냅샷을 미리 생성해 두고 커밋 후 브로드캐스트한다.
             LasVegasGameWsDto.StatePayload settledPayload = payload(room, rt, "round_settled", "라운드 정산이 완료되었습니다.");
             if (rt.roundNo >= rt.roundCount) {
                 resetReadyStates(roomId);
-                room.markFinished();
+                room.markFinished(touchActivity);
                 awardGameCompletion(rt, roomId);
-                persistRuntimeState(room, rt);
+                persistRuntimeState(room, rt, touchActivity);
                 roomRepository.save(room);
                 LasVegasGameWsDto.StatePayload finishedPayload = payload(room, rt, "game_finished", "게임이 종료되었습니다.");
                 cancelTimeout(roomId);
@@ -449,10 +463,10 @@ public class LasVegasGameService {
                 publishAfterCommit(roomId, finishedPayload);
             } else {
                 rt.roundNo += 1;
-                room.setCurrentRoundNo(rt.roundNo);
+                room.setCurrentRoundNo(rt.roundNo, touchActivity);
                 resetRound(rt);
                 scheduleTimeout(roomId, rt);
-                persistRuntimeState(room, rt);
+                persistRuntimeState(room, rt, touchActivity);
                 roomRepository.save(room);
                 publishAfterCommit(roomId, settledPayload);
                 broadcast(room, rt, "round_started", "다음 라운드가 시작되었습니다.");
@@ -461,7 +475,7 @@ public class LasVegasGameService {
         }
         moveNextTurn(rt);
         scheduleTimeout(roomId, rt);
-        persistRuntimeState(room, rt);
+        persistRuntimeState(room, rt, touchActivity);
         roomRepository.save(room);
         broadcast(room, rt, "dice_placed", null);
     }
@@ -634,16 +648,15 @@ public class LasVegasGameService {
                     if (rt.currentRoll == null || rt.currentRoll.isEmpty()) {
                         doRoll(rt, rt.turnMemberId, true);
                         scheduleTimeout(roomId, rt);
-                        room.touchActivity();
-                        persistRuntimeState(room, rt);
+                        // 자동 타임아웃/AI 턴은 실제 유저 조작이 아니므로 마지막 활동 시각을 갱신하지 않는다.
+                        persistRuntimeState(room, rt, false);
                         roomRepository.save(room);
                         broadcast(room, rt, "auto_roll", rt.lastMessage);
                         return;
                     }
                     int autoCasino = chooseAutoCasino(rt, rt.turnMemberId);
                     doPlace(rt, rt.turnMemberId, autoCasino, true);
-                    room.touchActivity();
-                    afterPlace(room, rt, roomId);
+                    afterPlace(room, rt, roomId, false);
                 });
             }
         }
@@ -828,20 +841,72 @@ public class LasVegasGameService {
 
     @Transactional
     public int cleanupInactiveRooms() {
-        return cleanupInactiveRooms(LocalDateTime.now().minusDays(1));
+        return cleanupInactiveRooms(inactivityCutoff());
     }
 
     @Transactional
     int cleanupInactiveRooms(LocalDateTime cutoff) {
-        List<LasVegasRoom> rooms = roomRepository.findInactiveRooms(
-                cutoff,
-                List.of(
-                        LasVegasRoom.RoomStatus.WAITING,
-                        LasVegasRoom.RoomStatus.PLAYING,
-                        LasVegasRoom.RoomStatus.FINISHED
-                ),
-                PageRequest.of(0, INACTIVE_ROOM_CLEANUP_BATCH_SIZE)
+        List<LasVegasRoom.RoomStatus> statuses = List.of(
+                LasVegasRoom.RoomStatus.WAITING,
+                LasVegasRoom.RoomStatus.PLAYING,
+                LasVegasRoom.RoomStatus.FINISHED,
+                LasVegasRoom.RoomStatus.CANCELLED
         );
+        int totalDeleted = 0;
+        for (int batch = 0; batch < 20; batch++) {
+            List<LasVegasRoom> rooms = roomRepository.findInactiveRooms(
+                    cutoff,
+                    statuses,
+                    PageRequest.of(0, INACTIVE_ROOM_CLEANUP_BATCH_SIZE)
+            );
+            if (rooms.isEmpty()) {
+                break;
+            }
+            destroyExpiredRooms(rooms);
+            totalDeleted += rooms.size();
+            if (rooms.size() < INACTIVE_ROOM_CLEANUP_BATCH_SIZE) {
+                break;
+            }
+        }
+        return totalDeleted;
+    }
+
+    private LocalDateTime inactivityCutoff() {
+        return LocalDateTime.now().minusDays(1);
+    }
+
+    private boolean isInactiveExpired(LasVegasRoom room, LocalDateTime cutoff) {
+        if (room == null) {
+            return false;
+        }
+        LocalDateTime reference = room.getLastActivityAt() != null ? room.getLastActivityAt() : room.getModifiedAt();
+        return reference != null && reference.isBefore(cutoff);
+    }
+
+    private List<LasVegasRoom> filterAndExpireInactive(List<LasVegasRoom> rooms) {
+        if (rooms == null || rooms.isEmpty()) {
+            return List.of();
+        }
+        LocalDateTime cutoff = inactivityCutoff();
+        List<LasVegasRoom> expired = new ArrayList<>();
+        List<LasVegasRoom> active = new ArrayList<>();
+        for (LasVegasRoom room : rooms) {
+            if (isInactiveExpired(room, cutoff)) {
+                expired.add(room);
+            } else {
+                active.add(room);
+            }
+        }
+        if (!expired.isEmpty()) {
+            destroyExpiredRooms(expired);
+        }
+        return active;
+    }
+
+    private void destroyExpiredRooms(List<LasVegasRoom> rooms) {
+        if (rooms == null || rooms.isEmpty()) {
+            return;
+        }
         rooms.forEach(room -> {
             Long roomId = room.getLasVegasRoomId();
             cancelTimeout(roomId);
@@ -851,8 +916,9 @@ public class LasVegasGameService {
             deleteLegacyChatMembers(room.getChatRoomId());
             gameRoomChatService.clearRoom("las-vegas", roomId);
         });
+        roomMemberRepository.flush();
         roomRepository.deleteAll(rooms);
-        return rooms.size();
+        roomRepository.flush();
     }
 
     private void resetReadyStates(Long roomId) {
@@ -956,11 +1022,15 @@ public class LasVegasGameService {
     }
 
     private void persistRuntimeState(LasVegasRoom room, RuntimeState runtime) {
+        persistRuntimeState(room, runtime, true);
+    }
+
+    private void persistRuntimeState(LasVegasRoom room, RuntimeState runtime, boolean touchActivity) {
         if (room == null || runtime == null) {
             return;
         }
         try {
-            room.updateGameStateJson(objectMapper.writeValueAsString(RuntimeSnapshot.from(runtime)));
+            room.updateGameStateJson(objectMapper.writeValueAsString(RuntimeSnapshot.from(runtime)), touchActivity);
         } catch (JsonProcessingException ex) {
             log.warn("Las Vegas runtime snapshot write failed. roomId={}, errorType={}",
                     room.getLasVegasRoomId(),

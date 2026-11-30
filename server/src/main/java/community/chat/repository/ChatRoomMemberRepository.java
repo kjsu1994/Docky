@@ -56,11 +56,15 @@ public interface ChatRoomMemberRepository extends JpaRepository<ChatRoomMember, 
                                                 @Param("senderId") Long senderId);
 
     // 메시지 저장 시 활동 시각 갱신과 발신자 제외 안읽음 카운트 증가를 단일 UPDATE로 통합한다.
+    // Hibernate 5 JPQL은 UPDATE 절 CASE 내부 산술식을 허용하지 않아 네이티브 SQL로 실행한다.
+    // Spring Data JPA 2.7의 nativeQuery countQuery 자동 파싱 NPE 방지를 위해 countQuery를 명시한다.
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update ChatRoomMember crm " +
-            "set crm.modifiedAt = :activityAt, " +
-            "crm.unreadCount = case when crm.member.memberId <> :senderId then crm.unreadCount + 1 else crm.unreadCount end " +
-            "where crm.chatRoom.chatRoomId = :chatRoomId")
+    @Query(value = "update chat_room_members " +
+            "set modified_at = :activityAt, " +
+            "unread_count = case when member_id <> :senderId then unread_count + 1 else unread_count end " +
+            "where chat_room_id = :chatRoomId",
+            countQuery = "select 1",
+            nativeQuery = true)
     int touchRoomActivityAndIncrementUnreadExceptSender(@Param("chatRoomId") Long chatRoomId,
                                                         @Param("activityAt") LocalDateTime activityAt,
                                                         @Param("senderId") Long senderId);

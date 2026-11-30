@@ -40,4 +40,11 @@ public interface VideoGameRoomMemberRepository extends JpaRepository<VideoGameRo
             List<VideoGameRoom.RoomStatus> roomStatuses,
             Pageable pageable
     );
+
+    @EntityGraph(attributePaths = {"room"})
+    List<VideoGameRoomMember> findByMemberMemberIdAndRoomRoomStatusInOrderByModifiedAtDescVideoGameRoomMemberIdDesc(
+            Long memberId,
+            List<VideoGameRoom.RoomStatus> roomStatuses,
+            Pageable pageable
+    );
 }

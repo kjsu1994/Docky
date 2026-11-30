@@ -145,7 +145,8 @@ class LasVegasGameServiceTest {
         List<LasVegasRoom.RoomStatus> statuses = List.of(
                 LasVegasRoom.RoomStatus.WAITING,
                 LasVegasRoom.RoomStatus.PLAYING,
-                LasVegasRoom.RoomStatus.FINISHED
+                LasVegasRoom.RoomStatus.FINISHED,
+                LasVegasRoom.RoomStatus.CANCELLED
         );
         PageRequest cleanupBatch = PageRequest.of(0, 100);
         when(roomRepository.findInactiveRooms(eq(cutoff), eq(statuses), eq(cleanupBatch))).thenReturn(List.of(room));

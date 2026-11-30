@@ -191,7 +191,8 @@ class VideoGameRoomServiceTest {
         List<VideoGameRoom.RoomStatus> statuses = List.of(
                 VideoGameRoom.RoomStatus.WAITING,
                 VideoGameRoom.RoomStatus.PLAYING,
-                VideoGameRoom.RoomStatus.FINISHED
+                VideoGameRoom.RoomStatus.FINISHED,
+                VideoGameRoom.RoomStatus.CANCELLED
         );
         PageRequest cleanupBatch = PageRequest.of(0, 100);
         when(roomRepository.findInactiveRooms(eq(cutoff), eq(statuses), eq(cleanupBatch))).thenReturn(List.of(room));
