@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { m } from "motion/react";
+import { GamePhaseBanner, SPRING_CARD_DEAL, TactilePlayingCard, useGameFx } from "../../game-motion/index.js";
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -864,8 +866,11 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
   const [selectedCardId, setSelectedCardId] = useState("");
   const [selectedRowIndex, setSelectedRowIndex] = useState(null);
   const [displayRows, setDisplayRows] = useState([]);
+  const [bustRowIndex, setBustRowIndex] = useState(-1);
   const replayEventNoRef = useRef(0);
   const replayTimersRef = useRef([]);
+  const prevPhaseRef = useRef("");
+  const { playFoley, haptic, confetti } = useGameFx();
   const phase = get(gameState, "phase", "phase", "");
   const rows = listOf(get(gameState, "rows", "rows", []));
   const statePlayers = listOf(get(gameState, "players", "players", []));
@@ -930,8 +935,18 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
     let nextRows = cloneSixNimmtRows(displayRows);
     placementEvents.forEach((event, index) => {
       const applyPlacement = () => {
+        const eventType = sixNimmtEventType(event);
         nextRows = applySixNimmtPlacementEventToRows(nextRows, event);
         setDisplayRows(nextRows);
+        if (eventType === "ROW_TAKEN") {
+          const takenIdx = Number(get(event, "row_index", "rowIndex", -1));
+          setBustRowIndex(takenIdx);
+          playFoley("bust");
+          haptic("bust");
+          window.setTimeout(() => setBustRowIndex(-1), 520);
+        } else {
+          playFoley("card");
+        }
       };
       if (index === 0) {
         applyPlacement();
@@ -985,12 +1000,35 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
 
   const selectCard = async () => {
     if (!selectedCardId || !waitingSelection) return;
+    playFoley("card");
+    haptic("card");
     await onAction({ actionType: "SELECT_CARD", cardIds: [selectedCardId] });
   };
   const chooseRow = async (rowIndex) => {
     if (!needsRowChoice) return;
+    playFoley("bust");
+    haptic("bust");
     await onAction({ actionType: "CHOOSE_ROW", anchorX: rowIndex });
   };
+
+  useEffect(() => {
+    if (phase !== prevPhaseRef.current) {
+      if (phase === "FINISHED") {
+        playFoley("win");
+        haptic("win");
+        confetti({ count: 52 });
+      }
+      prevPhaseRef.current = phase;
+    }
+  }, [confetti, haptic, phase, playFoley]);
+
+  const sixNimmtBanner = phase === "FINISHED"
+    ? { signal: `sn-fin-${roundNo}`, title: "6님트 게임 종료!", subtitle: "최종 벌점이 집계되었습니다.", tone: "gold" }
+    : needsRowChoice
+      ? { signal: `sn-row-${roundNo}-${turnNo}`, title: "회수할 행을 선택하세요!", subtitle: `${sixNimmtCardValue(pendingCard)}번 카드 배치`, tone: "danger" }
+      : waitingSelection
+        ? { signal: `sn-pick-${roundNo}-${turnNo}`, title: `라운드 ${roundNo} · 턴 ${turnNo}`, subtitle: "손패에서 낼 카드를 선택하세요", tone: "turn" }
+        : { signal: "", title: "", subtitle: "", tone: "phase" };
 
   const selectedPreview = selectedCard ? previewForCard(selectedCard) : null;
   const selectedAnchorX = null;
@@ -1053,6 +1091,12 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
 
   return (
     <div className="space-y-3">
+      <GamePhaseBanner
+        signal={sixNimmtBanner.signal}
+        title={sixNimmtBanner.title}
+        subtitle={sixNimmtBanner.subtitle}
+        tone={sixNimmtBanner.tone}
+      />
       <main className="grid gap-3 xl:grid-cols-2 xl:items-start">
         <section id="six-nimmt-board-panel" className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-2 shadow-lg sm:rounded-[1.5rem] sm:p-3 xl:p-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1092,7 +1136,7 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
               const automaticRowCandidate = waitingSelection && selectedRow;
               const recommended = needsRowChoice && recommendedRowIndex === index;
               return (
-                <div key={index} className={`rounded-lg border p-2 transition sm:rounded-2xl sm:p-3 xl:rounded-xl xl:p-2 ${selectedRow ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-slate-50"}`}>
+                <div key={index} className={`rounded-lg border p-2 transition sm:rounded-2xl sm:p-3 xl:rounded-xl xl:p-2 ${bustRowIndex === index ? "game-row-bust-shake border-rose-400 bg-rose-50" : selectedRow ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-slate-50"}`}>
                   <div className="mb-1 flex flex-wrap items-center justify-between gap-1 sm:mb-2 sm:gap-2 xl:mb-1">
                     <div className="text-xs font-black text-slate-900 sm:text-sm">{index + 1}행</div>
                     <div className="flex flex-wrap items-center gap-1 text-[9px] font-black sm:gap-1.5 sm:text-[11px]">
@@ -1104,7 +1148,11 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
                   </div>
                   <div className="block w-full rounded-lg text-left">
                     <div className="grid grid-cols-[repeat(5,minmax(0,58px))] justify-start gap-1.5 sm:grid-cols-[repeat(5,minmax(0,76px))] sm:gap-2 xl:grid-cols-[repeat(5,minmax(0,72px))] xl:gap-2 2xl:grid-cols-[repeat(5,minmax(0,82px))]">
-                    {cards.map((card) => <SixNimmtCard key={sixNimmtCardId(card)} card={card} compact />)}
+                    {cards.map((card) => (
+                      <m.div key={sixNimmtCardId(card)} layout transition={SPRING_CARD_DEAL}>
+                        <SixNimmtCard card={card} compact />
+                      </m.div>
+                    ))}
                     {Array.from({ length: Math.max(0, 5 - cards.length) }).map((_, emptyIndex) => (
                       <div key={`empty-${emptyIndex}`} className="min-h-[82px] rounded-md border border-dashed border-slate-200 bg-white/70 sm:min-h-[108px] sm:rounded-xl xl:min-h-[100px] 2xl:min-h-[114px]" />
                     ))}
@@ -1140,17 +1188,34 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
                 ? `${preview.rowIndex + 1}행 자동`
                 : "행 회수 선택";
               return (
-                <SixNimmtCard
+                <TactilePlayingCard
                   key={sixNimmtCardId(card)}
-                  card={card}
                   selected={sixNimmtCardId(card) === selectedCardId}
-                  disabled={!waitingSelection}
-                  onClick={() => {
-                    setSelectedCardId(sixNimmtCardId(card));
+                  sheen={waitingSelection}
+                  interactive={waitingSelection}
+                  swipeToPlay={waitingSelection}
+                  onSwipePlay={() => {
+                    const cardId = sixNimmtCardId(card);
+                    setSelectedCardId(cardId);
                     setSelectedRowIndex(null);
+                    playFoley("card");
+                    haptic("card");
+                    onAction({ actionType: "SELECT_CARD", cardIds: [cardId] });
                   }}
-                  note={`${possibleRowLabel} · ${preview.label}${preview.penalty ? ` · ${preview.penalty}벌점` : ""}`}
-                />
+                >
+                  <SixNimmtCard
+                    card={card}
+                    selected={sixNimmtCardId(card) === selectedCardId}
+                    disabled={!waitingSelection}
+                    onClick={() => {
+                      playFoley("tap");
+                      haptic("tap");
+                      setSelectedCardId(sixNimmtCardId(card));
+                      setSelectedRowIndex(null);
+                    }}
+                    note={`${possibleRowLabel} · ${preview.label}${preview.penalty ? ` · ${preview.penalty}벌점` : ""}`}
+                  />
+                </TactilePlayingCard>
               );
             })}
           </div>

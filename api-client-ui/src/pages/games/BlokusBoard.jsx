@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Ban, CheckCircle2, Crown, FlipHorizontal, RotateCw, Shield } from "lucide-react";
+import { m } from "motion/react";
 import { notifyError } from "../../utils/toast.js";
+import { GamePhaseBanner, SPRING_PIECE_SNAP, useGameFx } from "../../game-motion/index.js";
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const playersOf = (room) => (Array.isArray(room?.players) ? room.players : []);
@@ -972,8 +974,39 @@ const BlokusBoard = ({ room, gameState, mySeatNo, onAction }) => {
     setHoverCell(null);
   };
 
+  const { playFoley, haptic, confetti } = useGameFx();
+  const prevPhaseRef = useRef(phase);
+  const prevBoardCountRef = useRef(board.length);
+
+  useEffect(() => {
+    if (board.length > prevBoardCountRef.current) {
+      playFoley("place");
+      haptic("place");
+    }
+    prevBoardCountRef.current = board.length;
+  }, [board.length, haptic, playFoley]);
+
+  useEffect(() => {
+    if (phase !== prevPhaseRef.current) {
+      if (phase === "FINISHED") {
+        playFoley("win");
+        haptic("win");
+        confetti({ count: 54 });
+      }
+      prevPhaseRef.current = phase;
+    }
+  }, [confetti, haptic, phase, playFoley]);
+
+  const blokusBanner = phase === "FINISHED"
+    ? { signal: "bk-fin", title: winnerText ? `${winnerText} 승리!` : "블로커스 종료", subtitle: `최종 ${winningScore}점`, tone: "gold" }
+    : myTurn
+      ? { signal: `bk-turn-${currentColor}-${moveHistory.length}`, title: `내 차례 · ${currentColorState?.label || currentColor || ""}`, subtitle: canPass ? "놓을 곳이 없어 패스해야 합니다" : `가능 위치 ${totalLegalPlacementCount}곳`, tone: canPass ? "danger" : "turn" }
+      : { signal: "", title: "", subtitle: "", tone: "phase" };
+
   const place = async (x, y) => {
     if (!myTurn || !selectedPieceCode) return;
+    playFoley("place");
+    haptic("place");
     await onAction({
       action_type: "PLACE",
       piece_code: selectedPieceCode,
@@ -1003,6 +1036,13 @@ const BlokusBoard = ({ room, gameState, mySeatNo, onAction }) => {
   };
 
   return (
+    <>
+    <GamePhaseBanner
+      signal={blokusBanner.signal}
+      title={blokusBanner.title}
+      subtitle={blokusBanner.subtitle}
+      tone={blokusBanner.tone}
+    />
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
       <div className="space-y-4">
       <div id="blokus-board-panel" className="scroll-mt-24 rounded-[1.5rem] border border-slate-200 bg-white p-3 shadow-lg sm:p-4">
@@ -1206,7 +1246,13 @@ const BlokusBoard = ({ room, gameState, mySeatNo, onAction }) => {
                     title={`${piece?.name || pieceCode} · 가능 위치 ${legalCount.toLocaleString("ko-KR")}곳`}
                   >
                     <span className="max-w-full truncate">{piece?.name || pieceCode}</span>
-                    <BlokusPieceArt piece={piece} color={currentColor || "BLUE"} className="h-7 max-w-full" />
+                    <m.div
+                      animate={selected ? { rotate: rotation, scaleX: flipped ? -1 : 1 } : { rotate: 0, scaleX: 1 }}
+                      transition={SPRING_PIECE_SNAP}
+                      className="flex items-center justify-center"
+                    >
+                      <BlokusPieceArt piece={piece} color={currentColor || "BLUE"} className="h-7 max-w-full" />
+                    </m.div>
                   </button>
                 );
               })}
@@ -1477,6 +1523,7 @@ const BlokusBoard = ({ room, gameState, mySeatNo, onAction }) => {
         </div>
       </aside>
     </div>
+    </>
   );
 };
 

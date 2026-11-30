@@ -38,6 +38,7 @@ import UserAvatar from "../../common/UserAvatar.jsx";
 import { clearPageGuideContext, setPageGuideContext } from "../../common/pageGuideContext.js";
 import { GameActionCueBar, GameFlowMeter, GameResultSpotlight, GameUxGlyph, PlayingCardArt, playingCardSuitLabel } from "./GameUxAssets.jsx";
 import { canUseTabletopSoloAiStart, supportsTabletopAiBotStart } from "./tabletopStartPolicy.js";
+import { GameMotionControls, GameMotionProvider } from "../../game-motion/index.js";
 
 const PokerBoard = lazy(() => import("./PokerBoard.jsx").then((module) => ({ default: module.PokerBoard })));
 const CatanBoard = lazy(() => import("./CatanBoard.jsx").then((module) => ({ default: module.CatanBoard })));
@@ -7184,7 +7185,7 @@ export const TabletopGame = ({ game }) => {
   if (!config) return null;
 
   return (
-    <div className={`game-shell tabletop-game tabletop-${game} animate-fade-in space-y-6`}>
+    <GameMotionProvider className={`game-shell tabletop-game tabletop-${game} animate-fade-in space-y-6`}>
       <section className={`overflow-hidden rounded-2xl bg-gradient-to-br ${config.accent} p-[1px] shadow-2xl sm:rounded-[2rem]`}>
         <div className="bg-white p-5 sm:p-8">
           <div className="grid gap-5">
@@ -7194,9 +7195,12 @@ export const TabletopGame = ({ game }) => {
                   <Dices className="h-3.5 w-3.5 text-primary-500" />
                   {config.eyebrow}
                 </div>
-                <Link to="/app/games" className="hidden min-h-10 items-center justify-center rounded-xl bg-slate-100 px-4 text-sm font-black text-slate-700 transition hover:bg-slate-900 hover:text-white sm:inline-flex">
-                  게임 목록
-                </Link>
+                <div className="flex items-center gap-2">
+                  <GameMotionControls />
+                  <Link to="/app/games" className="hidden min-h-10 items-center justify-center rounded-xl bg-slate-100 px-4 text-sm font-black text-slate-700 transition hover:bg-slate-900 hover:text-white sm:inline-flex">
+                    게임 목록
+                  </Link>
+                </div>
               </div>
               <h1 className="mt-4 text-2xl font-black tracking-tight text-slate-900 sm:text-4xl">{config.title}</h1>
             </div>
@@ -7625,7 +7629,7 @@ export const TabletopGame = ({ game }) => {
           />
         </section>
       )}
-    </div>
+    </GameMotionProvider>
   );
 };
 

@@ -1,7 +1,9 @@
-﻿import { useMemo, useRef } from "react";
+﻿import { useEffect, useMemo, useRef } from "react";
 import { Crown, Dices, Shield } from "lucide-react";
+import { m } from "motion/react";
 import { getTabletopSeatNo } from "../../adapters/tabletopGameAdapter.js";
 import { useGameGsapMotion } from "../../hooks/useGameGsapMotion.js";
+import { AnimatedNumber, GamePhaseBanner, SPRING_PIECE_SNAP, TactileDice3D, useGameFx } from "../../game-motion/index.js";
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -199,8 +201,15 @@ const MaheTurtleArt = ({ seatNo, compact = false, className = "" }) => {
 
 const TurtleStack = ({ seatNos = [], compact = false }) => (
   <div className={`flex items-center ${compact ? "-space-x-2" : "-space-x-1.5"}`}>
-    {seatNos.map((seatNo, index) => (
-      <MaheTurtleArt key={`${seatNo}-${index}`} seatNo={seatNo} compact={compact} />
+    {seatNos.map((seatNo) => (
+      <m.div
+        key={`mahe-turtle-${seatNo}`}
+        layout
+        layoutId={`mahe-turtle-${seatNo}`}
+        transition={SPRING_PIECE_SNAP}
+      >
+        <MaheTurtleArt seatNo={seatNo} compact={compact} />
+      </m.div>
     ))}
   </div>
 );
@@ -715,6 +724,58 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
     to: MAHE_MOTION_TO,
   });
 
+  // 마헤 주사위 굴림·버스트·알 득점·종료 촉각 오디오 및 배너 FX
+  const { playFoley, haptic, confetti } = useGameFx();
+  const prevDiceCountRef = useRef(dice.length);
+  const prevBustRef = useRef(diceSum > 7);
+  const prevEggDeckLenRef = useRef(eggDeck.length);
+  const prevPhaseRef = useRef(phase);
+  const isBust = diceSum > 7;
+  const diceRollKey = `${activeSeatNo}-${dice.join("-")}`;
+
+  useEffect(() => {
+    if (dice.length > prevDiceCountRef.current) {
+      playFoley("dice");
+      haptic("dice");
+    }
+    prevDiceCountRef.current = dice.length;
+  }, [dice.length, haptic, playFoley]);
+
+  useEffect(() => {
+    if (isBust && !prevBustRef.current) {
+      playFoley("bust");
+      haptic("bust");
+    }
+    prevBustRef.current = isBust;
+  }, [haptic, isBust, playFoley]);
+
+  useEffect(() => {
+    if (eggDeck.length < prevEggDeckLenRef.current) {
+      playFoley("chip");
+      haptic("chip");
+    }
+    prevEggDeckLenRef.current = eggDeck.length;
+  }, [eggDeck.length, haptic, playFoley]);
+
+  useEffect(() => {
+    if (phase !== prevPhaseRef.current) {
+      if (phase === "FINISHED") {
+        playFoley("win");
+        haptic("win");
+        confetti({ count: 52 });
+      }
+      prevPhaseRef.current = phase;
+    }
+  }, [confetti, haptic, phase, playFoley]);
+
+  const maheBanner = phase === "FINISHED"
+    ? { signal: `mahe-fin-${eggDeck.length}`, title: "마헤 레이스 종료!", subtitle: "알 점수가 집계되었습니다.", tone: "gold" }
+    : isBust
+      ? { signal: `mahe-bust-${activeSeatNo}-${dice.join(",")}`, title: `합계 ${diceSum} 버스트!`, subtitle: "출발선으로 돌아갑니다.", tone: "danger" }
+      : (canRoll || canChoose)
+        ? { signal: `mahe-turn-${activeSeatNo}-${phase}`, title: "내 차례 · 주사위 결정", subtitle: phase === "CHOOSE_DICE_COUNT" ? "굴릴 주사위 개수를 선택하세요" : "굴리거나 안전하게 멈추세요", tone: "turn" }
+        : { signal: "", title: "", subtitle: "", tone: "phase" };
+
   const roll = async () => onAction({ action_type: "ROLL_DIE" });
   const stop = async () => onAction({ action_type: "STOP_ROLLING" });
   const choose = async (diceCount) => onAction({ action_type: "CHOOSE_DICE_COUNT", dice_count: diceCount });
@@ -806,6 +867,12 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
 
   return (
     <>
+    <GamePhaseBanner
+      signal={maheBanner.signal}
+      title={maheBanner.title}
+      subtitle={maheBanner.subtitle}
+      tone={maheBanner.tone}
+    />
     <div ref={maheBoardRef} className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
       <div id="mahe-board-panel" className="scroll-mt-24 rounded-[1.5rem] border border-slate-200 bg-white p-3 shadow-lg sm:p-4">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -898,10 +965,19 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
             </div>
           )}
           <div className="mt-2 flex items-center justify-between gap-2">
-            <div className="flex gap-1.5">
+            <div className={`flex gap-1.5 ${isBust ? "game-row-bust-shake" : ""}`}>
               {[0, 1, 2].map((index) => (
                 <div key={index} data-gsap="mahe-dice-face" className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-base font-black text-slate-800">
-                  {dice[index] || "-"}
+                  {dice[index] ? (
+                    <TactileDice3D
+                      value={dice[index]}
+                      size={30}
+                      tone={isBust ? "crimson" : "emerald"}
+                      rollKey={diceRollKey}
+                      index={index}
+                      dataSmoke="mahe-dice-3d"
+                    />
+                  ) : "-"}
                 </div>
               ))}
             </div>
@@ -958,15 +1034,24 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
               {(projectedScores || stopScores) && <div>{scoreRecipientText}</div>}
             </div>
           )}
-          <div className="mt-3 flex gap-2">
+          <div className={`mt-3 flex gap-2 ${isBust ? "game-row-bust-shake" : ""}`}>
             {[0, 1, 2].map((index) => (
               <div key={index} data-gsap="mahe-dice-face" className="flex h-12 w-12 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-xl font-black text-slate-800">
-                {dice[index] || "-"}
+                {dice[index] ? (
+                  <TactileDice3D
+                    value={dice[index]}
+                    size={38}
+                    tone={isBust ? "crimson" : "emerald"}
+                    rollKey={diceRollKey}
+                    index={index}
+                    dataSmoke="mahe-dice-3d"
+                  />
+                ) : "-"}
               </div>
             ))}
           </div>
           <div className={"mt-3 rounded-xl px-3 py-2 text-sm font-black " + (diceSum > 7 ? "bg-rose-50 text-rose-700" : "bg-slate-50 text-slate-600")}>
-            합계 {diceSum}
+            합계 <AnimatedNumber value={diceSum} />
           </div>
           <div className={"mt-2 rounded-xl border px-3 py-2 text-xs font-bold leading-relaxed " + maheRiskToneClasses[riskLevel]}>
             <div className="flex flex-wrap items-center justify-between gap-2">

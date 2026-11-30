@@ -14,6 +14,15 @@ import { buildStompConnectHeaders, createStompClient, notifyRealtimeError } from
 import { realtimeReplayAdapter } from "../../adapters/realtimeReplayAdapter.js";
 import { GameActionCueBar, GameChatEmptyState, GameFlowMeter, GameResultSpotlight, GameUxGlyph } from "./GameUxAssets.jsx";
 import { useGameGsapMotion } from "../../hooks/useGameGsapMotion.js";
+import { playFoleySound, triggerGameHaptic } from "../../hooks/useGameSound.js";
+import {
+    AnimatedNumber,
+    GameMotionControls,
+    GameMotionProvider,
+    GamePhaseBanner,
+    TactileDice3D,
+    useGameFx,
+} from "../../game-motion/index.js";
 import {
     buildLasVegasActionPayload,
     getLasVegasChatRoomId,
@@ -2322,7 +2331,9 @@ const CasinoPanel = ({ casino, statePlayers, isHot, isLastPlaced }) => {
                         <div className="truncate text-sm font-black text-white">{casinoName[casinoNo] || `${casinoNo}번 카지노`}</div>
                     </div>
                 </div>
-                <div className="rounded-full bg-emerald-400/20 px-2.5 py-1 text-[11px] font-black text-emerald-300 sm:text-xs">{formatWon(total)}</div>
+                <div className="rounded-full bg-emerald-400/20 px-2.5 py-1 text-[11px] font-black text-emerald-300 sm:text-xs">
+                    <AnimatedNumber value={Number(total) || 0} format={formatWon} />
+                </div>
             </header>
             {isLastPlaced && (
                 <div className="mb-2 rounded-xl border border-amber-200/40 bg-amber-200/20 px-2 py-1 text-[10px] font-black text-amber-100">
@@ -2333,7 +2344,7 @@ const CasinoPanel = ({ casino, statePlayers, isHot, isLastPlaced }) => {
             <div className="mb-3 flex min-h-[2.5rem] flex-wrap gap-1.5 sm:mb-4 sm:min-h-[3.5rem] sm:gap-2">
                 {!moneyCards.length && <CasinoEmptyLaneArt lane="money" casinoNo={casinoNo} />}
                 {moneyCards.map((amount, idx) => (
-                    <MoneyCard key={`${casinoNo}-money-${idx}-${amount}`} amount={amount} className="w-14 scale-90 sm:w-20" />
+                    <MoneyCard key={`${casinoNo}-money-${idx}-${amount}`} amount={amount} className="game-card-sheen w-14 scale-90 sm:w-20" />
                 ))}
             </div>
 
@@ -2430,21 +2441,86 @@ const LasVegasActionAvailabilityArt = ({
     );
 };
 
+const LasVegasFxBridge = ({
+    roomStatus,
+    myTurn,
+    roundNo,
+    currentRoll,
+    lastPlacedCasinoNo,
+    lastPlacedDiceCount,
+    isFinished,
+    boardRef,
+}) => {
+    const { playFoley, haptic, impactAtElement, burstAtElement, confetti } = useGameFx();
+    const rollSig = Array.isArray(currentRoll) ? currentRoll.join(",") : "";
+    const placedSig = `${lastPlacedCasinoNo || 0}:${lastPlacedDiceCount || 0}`;
+    const prevRollSigRef = useRef(rollSig);
+    const prevPlacedSigRef = useRef(placedSig);
+    const prevFinishedRef = useRef(isFinished);
+
+    useEffect(() => {
+        if (rollSig && rollSig !== prevRollSigRef.current && String(roomStatus).toUpperCase() === "PLAYING") {
+            playFoley("dice");
+            haptic("dice");
+        }
+        prevRollSigRef.current = rollSig;
+    }, [haptic, playFoley, rollSig, roomStatus]);
+
+    useEffect(() => {
+        if (lastPlacedCasinoNo && placedSig !== prevPlacedSigRef.current) {
+            playFoley("chip");
+            haptic("chip");
+            const targetEl = boardRef?.current?.querySelector?.(`[data-casino-no="${lastPlacedCasinoNo}"]`);
+            if (targetEl) {
+                impactAtElement(targetEl, { tone: "gold", radius: 74 });
+                burstAtElement(targetEl, { tone: "gold", count: 14 });
+            }
+        }
+        prevPlacedSigRef.current = placedSig;
+    }, [boardRef, burstAtElement, haptic, impactAtElement, lastPlacedCasinoNo, placedSig, playFoley]);
+
+    useEffect(() => {
+        if (isFinished && !prevFinishedRef.current) {
+            playFoley("win");
+            haptic("win");
+            confetti({ count: 60 });
+        }
+        prevFinishedRef.current = isFinished;
+    }, [confetti, haptic, isFinished, playFoley]);
+
+    const banner = isFinished
+        ? { signal: `lv-fin-${roundNo}`, title: "라스베가스 최종 정산!", subtitle: "모든 라운드 수익이 집계되었습니다.", tone: "gold" }
+        : myTurn && String(roomStatus).toUpperCase() === "PLAYING"
+            ? { signal: `lv-turn-${roundNo}-${rollSig ? "bet" : "roll"}`, title: rollSig ? "카지노에 배팅하세요" : "내 차례 · 주사위 굴리기", subtitle: `라운드 ${roundNo || 1}`, tone: "turn" }
+            : { signal: "", title: "", subtitle: "", tone: "phase" };
+
+    return (
+        <GamePhaseBanner
+            signal={banner.signal}
+            title={banner.title}
+            subtitle={banner.subtitle}
+            tone={banner.tone}
+        />
+    );
+};
+
 const LasVegasActionAvailabilityPanel = ({
     roomStatus,
     myTurn,
     canRoll,
     canBet,
+    currentRoll = [],
     currentRollCountByFace,
     onRoll,
     onBet,
 }) => {
     const normalizedStatus = String(roomStatus || "WAITING").toUpperCase();
     const rolledDiceCount = Object.values(currentRollCountByFace || {}).reduce((sum, count) => sum + toPlainInt(count, 0), 0);
+    const rollKey = Array.isArray(currentRoll) ? currentRoll.join("-") : "";
 
     return (
         <div
-            className="mb-3 flex flex-wrap gap-2"
+            className="mb-3 space-y-2.5"
             data-smoke="las-vegas-action-availability-panel"
             data-room-status={normalizedStatus}
             data-my-turn={myTurn ? "true" : "false"}
@@ -2452,25 +2528,45 @@ const LasVegasActionAvailabilityPanel = ({
             data-can-bet={canBet ? "true" : "false"}
             data-rolled-dice={rolledDiceCount}
         >
-            <button
-                className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary-600 px-3 py-2 text-xs font-black text-white disabled:cursor-not-allowed disabled:opacity-50"
-                disabled={!canRoll}
-                onClick={onRoll}
-                data-smoke="las-vegas-roll-action"
-            >
-                <Dices className="h-4 w-4" />
-                주사위 굴리기
-            </button>
-            {canBet && Object.keys(currentRollCountByFace).map((face) => (
+            <div className="flex flex-wrap gap-2">
                 <button
-                    key={face}
-                    className="min-h-10 rounded-xl bg-slate-900 px-3 py-2 text-xs font-black text-white"
-                    onClick={() => onBet(toPlainInt(face, 0))}
-                    data-smoke="las-vegas-bet-action"
+                    className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary-600 px-3.5 py-2 text-xs font-black text-white shadow-sm transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+                    disabled={!canRoll}
+                    onClick={onRoll}
+                    data-smoke="las-vegas-roll-action"
                 >
-                    {toPlainInt(face, 0)}번 배팅 ({toPlainInt(currentRollCountByFace[face], 0)}개)
+                    <Dices className="h-4 w-4" />
+                    주사위 굴리기
                 </button>
-            ))}
+                {canBet && Object.keys(currentRollCountByFace).map((face) => (
+                    <button
+                        key={face}
+                        className="min-h-11 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-black text-white shadow-sm transition active:scale-95"
+                        onClick={() => onBet(toPlainInt(face, 0))}
+                        data-smoke="las-vegas-bet-action"
+                    >
+                        {toPlainInt(face, 0)}번 배팅 ({toPlainInt(currentRollCountByFace[face], 0)}개)
+                    </button>
+                ))}
+            </div>
+            {Array.isArray(currentRoll) && currentRoll.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/15 bg-slate-950/35 px-3 py-2.5 backdrop-blur-sm">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-200">굴림 결과</span>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {currentRoll.map((face, idx) => (
+                            <TactileDice3D
+                                key={`${rollKey}-${idx}`}
+                                value={face}
+                                size={36}
+                                tone="ivory"
+                                rollKey={rollKey}
+                                index={idx}
+                                dataSmoke="las-vegas-dice-face"
+                            />
+                        ))}
+                    </div>
+                </div>
+            )}
         </div>
     );
 };
@@ -3784,7 +3880,8 @@ export const LasVegasGame = () => {
             });
             return;
         }
-        playActionSound(actionType);
+        playFoleySound(actionType === "ROLL_DICE" ? "dice" : "chip");
+        triggerGameHaptic(actionType === "ROLL_DICE" ? "dice" : "chip");
         try {
             client.publish({
                 destination: `/pub/game/las-vegas/${roomId}/action`,
@@ -3951,7 +4048,7 @@ export const LasVegasGame = () => {
     };
 
     return (
-        <div className="game-shell space-y-6">
+        <GameMotionProvider className="game-shell space-y-6">
             <style>{`
                 @keyframes chip-float {
                     0% { transform: translateY(0) rotate(0deg); opacity: 0; }
@@ -3970,9 +4067,12 @@ export const LasVegasGame = () => {
                             <p className="text-xs text-slate-300">방장 설정 + 실시간 턴 + 자동 타임아웃 액션</p>
                         </div>
                     </div>
-                    <Link to="/app/games" className="hidden min-h-10 items-center justify-center rounded-xl bg-white/10 px-4 text-sm font-black text-white transition hover:bg-white hover:text-slate-900 sm:inline-flex">
-                        게임 목록
-                    </Link>
+                    <div className="flex items-center gap-2">
+                        <GameMotionControls />
+                        <Link to="/app/games" className="hidden min-h-10 items-center justify-center rounded-xl bg-white/10 px-4 text-sm font-black text-white transition hover:bg-white hover:text-slate-900 sm:inline-flex">
+                            게임 목록
+                        </Link>
+                    </div>
                 </div>
                 <div className="mb-4 flex flex-wrap gap-1.5 text-[11px] font-black text-slate-200" data-smoke="las-vegas-route-artwork">
                     <span data-smoke="tabletop-game-artwork" className="rounded-full bg-white/10 px-2.5 py-1">Las Vegas</span>
@@ -4112,7 +4212,8 @@ export const LasVegasGame = () => {
                                 <div className="text-lg font-black text-slate-900">{selectedRoom.title}</div>
                                 <div className="text-xs text-slate-500">방 코드 {selectedRoom.roomCode}</div>
                             </div>
-                            <div className="flex flex-wrap gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <GameMotionControls />
                                 <Link to="/app/games" className="hidden rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-black text-slate-700 transition hover:bg-slate-900 hover:text-white sm:inline-flex">
                                     게임 목록
                                 </Link>
@@ -4241,12 +4342,23 @@ export const LasVegasGame = () => {
                                         </div>
                                     )}
 
+                                    <LasVegasFxBridge
+                                        roomStatus={roomStatus}
+                                        myTurn={myTurn}
+                                        roundNo={state?.roundNo || 0}
+                                        currentRoll={currentRoll}
+                                        lastPlacedCasinoNo={lastPlacedCasinoNo}
+                                        lastPlacedDiceCount={lastPlacedDiceCount}
+                                        isFinished={isFinished}
+                                        boardRef={gameBoardRef}
+                                    />
                                     {!isFinished && (
                                         <LasVegasActionAvailabilityPanel
                                             roomStatus={roomStatus}
                                             myTurn={myTurn}
                                             canRoll={canRoll}
                                             canBet={canBet}
+                                            currentRoll={currentRoll}
                                             currentRollCountByFace={currentRollCountByFace}
                                             onRoll={() => publishGameAction("ROLL_DICE")}
                                             onBet={(face) => publishGameAction("PLACE_DICE", face)}
@@ -4308,7 +4420,7 @@ export const LasVegasGame = () => {
                 <div>라운드 종료 후 같은 카지노에서 주사위 수가 동점인 플레이어는 모두 탈락하고, 남은 플레이어가 많은 주사위 순서대로 큰 금액 카드부터 가져갑니다.</div>
                 <div>한 카지노에 배팅한 플레이어가 정확히 1명뿐이면 그 플레이어가 해당 카지노의 머니 카드를 모두 가져가며, 모든 라운드 수익 합계가 가장 큰 플레이어가 최종 우승합니다.</div>
             </section>
-        </div>
+        </GameMotionProvider>
     );
 };
 

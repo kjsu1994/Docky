@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Crown } from "lucide-react";
+import { m } from "motion/react";
 import { notifyError } from "../../utils/toast.js";
 import { GameFlowMeter, GameUxGlyph } from "./GameUxAssets.jsx";
+import { GamePhaseBanner, SPRING_CARD_DEAL, TactilePlayingCard, useGameFx } from "../../game-motion/index.js";
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -1248,11 +1250,50 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
     });
   }, [dalmutiPlayers]);
 
+  const { playFoley, haptic, confetti } = useGameFx();
+  const prevTrickSigRef = useRef("");
+  const prevPhaseRef = useRef(phase);
+
   useEffect(() => {
     setSelectedCardIds((prev) => prev.filter((cardId) => hand.some((card) => card.id === cardId)));
   }, [hand]);
 
+  const trickSig = currentTrick ? `${currentTrickRank}-${currentTrickCount}-${trickLeaderSeatNo}` : "";
+  useEffect(() => {
+    if (trickSig && trickSig !== prevTrickSigRef.current) {
+      playFoley("card");
+      haptic("card");
+    }
+    prevTrickSigRef.current = trickSig;
+  }, [haptic, playFoley, trickSig]);
+
+  useEffect(() => {
+    if (phase !== prevPhaseRef.current) {
+      if (phase === "FINISHED") {
+        playFoley("win");
+        haptic("win");
+        confetti({ count: 54 });
+      } else if (phase === "REVOLUTION_DECISION") {
+        playFoley("turn");
+        haptic("turn");
+      }
+      prevPhaseRef.current = phase;
+    }
+  }, [confetti, haptic, phase, playFoley]);
+
+  const dalmutiBanner = phase === "FINISHED"
+    ? { signal: `dm-fin-${roundNo}`, title: "달무티 라운드 종료!", subtitle: "다음 손 계급 순서가 정해졌습니다.", tone: "gold" }
+    : phase === "REVOLUTION_DECISION"
+      ? { signal: `dm-rev-${roundNo}`, title: "혁명 결정 단계!", subtitle: "광대 2장 혁명 여부를 선택합니다.", tone: "gold" }
+      : canReturnTax
+        ? { signal: `dm-tax-${roundNo}`, title: "세금 반환 차례", subtitle: `농노에게 돌려줄 카드 ${pendingTaxCount}장을 선택하세요`, tone: "phase" }
+        : canPlay
+          ? { signal: `dm-turn-${roundNo}-${trickSig || "lead"}`, title: "내 차례 · 달무티", subtitle: currentTrick ? currentTrickLabel : "새 기준을 열어주세요", tone: "turn" }
+          : { signal: "", title: "", subtitle: "", tone: "phase" };
+
   const toggleCard = (cardId) => {
+    playFoley("tap");
+    haptic("tap");
     setSelectedCardIds((prev) => (prev.includes(cardId) ? prev.filter((id) => id !== cardId) : [...prev, cardId]));
   };
 
@@ -1433,6 +1474,13 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
       : "다음 순서 대기";
 
   return (
+    <>
+    <GamePhaseBanner
+      signal={dalmutiBanner.signal}
+      title={dalmutiBanner.title}
+      subtitle={dalmutiBanner.subtitle}
+      tone={dalmutiBanner.tone}
+    />
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
       <div className="space-y-4">
         <div className="rounded-[1.5rem] border border-slate-200 bg-white p-4 shadow-lg">
@@ -1477,7 +1525,13 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
             </div>
           </div>
           {currentTrick ? (
-            <div className="mt-4 rounded-2xl border border-violet-100 bg-violet-50 px-4 py-3">
+            <m.div
+              key={trickSig || "trick"}
+              initial={{ opacity: 0, y: -12, scale: 0.96, rotate: -1.5 }}
+              animate={{ opacity: 1, y: 0, scale: 1, rotate: 0 }}
+              transition={SPRING_CARD_DEAL}
+              className="mt-4 rounded-2xl border border-violet-100 bg-violet-50 px-4 py-3"
+            >
               <DalmutiTrickStack
                 rank={currentTrickRank}
                 rankName={get(currentTrick, "rank_name", "rankName", "카드")}
@@ -1492,7 +1546,7 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
                   {trickClearHint}
                 </div>
               </div>
-            </div>
+            </m.div>
           ) : (
             <div className="mt-4 rounded-2xl border border-slate-100 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-500">
               새 판을 여는 플레이어가 원하는 장수와 계급을 낼 수 있습니다.
@@ -1720,15 +1774,27 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
             {taxControls && <div className="mt-2">{taxControls}</div>}
           </div>
           <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 sm:gap-2 md:grid-cols-6">
-            {hand.map((card) => (
-              <DalmutiCard
-                key={card.id}
-                card={card}
-                selected={selectedCardIds.includes(card.id)}
-                onClick={() => toggleCard(card.id)}
-                disabled={phase === "REVOLUTION_DECISION" || phase === "FINISHED"}
-              />
-            ))}
+            {hand.map((card) => {
+              const isSelected = selectedCardIds.includes(card.id);
+              const isDisabled = phase === "REVOLUTION_DECISION" || phase === "FINISHED";
+              return (
+                <TactilePlayingCard
+                  key={card.id}
+                  selected={isSelected}
+                  sheen={!isDisabled}
+                  interactive={!isDisabled}
+                  swipeToPlay={!isDisabled}
+                  onSwipePlay={() => toggleCard(card.id)}
+                >
+                  <DalmutiCard
+                    card={card}
+                    selected={isSelected}
+                    onClick={() => toggleCard(card.id)}
+                    disabled={isDisabled}
+                  />
+                </TactilePlayingCard>
+              );
+            })}
             {!hand.length && (
               <DalmutiEmptyHandPanel
                 phase={phase}
@@ -1861,6 +1927,7 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
         </div>
       </aside>
     </div>
+    </>
   );
 };
 

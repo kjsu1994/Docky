@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import UserAvatar from "../../common/UserAvatar.jsx";
+import { GamePhaseBanner, useGameFx } from "../../game-motion/index.js";
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -1317,20 +1318,28 @@ const TelestrationsBoard = ({ gameState, players: roomPlayers = [], mySeatNo, is
     return best;
   };
 
+  const { playFoley, haptic } = useGameFx();
+
   const submitPrompt = async () => {
     const value = text.trim();
     if (!value || mySubmitted) return;
+    playFoley("card");
+    haptic("tap");
     await onAction({ actionType: "SUBMIT_PROMPT", text: value });
   };
 
   const submitGuess = async () => {
     const value = text.trim();
     if (!value || mySubmitted || awaitingPreviousEntry) return;
+    playFoley("card");
+    haptic("tap");
     await onAction({ actionType: "SUBMIT_GUESS", text: value });
   };
 
   const submitDrawing = async () => {
     if (!hasInk || mySubmitted || awaitingPreviousEntry) return;
+    playFoley("card");
+    haptic("card");
     await onAction({ actionType: "SUBMIT_DRAWING", imageData: imageFromCanvas() });
   };
 
@@ -1345,7 +1354,20 @@ const TelestrationsBoard = ({ gameState, players: roomPlayers = [], mySeatNo, is
     if (confirmed) await onAction({ actionType: "END_GAME" });
   };
 
+  const teleBanner = phase === "REVEAL"
+    ? { signal: `tele-reveal-${books.length}`, title: "스케치북 공개 리플레이!", subtitle: "책장을 넘겨 변화 과정을 확인하세요", tone: "gold" }
+    : phase
+      ? { signal: `tele-${phase}-${currentStep}`, title: `${phaseLabel} · Step ${Math.min(currentStep + 1, totalSteps)}/${totalSteps}`, subtitle: currentTask || "입력 후 제출하세요", tone: "phase" }
+      : { signal: "", title: "", subtitle: "", tone: "phase" };
+
   return (
+    <>
+    <GamePhaseBanner
+      signal={teleBanner.signal}
+      title={teleBanner.title}
+      subtitle={teleBanner.subtitle}
+      tone={teleBanner.tone}
+    />
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
       <main className="space-y-4">
         <section id="telestrations-task-panel" className="scroll-mt-24 rounded-lg border border-slate-200 bg-white p-4 shadow-lg">
@@ -1535,19 +1557,21 @@ const TelestrationsBoard = ({ gameState, players: roomPlayers = [], mySeatNo, is
             </div>
             <TelestrationsRevealInsightPanel insight={revealInsight} />
             <div className="mt-4">
-              <TelestrationsEntry
-                entry={revealEntry}
-                playerNameBySeat={playerNameBySeat}
-                phase={phase}
-                stepLabel={`${Math.min(replayEntryIndex + 1, Math.max(1, revealEntries.length))}/${Math.max(1, revealEntries.length)}`}
-                bookLabel={revealBookLabel}
-                completedCount={revealEntries.length}
-                playerCount={totalSteps}
-              />
+              <div key={`${replayBookIndex}-${replayEntryIndex}`} className="game-page-flip-enter">
+                <TelestrationsEntry
+                  entry={revealEntry}
+                  playerNameBySeat={playerNameBySeat}
+                  phase={phase}
+                  stepLabel={`${Math.min(replayEntryIndex + 1, Math.max(1, revealEntries.length))}/${Math.max(1, revealEntries.length)}`}
+                  bookLabel={revealBookLabel}
+                  completedCount={revealEntries.length}
+                  playerCount={totalSteps}
+                />
+              </div>
               <div className="mt-3 grid grid-cols-3 gap-2">
-                <button type="button" onClick={() => setReplayEntryIndex((value) => Math.max(0, value - 1))} disabled={replayEntryIndex <= 0} className="min-h-10 rounded-lg bg-slate-100 px-3 text-xs font-black text-slate-700 disabled:opacity-40">이전</button>
+                <button type="button" onClick={() => { playFoley("card"); haptic("tap"); setReplayEntryIndex((value) => Math.max(0, value - 1)); }} disabled={replayEntryIndex <= 0} className="min-h-10 rounded-lg bg-slate-100 px-3 text-xs font-black text-slate-700 disabled:opacity-40">이전</button>
                 <div className="flex items-center justify-center rounded-lg bg-slate-50 text-xs font-black text-slate-500">{replayEntryIndex + 1}/{Math.max(1, revealEntries.length)}</div>
-                <button type="button" onClick={() => setReplayEntryIndex((value) => Math.min(revealEntries.length - 1, value + 1))} disabled={replayEntryIndex >= revealEntries.length - 1} className="min-h-10 rounded-lg bg-slate-900 px-3 text-xs font-black text-white disabled:opacity-40">다음</button>
+                <button type="button" onClick={() => { playFoley("card"); haptic("tap"); setReplayEntryIndex((value) => Math.min(revealEntries.length - 1, value + 1)); }} disabled={replayEntryIndex >= revealEntries.length - 1} className="min-h-10 rounded-lg bg-slate-900 px-3 text-xs font-black text-white disabled:opacity-40">다음</button>
               </div>
             </div>
             <div className="mt-4 grid gap-2 md:grid-cols-3">
@@ -1601,6 +1625,7 @@ const TelestrationsBoard = ({ gameState, players: roomPlayers = [], mySeatNo, is
         </section>
       </aside>
     </div>
+    </>
   );
 };
 

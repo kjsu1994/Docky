@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Dices, Shield } from "lucide-react";
 import { notifyError, notifySuccess } from "../../utils/toast.js";
 import { GameResultSpotlight } from "./GameUxAssets.jsx";
+import { GamePhaseBanner, TactileDice3D, useGameFx } from "../../game-motion/index.js";
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -4106,7 +4107,46 @@ const CatanBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) => 
     </div>
   );
 
+  const { playFoley, haptic, confetti } = useGameFx();
+  const prevRollKeyRef = useRef("");
+  const prevPhaseRef = useRef(phase);
+  const catanRollKey = `${turnNo}-${lastRoll}-${catanDiceFaces.join("-")}`;
+
+  useEffect(() => {
+    if (lastRoll && catanRollKey !== prevRollKeyRef.current) {
+      playFoley(Number(lastRoll) === 7 ? "bust" : "dice");
+      haptic(Number(lastRoll) === 7 ? "bust" : "dice");
+      prevRollKeyRef.current = catanRollKey;
+    }
+  }, [catanRollKey, haptic, lastRoll, playFoley]);
+
+  useEffect(() => {
+    if (phase !== prevPhaseRef.current) {
+      if (phase === "FINISHED") {
+        playFoley("win");
+        haptic("win");
+        confetti({ count: 56 });
+      }
+      prevPhaseRef.current = phase;
+    }
+  }, [confetti, haptic, phase, playFoley]);
+
+  const catanBanner = phase === "FINISHED"
+    ? { signal: "catan-fin", title: `카탄 승리 · ${playerName(winnerSeatNo)}`, subtitle: `목표 ${winningPoints}점 달성`, tone: "gold" }
+    : Number(lastRoll) === 7 && phase === "ROBBER"
+      ? { signal: `catan-robber-${turnNo}`, title: "주사위 7 · 도적 출현!", subtitle: "도적을 이동하고 자원을 약탈합니다", tone: "danger" }
+      : myTurn
+        ? { signal: `catan-turn-${turnNo}-${phase}`, title: `내 차례 · ${catanPhaseLabel}`, subtitle: lastRoll ? `최근 주사위 ${lastRoll}` : "주사위를 굴려 자원을 수확하세요", tone: "turn" }
+        : { signal: "", title: "", subtitle: "", tone: "phase" };
+
   return (
+    <>
+    <GamePhaseBanner
+      signal={catanBanner.signal}
+      title={catanBanner.title}
+      subtitle={catanBanner.subtitle}
+      tone={catanBanner.tone}
+    />
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
       <div className="space-y-4">
         <div id="catan-board-panel" className="scroll-mt-24 rounded-[1.5rem] border border-slate-200 bg-white p-4 shadow-lg">
@@ -4117,12 +4157,27 @@ const CatanBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) => 
                 {catanPhaseLabel}
               </div>
             </div>
-            <div className="flex flex-wrap gap-2 text-xs font-black">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-black">
               <span className="rounded-full bg-amber-50 px-3 py-1 text-amber-700" role="status" aria-live="polite" aria-atomic="true">
                 {phase === "FINISHED" ? `승자 ${playerName(winnerSeatNo)}` : `현재 ${playerName(activeSeatNo)}`}
               </span>
               <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-600">목표 {winningPoints}점</span>
-              {!!lastRoll && <span className="rounded-full bg-sky-50 px-3 py-1 text-sky-700">최근 {lastRoll}</span>}
+              {!!lastRoll && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-2.5 py-1 text-sky-700">
+                  {catanDiceFaces.length >= 2 && catanDiceFaces.slice(0, 2).map((face, idx) => (
+                    <TactileDice3D
+                      key={`${catanRollKey}-${idx}`}
+                      value={face}
+                      size={22}
+                      tone={idx === 1 ? "crimson" : "gold"}
+                      rollKey={catanRollKey}
+                      index={idx}
+                      dataSmoke="catan-dice-3d"
+                    />
+                  ))}
+                  <span>최근 {lastRoll}</span>
+                </span>
+              )}
             </div>
           </div>
           <div className="mb-3 rounded-2xl border border-amber-100 bg-gradient-to-br from-amber-50 via-white to-sky-50 p-3 shadow-sm" role="status" aria-live="polite" aria-atomic="true">
@@ -4330,10 +4385,11 @@ const CatanBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) => 
                 const missionFill = missionType === "FISH" ? "#0284c7" : missionType === "PIRATE_LAIR" ? "#7f1d1d" : "#a16207";
                 const selectHex = () => setSelectedHexId(Number(hex.id));
                 const hexLabel = `${oasis ? "오아시스" : terrain.label} 타일${numberToken ? ` ${numberToken}` : ""}`;
+                const hexHarvestHit = numberToken > 0 && numberToken === Number(lastRoll) && robberHexId !== Number(hex.id);
                 return (
                   <g
                     key={hex.id}
-                    className="cursor-pointer"
+                    className={`cursor-pointer ${hexHarvestHit ? "game-hex-harvest" : ""}`}
                     onClick={selectHex}
                     aria-label={`${hexLabel} 선택`}
                     {...keyboardActivateProps(selectHex)}
@@ -6117,6 +6173,7 @@ const CatanBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) => 
         </div>
       </aside>
     </div>
+    </>
   );
 };
 

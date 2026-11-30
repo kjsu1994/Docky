@@ -18,7 +18,7 @@ import {
   noThanksRoomStatusLabel,
   normalizeNoThanksState,
 } from "../../adapters/noThanksGameAdapter.js";
-import { useGameSound } from "../../hooks/useGameSound.js";
+import { useGameSound, playFoleySound, triggerGameHaptic } from "../../hooks/useGameSound.js";
 import GameRoomPlayersPanel from "../../common/GameRoomPlayersPanel.jsx";
 import GameRoomChatPanel from "../../common/GameRoomChatPanel.jsx";
 import UserAvatar from "../../common/UserAvatar.jsx";
@@ -26,6 +26,15 @@ import { NoThanksCardFace, NoThanksChipToken } from "../../common/NoThanksVisual
 import { clearPageGuideContext, setPageGuideContext } from "../../common/pageGuideContext.js";
 import { GameActionCueBar, GameChatEmptyState, GameFlowMeter, GameResultSpotlight, GameUxGlyph } from "./GameUxAssets.jsx";
 import { useGameGsapMotion } from "../../hooks/useGameGsapMotion.js";
+import { AnimatePresence } from "motion/react";
+import {
+  AnimatedNumber,
+  GameMotionControls,
+  GameMotionProvider,
+  GamePhaseBanner,
+  TactilePlayingCard,
+  useGameFx,
+} from "../../game-motion/index.js";
 
 const ROOM_STORAGE_KEY = "no_thanks_last_room_id";
 const ROOM_TITLE_STORAGE_KEY = "no_thanks_last_room_title";
@@ -2746,6 +2755,61 @@ const NoThanksJoinCodePanel = ({ joinCode, setJoinCode, joinByCode }) => {
   );
 };
 
+const NoThanksFxBridge = ({ roomStatus, isMyTurn, currentCard, potChips, boardRef }) => {
+  const { playFoley, haptic, impactAtElement, burstAtElement, confetti } = useGameFx();
+  const prevPotRef = useRef(potChips);
+  const prevCardRef = useRef(currentCard);
+  const prevStatusRef = useRef(roomStatus);
+
+  useEffect(() => {
+    if (potChips > prevPotRef.current && roomStatus === "PLAYING") {
+      playFoley("chip");
+      haptic("chip");
+      const stageEl = boardRef?.current?.querySelector?.('[data-gsap="no-thanks-card-stage"]');
+      if (stageEl) {
+        impactAtElement(stageEl, { tone: "gold", radius: 68 });
+      }
+    }
+    prevPotRef.current = potChips;
+  }, [boardRef, haptic, impactAtElement, playFoley, potChips, roomStatus]);
+
+  useEffect(() => {
+    if (currentCard !== prevCardRef.current && prevCardRef.current != null && roomStatus === "PLAYING") {
+      playFoley("card");
+      haptic("card");
+      const stageEl = boardRef?.current?.querySelector?.('[data-gsap="no-thanks-card-stage"]');
+      if (stageEl) {
+        burstAtElement(stageEl, { tone: "cyan", count: 14 });
+      }
+    }
+    prevCardRef.current = currentCard;
+  }, [boardRef, burstAtElement, currentCard, haptic, playFoley, roomStatus]);
+
+  useEffect(() => {
+    if (roomStatus === "FINISHED" && prevStatusRef.current !== "FINISHED") {
+      playFoley("win");
+      haptic("win");
+      confetti({ count: 56 });
+    }
+    prevStatusRef.current = roomStatus;
+  }, [confetti, haptic, playFoley, roomStatus]);
+
+  const banner = roomStatus === "FINISHED"
+    ? { signal: "nt-fin", title: "노 땡스 게임 종료!", subtitle: "최종 점수가 집계되었습니다.", tone: "gold" }
+    : isMyTurn && roomStatus === "PLAYING"
+      ? { signal: `nt-turn-${currentCard}-${potChips}`, title: `내 차례 · ${currentCard ?? "-"}번 카드`, subtitle: `현재 팟 ${potChips}칩`, tone: "turn" }
+      : { signal: "", title: "", subtitle: "", tone: "phase" };
+
+  return (
+    <GamePhaseBanner
+      signal={banner.signal}
+      title={banner.title}
+      subtitle={banner.subtitle}
+      tone={banner.tone}
+    />
+  );
+};
+
 export const NoThanksGame = () => {
   const { user } = useAuth();
   const [rooms, setRooms] = useState([]);
@@ -3556,7 +3620,8 @@ export const NoThanksGame = () => {
       });
       return;
     }
-    playActionSound(actionType);
+    playFoleySound(actionType === "TAKE" ? "card" : "chip");
+    triggerGameHaptic(actionType === "TAKE" ? "card" : "chip");
     try {
       client.publish({
         destination: `/pub/game/no-thanks/${roomIdOf(selectedRoom)}/action`,
@@ -3596,7 +3661,7 @@ export const NoThanksGame = () => {
   };
 
   return (
-    <div className="game-shell animate-fade-in space-y-6">
+    <GameMotionProvider className="game-shell animate-fade-in space-y-6">
       <style>{`
         @keyframes no-thanks-chip-drop {
           0% { transform: translate(68px, -70px) scale(0.7) rotate(0deg); opacity: 0; }
@@ -3611,9 +3676,12 @@ export const NoThanksGame = () => {
               <Play className="h-3.5 w-3.5 text-emerald-500" />
               노땡스
             </div>
-            <Link to="/app/games" className="hidden min-h-10 items-center justify-center rounded-xl bg-slate-100 px-4 text-sm font-black text-slate-700 transition hover:bg-slate-900 hover:text-white sm:inline-flex">
-              게임 목록
-            </Link>
+            <div className="flex items-center gap-2">
+              <GameMotionControls />
+              <Link to="/app/games" className="hidden min-h-10 items-center justify-center rounded-xl bg-slate-100 px-4 text-sm font-black text-slate-700 transition hover:bg-slate-900 hover:text-white sm:inline-flex">
+                게임 목록
+              </Link>
+            </div>
           </div>
           <div className="mt-4 flex flex-wrap gap-1.5 text-[11px] font-black text-slate-600" data-smoke="no-thanks-route-artwork">
             <span data-smoke="tabletop-game-artwork" className="rounded-full bg-slate-100 px-2.5 py-1">No Thanks</span>
@@ -3751,7 +3819,8 @@ export const NoThanksGame = () => {
                 </div>
                 <div className="text-xs text-slate-500">방 코드 {selectedRoom.roomCode}</div>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <GameMotionControls />
                 <Link to="/app/games" className="hidden rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-black text-slate-700 transition hover:bg-slate-900 hover:text-white sm:inline-flex">
                   게임 목록
                 </Link>
@@ -3842,6 +3911,13 @@ export const NoThanksGame = () => {
           ) : (
           <div ref={gameBoardRef} className="grid grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
             <div className="space-y-4">
+              <NoThanksFxBridge
+                roomStatus={roomStatus}
+                isMyTurn={isMyTurn}
+                currentCard={currentCard}
+                potChips={potChips}
+                boardRef={gameBoardRef}
+              />
               <div className={`rounded-panel border p-5 shadow-panel ${isMyTurn ? "border-sky-200 bg-sky-50" : "border-slate-200 bg-white"}`}>
                 <div className="flex flex-wrap items-center gap-2 text-xs font-black text-slate-700">
                   <span className="rounded-full bg-slate-100 px-2.5 py-1">카드 {currentCard ?? "-"}</span>
@@ -3861,11 +3937,20 @@ export const NoThanksGame = () => {
                       </div>
                       <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-black text-amber-100">
                         <NoThanksChipToken className="h-5 w-5" label="팟 칩" />
-                        팟 {potChips}
+                        팟 <AnimatedNumber value={potChips} />
                       </div>
                     </div>
                     <div className="mt-5 grid gap-5 sm:grid-cols-[minmax(180px,230px)_minmax(280px,320px)] sm:items-center sm:justify-center">
-                      <NoThanksCardFace value={currentCard} className="mx-auto h-[260px] w-[195px] max-w-full sm:h-[300px] sm:w-[225px]" />
+                      <AnimatePresence mode="wait">
+                        <TactilePlayingCard
+                          key={currentCard ?? "wait"}
+                          sheen={Boolean(currentCard)}
+                          interactive={false}
+                          className="mx-auto"
+                        >
+                          <NoThanksCardFace value={currentCard} className="mx-auto h-[260px] w-[195px] max-w-full sm:h-[300px] sm:w-[225px]" />
+                        </TactilePlayingCard>
+                      </AnimatePresence>
                       <div className="relative mx-auto h-[230px] w-[300px] max-w-full">
                         {!potChipStack.length && (
                           <NoThanksChipToken className="absolute left-[112px] top-[86px] h-[64px] w-[64px] opacity-45" label="빈 팟 칩 자리" />
@@ -3970,7 +4055,7 @@ export const NoThanksGame = () => {
           )}
         </section>
       )}
-    </div>
+    </GameMotionProvider>
   );
 };
 

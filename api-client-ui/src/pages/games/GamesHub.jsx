@@ -2656,7 +2656,7 @@ const GameCard = ({ game, onOpenManual, selected = false, onActivate = () => {},
 
   return (
     <article
-      className={`group relative min-w-0 overflow-hidden rounded-2xl bg-gradient-to-br ${game.tone} p-[1px] shadow-lg transition-all duration-300 will-change-transform hover:z-10 hover:-translate-y-0.5 hover:scale-[1.01] hover:shadow-2xl hover:ring-2 hover:ring-primary-300/70 focus-within:z-10 focus-within:scale-[1.01] focus-within:shadow-2xl focus-within:ring-2 focus-within:ring-primary-300/70 sm:hover:scale-[1.02] sm:focus-within:scale-[1.02] ${
+      className={`game-card-sheen group relative min-w-0 overflow-hidden rounded-2xl bg-gradient-to-br ${game.tone} p-[1px] shadow-lg transition-all duration-300 will-change-transform hover:z-10 hover:-translate-y-0.5 hover:scale-[1.01] hover:shadow-2xl hover:ring-2 hover:ring-primary-300/70 focus-within:z-10 focus-within:scale-[1.01] focus-within:shadow-2xl focus-within:ring-2 focus-within:ring-primary-300/70 sm:hover:scale-[1.02] sm:focus-within:scale-[1.02] ${
         selected ? "z-10 scale-[1.01] shadow-2xl ring-2 ring-primary-300/70 sm:scale-[1.02]" : ""
       }`}
       onPointerEnter={(event) => {

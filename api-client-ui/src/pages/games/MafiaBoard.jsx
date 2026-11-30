@@ -4,6 +4,7 @@ import UserAvatar from "../../common/UserAvatar.jsx";
 import { confirmAction } from "../../common/confirmAction.jsx";
 import { notifyError } from "../../utils/toast.js";
 import { GameFlowMeter, GameResultSpotlight } from "./GameUxAssets.jsx";
+import { GamePhaseBanner, useGameFx } from "../../game-motion/index.js";
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -1275,10 +1276,59 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
     }
   };
 
+  const { playFoley, haptic, confetti, setAmbientMood } = useGameFx();
+  const prevPhaseRef = useRef(phase);
+  const isNightPhase = phase.startsWith("NIGHT_");
+  const isDayPhase = phase.startsWith("DAY_") || phase === "VOTE" || phase === "TRIAL";
+
+  // 밤/낮 전환 시 Canvas 앰비언트 무드·오디오·종료 폭죽 동기화
+  useEffect(() => {
+    if (isNightPhase) {
+      setAmbientMood("night");
+    } else if (isDayPhase) {
+      setAmbientMood("day");
+    } else {
+      setAmbientMood("none");
+    }
+    return () => setAmbientMood("none");
+  }, [isDayPhase, isNightPhase, setAmbientMood]);
+
+  useEffect(() => {
+    if (phase !== prevPhaseRef.current) {
+      if (phase === "FINISHED") {
+        playFoley("win");
+        haptic("win");
+        confetti({ count: 56 });
+      } else if (phase) {
+        playFoley("turn");
+        haptic("turn");
+      }
+      prevPhaseRef.current = phase;
+    }
+  }, [confetti, haptic, phase, playFoley]);
+
+  const mafiaBanner = phase === "FINISHED"
+    ? { signal: `mafia-fin-${winnerTeam}`, title: mafiaResultTitle, subtitle: mafiaResultMetric, tone: "gold" }
+    : isNightPhase
+      ? { signal: `mafia-phase-${roundNo}-${phase}`, title: `밤이 깊었습니다 · ${phaseLabel}`, subtitle: narratorLine || "역할 행동을 선택하세요", tone: "night" }
+      : isDayPhase
+        ? { signal: `mafia-phase-${roundNo}-${phase}`, title: `낮이 밝았습니다 · ${phaseLabel}`, subtitle: narratorLine || "토론과 투표를 진행하세요", tone: "day" }
+        : phase
+          ? { signal: `mafia-phase-${roundNo}-${phase}`, title: phaseLabel, subtitle: narratorLine, tone: "phase" }
+          : { signal: "", title: "", subtitle: "", tone: "phase" };
+
   return (
+    <>
+    <GamePhaseBanner
+      signal={mafiaBanner.signal}
+      title={mafiaBanner.title}
+      subtitle={mafiaBanner.subtitle}
+      tone={mafiaBanner.tone}
+      durationMs={2200}
+    />
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]" data-smoke="mafia-board">
       <main className="space-y-4">
-        <section id="mafia-stage-panel" data-smoke="mafia-stage" className="scroll-mt-24 overflow-hidden rounded-[1.5rem] border border-zinc-800 bg-zinc-950 text-white shadow-2xl">
+        <section id="mafia-stage-panel" data-smoke="mafia-stage" className={`scroll-mt-24 overflow-hidden rounded-[1.5rem] border border-zinc-800 bg-zinc-950 text-white shadow-2xl transition-all duration-500 ${isNightPhase ? "game-mood-night" : isDayPhase ? "game-mood-day" : ""}`}>
           <div className="bg-gradient-to-br from-zinc-950 via-indigo-950 to-rose-950 p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -1563,6 +1613,7 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
         </section>
       </aside>
     </div>
+    </>
   );
 };
 

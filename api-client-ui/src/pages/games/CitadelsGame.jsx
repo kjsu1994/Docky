@@ -22,6 +22,7 @@ import { clearPageGuideContext, setPageGuideContext } from "../../common/pageGui
 import { GameActionCueBar, GameFlowMeter, GameResultSpotlight, GameStartReadinessPanel, GameUxGlyph } from "./GameUxAssets.jsx";
 import { TabletopGameArtwork } from "./TabletopGameArtwork.jsx";
 import { canUseTabletopSoloAiStart, supportsTabletopAiBotStart } from "./tabletopStartPolicy.js";
+import { GameMotionControls, GameMotionProvider, GamePhaseBanner, useGameFx } from "../../game-motion/index.js";
 
 const GAME_CODE = "citadels";
 const ROOM_STORAGE_KEY = "citadels_last_room_id";
@@ -4250,6 +4251,52 @@ const CharacterButton = ({ code, disabled, onClick, mode = "선택" }) => (
   </button>
 );
 
+const CitadelsFxBridge = ({ status, phase, activeCharacter, myTurn, roundNo, eventCount }) => {
+  const { playFoley, haptic, confetti } = useGameFx();
+  const prevStatusRef = useRef(status);
+  const prevEventCountRef = useRef(eventCount);
+  const prevPhaseRef = useRef(phase);
+
+  useEffect(() => {
+    if (eventCount > prevEventCountRef.current && status === "PLAYING") {
+      playFoley("card");
+      haptic("tap");
+    }
+    prevEventCountRef.current = eventCount;
+  }, [eventCount, haptic, playFoley, status]);
+
+  useEffect(() => {
+    if (phase !== prevPhaseRef.current && status === "PLAYING") {
+      playFoley("turn");
+      prevPhaseRef.current = phase;
+    }
+  }, [phase, playFoley, status]);
+
+  useEffect(() => {
+    if (status === "FINISHED" && prevStatusRef.current !== "FINISHED") {
+      playFoley("win");
+      haptic("win");
+      confetti({ count: 58 });
+    }
+    prevStatusRef.current = status;
+  }, [confetti, haptic, playFoley, status]);
+
+  const banner = status === "FINISHED"
+    ? { signal: "cit-fin", title: "시티델 게임 종료!", subtitle: "도시 최종 점수가 집계되었습니다.", tone: "gold" }
+    : myTurn && status === "PLAYING"
+      ? { signal: `cit-turn-${roundNo}-${phase}-${activeCharacter || ""}`, title: `내 차례 · ${characterLabels[activeCharacter] || phase || "행동"}`, subtitle: `라운드 ${roundNo || 1}`, tone: "turn" }
+      : { signal: "", title: "", subtitle: "", tone: "phase" };
+
+  return (
+    <GamePhaseBanner
+      signal={banner.signal}
+      title={banner.title}
+      subtitle={banner.subtitle}
+      tone={banner.tone}
+    />
+  );
+};
+
 export const CitadelsGame = () => {
   const { user } = useAuth();
   const [variants, setVariants] = useState([]);
@@ -5031,7 +5078,7 @@ export const CitadelsGame = () => {
   );
 
   return (
-    <div className="game-shell animate-fade-in space-y-6">
+    <GameMotionProvider className="game-shell animate-fade-in space-y-6">
       <section className="overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-900 via-red-900 to-amber-600 p-[1px] shadow-2xl sm:rounded-[2rem]">
         <div className="bg-white p-5 sm:p-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -5039,9 +5086,12 @@ export const CitadelsGame = () => {
               <Sparkles className="h-3.5 w-3.5 text-amber-500" />
               Tabletop
             </div>
-            <Link to="/app/games" className="hidden min-h-10 items-center justify-center rounded-xl bg-slate-100 px-4 text-sm font-black text-slate-700 transition hover:bg-slate-900 hover:text-white sm:inline-flex">
-              게임 목록
-            </Link>
+            <div className="flex items-center gap-2">
+              <GameMotionControls />
+              <Link to="/app/games" className="hidden min-h-10 items-center justify-center rounded-xl bg-slate-100 px-4 text-sm font-black text-slate-700 transition hover:bg-slate-900 hover:text-white sm:inline-flex">
+                게임 목록
+              </Link>
+            </div>
           </div>
           <div className="mt-4 flex items-center gap-2">
             <h1 className="text-2xl font-black tracking-tight text-slate-900 sm:text-4xl">시티델</h1>
@@ -5097,6 +5147,14 @@ export const CitadelsGame = () => {
 
       {selectedRoom && (
         <section className="space-y-4">
+          <CitadelsFxBridge
+            status={status}
+            phase={phase}
+            activeCharacter={activeCharacter}
+            myTurn={Boolean(activeSeatNo && Number(activeSeatNo) === Number(mySeatNo))}
+            roundNo={Number(get(gameState, "round_no", "roundNo", 1))}
+            eventCount={events.length}
+          />
           <div className="surface-panel p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -5362,7 +5420,7 @@ export const CitadelsGame = () => {
           />
         </section>
       )}
-    </div>
+    </GameMotionProvider>
   );
 };
 

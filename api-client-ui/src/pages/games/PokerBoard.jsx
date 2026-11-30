@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Bot, CircleDollarSign, Crown } from "lucide-react";
 import UserAvatar from "../../common/UserAvatar.jsx";
 import { GameResultSpotlight, PlayingCardArt, playingCardSuitLabel } from "./GameUxAssets.jsx";
+import { AnimatedNumber, GamePhaseBanner, TactilePlayingCard, useGameFx } from "../../game-motion/index.js";
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -154,17 +155,37 @@ const drawPokerAdvice = (cards) => {
   };
 };
 
-const PokerCard = ({ card, hidden = false, compact = false, selected = false, suggested = false }) => {
+const PokerCard = ({
+  card,
+  hidden = false,
+  compact = false,
+  selected = false,
+  suggested = false,
+  delay = 0,
+  swipeToPlay = false,
+  onSwipePlay,
+}) => {
+  const isRevealed = !hidden && Boolean(card);
   return (
-    <PlayingCardArt
-      rank={pokerCardRank(card)}
-      suit={pokerCardSuit(card)}
-      hidden={hidden || !card}
-      compact={compact}
+    <TactilePlayingCard
       selected={selected}
-      suggested={suggested}
-      smoke="poker-card-art"
-    />
+      sheen={isRevealed}
+      interactive={swipeToPlay}
+      swipeToPlay={swipeToPlay}
+      onSwipePlay={onSwipePlay}
+      delay={delay}
+      className="inline-block"
+    >
+      <PlayingCardArt
+        rank={pokerCardRank(card)}
+        suit={pokerCardSuit(card)}
+        hidden={!isRevealed}
+        compact={compact}
+        selected={selected}
+        suggested={suggested}
+        smoke="poker-card-art"
+      />
+    </TactilePlayingCard>
   );
 };
 
@@ -1003,13 +1024,58 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
   const holeCardSlots = isFiveCardDraw ? 5 : 2;
   const canSubmitDraw = myTurn && phase === "DRAW" && drawSelection.length <= maxDrawCards;
 
+  const { playFoley, haptic, confetti } = useGameFx();
+  const prevCommunityCountRef = useRef(communityCards.length);
+  const prevPotRef = useRef(pot);
+  const prevPhaseRef = useRef(phase);
+
   useEffect(() => {
     setDrawSelection([]);
   }, [phase, myCardKey]);
 
+  // 카드 공개·베팅 팟 증가·쇼다운/종료 시 촉각 오디오 및 폭죽 FX 트리거
+  useEffect(() => {
+    if (communityCards.length > prevCommunityCountRef.current) {
+      playFoley("card");
+      haptic("card");
+    }
+    prevCommunityCountRef.current = communityCards.length;
+  }, [communityCards.length, haptic, playFoley]);
+
+  useEffect(() => {
+    if (pot > prevPotRef.current) {
+      playFoley("chip");
+      haptic("chip");
+    }
+    prevPotRef.current = pot;
+  }, [haptic, playFoley, pot]);
+
+  useEffect(() => {
+    if (phase !== prevPhaseRef.current) {
+      if (phase === "FINISHED" || phase === "HAND_FINISHED") {
+        playFoley("win");
+        haptic("win");
+        confetti({ count: phase === "FINISHED" ? 56 : 30 });
+      }
+      prevPhaseRef.current = phase;
+    }
+  }, [confetti, haptic, phase, playFoley]);
+
+  const pokerBanner = phase === "FINISHED"
+    ? { signal: `poker-fin-${handNo}`, title: resultHeading || "최종 승리", subtitle: resultMessage, tone: "gold" }
+    : phase === "HAND_FINISHED"
+      ? { signal: `poker-hand-${handNo}-${lastPot}`, title: resultHeading || "핸드 정산 완료", subtitle: `팟 ${lastPot || pot}칩`, tone: "gold" }
+      : myTurn
+        ? { signal: `poker-turn-${handNo}-${phase}-${activeSeatNo}`, title: `내 차례 · ${phaseLabel}`, subtitle: phase === "DRAW" ? `최대 ${maxDrawCards}장 교체 가능` : callAmount > 0 ? `콜 ${callAmount}칩` : "체크 또는 레이즈", tone: "turn" }
+        : ["FLOP", "TURN", "RIVER"].includes(phase)
+          ? { signal: `poker-phase-${handNo}-${phase}`, title: `${phaseLabel} 공개`, subtitle: `커뮤니티 카드 ${communityCards.length}장`, tone: "phase" }
+          : { signal: "", title: "", subtitle: "", tone: "phase" };
+
   const toggleDrawCard = (card) => {
     const cardId = pokerCardId(card);
     if (!cardId || !myTurn || phase !== "DRAW") return;
+    playFoley("card");
+    haptic("tap");
     setDrawSelection((prev) => {
       if (prev.includes(cardId)) return prev.filter((id) => id !== cardId);
       if (prev.length >= maxDrawCards) return prev;
@@ -1018,6 +1084,13 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
   };
 
   return (
+    <div className="space-y-3">
+      <GamePhaseBanner
+        signal={pokerBanner.signal}
+        title={pokerBanner.title}
+        subtitle={pokerBanner.subtitle}
+        tone={pokerBanner.tone}
+      />
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
       <main className="space-y-4">
         <section id="poker-table-panel" className="scroll-mt-24 overflow-hidden rounded-[1.5rem] border border-emerald-900 bg-zinc-950 p-3 text-white shadow-2xl sm:p-5">
@@ -1032,7 +1105,7 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
             <div className="grid grid-cols-2 gap-2 text-right">
               <div className="rounded-2xl bg-white/10 px-3 py-2">
                 <div className="text-[10px] font-black text-emerald-100/70">POT</div>
-                <div className="text-lg font-black">{pot || lastPot}</div>
+                <div className="text-lg font-black"><AnimatedNumber value={pot || lastPot} /></div>
               </div>
               <div className="rounded-2xl bg-white/10 px-3 py-2">
                 <div className="text-[10px] font-black text-emerald-100/70">현재 순번</div>
@@ -1053,7 +1126,12 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
                 />
               ) : (
                 Array.from({ length: 5 }, (_, index) => (
-                  <PokerCard key={index} card={communityCards[index]} hidden={!communityCards[index]} />
+                  <PokerCard
+                    key={`${handNo}-${index}-${pokerCardId(communityCards[index]) || "back"}`}
+                    card={communityCards[index]}
+                    hidden={!communityCards[index]}
+                    delay={index * 0.045}
+                  />
                 ))
               )}
             </div>
@@ -1104,7 +1182,14 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
                               onClick={() => toggleDrawCard(card)}
                               aria-label={`${pokerCardRank(card)} ${playingCardSuitLabel(pokerCardSuit(card))} ${selected ? "교체 선택 해제" : "교체 선택"}`}
                             >
-                              <PokerCard card={card} compact selected={selected} suggested={suggested} />
+                              <PokerCard
+                                card={card}
+                                compact
+                                selected={selected}
+                                suggested={suggested}
+                                swipeToPlay
+                                onSwipePlay={() => toggleDrawCard(card)}
+                              />
                             </button>
                           );
                         })}
@@ -1268,6 +1353,7 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
           </div>
         </div>
       </aside>
+    </div>
     </div>
   );
 };
