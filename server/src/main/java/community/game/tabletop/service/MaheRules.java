@@ -222,11 +222,12 @@ public class MaheRules {
     }
 
     private void bust(State state, int diceCount) {
+        int start = turtle(state, state.activeSeatNo).position;
         List<Integer> movingSeats = removeMovingSegment(state, state.activeSeatNo);
         for (Integer seatNo : movingSeats) {
             turtle(state, seatNo).position = 0;
         }
-        addHistory(state, "BUST", state.activeSeatNo, topSeat(movingSeats), diceCount, 0, true, 0);
+        addHistory(state, "BUST", state.activeSeatNo, topSeat(movingSeats), diceCount, 0, true, 0, start, 0, movingSeats);
         beginTurn(state, nextSeat(state.activeSeatNo, state.playerCount));
     }
 
@@ -259,9 +260,9 @@ public class MaheRules {
             destinationStack.seatNos.addAll(movingSeats);
             sortStacks(state);
         }
-        addHistory(state, "MOVE", state.activeSeatNo, scorerSeatNo, diceCount, 0, false, steps);
+        addHistory(state, "MOVE", state.activeSeatNo, scorerSeatNo, diceCount, 0, false, steps, start, destination, movingSeats);
         if (scored) {
-            addHistory(state, "SCORE", state.activeSeatNo, scorerSeatNo, diceCount, eggValue, false, steps);
+            addHistory(state, "SCORE", state.activeSeatNo, scorerSeatNo, diceCount, eggValue, false, steps, start, destination, movingSeats);
         }
         if (state.currentEgg == null) {
             finish(state);
@@ -413,6 +414,20 @@ public class MaheRules {
                             int value,
                             boolean bust,
                             int steps) {
+        addHistory(state, actionType, activeSeatNo, actorSeatNo, diceCount, value, bust, steps, null, null, null);
+    }
+
+    private void addHistory(State state,
+                            String actionType,
+                            int activeSeatNo,
+                            int actorSeatNo,
+                            int diceCount,
+                            int value,
+                            boolean bust,
+                            int steps,
+                            Integer fromPosition,
+                            Integer toPosition,
+                            List<Integer> movingSeatNos) {
         MoveRecord record = new MoveRecord();
         record.turnNumber = state.moveHistory.size() + 1;
         record.actionType = actionType;
@@ -422,6 +437,11 @@ public class MaheRules {
         record.value = value;
         record.bust = bust;
         record.steps = steps;
+        record.fromPosition = fromPosition;
+        record.toPosition = toPosition;
+        if (movingSeatNos != null && !movingSeatNos.isEmpty()) {
+            record.movingSeatNos = new ArrayList<>(movingSeatNos);
+        }
         record.dice = new ArrayList<>(state.dice);
         state.moveHistory.add(record);
     }
@@ -487,6 +507,9 @@ public class MaheRules {
         public int value;
         public boolean bust;
         public int steps;
+        public Integer fromPosition;
+        public Integer toPosition;
+        public List<Integer> movingSeatNos = new ArrayList<>();
         public List<Integer> dice = new ArrayList<>();
     }
 }
