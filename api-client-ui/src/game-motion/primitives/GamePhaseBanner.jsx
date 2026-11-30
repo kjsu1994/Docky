@@ -72,19 +72,19 @@ export const GamePhaseBanner = ({
         {visible && title && (
           <m.div
             key={signal}
-            initial={{ opacity: 0, y: -14, scale: 0.94 }}
+            initial={{ opacity: 0, y: -18, scale: 0.9 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.96 }}
+            exit={{ opacity: 0, y: -12, scale: 0.94 }}
             transition={SPRING_BANNER}
-            className={`inline-flex h-fit max-w-[92vw] items-center gap-2 rounded-full border px-3 py-1.5 backdrop-blur-md sm:gap-2.5 sm:px-4 sm:py-2 ${style.shell}`}
+            className={`game-banner-sweep inline-flex h-fit max-w-[92vw] items-center gap-2 rounded-full border px-3.5 py-2 backdrop-blur-xl sm:gap-3 sm:px-5 sm:py-2.5 ${style.shell}`}
           >
-            <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full sm:h-7 sm:w-7 ${style.badge}`}>
+            <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ring-1 ring-white/25 sm:h-8 sm:w-8 ${style.badge}`}>
               <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             </span>
             <div className="min-w-0 leading-tight">
-              <div className="truncate text-xs font-black tracking-tight sm:text-sm">{title}</div>
+              <div className="truncate text-xs font-black tracking-tight sm:text-[15px]">{title}</div>
               {subtitle && (
-                <div className="hidden truncate text-[11px] font-semibold opacity-80 sm:block">{subtitle}</div>
+                <div className="hidden truncate text-[11px] font-semibold opacity-85 sm:block">{subtitle}</div>
               )}
             </div>
           </m.div>

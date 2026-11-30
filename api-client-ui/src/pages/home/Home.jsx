@@ -504,15 +504,15 @@ export const Home = () => {
     const statValue = (value) => (statsPending || statsUnavailable) ? "-" : formatNumber(value || 0);
 
     return (
-        <div className="space-y-5 animate-fade-in pb-10 sm:space-y-6 lg:space-y-7">
-            {/* 상단 엔터프라이즈 라이브 텔레메트리 바 */}
+        <div className="space-y-4 animate-fade-in pb-10 sm:space-y-6 lg:space-y-7">
+            {/* 상단 라이브 텔레메트리 스트립 */}
             <section
-                className="surface-panel max-w-full rounded-2xl border border-line/80 bg-surface/90 px-3.5 py-2.5 backdrop-blur-md sm:px-5"
+                className="surface-panel max-w-full rounded-2xl border border-line/75 bg-surface/92 px-3.5 py-2.5 backdrop-blur-xl sm:rounded-3xl sm:px-5 sm:py-3"
                 aria-label="홈 통계 요약"
                 aria-busy={statsPending}
             >
                 <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between lg:gap-3">
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 sm:gap-x-6 sm:gap-y-2">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 sm:gap-x-6 sm:gap-y-2">
                         <HeaderStat label="전체 회원" value={statValue(stats.summary?.totalMembers)} />
                         <span className="hidden h-4 w-px bg-line sm:inline-block" aria-hidden="true" />
                         <HeaderStat label="전체 게시글" value={statValue(stats.summary?.totalBoards)} />
@@ -531,11 +531,11 @@ export const Home = () => {
                             className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-amber-500/20 bg-amber-500/10 px-3 py-1 text-amber-700 transition hover:bg-amber-500/15 dark:text-amber-300 sm:min-h-9 sm:px-3.5 sm:py-1.5"
                         >
                             <Dices className="h-3.5 w-3.5" />
-                            {resumeEntries.length ? `이어하기 ${resumeEntries.length}` : "게임 바로 시작"}
+                            {resumeEntries.length ? `이어하기 ${resumeEntries.length}` : "게임 라운지"}
                         </Link>
                         <Link
                             to="/app/boards/FREE_BOARD"
-                            className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-primary-500/20 bg-primary-500/10 px-3 py-1 text-primary-700 transition hover:bg-primary-500/15 dark:text-primary-300 sm:min-h-9 sm:px-3.5 sm:py-1.5"
+                            className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-blue-500/20 bg-blue-500/10 px-3 py-1 text-blue-700 transition hover:bg-blue-500/15 dark:text-blue-300 sm:min-h-9 sm:px-3.5 sm:py-1.5"
                         >
                             <MessageSquare className="h-3.5 w-3.5" />
                             최신 글 {recentBoards.length || "-"}
@@ -975,88 +975,96 @@ const HomeBrandHero = ({
     const displayName = String(userName || "").trim();
     const greetingName = displayName.length > 14 ? `${displayName.slice(0, 14)}...` : displayName;
     const statCards = [
-        { label: "오늘 방문자", value: todayVisitors, icon: Radio, accent: "text-emerald-300" },
-        { label: "활성 사용자", value: activeMembers, icon: UsersRound, accent: "text-sky-300" },
-        { label: "전체 게시글", value: totalBoards, icon: BarChart3, accent: "text-amber-300" },
+        { label: "오늘 방문자", value: todayVisitors, icon: Radio, accent: "text-emerald-600 dark:text-emerald-300", chipBg: "bg-emerald-500/10" },
+        { label: "활성 사용자", value: activeMembers, icon: UsersRound, accent: "text-blue-600 dark:text-sky-300", chipBg: "bg-blue-500/10" },
+        { label: "전체 게시글", value: totalBoards, icon: BarChart3, accent: "text-amber-600 dark:text-amber-300", chipBg: "bg-amber-500/10" },
     ];
 
     return (
         <section
-            className="relative isolate overflow-hidden rounded-2xl border border-slate-800/80 bg-[#0b1120] text-white shadow-[0_24px_60px_-24px_rgba(15,23,42,0.55)] sm:rounded-[1.75rem]"
+            className="relative isolate overflow-hidden rounded-[1.5rem] border border-line/80 bg-surface text-ink shadow-panel sm:rounded-[2rem]"
             aria-labelledby="home-brand-hero-heading"
         >
-            {/* 정밀 건축 도트 그리드 & 은은한 오로라 조명 (대규모 상용 플랫폼 무드) */}
+            {/* 밝은 알라바스터 펄 광원 & 다크 옵시디언 은은한 조명 */}
             <div
-                className="pointer-events-none absolute inset-0 opacity-[0.18]"
-                style={{
-                    backgroundImage: "radial-gradient(rgba(148,163,184,0.45) 1px, transparent 1px)",
-                    backgroundSize: "24px 24px",
-                }}
+                className="pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full bg-blue-500/[0.09] blur-3xl dark:bg-sky-500/[0.16]"
                 aria-hidden="true"
             />
             <div
-                className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-sky-500/20 blur-3xl"
+                className="pointer-events-none absolute -bottom-28 left-1/4 h-72 w-72 rounded-full bg-amber-400/[0.08] blur-3xl dark:bg-indigo-500/[0.14]"
                 aria-hidden="true"
             />
             <div
-                className="pointer-events-none absolute -bottom-28 left-1/4 h-72 w-72 rounded-full bg-rose-500/18 blur-3xl"
-                aria-hidden="true"
-            />
-            <div
-                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent"
+                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-blue-500/25 to-transparent dark:via-white/20"
                 aria-hidden="true"
             />
 
-            <div className="relative grid gap-5 px-4 py-4 sm:gap-6 sm:px-7 sm:py-6 lg:grid-cols-[1.12fr_0.88fr] lg:items-center lg:gap-8 lg:px-9 lg:py-7">
+            <div className="relative grid gap-4 px-4 py-4 sm:gap-6 sm:px-7 sm:py-6 lg:grid-cols-[1.06fr_0.94fr] lg:items-center lg:gap-8 lg:px-9 lg:py-8">
                 <div className="flex min-w-0 flex-col justify-between gap-3.5 sm:gap-5">
                     <div>
-                        <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-white/12 bg-white/[0.06] px-3 py-1 text-[11px] font-bold text-slate-200 backdrop-blur-md sm:text-xs">
-                            <span className="relative flex h-2 w-2 shrink-0">
-                                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
-                                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
-                            </span>
-                            <span className="truncate">
-                                {greetingName ? `${greetingName}님, 환영합니다 · Docky 허브` : "통합 생활·게임 서비스 허브 · Docky"}
-                            </span>
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0 flex-1">
+                                <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-line/80 bg-control/85 px-3 py-1 text-[11px] font-bold text-ink-muted backdrop-blur-md sm:text-xs">
+                                    <span className="relative flex h-2 w-2 shrink-0">
+                                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-55" />
+                                        <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                                    </span>
+                                    <span className="truncate">
+                                        {greetingName ? `${greetingName}님, 환영합니다 · Docky 허브` : "일상과 플레이의 프리미엄 허브 · Docky"}
+                                    </span>
+                                </div>
+
+                                <h1
+                                    id="home-brand-hero-heading"
+                                    className="mt-2.5 break-keep text-[1.42rem] font-black leading-[1.18] tracking-[-0.03em] text-ink sm:mt-3.5 sm:text-4xl lg:text-[2.85rem]"
+                                >
+                                    <span className="block">재미가 모이는 항구,</span>
+                                    <span className="mt-0.5 block bg-gradient-to-r from-blue-600 via-indigo-600 to-rose-500 bg-clip-text pb-1 leading-[1.16] text-transparent dark:from-white dark:via-sky-300 dark:to-indigo-300">
+                                        Docky
+                                    </span>
+                                </h1>
+                            </div>
+
+                            {/* 모바일/태블릿 전용 컴팩트 3D 스튜디오 아트워크 피크 (세로 높이 증가 없이 시각 임팩트 제공) */}
+                            <div className="relative mt-1 h-16 w-24 shrink-0 overflow-hidden rounded-2xl border border-line/80 bg-control shadow-card sm:h-20 sm:w-32 lg:hidden">
+                                <img
+                                    src="/images/studio/docky-home-hero.jpg"
+                                    alt="Docky 스튜디오 등대와 서비스 허브 아트워크"
+                                    className="h-full w-full object-cover"
+                                    loading="eager"
+                                    decoding="async"
+                                />
+                                <div className="pointer-events-none absolute inset-0 ring-1 ring-inset ring-black/5 dark:ring-white/10" aria-hidden="true" />
+                            </div>
                         </div>
 
-                        <h1
-                            id="home-brand-hero-heading"
-                            className="mt-2.5 text-2xl font-black leading-[1.18] tracking-tight text-white sm:mt-3.5 sm:text-4xl lg:text-[2.85rem]"
-                        >
-                            <span className="block">재미가 모이는 항구</span>
-                            <span className="mt-0.5 block bg-gradient-to-r from-white via-sky-200 to-rose-200 bg-clip-text pb-1 leading-[1.16] text-transparent">
-                                Docky
-                            </span>
-                        </h1>
-
-                        <p className="mt-1.5 line-clamp-2 max-w-xl text-xs font-medium leading-5 text-slate-300 sm:mt-2.5 sm:line-clamp-none sm:text-[15px] sm:leading-6">
-                            커뮤니티 소통부터 실시간 멀티플레이 보드게임, 주변 시설 탐색, AI 도우미까지
-                            일상의 모든 즐거움을 하나의 매끄러운 경험으로 연결합니다.
+                        <p className="mt-1.5 line-clamp-2 max-w-xl text-xs font-medium leading-5 text-ink-muted sm:mt-2.5 sm:line-clamp-none sm:text-[15px] sm:leading-6">
+                            커뮤니티 소통부터 스튜디오 퀄리티 멀티플레이 보드게임, 주변 시설 탐색, AI 도우미까지
+                            일상의 모든 즐거움을 밝고 매끄러운 경험으로 연결합니다.
                         </p>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2.5">
                         <Link
+                            to="/app/games"
+                            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-ink px-4 py-2 text-xs font-extrabold text-surface shadow-panel transition hover:opacity-92 active:scale-[0.985] sm:px-5 sm:py-2.5 sm:text-sm"
+                            onPointerEnter={() => prefetchHomeRoute("games")}
+                            onFocus={() => prefetchHomeRoute("games")}
+                            onTouchStart={() => prefetchHomeRoute("games")}
+                        >
+                            <Dices className="h-3.5 w-3.5 text-amber-400 sm:h-4 sm:w-4" />
+                            {resumeCount ? `이어하기 ${resumeCount}` : "게임 라운지"}
+                            <ArrowRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                        </Link>
+                        <Link
                             to="/app/boards/FREE_BOARD"
-                            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-extrabold text-slate-950 shadow-lg shadow-white/10 transition hover:bg-slate-100 active:scale-[0.99] sm:px-5 sm:py-2.5 sm:text-sm"
+                            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-line bg-control/80 px-4 py-2 text-xs font-bold text-ink transition hover:border-blue-500/35 hover:bg-surface active:scale-[0.985] sm:px-5 sm:py-2.5 sm:text-sm"
                             onPointerEnter={onBoardsPrefetch}
                             onFocus={onBoardsPrefetch}
                             onTouchStart={onBoardsPrefetch}
                         >
                             새 글 보러가기
-                            <ArrowRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                        </Link>
-                        <Link
-                            to="/app/games"
-                            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-white/15 bg-white/[0.07] px-4 py-2 text-xs font-bold text-white backdrop-blur-md transition hover:border-white/25 hover:bg-white/[0.12] active:scale-[0.99] sm:px-5 sm:py-2.5 sm:text-sm"
-                            onPointerEnter={() => prefetchHomeRoute("games")}
-                            onFocus={() => prefetchHomeRoute("games")}
-                            onTouchStart={() => prefetchHomeRoute("games")}
-                        >
-                            <Dices className="h-3.5 w-3.5 text-amber-300 sm:h-4 sm:w-4" />
-                            {resumeCount ? `이어하기 ${resumeCount}` : "게임 허브"}
-                            <ArrowRight className="h-3.5 w-3.5 opacity-70 sm:h-4 sm:w-4" />
+                            <ArrowRight className="h-3.5 w-3.5 text-ink-muted sm:h-4 sm:w-4" />
                         </Link>
                     </div>
 
@@ -1066,13 +1074,15 @@ const HomeBrandHero = ({
                             return (
                                 <div
                                     key={item.label}
-                                    className="min-w-0 rounded-xl border border-white/10 bg-white/[0.045] p-2.5 backdrop-blur-md sm:p-3"
+                                    className="min-w-0 rounded-2xl border border-line/70 bg-control/65 px-2.5 py-2 backdrop-blur-md transition hover:border-line sm:px-3.5 sm:py-3"
                                 >
-                                    <dt className="flex items-center gap-1 text-[10px] font-semibold text-slate-400 sm:gap-1.5 sm:text-[11px]">
-                                        <Icon className={`h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5 ${item.accent}`} />
+                                    <dt className="flex items-center gap-1.5 text-[10px] font-bold text-ink-muted sm:text-[11px]">
+                                        <span className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-md sm:h-5 sm:w-5 ${item.chipBg}`}>
+                                            <Icon className={`h-2.5 w-2.5 sm:h-3 sm:w-3 ${item.accent}`} />
+                                        </span>
                                         <span className="truncate">{item.label}</span>
                                     </dt>
-                                    <dd className="mt-1 truncate text-base font-black tabular-nums tracking-tight text-white sm:text-xl">
+                                    <dd className="mt-1 truncate text-base font-black tabular-nums tracking-tight text-ink sm:text-xl">
                                         {item.value}
                                     </dd>
                                 </div>
@@ -1081,20 +1091,21 @@ const HomeBrandHero = ({
                     </dl>
                 </div>
 
+                {/* 데스크톱 스튜디오 3D 쇼케이스 프레임 */}
                 <div className="hidden min-w-0 lg:block">
                     <DockySignalArtwork boardCount={boardCount} totalMembers={totalMembers} resumeCount={resumeCount} />
                 </div>
             </div>
 
-            <div className="relative hidden border-t border-white/10 bg-white/[0.03] sm:grid sm:grid-cols-4">
+            <div className="relative hidden border-t border-line/70 bg-control/45 sm:grid sm:grid-cols-4">
                 {HOME_BRAND_POINTS.map((point, index) => (
                     <div
                         key={point}
-                        className="flex items-center gap-2 border-white/10 px-4 py-2.5 text-xs font-bold text-slate-300 sm:border-r sm:text-[13px] last:sm:border-r-0"
+                        className="flex items-center gap-2 border-line/70 px-5 py-2.5 text-xs font-bold text-ink-muted sm:border-r sm:text-[13px] last:sm:border-r-0"
                     >
                         <span
-                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                                ["bg-rose-400", "bg-amber-400", "bg-sky-400", "bg-emerald-400"][index % 4]
+                            className={`h-2 w-2 shrink-0 rounded-full ${
+                                ["bg-rose-500", "bg-amber-500", "bg-blue-500", "bg-emerald-500"][index % 4]
                             }`}
                             aria-hidden="true"
                         />
@@ -1107,91 +1118,38 @@ const HomeBrandHero = ({
 };
 
 const DockySignalArtwork = ({ boardCount, totalMembers, resumeCount = 0 }) => {
-    const liveChannels = [
-        {
-            label: "커뮤니티 피드",
-            status: boardCount ? `최신 글 ${boardCount}건 활성` : "실시간 연결됨",
-            dot: "bg-rose-400",
-            badge: "소통",
-        },
-        {
-            label: "멀티플레이 보드게임",
-            status: resumeCount ? `진행 중 ${resumeCount}건` : "11종 테이블 대기",
-            dot: "bg-amber-400",
-            badge: "게임",
-        },
-        {
-            label: "생활 탐색 · AI 채팅",
-            status: "주변 시설 · 도우미 상시 운영",
-            dot: "bg-sky-400",
-            badge: "탐색",
-        },
-    ];
-
     return (
-        <div className="relative overflow-hidden rounded-2xl border border-white/12 bg-slate-900/75 p-4 shadow-2xl shadow-black/30 backdrop-blur-xl">
-            {/* 배경 정밀 오비탈 신호선 SVG */}
-            <svg
-                className="pointer-events-none absolute -right-10 -top-10 h-56 w-56 opacity-30"
-                viewBox="0 0 240 240"
-                role="img"
-                aria-label="Docky 서비스 흐름을 표현한 시각 자산"
-            >
-                <defs>
-                    <linearGradient id="dockyOrbitGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                        <stop offset="0%" stopColor="#38bdf8" />
-                        <stop offset="50%" stopColor="#818cf8" />
-                        <stop offset="100%" stopColor="#fb7185" />
-                    </linearGradient>
-                </defs>
-                <circle cx="120" cy="120" r="96" fill="none" stroke="url(#dockyOrbitGrad)" strokeWidth="1.2" strokeDasharray="4 6" />
-                <circle cx="120" cy="120" r="66" fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="1" />
-                <circle cx="120" cy="120" r="36" fill="none" stroke="rgba(56,189,248,0.35)" strokeWidth="1" />
-                <circle cx="186" cy="120" r="4" fill="#38bdf8" />
-                <circle cx="72" cy="74" r="3.5" fill="#fb7185" />
-            </svg>
+        <div className="group relative overflow-hidden rounded-[1.5rem] border border-line/80 bg-control shadow-panel">
+            <div className="relative aspect-[16/10] w-full overflow-hidden">
+                <img
+                    src="/images/studio/docky-home-hero.jpg"
+                    alt="Docky 서비스 흐름을 표현한 시각 자산"
+                    aria-label="Docky 서비스 흐름을 표현한 시각 자산"
+                    className="studio-hero-float h-full w-full object-cover"
+                    loading="eager"
+                    decoding="async"
+                />
+                <div
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/65 via-slate-950/12 to-transparent"
+                    aria-hidden="true"
+                />
 
-            <div className="relative space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                    <div>
-                        <p className="text-[11px] font-bold tracking-wide text-slate-400">실시간 서비스 현황</p>
-                        <p className="mt-0.5 text-base font-black text-white">Docky 통합 플랫폼</p>
-                    </div>
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2.5 py-1 text-[11px] font-extrabold text-emerald-300">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-                        운영 중
-                    </span>
+                {/* 상단 좌측 플로팅 글래스 상태 필 */}
+                <div className="absolute left-4 top-4 inline-flex items-center gap-2 rounded-full border border-white/60 bg-white/95 px-3 py-1.5 text-[11px] font-extrabold text-slate-900 shadow-lg backdrop-blur-xl dark:border-white/15 dark:bg-slate-950/90 dark:text-white">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+                    <span>Docky 스튜디오 플랫폼</span>
                 </div>
 
-                <div className="space-y-2.5">
-                    {liveChannels.map((channel) => (
-                        <div
-                            key={channel.label}
-                            className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.045] px-3.5 py-3 transition hover:border-white/20 hover:bg-white/[0.07]"
-                        >
-                            <div className="flex min-w-0 items-center gap-3">
-                                <span className={`h-2 w-2 shrink-0 rounded-full ${channel.dot}`} aria-hidden="true" />
-                                <div className="min-w-0">
-                                    <p className="truncate text-sm font-bold text-white">{channel.label}</p>
-                                    <p className="truncate text-xs font-medium text-slate-400">{channel.status}</p>
-                                </div>
-                            </div>
-                            <span className="shrink-0 rounded-lg bg-white/10 px-2 py-1 text-[10px] font-bold text-slate-200">
-                                {channel.badge}
-                            </span>
-                        </div>
-                    ))}
-                </div>
-
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-gradient-to-r from-white/[0.07] to-sky-500/10 px-4 py-3">
+                {/* 하단 에디토리얼 라이브 오버레이 카드 */}
+                <div className="absolute inset-x-3.5 bottom-3.5 flex items-center justify-between gap-3 rounded-2xl border border-white/50 bg-white/95 px-4 py-3 text-slate-900 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-950/90 dark:text-white">
                     <div className="min-w-0">
-                        <p className="text-[11px] font-semibold text-slate-400">연결된 Docky 커뮤니티</p>
-                        <p className="mt-0.5 truncate text-base font-black tabular-nums text-white">
-                            {totalMembers}명이 함께 이용 중
+                        <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">실시간 연결 커뮤니티</p>
+                        <p className="mt-0.5 truncate text-sm font-black tabular-nums">
+                            {totalMembers}명 연결 · 최신 글 {boardCount || 0}건
                         </p>
                     </div>
-                    <span className="shrink-0 rounded-full bg-white/12 px-3 py-1 text-xs font-black tracking-wide text-sky-200">
-                        LIVE
+                    <span className="shrink-0 rounded-full bg-blue-600 px-3 py-1 text-[11px] font-black text-white shadow-sm">
+                        {resumeCount ? `진행 중 ${resumeCount}` : "11종 보드게임"}
                     </span>
                 </div>
             </div>
@@ -1413,25 +1371,29 @@ const QuickMenuLink = ({ to, icon: Icon, tag = "서비스", title, description, 
     const linkRef = useRef(null);
     const colors = {
         blue: {
-            shell: "border-line/80 bg-surface hover:border-blue-500/35",
+            shell: "border-line/75 bg-surface hover:border-blue-500/35",
+            glow: "from-blue-500/[0.08] via-transparent to-transparent",
             icon: "bg-blue-500/12 text-blue-600 ring-1 ring-blue-500/20 dark:text-blue-300",
             tag: "text-blue-600 dark:text-blue-300",
             arrow: "group-hover:bg-blue-600 group-hover:text-white",
         },
         red: {
-            shell: "border-line/80 bg-surface hover:border-rose-500/35",
+            shell: "border-line/75 bg-surface hover:border-rose-500/35",
+            glow: "from-rose-500/[0.08] via-transparent to-transparent",
             icon: "bg-rose-500/12 text-rose-600 ring-1 ring-rose-500/20 dark:text-rose-300",
             tag: "text-rose-600 dark:text-rose-300",
             arrow: "group-hover:bg-rose-600 group-hover:text-white",
         },
         sky: {
-            shell: "border-line/80 bg-surface hover:border-sky-500/35",
+            shell: "border-line/75 bg-surface hover:border-sky-500/35",
+            glow: "from-sky-500/[0.08] via-transparent to-transparent",
             icon: "bg-sky-500/12 text-sky-600 ring-1 ring-sky-500/20 dark:text-sky-300",
             tag: "text-sky-600 dark:text-sky-300",
             arrow: "group-hover:bg-sky-600 group-hover:text-white",
         },
         amber: {
-            shell: "border-line/80 bg-surface hover:border-amber-500/35",
+            shell: "border-line/75 bg-surface hover:border-amber-500/35",
+            glow: "from-amber-500/[0.10] via-transparent to-transparent",
             icon: "bg-amber-500/15 text-amber-700 ring-1 ring-amber-500/25 dark:text-amber-300",
             tag: "text-amber-700 dark:text-amber-300",
             arrow: "group-hover:bg-amber-500 group-hover:text-slate-950",
@@ -1454,22 +1416,23 @@ const QuickMenuLink = ({ to, icon: Icon, tag = "서비스", title, description, 
         <Link
             ref={linkRef}
             to={to}
-            className={`group relative flex min-h-[164px] flex-col justify-between overflow-hidden rounded-2xl border p-4 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:shadow-panel active:scale-[0.99] sm:min-h-[188px] sm:p-5 ${tone.shell}`}
+            className={`group relative flex min-h-[164px] flex-col justify-between overflow-hidden rounded-[1.45rem] border p-4 shadow-card transition-all duration-300 hover:-translate-y-1 hover:shadow-panel active:scale-[0.985] sm:min-h-[192px] sm:rounded-[1.65rem] sm:p-5 ${tone.shell}`}
             onPointerEnter={handlePrefetch}
             onFocus={handlePrefetch}
             onFocusCapture={handlePrefetch}
             onTouchStart={handlePrefetch}
             aria-label={`${title} 바로가기`}
         >
-            <div className="flex items-start justify-between gap-2">
-                <div className={`flex h-11 w-11 items-center justify-center rounded-2xl transition-transform duration-200 group-hover:scale-105 ${tone.icon}`}>
+            <div className={`pointer-events-none absolute inset-0 bg-gradient-to-br opacity-75 transition-opacity duration-300 group-hover:opacity-100 ${tone.glow}`} aria-hidden="true" />
+            <div className="relative flex items-start justify-between gap-2">
+                <div className={`flex h-11 w-11 items-center justify-center rounded-2xl transition-transform duration-300 group-hover:scale-105 ${tone.icon}`}>
                     <Icon className="h-5 w-5" />
                 </div>
                 <span className={`inline-flex h-8 w-8 items-center justify-center rounded-full bg-control text-ink-muted transition-all duration-200 ${tone.arrow}`}>
                     <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                 </span>
             </div>
-            <div className="mt-4 min-w-0">
+            <div className="relative mt-4 min-w-0">
                 <span className={`block text-[11px] font-bold tracking-wide ${tone.tag}`}>{tag}</span>
                 <span className="mt-1 block text-base font-black tracking-tight text-ink sm:text-lg">{title}</span>
                 <span className="mt-1.5 line-clamp-2 block text-xs font-medium leading-relaxed text-ink-muted sm:text-[13px]">{description}</span>

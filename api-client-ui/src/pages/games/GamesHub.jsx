@@ -114,6 +114,19 @@ const videoGameManuals = {
   },
 };
 
+const STUDIO_GAME_COVERS = {
+  poker: "/images/studio/cover-poker.jpg",
+  dice: "/images/studio/cover-las-vegas.jpg",
+  cards: "/images/studio/cover-no-thanks.jpg",
+  catan: "/images/studio/cover-catan.jpg",
+  blokus: "/images/studio/cover-blokus.jpg",
+  mahe: "/images/studio/cover-mahe.jpg",
+  dalmuti: "/images/studio/cover-dalmuti.jpg",
+  telestrations: "/images/studio/cover-telestrations.jpg",
+  mafia: "/images/studio/cover-mafia.jpg",
+  citadels: "/images/studio/cover-citadels.jpg",
+};
+
 const boardGameManual = (game, tags = [], options = {}) => {
   const ruleGuide = getBoardGameRuleGuide({ game, ...options });
   return {
@@ -1069,12 +1082,12 @@ const GameHubQuickFilterPanel = ({ activeTab, activeFilter, onFilterChange }) =>
   const selectedCount = counts[selectedOption.key] || 0;
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-3" data-smoke="game-hub-filter-panel" data-active-filter={activeFilter}>
+    <section className="rounded-2xl border border-line/80 bg-surface p-3.5 shadow-card" data-smoke="game-hub-filter-panel" data-active-filter={activeFilter}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex items-center gap-2 text-sm font-black text-slate-950">
-          <GameUxGlyph type="decision" className="h-4 w-4 text-primary-600" />
+        <div className="inline-flex items-center gap-2 text-sm font-black text-ink">
+          <GameUxGlyph type="decision" className="h-4 w-4 text-blue-600 dark:text-sky-400" />
           조건 필터
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-black text-slate-500">{selectedCount}개</span>
+          <span className="rounded-full bg-control px-2 py-0.5 text-[10px] font-black text-ink-muted">{selectedCount}개</span>
         </div>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -1085,7 +1098,7 @@ const GameHubQuickFilterPanel = ({ activeTab, activeFilter, onFilterChange }) =>
               key={option.key}
               type="button"
               className={`min-h-11 rounded-xl border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-200 ${
-                selected ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 hover:bg-white"
+                selected ? "border-ink bg-ink text-surface shadow-sm" : "border-line/80 bg-control/75 text-ink-muted hover:border-line hover:bg-surface hover:text-ink"
               }`}
               onClick={() => onFilterChange(option.key)}
               aria-label={`${option.label} 필터: ${option.detail}`}
@@ -1095,7 +1108,7 @@ const GameHubQuickFilterPanel = ({ activeTab, activeFilter, onFilterChange }) =>
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-xs font-black">{option.label}</span>
-                <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${selected ? "bg-white/15 text-white" : "bg-white text-slate-500"}`}>
+                <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${selected ? "bg-surface/15 text-surface" : "bg-surface text-ink-muted"}`}>
                   {counts[option.key] || 0}
                 </span>
               </div>
@@ -2345,13 +2358,15 @@ const gameCardMotionKinds = {
   rpg: "rpg-tree",
 };
 
-const GameCardMotionPreview = ({ game, selected = false, variant = "panel", dataSmoke = "game-card-hover-art" }) => {
+const GameCardMotionPreview = ({ game, selected = false, variant = "panel", dataSmoke = "game-card-hover-art", overlayCover = false }) => {
   const kind = gameCardMotionKinds[game.preview] || "signal";
   const isHero = variant === "hero";
 
   return (
     <div
-      className={`game-card-motion overflow-hidden bg-slate-950 text-white shadow-inner transition-opacity duration-300 ${
+      className={`game-card-motion overflow-hidden text-white transition-opacity duration-300 ${
+        overlayCover ? "bg-slate-950/20" : "bg-slate-950 shadow-inner"
+      } ${
         isHero
           ? `pointer-events-none absolute inset-0 h-full w-full rounded-lg border-0 ${selected ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`
           : "relative h-24 rounded-xl border border-line"
@@ -2361,8 +2376,14 @@ const GameCardMotionPreview = ({ game, selected = false, variant = "panel", data
       data-active={selected ? "true" : "false"}
       aria-hidden="true"
     >
-      <div className={`absolute inset-0 bg-gradient-to-br ${game.tone} opacity-35`} />
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_20%,rgba(255,255,255,0.28),transparent_34%),linear-gradient(135deg,rgba(15,23,42,0.1),rgba(15,23,42,0.78))]" />
+      {!overlayCover ? (
+        <>
+          <div className={`absolute inset-0 bg-gradient-to-br ${game.tone} opacity-35`} />
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_20%,rgba(255,255,255,0.28),transparent_34%),linear-gradient(135deg,rgba(15,23,42,0.1),rgba(15,23,42,0.78))]" />
+        </>
+      ) : (
+        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/45 via-slate-950/15 to-transparent" />
+      )}
 
       {kind === "casino-dice" && (
         <div className="absolute inset-0 flex items-center justify-center gap-2">
@@ -2654,10 +2675,12 @@ const GameCard = ({ game, onOpenManual, selected = false, onActivate = () => {},
     activate();
   };
 
+  const studioCover = STUDIO_GAME_COVERS[game.preview] || "";
+
   return (
     <article
-      className={`game-card-sheen group relative min-w-0 overflow-hidden rounded-2xl bg-gradient-to-br ${game.tone} p-[1px] shadow-lg transition-all duration-300 will-change-transform hover:z-10 hover:-translate-y-0.5 hover:scale-[1.01] hover:shadow-2xl hover:ring-2 hover:ring-primary-300/70 focus-within:z-10 focus-within:scale-[1.01] focus-within:shadow-2xl focus-within:ring-2 focus-within:ring-primary-300/70 sm:hover:scale-[1.02] sm:focus-within:scale-[1.02] ${
-        selected ? "z-10 scale-[1.01] shadow-2xl ring-2 ring-primary-300/70 sm:scale-[1.02]" : ""
+      className={`game-card-sheen group relative min-w-0 overflow-hidden rounded-[1.35rem] border bg-surface shadow-card transition-all duration-300 will-change-transform hover:z-10 hover:-translate-y-1 hover:border-blue-500/35 hover:shadow-panel focus-within:z-10 focus-within:border-blue-500/45 focus-within:shadow-panel sm:rounded-[1.6rem] ${
+        selected ? "z-10 border-blue-500/45 shadow-panel ring-2 ring-blue-500/20" : "border-line/80"
       }`}
       onPointerEnter={(event) => {
         preloadGameRoute(game.to);
@@ -2681,7 +2704,7 @@ const GameCard = ({ game, onOpenManual, selected = false, onActivate = () => {},
         aria-labelledby={titleId}
         aria-describedby={descId}
         aria-label={`${game.title} 입장하기 · ${game.players} · ${game.mode}${highlightText ? ` · ${highlightText}` : ""}`}
-        className="block h-full min-w-0 rounded-[calc(1rem-1px)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-200/70"
+        className="block h-full min-w-0 rounded-[calc(1.35rem-1px)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-200/70 sm:rounded-[calc(1.6rem-1px)]"
         onFocus={activate}
         onBlur={() => deactivate()}
         onClick={handleEntryClick}
@@ -2691,42 +2714,77 @@ const GameCard = ({ game, onOpenManual, selected = false, onActivate = () => {},
         }}
         data-smoke="game-card-entry-link"
       >
-        <div className={`flex h-full min-w-0 flex-col rounded-[calc(1rem-1px)] bg-surface/95 p-2.5 backdrop-blur transition-colors duration-300 sm:p-5 ${selected ? "bg-surface" : ""}`}>
-          <div className={`relative overflow-hidden rounded-xl bg-gradient-to-br ${game.tone} p-2 transition-all duration-300 sm:rounded-2xl sm:p-3 ${selected ? "min-h-28 sm:min-h-40" : ""}`} aria-hidden="true">
-            <div className="absolute left-3 top-3 z-10 rounded-full bg-white/90 px-2 py-1 text-[10px] font-black text-slate-800 shadow-sm">
+        <div className={`flex h-full min-w-0 flex-col bg-surface p-2 transition-colors duration-300 sm:p-3.5 ${selected ? "bg-surface" : ""}`}>
+          <div
+            className={`relative overflow-hidden rounded-[1rem] transition-all duration-300 sm:rounded-[1.2rem] ${
+              studioCover ? "bg-slate-950" : `bg-gradient-to-br ${game.tone} p-2 sm:p-3`
+            }`}
+            aria-hidden="true"
+          >
+            <div className="absolute left-2.5 top-2.5 z-20 rounded-full border border-white/60 bg-white/95 px-2.5 py-0.5 text-[10px] font-extrabold text-slate-900 shadow-sm backdrop-blur-md dark:border-white/15 dark:bg-slate-950/90 dark:text-white">
               {game.featured ? "대표 경험" : experience.genre}
             </div>
-            <div className={`relative flex h-24 min-w-0 items-center justify-center overflow-hidden rounded-lg bg-white/20 p-1 transition-all duration-300 sm:h-auto sm:min-h-36 sm:rounded-xl sm:p-3 ${selected ? "h-28 sm:min-h-40" : ""}`}>
-              <div className={`transition-all duration-300 ${selected ? "scale-90 opacity-0 sm:scale-105" : "scale-75 opacity-100 sm:scale-100 group-hover:opacity-0 group-focus-within:opacity-0"}`}>
-                <GamePreview type={game.preview} />
+            {studioCover ? (
+              <div className={`relative h-28 min-w-0 overflow-hidden transition-all duration-300 sm:h-40 ${selected ? "h-32 sm:h-44" : ""}`}>
+                <img
+                  src={studioCover}
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  className={`studio-cover-img h-full w-full object-cover transition-all duration-500 ${
+                    selected
+                      ? "scale-[1.05] opacity-90"
+                      : "opacity-100 group-hover:scale-[1.06] group-hover:opacity-80 group-focus-within:opacity-80"
+                  }`}
+                />
+                <div
+                  className={`pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/45 via-transparent to-transparent transition-opacity duration-300 ${
+                    selected ? "opacity-85" : "opacity-55 group-hover:opacity-85"
+                  }`}
+                />
+                <GameCardMotionPreview game={game} selected={selected} variant="hero" dataSmoke="game-card-hover-art" overlayCover />
               </div>
-              <GameCardMotionPreview game={game} selected={selected} variant="hero" dataSmoke="game-card-hover-art" />
+            ) : (
+              <div className={`relative flex h-24 min-w-0 items-center justify-center overflow-hidden rounded-lg bg-white/15 p-1 transition-all duration-300 sm:h-auto sm:min-h-36 sm:rounded-xl sm:p-3 ${selected ? "h-28 sm:min-h-40" : ""}`}>
+                <div className={`transition-all duration-300 ${selected ? "scale-90 opacity-0 sm:scale-105" : "scale-75 opacity-100 sm:scale-100 group-hover:opacity-0 group-focus-within:opacity-0"}`}>
+                  <GamePreview type={game.preview} />
+                </div>
+                <GameCardMotionPreview game={game} selected={selected} variant="hero" dataSmoke="game-card-hover-art" />
+              </div>
+            )}
+          </div>
+          <div className="px-1 pt-2.5 sm:px-1.5 sm:pt-3.5">
+            <div className="flex flex-wrap items-center gap-1 pr-8 sm:gap-1.5 sm:pr-11">
+              <span className="inline-flex items-center gap-1 rounded-full bg-control px-2 py-0.5 text-[10px] font-bold text-ink-muted sm:px-2.5 sm:py-1 sm:text-[11px]">
+                <Dices className="h-3 w-3 text-blue-600 dark:text-sky-400" />
+                {game.players}
+              </span>
+              <span className="rounded-full border border-line/70 bg-surface px-2 py-0.5 text-[10px] font-bold text-ink sm:px-2.5 sm:py-1 sm:text-[11px]">
+                {game.mode}
+              </span>
+              <span className="hidden rounded-full bg-control px-2.5 py-1 text-[11px] font-semibold text-ink-subtle sm:inline-flex">
+                {experience.pace}
+              </span>
             </div>
+            <h2 id={titleId} className="mt-2 text-[15px] font-black leading-tight tracking-tight text-ink sm:mt-3 sm:text-[1.35rem]">
+              {game.title}
+            </h2>
+            <p id={descId} className="sr-only">{game.description}</p>
+            {!compactCards && <GameCardBriefPanel game={game} experience={experience} />}
+            {!compactCards && <GameCardSelectionPanel game={game} experience={experience} selected={selected} />}
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-1 pr-9 sm:mt-4 sm:gap-2 sm:pr-12">
-            <span className="inline-flex items-center gap-1 rounded-full bg-control px-2 py-0.5 text-[10px] font-black text-ink-muted sm:px-3 sm:py-1 sm:text-[11px]">
-              <Dices className="h-3 w-3" />
-              {game.players}
-            </span>
-            <span className="rounded-full bg-ink px-2 py-0.5 text-[10px] font-black text-ink-inverse sm:px-3 sm:py-1 sm:text-[11px]">{game.mode}</span>
-            <span className="hidden rounded-full bg-surface px-2 py-0.5 text-[10px] font-black text-ink-muted ring-1 ring-line sm:inline-flex sm:px-3 sm:py-1 sm:text-[11px]">
-              {experience.pace}
-            </span>
-          </div>
-          <h2 id={titleId} className="mt-2 text-sm font-black leading-tight text-ink sm:mt-4 sm:text-2xl">{game.title}</h2>
-          <p id={descId} className="sr-only">{game.description}</p>
-          {!compactCards && <GameCardBriefPanel game={game} experience={experience} />}
-          {!compactCards && <GameCardSelectionPanel game={game} experience={experience} selected={selected} />}
           <div className="flex-1" />
-          <div className="mt-3 inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-ink px-3 py-2 text-xs font-black text-ink-inverse transition-all group-hover:bg-primary-600 sm:mt-6 sm:min-h-11 sm:w-auto sm:gap-2 sm:rounded-xl sm:px-4 sm:text-sm">
-            입장하기
-            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+          <div className="mt-3 px-1 pb-0.5 sm:mt-4 sm:px-1.5">
+            <div className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-ink px-3 py-2 text-xs font-extrabold text-surface shadow-sm transition-all duration-200 group-hover:bg-blue-600 group-hover:text-white sm:min-h-11 sm:gap-2 sm:rounded-full sm:px-4 sm:text-sm">
+              입장하기
+              <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-1 sm:h-4 sm:w-4" />
+            </div>
           </div>
         </div>
       </Link>
       <button
         type="button"
-        className="absolute right-2 top-2 z-20 inline-flex h-8 w-8 items-center justify-center rounded-full border border-line bg-surface/95 text-ink-muted shadow-lg shadow-slate-900/10 transition hover:scale-105 hover:bg-ink hover:text-ink-inverse focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80 sm:right-4 sm:top-4 sm:h-11 sm:w-11"
+        className="absolute right-3 top-3 z-20 inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/60 bg-white/95 text-slate-800 shadow-md backdrop-blur-md transition hover:scale-105 hover:bg-slate-900 hover:text-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-300 dark:border-white/15 dark:bg-slate-950/90 dark:text-white dark:hover:bg-white dark:hover:text-slate-950 sm:right-5 sm:top-5 sm:h-10 sm:w-10"
         aria-label={`${game.title} 설명서 열기`}
         title={`${game.title} 설명서`}
         onClick={(event) => {
@@ -2735,7 +2793,7 @@ const GameCard = ({ game, onOpenManual, selected = false, onActivate = () => {},
           onOpenManual(game);
         }}
       >
-        <CircleHelp className="h-4 w-4 sm:h-5 sm:w-5" />
+        <CircleHelp className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
       </button>
     </article>
   );
@@ -3424,8 +3482,8 @@ const GameHubHeroBanner = ({
       : undefined;
     const content = (
       <div
-        className={`relative flex h-[172px] overflow-hidden p-4 text-white sm:h-[188px] sm:p-5 ${
-          hasImageBackground ? "" : "bg-gradient-to-br from-primary-600 to-primary-400"
+        className={`relative flex min-h-[172px] overflow-hidden p-4 text-white sm:min-h-[188px] sm:p-5 ${
+          hasImageBackground ? "" : "bg-gradient-to-br from-blue-600 via-indigo-600 to-blue-500"
         }`}
         style={bannerStyle}
       >
@@ -3567,41 +3625,49 @@ const GameManualModal = ({ game, onClose }) => {
 
   if (!game?.manual) return null;
 
+  const manualStudioCover = game?.preview ? STUDIO_GAME_COVERS[game.preview] : "";
+
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/60 p-3 backdrop-blur-sm sm:items-center sm:p-6"
+      className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/65 p-3 backdrop-blur-md sm:items-center sm:p-6"
       role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
       <section
-        className="flex max-h-[calc(100vh-1.5rem)] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl sm:max-h-[calc(100vh-3rem)]"
+        className="flex max-h-[calc(100vh-1.5rem)] w-full max-w-4xl flex-col overflow-hidden rounded-[1.5rem] border border-line bg-surface text-ink shadow-2xl sm:max-h-[calc(100vh-3rem)] sm:rounded-[1.75rem]"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         data-smoke="game-manual-modal"
       >
-        <header className={`bg-gradient-to-br ${game.tone} p-[1px]`}>
-          <div className="rounded-t-2xl bg-white/95 px-4 py-4 sm:px-6 sm:py-5">
+        <header className="relative overflow-hidden border-b border-line bg-surface">
+          {manualStudioCover ? (
+            <div className="pointer-events-none absolute inset-0 opacity-20 dark:opacity-25" aria-hidden="true">
+              <img src={manualStudioCover} alt="" className="h-full w-full object-cover blur-[2px]" />
+              <div className="absolute inset-0 bg-gradient-to-r from-surface via-surface/90 to-surface/65" />
+            </div>
+          ) : null}
+          <div className="relative px-4 py-4 sm:px-6 sm:py-5">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1 text-[11px] font-black text-slate-600">
-                  <BookOpen className="h-3.5 w-3.5 text-primary-500" />
+                <div className="inline-flex items-center gap-2 rounded-full border border-line bg-control/90 px-3 py-1 text-[11px] font-black text-ink-muted backdrop-blur">
+                  <BookOpen className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
                   게임 설명서
                 </div>
-                <h2 id={titleId} className="mt-3 break-words text-2xl font-black text-slate-900 sm:text-3xl">
+                <h2 id={titleId} className="mt-3 break-words text-2xl font-black tracking-tight text-ink sm:text-3xl">
                   {game.title}
                 </h2>
-                <p id={descriptionId} className="mt-2 text-sm font-bold leading-relaxed text-slate-500 sm:text-base">
+                <p id={descriptionId} className="mt-1.5 text-sm font-semibold leading-relaxed text-ink-muted sm:text-base">
                   {game.manual.subtitle}
                 </p>
               </div>
               <button
                 ref={closeButtonRef}
                 type="button"
-                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600 transition hover:bg-slate-900 hover:text-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-200"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line bg-control/90 text-ink-muted transition hover:bg-ink hover:text-surface focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-200"
                 onClick={onClose}
                 aria-label="설명서 닫기"
               >
@@ -3611,7 +3677,7 @@ const GameManualModal = ({ game, onClose }) => {
             {!!game.manual.tags?.length && (
               <div className="mt-4 flex flex-wrap gap-1.5">
                 {game.manual.tags.map((tag) => (
-                  <span key={tag} className="rounded-full bg-slate-900 px-2.5 py-1 text-[10px] font-black text-white">
+                  <span key={tag} className="rounded-full bg-ink px-2.5 py-1 text-[10px] font-black text-surface">
                     {tag}
                   </span>
                 ))}
@@ -3624,13 +3690,13 @@ const GameManualModal = ({ game, onClose }) => {
             {game.manual.sections.map((section, sectionIndex) => (
               <section
                 key={`${game.preview}-${section.title}`}
-                className={`rounded-2xl border border-slate-200 bg-slate-50 p-4 ${sectionIndex === 0 ? "sm:col-span-2" : ""}`}
+                className={`rounded-2xl border border-line/80 bg-control/60 p-4 ${sectionIndex === 0 ? "sm:col-span-2" : ""}`}
               >
-                <h3 className="text-sm font-black text-slate-900">{section.title}</h3>
+                <h3 className="text-sm font-black text-ink">{section.title}</h3>
                 <ol className="mt-3 space-y-2">
                   {section.items.map((item, index) => (
-                    <li key={`${section.title}-${index}`} className="flex gap-2 text-sm font-medium leading-relaxed text-slate-600">
-                      <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white text-[10px] font-black text-slate-500 shadow-sm">
+                    <li key={`${section.title}-${index}`} className="flex gap-2.5 text-sm font-medium leading-relaxed text-ink-muted">
+                      <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-[10px] font-black text-ink-subtle shadow-sm">
                         {index + 1}
                       </span>
                       <span className="min-w-0 break-words">{item}</span>
@@ -3641,14 +3707,14 @@ const GameManualModal = ({ game, onClose }) => {
             ))}
           </div>
         </div>
-        <footer className="border-t border-slate-200 bg-white px-4 py-3 sm:px-6">
+        <footer className="border-t border-line bg-surface px-4 py-3.5 sm:px-6">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-xs font-bold leading-relaxed text-slate-500">
+            <p className="text-xs font-semibold leading-relaxed text-ink-muted">
               설명서는 입문 안내입니다. 실제 가능한 행동과 판정은 게임 화면의 버튼 상태와 서버 규칙을 따릅니다.
             </p>
             <Link
               to={game.to}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-sm font-black text-white transition hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-200"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-ink px-5 py-2 text-sm font-black text-surface transition hover:bg-blue-600 hover:text-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-200"
               onClick={onClose}
             >
               입장하기
@@ -3901,13 +3967,99 @@ export const GamesHub = () => {
   }, []);
 
   return (
-    <div className="animate-fade-in space-y-4" data-compact-auto-preview={compactCards ? "visible-cards" : "hover"}>
-      <section className="rounded-2xl border border-line bg-surface p-4 shadow-lg shadow-slate-200/20 sm:p-6">
-        <div className="space-y-5">
-          <div className="inline-flex items-center gap-2 rounded-full bg-control px-4 py-1 text-[11px] font-black text-ink-muted">
-            <Sparkles className="h-3.5 w-3.5 text-primary-500" />
-            게임 허브
+    <div className="animate-fade-in space-y-5 pb-6 sm:space-y-6" data-compact-auto-preview={compactCards ? "visible-cards" : "hover"}>
+      <section className="relative isolate overflow-hidden rounded-[1.5rem] border border-line/80 bg-surface p-4 shadow-panel sm:rounded-[2rem] sm:p-6 lg:p-7">
+        <div
+          className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-blue-500/[0.08] blur-3xl dark:bg-sky-500/[0.15]"
+          aria-hidden="true"
+        />
+        <div
+          className="pointer-events-none absolute -bottom-24 left-1/3 h-64 w-64 rounded-full bg-amber-400/[0.08] blur-3xl dark:bg-indigo-500/[0.12]"
+          aria-hidden="true"
+        />
+        <div className="relative space-y-5">
+          <div className="grid gap-5 lg:grid-cols-[1.08fr_0.92fr] lg:items-center lg:gap-8">
+            <div className="min-w-0 space-y-3.5 sm:space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="inline-flex items-center gap-2 rounded-full border border-line/80 bg-control/85 px-3.5 py-1 text-[11px] font-extrabold text-ink-muted backdrop-blur">
+                    <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
+                    게임 허브 · 프리미엄 라운지
+                  </div>
+                  <h1 className="mt-2.5 break-keep text-[1.42rem] font-black leading-[1.2] tracking-[-0.03em] text-ink sm:mt-3 sm:text-4xl">
+                    오늘 밤, 어떤 테이블을 열까요?
+                  </h1>
+                </div>
+                <div className="relative mt-0.5 h-16 w-24 shrink-0 overflow-hidden rounded-2xl border border-line/80 bg-control shadow-card sm:h-20 sm:w-32 lg:hidden">
+                  <img
+                    src="/images/studio/games-hub-hero.jpg"
+                    alt="Docky 프리미엄 보드게임 테이블 아트워크"
+                    className="h-full w-full object-cover"
+                    loading="eager"
+                    decoding="async"
+                  />
+                </div>
+              </div>
+              <p className="max-w-xl text-xs font-medium leading-relaxed text-ink-muted sm:text-[15px]">
+                실시간 멀티플레이 보드게임 {boardGames.length}종과 아케이드 비디오게임 {videoGames.length}종을
+                별도 설치 없이 모바일과 데스크톱에서 바로 즐겨보세요.
+              </p>
+
+              <div className="grid max-w-md grid-cols-2 rounded-2xl border border-line/70 bg-control/85 p-1 backdrop-blur" role="tablist" aria-label="게임 종류">
+                {[
+                  { key: "board", label: "보드게임", count: boardGames.length },
+                  { key: "video", label: "비디오게임", count: videoGames.length },
+                ].map((tab) => {
+                  const selected = activeTab === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      className={`min-h-11 rounded-xl px-4 text-sm font-black transition-all duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-200 ${
+                        selected ? "bg-surface text-ink shadow-card" : "text-ink-muted hover:text-ink"
+                      }`}
+                      onClick={() => {
+                        setActiveTab(tab.key);
+                        setActiveFilter("all");
+                      }}
+                    >
+                      {tab.label}
+                      <span className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[11px] font-bold ${selected ? "bg-blue-500/12 text-blue-600 dark:text-sky-300" : "text-ink-subtle"}`}>
+                        {tab.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="hidden min-w-0 lg:block">
+              <div className="relative overflow-hidden rounded-[1.5rem] border border-line/80 bg-control shadow-panel">
+                <div className="relative aspect-[16/9] w-full overflow-hidden">
+                  <img
+                    src="/images/studio/games-hub-hero.jpg"
+                    alt="Docky 보드게임 라운지 스튜디오 아트워크"
+                    className="studio-hero-float h-full w-full object-cover"
+                    loading="eager"
+                    decoding="async"
+                  />
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/60 via-slate-950/10 to-transparent" aria-hidden="true" />
+                  <div className="absolute bottom-3.5 left-3.5 right-3.5 flex items-center justify-between gap-2 rounded-2xl border border-white/50 bg-white/95 px-3.5 py-2.5 text-slate-900 shadow-lg backdrop-blur-xl dark:border-white/15 dark:bg-slate-950/90 dark:text-white">
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400">실시간 테이블 & AI 봇</p>
+                      <p className="truncate text-xs font-black">보드게임 {boardGames.length}종 · 비디오게임 {videoGames.length}종</p>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-slate-950 px-2.5 py-1 text-[10px] font-black text-white dark:bg-white dark:text-slate-950">
+                      STUDIO EDITION
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
+
           <GameHubHeroBanner
             banners={hubBanners}
             activeIndex={normalizedBannerIndex}
@@ -3918,32 +4070,6 @@ export const GamesHub = () => {
             onSelect={setBannerIndex}
             onBannerEvent={sendGameHubBannerEvent}
           />
-          <div className="grid max-w-md grid-cols-2 rounded-2xl bg-control p-1" role="tablist" aria-label="게임 종류">
-            {[
-              { key: "board", label: "보드게임", count: boardGames.length },
-              { key: "video", label: "비디오게임", count: videoGames.length },
-            ].map((tab) => {
-              const selected = activeTab === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  className={`min-h-11 rounded-xl px-4 text-sm font-black transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-200 ${
-                    selected ? "bg-surface text-ink shadow-sm" : "text-ink-muted hover:text-ink"
-                  }`}
-                  onClick={() => {
-                    setActiveTab(tab.key);
-                    setActiveFilter("all");
-                  }}
-                >
-                  {tab.label}
-                  <span className="ml-1 text-[11px] text-ink-subtle">{tab.count}</span>
-                </button>
-              );
-            })}
-          </div>
         </div>
       </section>
 

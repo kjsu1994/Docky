@@ -4,43 +4,43 @@
 
 :root {
   color-scheme: light dark;
-  --color-bg: 248 250 252;
-  --color-bg-vibe: 248 250 252;
-  --color-bg-soft: 241 245 249;
-  --color-bg-accent: 239 246 255;
+  --color-bg: 246 248 251;
+  --color-bg-vibe: 246 248 251;
+  --color-bg-soft: 240 243 248;
+  --color-bg-accent: 238 245 255;
   --color-surface: 255 255 255;
   --color-surface-raised: 255 255 255;
   --color-surface-overlay: 255 255 255;
-  --color-border: 226 232 240;
-  --color-border-strong: 203 213 225;
+  --color-border: 228 233 242;
+  --color-border-strong: 204 213 226;
   --color-text: 15 23 42;
   --color-text-muted: 71 85 105;
-  --color-text-subtle: 100 116 139;
+  --color-text-subtle: 107 119 138;
   --color-text-inverse: 255 255 255;
-  --color-control: 248 250 252;
-  --color-control-hover: 241 245 249;
-  --color-focus: 14 165 233;
+  --color-control: 244 246 250;
+  --color-control-hover: 235 239 246;
+  --color-focus: 37 99 235;
   --color-shadow: 15 23 42;
-  --color-game-bg: 9 14 28;
-  --color-game-panel: 18 27 46;
-  --color-game-elevated: 27 39 64;
-  --color-game-line: 82 97 123;
+  --color-game-bg: 10 14 24;
+  --color-game-panel: 18 24 38;
+  --color-game-elevated: 26 35 54;
+  --color-game-line: 74 89 116;
   --color-game-accent: 56 189 248;
   --color-game-glow: 99 102 241;
-  --radius-card: 0.875rem;
-  --radius-control: 0.75rem;
-  --radius-panel: 1rem;
-  --radius-modal: 1.25rem;
-  --shadow-card: 0 10px 30px rgb(var(--color-shadow) / 0.08);
-  --shadow-panel: 0 18px 55px rgb(var(--color-shadow) / 0.11);
-  --shadow-modal: 0 26px 80px rgb(var(--color-shadow) / 0.2);
+  --radius-card: 1.125rem;
+  --radius-control: 0.875rem;
+  --radius-panel: 1.375rem;
+  --radius-modal: 1.5rem;
+  --shadow-card: 0 4px 20px -4px rgb(var(--color-shadow) / 0.055), 0 1px 2px rgb(var(--color-shadow) / 0.03);
+  --shadow-panel: 0 14px 40px -12px rgb(var(--color-shadow) / 0.08), 0 2px 6px rgb(var(--color-shadow) / 0.03);
+  --shadow-modal: 0 28px 80px -16px rgb(var(--color-shadow) / 0.22);
   --motion-fast: 140ms;
   --motion-base: 220ms;
   --motion-slow: 360ms;
-  --game-fx-sheen: rgba(255, 255, 255, 0.42);
-  --game-fx-rim: rgba(245, 158, 11, 0.34);
+  --game-fx-sheen: rgba(255, 255, 255, 0.52);
+  --game-fx-rim: rgba(245, 158, 11, 0.42);
   --game-fx-shadow: rgba(15, 23, 42, 0.16);
-  --game-fx-card-glow: rgba(14, 165, 233, 0.22);
+  --game-fx-card-glow: rgba(37, 99, 235, 0.24);
   --app-bg: rgb(var(--color-bg));
   --app-bg-vibe: rgb(var(--color-bg-vibe));
   --app-ink: rgb(var(--color-text));
@@ -51,33 +51,33 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-bg: 2 6 23;
-    --color-bg-vibe: 2 6 23;
-    --color-bg-soft: 15 23 42;
-    --color-bg-accent: 8 47 73;
-    --color-surface: 15 23 42;
-    --color-surface-raised: 30 41 59;
-    --color-surface-overlay: 15 23 42;
-    --color-border: 51 65 85;
-    --color-border-strong: 71 85 105;
-    --color-text: 226 232 240;
-    --color-text-muted: 203 213 225;
-    --color-text-subtle: 148 163 184;
-    --color-text-inverse: 15 23 42;
-    --color-control: 30 41 59;
-    --color-control-hover: 51 65 85;
-    --color-focus: 56 189 248;
+    --color-bg: 11 14 20;
+    --color-bg-vibe: 11 14 20;
+    --color-bg-soft: 18 23 33;
+    --color-bg-accent: 17 34 64;
+    --color-surface: 18 23 33;
+    --color-surface-raised: 25 32 46;
+    --color-surface-overlay: 18 23 33;
+    --color-border: 40 50 68;
+    --color-border-strong: 58 72 96;
+    --color-text: 238 242 248;
+    --color-text-muted: 186 198 216;
+    --color-text-subtle: 132 147 170;
+    --color-text-inverse: 11 14 20;
+    --color-control: 26 33 48;
+    --color-control-hover: 36 46 66;
+    --color-focus: 96 165 250;
     --color-shadow: 0 0 0;
-    --color-game-bg: 9 14 28;
-    --color-game-panel: 18 27 46;
-    --color-game-elevated: 27 39 64;
-    --color-game-line: 82 97 123;
+    --color-game-bg: 10 14 24;
+    --color-game-panel: 18 24 38;
+    --color-game-elevated: 26 35 54;
+    --color-game-line: 74 89 116;
     --color-game-accent: 56 189 248;
     --color-game-glow: 99 102 241;
-    --game-fx-sheen: rgba(255, 255, 255, 0.2);
-    --game-fx-rim: rgba(251, 191, 36, 0.48);
-    --game-fx-shadow: rgba(0, 0, 0, 0.48);
-    --game-fx-card-glow: rgba(56, 189, 248, 0.32);
+    --game-fx-sheen: rgba(255, 255, 255, 0.24);
+    --game-fx-rim: rgba(251, 191, 36, 0.54);
+    --game-fx-shadow: rgba(0, 0, 0, 0.52);
+    --game-fx-card-glow: rgba(56, 189, 248, 0.36);
     --app-bg: rgb(var(--color-bg));
     --app-bg-vibe: rgb(var(--color-bg-vibe));
     --app-ink: rgb(var(--color-text));
@@ -89,31 +89,31 @@
 
 html[data-theme="light"] {
   color-scheme: light;
-  --game-fx-sheen: rgba(255, 255, 255, 0.42);
-  --game-fx-rim: rgba(245, 158, 11, 0.34);
+  --game-fx-sheen: rgba(255, 255, 255, 0.52);
+  --game-fx-rim: rgba(245, 158, 11, 0.42);
   --game-fx-shadow: rgba(15, 23, 42, 0.16);
-  --game-fx-card-glow: rgba(14, 165, 233, 0.22);
-  --color-bg: 248 250 252;
-  --color-bg-vibe: 248 250 252;
-  --color-bg-soft: 241 245 249;
-  --color-bg-accent: 239 246 255;
+  --game-fx-card-glow: rgba(37, 99, 235, 0.24);
+  --color-bg: 246 248 251;
+  --color-bg-vibe: 246 248 251;
+  --color-bg-soft: 240 243 248;
+  --color-bg-accent: 238 245 255;
   --color-surface: 255 255 255;
   --color-surface-raised: 255 255 255;
   --color-surface-overlay: 255 255 255;
-  --color-border: 226 232 240;
-  --color-border-strong: 203 213 225;
+  --color-border: 228 233 242;
+  --color-border-strong: 204 213 226;
   --color-text: 15 23 42;
   --color-text-muted: 71 85 105;
-  --color-text-subtle: 100 116 139;
+  --color-text-subtle: 107 119 138;
   --color-text-inverse: 255 255 255;
-  --color-control: 248 250 252;
-  --color-control-hover: 241 245 249;
-  --color-focus: 14 165 233;
+  --color-control: 244 246 250;
+  --color-control-hover: 235 239 246;
+  --color-focus: 37 99 235;
   --color-shadow: 15 23 42;
-  --color-game-bg: 9 14 28;
-  --color-game-panel: 18 27 46;
-  --color-game-elevated: 27 39 64;
-  --color-game-line: 82 97 123;
+  --color-game-bg: 10 14 24;
+  --color-game-panel: 18 24 38;
+  --color-game-elevated: 26 35 54;
+  --color-game-line: 74 89 116;
   --color-game-accent: 56 189 248;
   --color-game-glow: 99 102 241;
   --app-bg: rgb(var(--color-bg));
@@ -126,31 +126,31 @@ html[data-theme="light"] {
 
 html[data-theme="dark"] {
   color-scheme: dark;
-  --game-fx-sheen: rgba(255, 255, 255, 0.2);
-  --game-fx-rim: rgba(251, 191, 36, 0.48);
-  --game-fx-shadow: rgba(0, 0, 0, 0.48);
-  --game-fx-card-glow: rgba(56, 189, 248, 0.32);
-  --color-bg: 2 6 23;
-  --color-bg-vibe: 2 6 23;
-  --color-bg-soft: 15 23 42;
-  --color-bg-accent: 8 47 73;
-  --color-surface: 15 23 42;
-  --color-surface-raised: 30 41 59;
-  --color-surface-overlay: 15 23 42;
-  --color-border: 51 65 85;
-  --color-border-strong: 71 85 105;
-  --color-text: 226 232 240;
-  --color-text-muted: 203 213 225;
-  --color-text-subtle: 148 163 184;
-  --color-text-inverse: 15 23 42;
-  --color-control: 30 41 59;
-  --color-control-hover: 51 65 85;
-  --color-focus: 56 189 248;
+  --game-fx-sheen: rgba(255, 255, 255, 0.24);
+  --game-fx-rim: rgba(251, 191, 36, 0.54);
+  --game-fx-shadow: rgba(0, 0, 0, 0.52);
+  --game-fx-card-glow: rgba(56, 189, 248, 0.36);
+  --color-bg: 11 14 20;
+  --color-bg-vibe: 11 14 20;
+  --color-bg-soft: 18 23 33;
+  --color-bg-accent: 17 34 64;
+  --color-surface: 18 23 33;
+  --color-surface-raised: 25 32 46;
+  --color-surface-overlay: 18 23 33;
+  --color-border: 40 50 68;
+  --color-border-strong: 58 72 96;
+  --color-text: 238 242 248;
+  --color-text-muted: 186 198 216;
+  --color-text-subtle: 132 147 170;
+  --color-text-inverse: 11 14 20;
+  --color-control: 26 33 48;
+  --color-control-hover: 36 46 66;
+  --color-focus: 96 165 250;
   --color-shadow: 0 0 0;
-  --color-game-bg: 9 14 28;
-  --color-game-panel: 18 27 46;
-  --color-game-elevated: 27 39 64;
-  --color-game-line: 82 97 123;
+  --color-game-bg: 10 14 24;
+  --color-game-panel: 18 24 38;
+  --color-game-elevated: 26 35 54;
+  --color-game-line: 74 89 116;
   --color-game-accent: 56 189 248;
   --color-game-glow: 99 102 241;
   --app-bg: rgb(var(--color-bg));
@@ -1076,6 +1076,80 @@ html[data-theme="dark"] {
     opacity: 1;
     transform: perspective(1100px) rotateY(0deg) scale(1);
   }
+}
+
+/* 스튜디오 아트워크 부유감 및 인게임 몰입 강조 연출 */
+.studio-hero-float {
+  animation: studio-float-drift 6.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes studio-float-drift {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-6px) scale(1.012); }
+}
+
+.studio-cover-img {
+  transition: transform 560ms cubic-bezier(0.22, 1, 0.36, 1), filter 360ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .group:hover .studio-cover-img {
+    transform: scale(1.06);
+  }
+}
+
+/* 내 차례 테이블 활성 스포트라이트 링 */
+.game-turn-spotlight {
+  box-shadow:
+    0 0 0 2px rgba(56, 189, 248, 0.55),
+    0 20px 50px -16px rgba(14, 165, 233, 0.35);
+  animation: game-turn-halo 2.4s ease-in-out infinite;
+}
+
+@keyframes game-turn-halo {
+  0%, 100% {
+    box-shadow:
+      0 0 0 2px rgba(56, 189, 248, 0.55),
+      0 18px 46px -14px rgba(14, 165, 233, 0.32);
+  }
+  50% {
+    box-shadow:
+      0 0 0 4px rgba(56, 189, 248, 0.78),
+      0 24px 60px -12px rgba(14, 165, 233, 0.5);
+  }
+}
+
+/* 시네마틱 배너 메탈릭 광택 스윕 */
+.game-banner-sweep {
+  position: relative;
+  overflow: hidden;
+}
+
+.game-banner-sweep::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 20%, rgba(255, 255, 255, 0.36) 48%, transparent 76%);
+  animation: game-banner-light-sweep 1.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes game-banner-light-sweep {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(130%); }
+}
+
+/* 선택/우승 카드 포일 홀로그램 광택 */
+.game-card-selected::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(125deg, rgba(251, 191, 36, 0.35), rgba(56, 189, 248, 0.25), rgba(244, 114, 182, 0.25));
+  opacity: 0.55;
+  mix-blend-mode: overlay;
 }
 
 @media (prefers-reduced-motion: reduce) {

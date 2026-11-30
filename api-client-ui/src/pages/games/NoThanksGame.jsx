@@ -3670,7 +3670,7 @@ export const NoThanksGame = () => {
         }
       `}</style>
       {!selectedRoom && (
-        <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-xl">
+        <section className="rounded-[1.5rem] border border-line/80 bg-surface p-5 shadow-panel sm:rounded-[2rem] sm:p-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-4 py-1 text-[11px] font-black uppercase tracking-[0.2em] text-slate-500">
               <Play className="h-3.5 w-3.5 text-emerald-500" />
@@ -3683,13 +3683,18 @@ export const NoThanksGame = () => {
               </Link>
             </div>
           </div>
-          <div className="mt-4 flex flex-wrap gap-1.5 text-[11px] font-black text-slate-600" data-smoke="no-thanks-route-artwork">
-            <span data-smoke="tabletop-game-artwork" className="rounded-full bg-slate-100 px-2.5 py-1">No Thanks</span>
-            <span className="rounded-full bg-slate-100 px-2.5 py-1">칩 {createForm.startChipCount}</span>
-            <span className="rounded-full bg-slate-100 px-2.5 py-1">{createForm.turnTimeSeconds}초</span>
+          <div className="mt-4 flex flex-wrap items-center gap-3.5" data-smoke="no-thanks-route-artwork">
+            <div className="h-14 w-20 shrink-0 overflow-hidden rounded-2xl border border-line/80 bg-control shadow-card sm:h-16 sm:w-28">
+              <img src="/images/studio/cover-no-thanks.jpg" alt="노땡스 스튜디오 커버" className="h-full w-full object-cover" />
+            </div>
+            <div className="flex flex-wrap gap-1.5 text-[11px] font-bold text-ink-muted">
+              <span data-smoke="tabletop-game-artwork" className="rounded-full border border-line/70 bg-control px-2.5 py-1">No Thanks</span>
+              <span className="rounded-full border border-line/70 bg-control px-2.5 py-1">칩 {createForm.startChipCount}</span>
+              <span className="rounded-full border border-line/70 bg-control px-2.5 py-1">{createForm.turnTimeSeconds}초</span>
+            </div>
           </div>
           <div className="mt-4 flex items-center gap-2">
-            <h1 className="text-3xl font-black tracking-tight text-slate-900 sm:text-4xl">노땡스</h1>
+            <h1 className="text-3xl font-black tracking-tight text-ink sm:text-4xl">노땡스</h1>
           </div>
         </section>
       )}
@@ -3815,7 +3820,7 @@ export const NoThanksGame = () => {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <div className="text-lg font-black text-slate-900">{selectedRoom.title}</div>
+                  <div className="text-lg font-black text-ink">{selectedRoom.title}</div>
                 </div>
                 <div className="text-xs text-slate-500">방 코드 {selectedRoom.roomCode}</div>
               </div>

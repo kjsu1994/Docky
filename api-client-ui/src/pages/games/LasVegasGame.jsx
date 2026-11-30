@@ -2520,7 +2520,9 @@ const LasVegasActionAvailabilityPanel = ({
 
     return (
         <div
-            className="mb-3 space-y-2.5"
+            className={`mb-3 space-y-2.5 rounded-2xl transition-shadow duration-300 ${
+                myTurn && normalizedStatus === "PLAYING" ? "game-turn-spotlight p-2" : ""
+            }`}
             data-smoke="las-vegas-action-availability-panel"
             data-room-status={normalizedStatus}
             data-my-turn={myTurn ? "true" : "false"}
@@ -4059,32 +4061,39 @@ export const LasVegasGame = () => {
             `}</style>
             {!selectedRoom && (
                 <section className="rounded-[2rem] border border-white/20 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-700 p-6 text-slate-100 shadow-2xl">
+                <div className="relative">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                        <div className="rounded-2xl bg-white/10 p-2.5"><Dices className="h-5 w-5" /></div>
-                        <div>
-                            <h1 className="text-xl font-black tracking-tight">라스베가스 라이브 테이블</h1>
-                            <p className="text-xs text-slate-300">방장 설정 + 실시간 턴 + 자동 타임아웃 액션</p>
+                    <div className="flex items-center gap-3.5">
+                        <div className="h-14 w-20 shrink-0 overflow-hidden rounded-2xl border border-white/25 bg-slate-950/60 shadow-lg sm:h-16 sm:w-28">
+                            <img src="/images/studio/cover-las-vegas.jpg" alt="라스베가스 스튜디오 커버" className="h-full w-full object-cover" />
+                        </div>
+                        <div className="min-w-0">
+                            <div className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-200 backdrop-blur">
+                                <Dices className="h-3 w-3 text-amber-300" />
+                                주사위 배팅 · 실시간 테이블
+                            </div>
+                            <h1 className="mt-1 text-xl font-black tracking-tight text-white sm:text-3xl">라스베가스 라이브 테이블</h1>
+                            <p className="text-xs font-medium text-slate-300">방장 설정 + 실시간 턴 + 자동 타임아웃 액션</p>
                         </div>
                     </div>
                     <div className="flex items-center gap-2">
                         <GameMotionControls />
-                        <Link to="/app/games" className="hidden min-h-10 items-center justify-center rounded-xl bg-white/10 px-4 text-sm font-black text-white transition hover:bg-white hover:text-slate-900 sm:inline-flex">
+                        <Link to="/app/games" className="hidden min-h-10 items-center justify-center rounded-full border border-white/20 bg-white/10 px-4 text-xs font-extrabold text-white backdrop-blur transition hover:bg-white hover:text-slate-900 sm:inline-flex">
                             게임 목록
                         </Link>
                     </div>
                 </div>
                 <div className="mb-4 flex flex-wrap gap-1.5 text-[11px] font-black text-slate-200" data-smoke="las-vegas-route-artwork">
-                    <span data-smoke="tabletop-game-artwork" className="rounded-full bg-white/10 px-2.5 py-1">Las Vegas</span>
-                    <span className="rounded-full bg-white/10 px-2.5 py-1">{createForm.roundCount}R</span>
-                    <span className="rounded-full bg-white/10 px-2.5 py-1">{createForm.turnTimeSeconds}초</span>
+                    <span data-smoke="tabletop-game-artwork" className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 backdrop-blur">Las Vegas</span>
+                    <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 backdrop-blur">{createForm.roundCount}R</span>
+                    <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 backdrop-blur">{createForm.turnTimeSeconds}초</span>
                 </div>
                 <form className="grid grid-cols-1 gap-3 md:grid-cols-4" onSubmit={createRoom}>
                     <label className="space-y-1.5">
                         <span className="block text-[11px] font-black text-slate-200">방 제목</span>
                     <input
                         name="title"
-                        className="min-h-11 w-full rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-sm font-bold text-white placeholder:text-slate-300"
+                        className="min-h-11 w-full rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-sm font-bold text-white placeholder:text-slate-300 backdrop-blur"
                         placeholder="새 방 제목"
                         value={createForm.title}
                         onChange={(e) => setCreateForm((prev) => ({ ...prev, title: e.target.value }))}
@@ -4094,7 +4103,7 @@ export const LasVegasGame = () => {
                         <span className="block text-[11px] font-black text-slate-200">라운드</span>
                     <input
                         name="roundCount"
-                        className="min-h-11 w-full rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-sm font-bold text-white"
+                        className="min-h-11 w-full rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-sm font-bold text-white backdrop-blur"
                         type="text"
                         inputMode="numeric"
                         value={createForm.roundCount}
@@ -4105,17 +4114,18 @@ export const LasVegasGame = () => {
                         <span className="block text-[11px] font-black text-slate-200">턴 제한</span>
                     <input
                         name="turnTimeSeconds"
-                        className="min-h-11 w-full rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-sm font-bold text-white"
+                        className="min-h-11 w-full rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-sm font-bold text-white backdrop-blur"
                         type="text"
                         inputMode="numeric"
                         value={createForm.turnTimeSeconds}
                         onChange={(e) => setCreateForm((prev) => ({ ...prev, turnTimeSeconds: normalizeNumericText(e.target.value, 5, 180) }))}
                     />
                     </label>
-                    <button type="submit" className="min-h-11 self-end rounded-xl bg-emerald-500 px-4 py-2 text-sm font-black text-white disabled:opacity-50" disabled={creating}>
+                    <button type="submit" className="min-h-11 self-end rounded-xl bg-emerald-500 px-4 py-2 text-sm font-black text-white shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-400 disabled:opacity-50" disabled={creating}>
                         {creating ? "생성 중..." : "방 만들기"}
                     </button>
                 </form>
+                </div>
                 </section>
             )}
 
@@ -4209,8 +4219,8 @@ export const LasVegasGame = () => {
                     <div className="surface-panel p-5">
                         <div className="flex flex-wrap items-center justify-between gap-3">
                             <div>
-                                <div className="text-lg font-black text-slate-900">{selectedRoom.title}</div>
-                                <div className="text-xs text-slate-500">방 코드 {selectedRoom.roomCode}</div>
+                                <div className="text-lg font-black text-ink">{selectedRoom.title}</div>
+                                <div className="text-xs text-ink-muted">방 코드 {selectedRoom.roomCode}</div>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
                                 <GameMotionControls />

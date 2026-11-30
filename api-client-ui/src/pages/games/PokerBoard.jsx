@@ -1093,7 +1093,12 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
       />
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
       <main className="space-y-4">
-        <section id="poker-table-panel" className="scroll-mt-24 overflow-hidden rounded-[1.5rem] border border-emerald-900 bg-zinc-950 p-3 text-white shadow-2xl sm:p-5">
+        <section
+          id="poker-table-panel"
+          className={`scroll-mt-24 overflow-hidden rounded-[1.5rem] border border-emerald-900 bg-zinc-950 p-3 text-white shadow-2xl transition-shadow duration-300 sm:p-5 ${
+            myTurn ? "game-turn-spotlight" : ""
+          }`}
+        >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="text-[11px] font-black uppercase tracking-[0.18em] text-emerald-300">{isFiveCardDraw ? "Five-card Draw" : "Texas Hold'em"}</div>

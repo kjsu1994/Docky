@@ -5078,23 +5078,33 @@ export const CitadelsGame = () => {
   );
 
   return (
-    <GameMotionProvider className="game-shell animate-fade-in space-y-6">
-      <section className="overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-900 via-red-900 to-amber-600 p-[1px] shadow-2xl sm:rounded-[2rem]">
-        <div className="bg-white p-5 sm:p-8">
+    <GameMotionProvider className="game-shell animate-fade-in space-y-5 sm:space-y-6">
+      <section className="relative isolate overflow-hidden rounded-[1.5rem] border border-line/80 bg-surface shadow-panel sm:rounded-[2rem]">
+        <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+          <img src="/images/studio/cover-citadels.jpg" alt="" className="h-full w-full object-cover opacity-[0.16] dark:opacity-[0.22]" />
+          <div className="absolute inset-0 bg-gradient-to-r from-surface via-surface/92 to-surface/65" />
+        </div>
+        <div className="relative p-4 sm:p-6 lg:p-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-4 py-1 text-[11px] font-black uppercase tracking-[0.18em] text-slate-500">
+            <div className="inline-flex items-center gap-2 rounded-full border border-line/80 bg-control/90 px-3.5 py-1 text-[11px] font-extrabold text-ink-muted backdrop-blur">
               <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-              Tabletop
+              비밀 캐릭터 · 도시 건설
             </div>
             <div className="flex items-center gap-2">
               <GameMotionControls />
-              <Link to="/app/games" className="hidden min-h-10 items-center justify-center rounded-xl bg-slate-100 px-4 text-sm font-black text-slate-700 transition hover:bg-slate-900 hover:text-white sm:inline-flex">
+              <Link to="/app/games" className="hidden min-h-10 items-center justify-center rounded-full border border-line bg-control/90 px-4 text-xs font-extrabold text-ink transition hover:bg-ink hover:text-surface sm:inline-flex">
                 게임 목록
               </Link>
             </div>
           </div>
-          <div className="mt-4 flex items-center gap-2">
-            <h1 className="text-2xl font-black tracking-tight text-slate-900 sm:text-4xl">시티델</h1>
+          <div className="mt-3.5 flex items-center gap-3.5">
+            <div className="h-14 w-20 shrink-0 overflow-hidden rounded-2xl border border-line/80 bg-control shadow-card sm:h-16 sm:w-28">
+              <img src="/images/studio/cover-citadels.jpg" alt="시티델 스튜디오 커버" className="h-full w-full object-cover" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-2xl font-black tracking-tight text-ink sm:text-4xl">시티델</h1>
+              <p className="mt-1 line-clamp-2 text-xs font-medium text-ink-muted sm:text-sm">비밀 캐릭터 선택과 8구역 도시 건설을 서버 판정으로 즐기는 전략 카드게임</p>
+            </div>
           </div>
         </div>
       </section>

@@ -95,6 +95,10 @@ export const BoardGameFxCanvas = forwardRef(({ disabled = false, className = "" 
       ctx.globalCompositeOperation = palette.blendMode;
       for (const ring of ringsRef.current) {
         ring.age += dt;
+        if (ring.age < 0) {
+          nextRings.push(ring);
+          continue;
+        }
         const progress = ring.age / ring.duration;
         if (progress >= 1) continue;
         const eased = 1 - Math.pow(1 - progress, 3);
@@ -252,15 +256,28 @@ export const BoardGameFxCanvas = forwardRef(({ disabled = false, className = "" 
       const palette = getThemeFxPalette();
       const colors = palette[tone] || palette.gold;
       const compact = isCompactViewport();
+      const ox = Number.isFinite(x) ? x : width / 2;
+      const oy = Number.isFinite(y) ? y : height / 2;
+      const targetR = radius || (compact ? 48 : 74);
       ringsRef.current.push({
-        x: Number.isFinite(x) ? x : width / 2,
-        y: Number.isFinite(y) ? y : height / 2,
+        x: ox,
+        y: oy,
         startR: 8,
-        endR: radius || (compact ? 42 : 64),
-        lineWidth: compact ? 2.2 : 2.8,
+        endR: targetR,
+        lineWidth: compact ? 2.4 : 3.2,
         color: colors[0],
         age: 0,
-        duration: 0.42,
+        duration: 0.44,
+      });
+      ringsRef.current.push({
+        x: ox,
+        y: oy,
+        startR: 4,
+        endR: targetR * 0.68,
+        lineWidth: compact ? 1.5 : 2,
+        color: colors[1] || colors[0],
+        age: -0.05,
+        duration: 0.38,
       });
       ensureLoop();
     },
@@ -357,18 +374,41 @@ export const BoardGameFxCanvas = forwardRef(({ disabled = false, className = "" 
           vy: Math.sin(spread) * speed,
           gravity: 340,
           drag: 0.985,
-          w: compact ? 6 : 8,
-          h: compact ? 3.5 : 4.5,
+          w: compact ? 6 : 8.5,
+          h: compact ? 3.5 : 4.8,
           r: 3,
           rot: Math.random() * Math.PI * 2,
           vRot: (Math.random() - 0.5) * 9,
           color: colors[i % colors.length],
           age: -(Math.random() * 0.14),
-          life: 1.35 + Math.random() * 0.65,
+          life: 1.4 + Math.random() * 0.65,
           confetti: true,
           seed: Math.random() * 10,
         });
       }
+      // 승리/피날레 쇼크웨이브 더블 링 (화려한 몰입감, 화면 가림 없음)
+      ringsRef.current.push(
+        {
+          x: width * 0.5,
+          y: height * 0.34,
+          startR: 12,
+          endR: compact ? 110 : 185,
+          lineWidth: compact ? 2.6 : 3.6,
+          color: colors[0],
+          age: 0,
+          duration: 0.62,
+        },
+        {
+          x: width * 0.5,
+          y: height * 0.34,
+          startR: 8,
+          endR: compact ? 80 : 132,
+          lineWidth: compact ? 1.8 : 2.4,
+          color: colors[2] || colors[0],
+          age: -0.09,
+          duration: 0.56,
+        }
+      );
       ensureLoop();
     },
 

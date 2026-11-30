@@ -15,15 +15,27 @@ const NavItem = ({ to, icon: Icon, end = false, hiddenFromA11y = false, children
             end={end}
             tabIndex={hiddenFromA11y ? -1 : undefined}
             className={({ isActive }) =>
-                `flex h-full w-full flex-col items-center justify-center gap-1.5 rounded-2xl transition-all duration-300 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-focus/25 ${
+                `relative flex h-full w-full flex-col items-center justify-center gap-1 rounded-2xl transition-all duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-focus/25 ${
                     isActive
-                        ? "bg-primary-500/10 font-bold text-primary-700"
-                        : "text-ink-subtle hover:bg-control/70 hover:text-ink-muted"
+                        ? "text-primary-600 dark:text-primary-300"
+                        : "text-ink-subtle hover:text-ink-muted"
                 }`
             }
         >
-            <Icon className="h-6 w-6" />
-            <span className="text-[11px] font-black uppercase tracking-widest">{children}</span>
+            {({ isActive }) => (
+                <>
+                    <span
+                        className={`flex h-8 w-12 items-center justify-center rounded-full transition-all duration-200 ${
+                            isActive ? "bg-primary-500/14 scale-105" : ""
+                        }`}
+                    >
+                        <Icon className="h-5 w-5" />
+                    </span>
+                    <span className={`text-[11px] leading-none tracking-tight ${isActive ? "font-extrabold" : "font-semibold"}`}>
+                        {children}
+                    </span>
+                </>
+            )}
         </NavLink>
     );
 };

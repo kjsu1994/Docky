@@ -55,6 +55,16 @@ const TabletopBoardFallback = () => (
   </div>
 );
 
+const TABLETOP_STUDIO_COVERS = {
+  catan: "/images/studio/cover-catan.jpg",
+  blokus: "/images/studio/cover-blokus.jpg",
+  mahe: "/images/studio/cover-mahe.jpg",
+  dalmuti: "/images/studio/cover-dalmuti.jpg",
+  telestrations: "/images/studio/cover-telestrations.jpg",
+  mafia: "/images/studio/cover-mafia.jpg",
+  poker: "/images/studio/cover-poker.jpg",
+};
+
 const gameConfigs = {
   catan: {
     title: "카탄",
@@ -7185,28 +7195,55 @@ export const TabletopGame = ({ game }) => {
   if (!config) return null;
 
   return (
-    <GameMotionProvider className={`game-shell tabletop-game tabletop-${game} animate-fade-in space-y-6`}>
-      <section className={`overflow-hidden rounded-2xl bg-gradient-to-br ${config.accent} p-[1px] shadow-2xl sm:rounded-[2rem]`}>
-        <div className="bg-white p-5 sm:p-8">
-          <div className="grid gap-5">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-4 py-1 text-[11px] font-black text-slate-500">
-                  <Dices className="h-3.5 w-3.5 text-primary-500" />
+    <GameMotionProvider className={`game-shell tabletop-game tabletop-${game} animate-fade-in space-y-5 sm:space-y-6`}>
+      <section className="relative isolate overflow-hidden rounded-[1.5rem] border border-line/80 bg-surface shadow-panel sm:rounded-[2rem]">
+        {TABLETOP_STUDIO_COVERS[game] ? (
+          <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+            <img
+              src={TABLETOP_STUDIO_COVERS[game]}
+              alt=""
+              className="h-full w-full object-cover opacity-[0.16] dark:opacity-[0.22]"
+              loading="eager"
+              decoding="async"
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-surface via-surface/92 to-surface/65" />
+          </div>
+        ) : (
+          <div className={`pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${config.accent}`} aria-hidden="true" />
+        )}
+        <div className="relative p-4 sm:p-6 lg:p-7">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="min-w-0 flex-1 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="inline-flex items-center gap-2 rounded-full border border-line/80 bg-control/90 px-3.5 py-1 text-[11px] font-extrabold text-ink-muted backdrop-blur">
+                  <Dices className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
                   {config.eyebrow}
                 </div>
                 <div className="flex items-center gap-2">
                   <GameMotionControls />
-                  <Link to="/app/games" className="hidden min-h-10 items-center justify-center rounded-xl bg-slate-100 px-4 text-sm font-black text-slate-700 transition hover:bg-slate-900 hover:text-white sm:inline-flex">
+                  <Link
+                    to="/app/games"
+                    className="hidden min-h-10 items-center justify-center rounded-full border border-line bg-control/90 px-4 text-xs font-extrabold text-ink transition hover:bg-ink hover:text-surface sm:inline-flex"
+                  >
                     게임 목록
                   </Link>
                 </div>
               </div>
-              <h1 className="mt-4 text-2xl font-black tracking-tight text-slate-900 sm:text-4xl">{config.title}</h1>
-            </div>
-            <div className="flex flex-wrap gap-1.5 text-[11px] font-black text-slate-600" data-smoke="tabletop-route-artwork">
-              <span data-smoke="tabletop-game-artwork" className="rounded-full bg-slate-100 px-2.5 py-1">{config.title}</span>
-              <span className="rounded-full bg-slate-100 px-2.5 py-1">{config.eyebrow}</span>
+              <div className="flex items-center gap-3.5">
+                {TABLETOP_STUDIO_COVERS[game] ? (
+                  <div className="h-14 w-20 shrink-0 overflow-hidden rounded-2xl border border-line/80 bg-control shadow-card sm:h-16 sm:w-28">
+                    <img src={TABLETOP_STUDIO_COVERS[game]} alt={`${config.title} 스튜디오 커버`} className="h-full w-full object-cover" />
+                  </div>
+                ) : null}
+                <div className="min-w-0">
+                  <h1 className="text-2xl font-black tracking-tight text-ink sm:text-4xl">{config.title}</h1>
+                  <p className="mt-1 line-clamp-2 max-w-2xl text-xs font-medium text-ink-muted sm:text-sm">{config.description}</p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5 text-[11px] font-bold text-ink-muted" data-smoke="tabletop-route-artwork">
+                <span data-smoke="tabletop-game-artwork" className="rounded-full border border-line/70 bg-surface/85 px-2.5 py-1 backdrop-blur">{config.title}</span>
+                <span className="rounded-full border border-line/70 bg-surface/85 px-2.5 py-1 backdrop-blur">{config.eyebrow}</span>
+              </div>
             </div>
           </div>
         </div>
