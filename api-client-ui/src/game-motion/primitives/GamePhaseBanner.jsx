@@ -5,7 +5,7 @@ import { SPRING_BANNER } from "../motionTokens.js";
 
 const TONE_MAP = {
   turn: {
-    shell: "border-emerald-400/50 bg-emerald-950/90 text-emerald-50 dark:bg-emerald-950/92 shadow-[0_14px_36px_rgba(16,185,129,0.28)]",
+    shell: "border-emerald-400/50 bg-emerald-950/90 text-emerald-50 dark:bg-emerald-950/95 shadow-[0_14px_36px_rgba(16,185,129,0.28)]",
     badge: "bg-emerald-400/20 text-emerald-200",
     Icon: Zap,
   },
@@ -15,22 +15,22 @@ const TONE_MAP = {
     Icon: Crown,
   },
   phase: {
-    shell: "border-sky-400/50 bg-slate-950/88 text-sky-50 dark:bg-slate-900/94 shadow-[0_14px_36px_rgba(56,189,248,0.24)]",
+    shell: "border-sky-400/50 bg-slate-950/90 text-sky-50 dark:bg-slate-900/95 shadow-[0_14px_36px_rgba(56,189,248,0.24)]",
     badge: "bg-sky-400/20 text-sky-200",
     Icon: Sparkles,
   },
   danger: {
-    shell: "border-rose-400/55 bg-rose-950/90 text-rose-50 dark:bg-rose-950/94 shadow-[0_14px_36px_rgba(244,63,94,0.28)]",
+    shell: "border-rose-400/55 bg-rose-950/90 text-rose-50 dark:bg-rose-950/95 shadow-[0_14px_36px_rgba(244,63,94,0.28)]",
     badge: "bg-rose-400/20 text-rose-200",
     Icon: Flame,
   },
   night: {
-    shell: "border-indigo-400/55 bg-indigo-950/92 text-indigo-50 shadow-[0_14px_36px_rgba(99,102,241,0.3)]",
+    shell: "border-indigo-400/55 bg-indigo-950/95 text-indigo-50 shadow-[0_14px_36px_rgba(99,102,241,0.3)]",
     badge: "bg-indigo-400/20 text-indigo-200",
     Icon: Moon,
   },
   day: {
-    shell: "border-amber-300/70 bg-amber-50/95 text-amber-950 dark:bg-amber-950/92 dark:text-amber-50 shadow-[0_14px_36px_rgba(245,158,11,0.22)]",
+    shell: "border-amber-300/70 bg-amber-50/95 text-amber-950 dark:border-amber-400/45 dark:bg-amber-950/95 dark:text-amber-50 shadow-[0_14px_36px_rgba(245,158,11,0.22)]",
     badge: "bg-amber-500/20 text-amber-800 dark:text-amber-200",
     Icon: Sun,
   },

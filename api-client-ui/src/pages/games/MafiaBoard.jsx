@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { Gavel, Skull, Sun, Timer, Users, Volume2 } from "lucide-react";
+import { Eye, EyeOff, FastForward, FileSearch, Gavel, Skull, Sun, Timer, Users, Volume2 } from "lucide-react";
 import UserAvatar from "../../common/UserAvatar.jsx";
 import { confirmAction } from "../../common/confirmAction.jsx";
 import { notifyError } from "../../utils/toast.js";
 import { GameFlowMeter, GameResultSpotlight } from "./GameUxAssets.jsx";
 import { GamePhaseBanner, useGameFx } from "../../game-motion/index.js";
+import MafiaAtmosphereCanvas from "./mafia/MafiaAtmosphereCanvas.jsx";
+import useMafiaChoreography from "./mafia/useMafiaChoreography.js";
+import MafiaVillageGrid from "./mafia/MafiaVillageGrid.jsx";
+import MafiaDiscussionFeed from "./mafia/MafiaDiscussionFeed.jsx";
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -283,18 +287,18 @@ const MafiaTargetEmptyBrief = ({
   ];
 
   return (
-    <div data-smoke="mafia-target-empty-brief" className="rounded-2xl border border-slate-200 bg-white p-2.5">
-      <div data-smoke="mafia-target-empty-art" className="mb-2 flex flex-wrap gap-1.5 text-[11px] font-black text-slate-600">
-        <span data-smoke="mafia-target-empty-node" className="rounded-full bg-slate-100 px-2.5 py-1">{emptyReason}</span>
-        <span data-smoke="mafia-target-empty-node" className="rounded-full bg-slate-100 px-2.5 py-1">{phaseLabel || profile?.label || "대기"}</span>
-        <span data-smoke="mafia-target-empty-node" className="rounded-full bg-slate-100 px-2.5 py-1">마피아 {aliveMafia} · 시민 {aliveTown}</span>
+    <div data-smoke="mafia-target-empty-brief" className="rounded-2xl border border-line bg-surface p-2.5">
+      <div data-smoke="mafia-target-empty-art" className="mb-2 flex flex-wrap gap-1.5 text-[11px] font-black text-ink-muted">
+        <span data-smoke="mafia-target-empty-node" className="rounded-full bg-control px-2.5 py-1">{emptyReason}</span>
+        <span data-smoke="mafia-target-empty-node" className="rounded-full bg-control px-2.5 py-1">{phaseLabel || profile?.label || "대기"}</span>
+        <span data-smoke="mafia-target-empty-node" className="rounded-full bg-control px-2.5 py-1">마피아 {aliveMafia} · 시민 {aliveTown}</span>
       </div>
       <div className="grid gap-2 md:grid-cols-3">
         {items.map((item) => (
-          <div key={item.label} data-smoke="mafia-target-empty-item" className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
-            <div className="text-[10px] font-black text-slate-400">{item.label}</div>
-            <div className="mt-0.5 text-sm font-black text-slate-950">{item.value}</div>
-            <div className="mt-1 line-clamp-2 text-[11px] font-bold leading-snug text-slate-600">{item.detail}</div>
+          <div key={item.label} data-smoke="mafia-target-empty-item" className="rounded-xl border border-line bg-control px-3 py-2">
+            <div className="text-[10px] font-black text-ink-muted">{item.label}</div>
+            <div className="mt-0.5 text-sm font-black text-ink">{item.value}</div>
+            <div className="mt-1 line-clamp-2 text-[11px] font-bold leading-snug text-ink-muted">{item.detail}</div>
           </div>
         ))}
       </div>
@@ -996,16 +1000,16 @@ const MafiaOutcomeLedgerPanel = ({
       data-winner-team={normalizedWinner || ""}
       data-alive-mafia={Number(aliveMafia) || 0}
       data-alive-town={Number(aliveTown) || 0}
-      className={`mt-4 rounded-2xl border ${tone.border} bg-white p-3 shadow-lg`}
+      className={`mt-4 rounded-2xl border ${tone.border} bg-surface p-3 text-ink shadow-lg dark:border-white/15`}
     >
       <div className="grid gap-3 lg:grid-cols-[280px_minmax(0,1fr)]">
         <MafiaOutcomeLedgerArt items={items} winnerTeam={normalizedWinner} />
         <div>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <div className="text-xs font-black text-slate-500">마피아 결과 해설</div>
-              <div className="mt-1 text-lg font-black text-slate-950">누가 왜 이겼는지</div>
-              <div className="mt-1 text-xs font-bold leading-relaxed text-slate-600">
+              <div className="text-xs font-black text-ink-muted">마피아 결과 해설</div>
+              <div className="mt-1 text-lg font-black text-ink">누가 왜 이겼는지</div>
+              <div className="mt-1 text-xs font-bold leading-relaxed text-ink-muted">
                 서버가 내려준 최종 승리팀, 결과 문구, 생존 균형, 마지막 공개 이벤트를 한 화면에서 정리합니다.
               </div>
             </div>
@@ -1019,7 +1023,7 @@ const MafiaOutcomeLedgerPanel = ({
                 key={item.key}
                 data-smoke="mafia-outcome-ledger-item"
                 data-outcome-key={item.key}
-                className={`min-h-[96px] rounded-xl border px-3 py-2 ${tone.item}`}
+                className={`min-h-[96px] rounded-xl border px-3 py-2 ${tone.item} dark:border-white/15 dark:bg-control dark:text-ink`}
               >
                 <div className="text-[10px] font-black opacity-70">{item.label}</div>
                 <div className="mt-0.5 line-clamp-2 text-sm font-black leading-snug">{item.value}</div>
@@ -1035,13 +1039,44 @@ const MafiaOutcomeLedgerPanel = ({
 
 const MAFIA_TTS_VOLUME = 1;
 
+const MAFIA_MEMO_ORDER = ["", "SUSPECT", "TRUST", "POLICE", "MAFIA"];
+
+const mafiaStageGradient = (phase, winnerTeam) => {
+  if (phase === "FINISHED") {
+    return winnerTeam === "MAFIA"
+      ? "from-zinc-950 via-rose-950 to-red-950"
+      : "from-slate-950 via-emerald-950 to-sky-950";
+  }
+  switch (phase) {
+    case "NIGHT_MAFIA":
+      return "from-zinc-950 via-rose-950 to-black";
+    case "NIGHT_POLICE":
+      return "from-slate-950 via-sky-950 to-indigo-950";
+    case "NIGHT_DOCTOR":
+      return "from-zinc-950 via-emerald-950 to-teal-950";
+    case "DAWN":
+      return "from-slate-900 via-amber-950 to-orange-950";
+    case "DISCUSSION":
+      return "from-slate-900 via-indigo-950 to-amber-950";
+    case "VOTING":
+      return "from-zinc-950 via-amber-950 to-rose-950";
+    case "TRIAL_RESULT":
+      return "from-zinc-950 via-red-950 to-amber-950";
+    default:
+      return "from-zinc-950 via-indigo-950 to-slate-900";
+  }
+};
+
 const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = false, onAction }) => {
   const [now, setNow] = useState(() => Date.now());
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [selectedTargetSeatNo, setSelectedTargetSeatNo] = useState(0);
   const [submittingTarget, setSubmittingTarget] = useState(false);
+  const [roleHidden, setRoleHidden] = useState(false);
+  const [memosBySeat, setMemosBySeat] = useState({});
   const spokenKeyRef = useRef("");
   const autoAdvanceKeyRef = useRef("");
+  const atmosphereCanvasRef = useRef(null);
 
   const phase = String(get(gameState, "phase", "phase", "") || "");
   const roundNo = Number(get(gameState, "round_no", "roundNo", 0)) || 0;
@@ -1064,7 +1099,11 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
   const completedSeatNos = new Set(listOf(get(gameState, "completed_seat_nos", "completedSeatNos", [])).map(Number));
   const votedSeatNos = new Set(listOf(get(gameState, "voted_seat_nos", "votedSeatNos", [])).map(Number));
   const mafiaSeatNos = new Set(listOf(get(gameState, "mafia_seat_nos", "mafiaSeatNos", [])).map(Number));
+  const botSeatNos = new Set(listOf(get(gameState, "bot_seat_nos", "botSeatNos", [])).map(Number));
   const investigation = get(gameState, "my_investigation_result", "myInvestigationResult", null);
+  const investigationHistory = listOf(get(gameState, "my_investigation_history", "myInvestigationHistory", []));
+  const discussionLog = listOf(get(gameState, "discussion_log", "discussionLog", []));
+  const publicRoleClaims = get(gameState, "public_role_claims", "publicRoleClaims", {}) || {};
   const lastNightResult = get(gameState, "last_night_result", "lastNightResult", null);
   const lastTrialResult = get(gameState, "last_trial_result", "lastTrialResult", null);
   const voteCounts = get(gameState, "vote_counts", "voteCounts", {}) || {};
@@ -1277,11 +1316,65 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
   };
 
   const { playFoley, haptic, confetti, setAmbientMood } = useGameFx();
-  const prevPhaseRef = useRef(phase);
   const isNightPhase = phase.startsWith("NIGHT_");
-  const isDayPhase = phase.startsWith("DAY_") || phase === "VOTE" || phase === "TRIAL";
+  const isDayPhase = phase === "DAWN" || phase === "DISCUSSION" || phase === "VOTING" || phase === "TRIAL_RESULT";
 
-  // 밤/낮 전환 시 Canvas 앰비언트 무드·오디오·종료 폭죽 동기화
+  const {
+    speedMultiplier,
+    toggleSpeed,
+    cutInEvent,
+    gavelShake,
+    isUrgent,
+    skipChoreography,
+  } = useMafiaChoreography({
+    phase,
+    roundNo,
+    remainingSeconds,
+    myAlive,
+    mySubmitted,
+    actionType,
+    lastNightResult,
+    lastTrialResult,
+    winnerTeam,
+    playerNameBySeat,
+    canvasRef: atmosphereCanvasRef,
+    playFoley,
+    haptic,
+    confetti,
+  });
+
+  const cycleMemo = (seatNo) => {
+    setMemosBySeat((prev) => {
+      const current = prev[seatNo] || "";
+      const nextIdx = (MAFIA_MEMO_ORDER.indexOf(current) + 1) % MAFIA_MEMO_ORDER.length;
+      return { ...prev, [seatNo]: MAFIA_MEMO_ORDER[nextIdx] };
+    });
+  };
+
+  const submitStatement = async ({ pieceCode, targetSeatNo }) => {
+    try {
+      await onAction({
+        actionType: "STATEMENT",
+        pieceCode,
+        targetSeatNo: targetSeatNo ? Number(targetSeatNo) : null,
+      });
+      playFoley("card");
+    } catch {
+      notifyError("발언을 등록하지 못했습니다. (라운드당 최대 3회)");
+    }
+  };
+
+  const aliveOthers = alivePlayers.filter(
+    (player) => Number(get(player, "seat_no", "seatNo", 0)) !== Number(mySeatNo),
+  );
+  const selectableSeatNos = new Set(
+    (!actionType || !myAlive || (mySubmitted && !canResubmitVote))
+      ? []
+      : targetPlayers.map((player) => Number(get(player, "seat_no", "seatNo", 0))),
+  );
+  const stageGradient = mafiaStageGradient(phase, winnerTeam);
+
+  // 밤/낮 전환 시 Canvas 앰비언트 무드 동기화
   useEffect(() => {
     if (isNightPhase) {
       setAmbientMood("night");
@@ -1292,20 +1385,6 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
     }
     return () => setAmbientMood("none");
   }, [isDayPhase, isNightPhase, setAmbientMood]);
-
-  useEffect(() => {
-    if (phase !== prevPhaseRef.current) {
-      if (phase === "FINISHED") {
-        playFoley("win");
-        haptic("win");
-        confetti({ count: 56 });
-      } else if (phase) {
-        playFoley("turn");
-        haptic("turn");
-      }
-      prevPhaseRef.current = phase;
-    }
-  }, [confetti, haptic, phase, playFoley]);
 
   const mafiaBanner = phase === "FINISHED"
     ? { signal: `mafia-fin-${winnerTeam}`, title: mafiaResultTitle, subtitle: mafiaResultMetric, tone: "gold" }
@@ -1324,43 +1403,84 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
       title={mafiaBanner.title}
       subtitle={mafiaBanner.subtitle}
       tone={mafiaBanner.tone}
-      durationMs={2200}
+      durationMs={Math.round(2200 / speedMultiplier)}
     />
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]" data-smoke="mafia-board">
       <main className="space-y-4">
-        <section id="mafia-stage-panel" data-smoke="mafia-stage" className={`scroll-mt-24 overflow-hidden rounded-[1.5rem] border border-zinc-800 bg-zinc-950 text-white shadow-2xl transition-all duration-500 ${isNightPhase ? "game-mood-night" : isDayPhase ? "game-mood-day" : ""}`}>
-          <div className="bg-gradient-to-br from-zinc-950 via-indigo-950 to-rose-950 p-4 sm:p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="text-[11px] font-black tracking-[0.18em] text-indigo-200">마피아 사회자</div>
-                <h2 className="mt-1 text-2xl font-black">{phaseLabel}</h2>
-                <p className="mt-2 max-w-2xl text-sm font-bold leading-relaxed text-indigo-50/85">{narratorLine}</p>
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-right">
-                <div className="rounded-2xl bg-white/10 px-3 py-2">
-                  <div className="text-[10px] font-black text-white/60">남은 시간</div>
-                  <div className="text-2xl font-black">{remainingSeconds}s</div>
+        <section
+          id="mafia-stage-panel"
+          data-smoke="mafia-stage"
+          className={`relative scroll-mt-24 overflow-hidden rounded-[1.5rem] border border-zinc-800 bg-zinc-950 text-white shadow-2xl transition-all duration-500 ${isNightPhase ? "game-mood-night" : isDayPhase ? "game-mood-day" : ""} ${gavelShake ? "mafia-gavel-slam" : ""}`}
+        >
+          <div className={`relative bg-gradient-to-br ${stageGradient} p-4 sm:p-5`}>
+            <MafiaAtmosphereCanvas ref={atmosphereCanvasRef} phase={phase} winnerTeam={winnerTeam} />
+
+            {cutInEvent && (
+              <div
+                onClick={skipChoreography}
+                role="status"
+                className="relative z-20 mb-3 flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/25 bg-black/60 px-4 py-3 backdrop-blur-md"
+              >
+                <div className="min-w-0">
+                  <div className={`text-[10px] font-black uppercase tracking-[0.2em] ${
+                    cutInEvent.tone === "emerald" ? "text-emerald-300" : cutInEvent.tone === "rose" ? "text-rose-300" : "text-amber-300"
+                  }`}>
+                    {cutInEvent.badge}
+                  </div>
+                  <div className="mt-0.5 text-lg font-black text-white">{cutInEvent.title}</div>
+                  <div className="text-xs font-bold text-white/80">{cutInEvent.subtitle}</div>
                 </div>
-                <button type="button" onClick={enableSound} className={`rounded-2xl px-3 py-2 text-xs font-black ${soundEnabled ? "bg-emerald-400 text-zinc-950" : "bg-white/10 text-white"}`}>
-                  <Volume2 className="mx-auto mb-1 h-4 w-4" />
+                <span className="rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-black text-white/80">
+                  탭하여 닫기
+                </span>
+              </div>
+            )}
+
+            <div className="relative z-10 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-black tracking-[0.18em] text-indigo-200">마피아 사회자</span>
+                  <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-black text-amber-200">
+                    R{roundNo || 1}
+                  </span>
+                </div>
+                <h2 className="mt-1 text-2xl font-black">{phaseLabel}</h2>
+                <p className="mt-2 max-w-2xl text-sm font-bold leading-relaxed text-indigo-50/90">{narratorLine}</p>
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-center sm:flex sm:shrink-0 sm:items-stretch sm:text-right">
+                <div className={`rounded-2xl bg-white/10 px-3 py-2 backdrop-blur-sm ${isUrgent ? "mafia-heartbeat-ring ring-1 ring-rose-400/80" : ""}`}>
+                  <div className="text-[10px] font-black text-white/60">남은 시간</div>
+                  <div className={`text-xl font-black sm:text-2xl ${isUrgent ? "text-rose-300" : "text-white"}`}>{remainingSeconds}s</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={toggleSpeed}
+                  title="연출 속도 전환 (1x / 2x)"
+                  className="flex flex-col items-center justify-center rounded-2xl bg-white/10 px-3 py-2 text-xs font-black text-white transition hover:bg-white/20"
+                >
+                  <FastForward className="mb-1 h-4 w-4 text-amber-300" />
+                  {speedMultiplier}x
+                </button>
+                <button type="button" onClick={enableSound} className={`flex flex-col items-center justify-center rounded-2xl px-3 py-2 text-xs font-black transition ${soundEnabled ? "bg-emerald-400 text-zinc-950" : "bg-white/10 text-white hover:bg-white/20"}`}>
+                  <Volume2 className="mb-1 h-4 w-4" />
                   {soundEnabled ? "음성 켜짐" : "소리 켜기"}
                 </button>
               </div>
             </div>
-            <div className="mt-4 h-2 overflow-hidden rounded-full bg-white/10">
+            <div className="relative z-10 mt-4 h-2 overflow-hidden rounded-full bg-white/10">
               <div className="h-full rounded-full bg-gradient-to-r from-rose-400 via-amber-300 to-emerald-300 transition-all" style={{ width: `${progressPercent}%` }} />
             </div>
-            <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="relative z-10 mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
               {mafiaFlowItems.map((item) => (
-                <div key={item.label} className="rounded-2xl border border-white/10 bg-white/10 px-3 py-2">
-                  <div className="text-[10px] font-black text-white/55">{item.label}</div>
+                <div key={item.label} className="rounded-2xl border border-white/10 bg-white/10 px-3 py-2 backdrop-blur-sm">
+                  <div className="text-[10px] font-black text-white/60">{item.label}</div>
                   <div className="mt-0.5 truncate text-sm font-black text-white">{item.value}</div>
-                  <div className="mt-0.5 line-clamp-1 text-[10px] font-bold text-white/60">{item.detail}</div>
+                  <div className="mt-0.5 line-clamp-1 text-[10px] font-bold text-white/65">{item.detail}</div>
                 </div>
               ))}
             </div>
-            <details className="mt-3 rounded-2xl border border-white/10 bg-white/10 px-3 py-2">
-              <summary className="cursor-pointer text-xs font-black text-white/70">상세 진행 열기</summary>
+            <details className="relative z-10 mt-3 rounded-2xl border border-white/10 bg-white/10 px-3 py-2">
+              <summary className="cursor-pointer text-xs font-black text-white/75">상세 진행 열기</summary>
               <GameFlowMeter
                 title="마피아 진행 요약"
                 detail="단계, 남은 시간, 내 역할 행동, 생존 균형을 한 번에 확인합니다."
@@ -1371,7 +1491,7 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
               />
             </details>
             {phase === "FINISHED" && (
-              <>
+              <div className="relative z-10">
                 <GameResultSpotlight
                   title={mafiaResultTitle}
                   subtitle="승리 조건"
@@ -1389,66 +1509,135 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
                   events={events}
                   phaseLabel={phaseLabel}
                 />
-              </>
+              </div>
             )}
-            <div className="mt-5 grid gap-3 md:grid-cols-[260px_minmax(0,1fr)]">
-              <div className={`rounded-2xl bg-gradient-to-br ${mafiaRoleTone[myRole] || mafiaRoleTone.CITIZEN} p-4 shadow-xl`}>
-                <div className="flex items-center justify-between gap-3">
+            <div className="relative z-10 mt-5 grid gap-3 md:grid-cols-[270px_minmax(0,1fr)]">
+              <div className={`mafia-role-reveal rounded-2xl bg-gradient-to-br ${mafiaRoleTone[myRole] || mafiaRoleTone.CITIZEN} p-4 shadow-xl ring-1 ring-white/15`}>
+                <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="text-[10px] font-black uppercase tracking-[0.18em] text-white/60">내 역할</div>
-                    <div className="mt-1 text-2xl font-black">{mafiaRoleLabels[myRole] || "미확인"}</div>
-                    <div className="mt-1 text-xs font-bold text-white/70">{myTeam === "MAFIA" ? "마피아팀" : "시민팀"}</div>
+                    <div className="text-[10px] font-black uppercase tracking-[0.18em] text-white/65">내 역할</div>
+                    <div className="mt-1 text-2xl font-black">
+                      {roleHidden ? "비밀 보호 중" : mafiaRoleLabels[myRole] || "미확인"}
+                    </div>
+                    <div className="mt-1 text-xs font-bold text-white/75">
+                      {roleHidden ? "주변 시선 차단됨" : myTeam === "MAFIA" ? "마피아팀" : "시민팀"}
+                    </div>
                   </div>
-                  <MafiaRoleSigil role={myRole} className="h-16 w-16 shrink-0" />
+                  <div className="flex flex-col items-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setRoleHidden((prev) => !prev)}
+                      className="inline-flex items-center gap-1 rounded-full bg-black/35 px-2 py-1 text-[10px] font-black text-white/90 hover:bg-black/50"
+                    >
+                      {roleHidden ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                      {roleHidden ? "보기" : "숨기기"}
+                    </button>
+                    <div className={roleHidden ? "opacity-15 blur-sm transition" : "transition"}>
+                      <MafiaRoleSigil role={myRole} className="h-14 w-14 shrink-0" />
+                    </div>
+                  </div>
                 </div>
-                {mafiaSeatNos.size > 0 && (
-                  <div className="mt-4 rounded-xl bg-white/10 px-3 py-2 text-xs font-black">
+                {!roleHidden && mafiaSeatNos.size > 0 && (
+                  <div className="mt-3 rounded-xl bg-white/10 px-3 py-2 text-xs font-black">
                     마피아 동료: {[...mafiaSeatNos].map(playerNameBySeat).join(" · ")}
+                  </div>
+                )}
+                {!roleHidden && investigationHistory.length > 0 && (
+                  <div className="mt-3 rounded-xl bg-black/30 px-3 py-2">
+                    <div className="flex items-center gap-1 text-[10px] font-black text-sky-200">
+                      <FileSearch className="h-3 w-3" />
+                      경찰 누적 조사 수첩
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {investigationHistory.map((item, idx) => {
+                        const tSeat = Number(get(item, "target_seat_no", "targetSeatNo", 0));
+                        const isMafiaHit = Boolean(get(item, "mafia", "mafia", false));
+                        const rNo = Number(get(item, "round_no", "roundNo", idx + 1));
+                        return (
+                          <span
+                            key={`${rNo}-${tSeat}-${idx}`}
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                              isMafiaHit ? "bg-rose-500/35 text-rose-100" : "bg-sky-400/25 text-sky-100"
+                            }`}
+                          >
+                            R{rNo} {playerNameBySeat(tSeat)}:{isMafiaHit ? "마피아" : "시민"}
+                          </span>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>
               <div className="grid gap-3 sm:grid-cols-3">
-                <div className="rounded-2xl bg-white/10 px-3 py-3">
-                  <div className="flex items-center gap-2 text-[11px] font-black text-white/60"><Timer className="h-4 w-4" /> 라운드</div>
+                <div className="rounded-2xl border border-white/10 bg-white/10 px-3 py-3">
+                  <div className="flex items-center gap-2 text-[11px] font-black text-white/65"><Timer className="h-4 w-4 text-amber-300" /> 라운드</div>
                   <div className="mt-2 text-xl font-black">{roundNo}</div>
                 </div>
-                <div className="rounded-2xl bg-white/10 px-3 py-3">
-                  <div className="flex items-center gap-2 text-[11px] font-black text-white/60"><Skull className="h-4 w-4" /> 생존 마피아</div>
+                <div className="rounded-2xl border border-white/10 bg-white/10 px-3 py-3">
+                  <div className="flex items-center gap-2 text-[11px] font-black text-white/65"><Skull className="h-4 w-4 text-rose-400" /> 생존 마피아</div>
                   <div className="mt-2 text-xl font-black">{aliveMafia}</div>
                 </div>
-                <div className="rounded-2xl bg-white/10 px-3 py-3">
-                  <div className="flex items-center gap-2 text-[11px] font-black text-white/60"><Sun className="h-4 w-4" /> 생존 시민팀</div>
+                <div className="rounded-2xl border border-white/10 bg-white/10 px-3 py-3">
+                  <div className="flex items-center gap-2 text-[11px] font-black text-white/65"><Sun className="h-4 w-4 text-sky-300" /> 생존 시민팀</div>
                   <div className="mt-2 text-xl font-black">{aliveTown}</div>
                 </div>
               </div>
             </div>
+
+            <div className="relative z-10">
+              <MafiaVillageGrid
+                mafiaPlayers={mafiaPlayers}
+                mySeatNo={mySeatNo}
+                botSeatNos={botSeatNos}
+                completedSeatNos={completedSeatNos}
+                votedSeatNos={votedSeatNos}
+                publicRoleClaims={publicRoleClaims}
+                discussionLog={discussionLog}
+                voteCounts={voteCounts}
+                phase={phase}
+                selectableSeatNos={selectableSeatNos}
+                selectedTargetSeatNo={selectedTargetSeatNo}
+                memosBySeat={memosBySeat}
+                onCycleMemo={cycleMemo}
+                onSelectTarget={setSelectedTargetSeatNo}
+                playerNameBySeat={playerNameBySeat}
+                playerProfileBySeat={playerProfileBySeat}
+                playerLevelMetaBySeat={playerLevelMetaBySeat}
+                renderRoleSigil={(role) => <MafiaRoleSigil role={role} className="h-4 w-4 shrink-0 !max-w-none" />}
+              />
+            </div>
           </div>
         </section>
 
-        <section id="mafia-action-panel" className="tabletop-mobile-action-strip sticky bottom-3 z-20 scroll-mt-24 rounded-[1.5rem] border border-slate-200 bg-white/95 p-4 shadow-xl backdrop-blur xl:static xl:bg-white">
+        <section
+          id="mafia-action-panel"
+          className={`tabletop-mobile-action-strip scroll-mt-24 rounded-[1.5rem] border border-line bg-surface/95 p-4 text-ink shadow-xl backdrop-blur ${
+            actionType && !mySubmitted ? "sticky bottom-3 z-20 xl:static" : ""
+          }`}
+        >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-black text-slate-900">{phase === "FINISHED" ? "최종 결과" : mySubmitted ? "행동 완료" : actionType ? "지금 할 일" : "대기 중"}</div>
-              <div className="mt-1 text-xs font-bold leading-relaxed text-slate-500">{phase === "FINISHED" ? outcomeMessage : myTask}</div>
+              <div className="text-sm font-black text-ink">{phase === "FINISHED" ? "최종 결과" : mySubmitted ? "행동 완료" : actionType ? "지금 할 일" : "대기 중"}</div>
+              <div className="mt-1 text-xs font-bold leading-relaxed text-ink-muted">{phase === "FINISHED" ? outcomeMessage : myTask}</div>
             </div>
             {isHost && phase !== "FINISHED" && (
-              <button type="button" onClick={advance} className="min-h-11 rounded-xl bg-slate-900 px-4 text-sm font-black text-white">
+              <button type="button" onClick={advance} className="min-h-11 rounded-xl bg-slate-900 px-4 text-sm font-black text-white dark:bg-amber-400 dark:text-zinc-950">
                 다음 진행
               </button>
             )}
           </div>
 
           {(actionType || mySubmitted) ? (
-            <div data-smoke="mafia-primary-action" className="mt-3 rounded-2xl border border-rose-100 bg-rose-50/70 p-3">
+            <div data-smoke="mafia-primary-action" className="mt-3 rounded-2xl border border-rose-200/80 bg-rose-50/70 p-3 dark:border-rose-400/30 dark:bg-rose-950/30">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="text-[11px] font-black uppercase tracking-[0.16em] text-rose-700">
+                  <div className="text-[11px] font-black uppercase tracking-[0.16em] text-rose-700 dark:text-rose-300">
                     {actionType === "VOTE" ? "투표" : "내 행동"}
                   </div>
-                  <div className="mt-1 text-lg font-black text-slate-950">{actionHeading}</div>
-                  <div className="mt-1 text-xs font-bold leading-relaxed text-slate-600">{actionHelp}</div>
+                  <div className="mt-1 text-lg font-black text-ink">{actionHeading}</div>
+                  <div className="mt-1 text-xs font-bold leading-relaxed text-ink-muted">{actionHelp}</div>
                 </div>
-                <div className={`rounded-full px-3 py-1 text-[11px] font-black ${selectedTargetName ? "bg-slate-900 text-white" : "bg-white text-slate-500"}`}>
+                <div className={`rounded-full px-3 py-1 text-[11px] font-black ${selectedTargetName ? "bg-slate-900 text-white dark:bg-amber-300 dark:text-zinc-950" : "border border-line bg-surface text-ink-muted"}`}>
                   {selectedTargetName ? `${selectedTargetName} 선택됨` : "대상 미선택"}
                 </div>
               </div>
@@ -1467,7 +1656,11 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
                         data-seat-no={seatNo}
                         onClick={() => setSelectedTargetSeatNo(seatNo)}
                         aria-pressed={selected}
-                        className={`min-h-16 rounded-xl border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${selected ? "border-slate-900 bg-slate-900 text-white shadow-lg" : "border-slate-200 bg-white text-slate-700 hover:border-rose-200 hover:bg-rose-50"}`}
+                        className={`min-h-16 rounded-xl border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
+                          selected
+                            ? "border-slate-900 bg-slate-900 text-white shadow-lg dark:border-amber-300 dark:bg-amber-300 dark:text-zinc-950"
+                            : "border-line bg-surface text-ink hover:border-rose-300 hover:bg-rose-50/70 dark:hover:bg-rose-950/40"
+                        }`}
                       >
                         <div className="flex min-w-0 items-center gap-2">
                           <UserAvatar
@@ -1504,9 +1697,9 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
               {actionType && (
                 <>
                   <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
-                    <div className="rounded-xl border border-white bg-white/80 px-3 py-2">
-                      <div className="text-[10px] font-black text-slate-400">확정 전 확인</div>
-                      <div className="mt-0.5 text-sm font-black text-slate-900">
+                    <div className="rounded-xl border border-line bg-surface/90 px-3 py-2">
+                      <div className="text-[10px] font-black text-ink-muted">확정 전 확인</div>
+                      <div className="mt-0.5 text-sm font-black text-ink">
                         {selectedTargetName ? `${selectedTargetName}에게 ${actionType === "VOTE" ? "투표합니다" : "행동합니다"}` : submitDisabledReason}
                       </div>
                     </div>
@@ -1516,13 +1709,13 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
                       onClick={submitTarget}
                       data-smoke="mafia-submit-action"
                       aria-busy={submittingTarget ? "true" : "false"}
-                      className="min-h-12 rounded-xl bg-rose-600 px-4 text-sm font-black text-white shadow-lg shadow-rose-100 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="min-h-12 rounded-xl bg-rose-600 px-4 text-sm font-black text-white shadow-lg shadow-rose-500/20 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       {submitButtonLabel}
                     </button>
                   </div>
                   {!canSubmitTarget && submitDisabledReason && (
-                    <div className="mt-2 rounded-xl bg-white px-3 py-2 text-xs font-black text-slate-500">
+                    <div className="mt-2 rounded-xl border border-line bg-surface px-3 py-2 text-xs font-black text-ink-muted">
                       {submitDisabledReason}
                     </div>
                   )}
@@ -1530,30 +1723,47 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
               )}
             </div>
           ) : (
-            <div className={`mt-3 rounded-xl px-3 py-2 text-sm font-black ${myAlive ? "bg-slate-50 text-slate-600" : "bg-zinc-100 text-zinc-500"}`}>
+            <div className={`mt-3 rounded-xl border border-line px-3 py-2 text-sm font-black ${myAlive ? "bg-control text-ink-muted" : "bg-control text-ink-muted opacity-80"}`}>
               {phase === "FINISHED" ? `${winnerTeam === "MAFIA" ? "마피아팀" : "시민팀"} 승리` : myAlive ? "현재 단계에서 내가 제출할 행동은 없습니다." : "탈락 상태로 관전 중입니다."}
             </div>
           )}
 
           {investigation && (
-            <div className={`mt-3 rounded-xl px-3 py-2 text-sm font-black ${get(investigation, "mafia", "mafia", false) ? "bg-rose-50 text-rose-700" : "bg-sky-50 text-sky-700"}`}>
+            <div className={`mt-3 rounded-xl border px-3 py-2 text-sm font-black ${
+              get(investigation, "mafia", "mafia", false)
+                ? "border-rose-300/70 bg-rose-50 text-rose-700 dark:border-rose-400/35 dark:bg-rose-950/40 dark:text-rose-200"
+                : "border-sky-300/70 bg-sky-50 text-sky-700 dark:border-sky-400/35 dark:bg-sky-950/40 dark:text-sky-200"
+            }`}>
               경찰 조사: {playerNameBySeat(get(investigation, "target_seat_no", "targetSeatNo", 0))}님은 {get(investigation, "mafia", "mafia", false) ? "마피아입니다." : "마피아가 아닙니다."}
             </div>
           )}
 
           {(lastNightResult || lastTrialResult) && phase !== "FINISHED" && (
-            <div className="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold leading-relaxed text-slate-600">
+            <div className="mt-3 rounded-xl border border-line bg-control px-3 py-2 text-xs font-bold leading-relaxed text-ink-muted">
               {get(lastTrialResult, "message", "message", "") || get(lastNightResult, "message", "message", "")}
             </div>
           )}
-
         </section>
+
+        <MafiaDiscussionFeed
+          discussionLog={discussionLog}
+          phase={phase}
+          roundNo={roundNo}
+          mySeatNo={mySeatNo}
+          myAlive={myAlive}
+          botSeatNos={botSeatNos}
+          aliveOthers={aliveOthers}
+          playerNameBySeat={playerNameBySeat}
+          playerProfileBySeat={playerProfileBySeat}
+          playerLevelMetaBySeat={playerLevelMetaBySeat}
+          onSubmitStatement={submitStatement}
+        />
       </main>
 
       <aside id="mafia-players-panel" className="scroll-mt-24 space-y-4">
-        <section className="rounded-[1.5rem] border border-slate-200 bg-white p-4 shadow-lg">
-          <div className="mb-3 flex items-center gap-2 text-sm font-black text-slate-900">
-            <Users className="h-4 w-4 text-slate-600" />
+        <section className="rounded-[1.5rem] border border-line bg-surface p-4 text-ink shadow-lg">
+          <div className="mb-3 flex items-center gap-2 text-sm font-black text-ink">
+            <Users className="h-4 w-4 text-ink-muted" />
             참가자
           </div>
           <div className="space-y-2">
@@ -1563,7 +1773,7 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
               const role = String(get(player, "role", "role", "") || get(player, "revealed_role", "revealedRole", "") || "");
               const levelMeta = playerLevelMetaBySeat(seatNo);
               return (
-                <div key={seatNo} className={`rounded-xl border px-3 py-2 ${alive ? "border-slate-100 bg-slate-50" : "border-zinc-200 bg-zinc-100 opacity-75"}`}>
+                <div key={seatNo} className={`rounded-xl border px-3 py-2 ${alive ? "border-line bg-control" : "border-line bg-control opacity-65"}`}>
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-2">
                       <UserAvatar
@@ -1575,22 +1785,28 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
                         size="sm"
                       />
                       <div className="min-w-0">
-                        <div className="truncate text-sm font-black text-slate-900">{playerNameBySeat(seatNo)}</div>
-                        <div className="text-[11px] font-bold text-slate-500">좌석 {seatNo} · {alive ? "생존" : "탈락"}</div>
+                        <div className="truncate text-sm font-black text-ink">{playerNameBySeat(seatNo)}</div>
+                        <div className="text-[11px] font-bold text-ink-muted">좌석 {seatNo} · {alive ? "생존" : "탈락"}</div>
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      {(completedSeatNos.has(seatNo) || votedSeatNos.has(seatNo)) && <span className="rounded-full bg-emerald-100 px-2 py-1 text-[10px] font-black text-emerald-700">완료</span>}
+                      {(completedSeatNos.has(seatNo) || votedSeatNos.has(seatNo)) && (
+                        <span className="rounded-full bg-emerald-100 px-2 py-1 text-[10px] font-black text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-200">
+                          완료
+                        </span>
+                      )}
                       {role && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-900 py-1 pl-1 pr-2 text-[10px] font-black text-white">
-                          <MafiaRoleSigil role={role} className="h-5 w-5 shrink-0" />
+                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-900 py-1 pl-1 pr-2 text-[10px] font-black text-white dark:bg-white/15">
+                          <MafiaRoleSigil role={role} className="h-5 w-5 shrink-0 !max-w-none" />
                           {mafiaRoleLabels[role] || role}
                         </span>
                       )}
                     </div>
                   </div>
                   {phase === "TRIAL_RESULT" && Object.prototype.hasOwnProperty.call(voteCounts, seatNo) && (
-                    <div className="mt-2 rounded-lg bg-white px-2 py-1 text-[11px] font-black text-slate-600">득표 {voteCounts[seatNo]}표</div>
+                    <div className="mt-2 rounded-lg border border-line bg-surface px-2 py-1 text-[11px] font-black text-ink-muted">
+                      득표 {voteCounts[seatNo]}표
+                    </div>
                   )}
                 </div>
               );
@@ -1598,14 +1814,14 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
           </div>
         </section>
 
-        <section className="rounded-[1.5rem] border border-slate-200 bg-white p-4 shadow-lg">
-          <div className="mb-3 flex items-center gap-2 text-sm font-black text-slate-900">
-            <Gavel className="h-4 w-4 text-amber-600" />
+        <section className="rounded-[1.5rem] border border-line bg-surface p-4 text-ink shadow-lg">
+          <div className="mb-3 flex items-center gap-2 text-sm font-black text-ink">
+            <Gavel className="h-4 w-4 text-amber-500" />
             사회자 로그
           </div>
           <div className="max-h-80 space-y-2 overflow-auto pr-1">
             {[...events].slice(-8).reverse().map((event) => (
-              <div key={get(event, "event_no", "eventNo", "")} className="rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold leading-relaxed text-slate-600">
+              <div key={get(event, "event_no", "eventNo", "")} className="rounded-xl border border-line bg-control px-3 py-2 text-xs font-bold leading-relaxed text-ink-muted">
                 {get(event, "message", "message", get(event, "event_type", "eventType", ""))}
               </div>
             ))}

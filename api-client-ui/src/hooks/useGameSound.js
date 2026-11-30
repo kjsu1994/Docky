@@ -211,6 +211,43 @@ export const playFoleySound = (kind = "action", options = {}) => {
       playTone(ctx, { start: now + 0.09, duration: 0.28, freqFrom: 3135.96, type: "triangle", gainPeak: 0.05 });
       return;
     }
+    if (kind === "nightBell") {
+      // 마피아 밤 개시: 묵직한 자정 시계탑 종소리 + 밤안개 여운
+      playTone(ctx, { start: now, duration: 0.72, freqFrom: 146.83, freqTo: 138.59, type: "triangle", gainPeak: 0.15 });
+      playTone(ctx, { start: now + 0.01, duration: 0.56, freqFrom: 220.0, freqTo: 215.0, type: "sine", gainPeak: 0.08 });
+      playTone(ctx, { start: now + 0.02, duration: 0.38, freqFrom: 329.63, type: "sine", gainPeak: 0.045 });
+      playNoiseBurst(ctx, { start: now, duration: 0.16, filterFreq: 680, q: 1.1, gainPeak: 0.05 });
+      return;
+    }
+    if (kind === "heartbeat") {
+      // 마피아 긴박한 마감 / 투표 직전 심장박동 (두근-두근)
+      playTone(ctx, { start: now, duration: 0.11, freqFrom: 76, freqTo: 44, type: "sine", gainPeak: 0.18 });
+      playTone(ctx, { start: now + 0.15, duration: 0.12, freqFrom: 88, freqTo: 48, type: "sine", gainPeak: 0.14 });
+      return;
+    }
+    if (kind === "doctorSave") {
+      // 마피아 의사의 기적적 구출: 따뜻한 에메랄드 보호막 화음
+      const notes = [392.0, 493.88, 587.33, 783.99];
+      notes.forEach((freq, i) => {
+        playTone(ctx, { start: now + i * 0.06, duration: 0.32, freqFrom: freq, type: "sine", gainPeak: 0.095 });
+      });
+      return;
+    }
+    if (kind === "investigation") {
+      // 마피아 경찰 조사 서류 개봉: 느와르 탐정 단서 스팅
+      playNoiseBurst(ctx, { start: now, duration: 0.065, filterFreq: 2200, q: 1.4, gainPeak: 0.1 });
+      playTone(ctx, { start: now + 0.03, duration: 0.18, freqFrom: 329.63, freqTo: 440.0, type: "triangle", gainPeak: 0.09 });
+      playTone(ctx, { start: now + 0.14, duration: 0.24, freqFrom: 587.33, type: "sine", gainPeak: 0.085 });
+      return;
+    }
+    if (kind === "gavel") {
+      // 마피아 법정 처형 판사봉 2연타 쾅!
+      playNoiseBurst(ctx, { start: now, duration: 0.055, filterFreq: 920, q: 1.6, gainPeak: 0.18 });
+      playTone(ctx, { start: now, duration: 0.12, freqFrom: 165, freqTo: 68, type: "triangle", gainPeak: 0.17 });
+      playNoiseBurst(ctx, { start: now + 0.17, duration: 0.06, filterFreq: 860, q: 1.7, gainPeak: 0.16 });
+      playTone(ctx, { start: now + 0.17, duration: 0.14, freqFrom: 150, freqTo: 62, type: "triangle", gainPeak: 0.16 });
+      return;
+    }
     if (kind === "turn") {
       // 부드러운 내 차례 알림 차임
       playTone(ctx, { start: now, duration: 0.14, freqFrom: 587.33, freqTo: 659.25, type: "sine", gainPeak: 0.11 });
