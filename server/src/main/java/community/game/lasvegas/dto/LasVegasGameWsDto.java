@@ -54,6 +54,39 @@ public class LasVegasGameWsDto {
     @Builder
     @NoArgsConstructor
     @AllArgsConstructor
+    public static class PayoutItem {
+        private Long memberId;
+        private String nickname;
+        private Integer seatNo;
+        private Integer diceCount;
+        private Integer amount;
+        private Integer rank;
+    }
+
+    @Getter
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class CasinoSettlementItem {
+        private Integer casinoNo;
+        private Boolean soloSweep;
+        private List<Long> cancelledMemberIds;
+        private List<PayoutItem> payouts;
+    }
+
+    @Getter
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class RoundSettlementSummary {
+        private Integer roundNo;
+        private List<CasinoSettlementItem> casinos;
+    }
+
+    @Getter
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
     public static class StatePayload {
         private String eventType;
         private String eventId;
@@ -76,5 +109,6 @@ public class LasVegasGameWsDto {
         private String lastPlacedAt;
         private List<PlayerState> players;
         private List<CasinoState> casinos;
+        private RoundSettlementSummary lastRoundSettlement;
     }
 }

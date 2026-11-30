@@ -474,6 +474,73 @@ class LasVegasGameServiceTest {
         assertThat(casinoNo).isEqualTo(2);
     }
 
+    @Test
+    void autoCasinoChoiceDoesNotWasteDiceOverstackingAlreadySafeCasino() {
+        Object runtime = runtimeState(member(100L, "host"));
+        setRuntimeField(runtime, "currentRoll", List.of(1, 1, 2));
+        setRuntimeField(runtime, "casinoMoney", moneyByCasino(
+                List.of(90_000),
+                List.of(80_000)
+        ));
+        // 1번 카지노는 이미 3개 단독 선두로 안전하게 확보 중, 2번 카지노는 비어 있음
+        casinoDice(runtime).put(1, new HashMap<>(Map.of(100L, 3)));
+
+        int casinoNo = chooseAutoCasino(runtime, 100L);
+
+        assertThat(casinoNo).isEqualTo(2);
+    }
+
+    @Test
+    void autoCasinoChoiceEscapesOwnTieForBigPayout() {
+        Object runtime = runtimeState(member(100L, "host"));
+        setRuntimeField(runtime, "currentRoll", List.of(1, 2));
+        setRuntimeField(runtime, "casinoMoney", moneyByCasino(
+                List.of(90_000),
+                List.of(30_000)
+        ));
+        // 1번 카지노에서 2:2 동점으로 상쇄 중 → 1개 추가해 3:2로 탈출하면 90,000원 획득!
+        casinoDice(runtime).put(1, new HashMap<>(Map.of(100L, 2, 9_000_000_000_002L, 2)));
+
+        int casinoNo = chooseAutoCasino(runtime, 100L);
+
+        assertThat(casinoNo).isEqualTo(1);
+    }
+
+    @Test
+    void settleRoundRecordsPayoutsSoloSweepAndCancelledMembers() throws Exception {
+        Object runtime = runtimeState(member(100L, "host"));
+        setRuntimeField(runtime, "casinoMoney", moneyByCasino(
+                List.of(90_000, 50_000),
+                List.of(80_000, 40_000)
+        ));
+        // 1번 카지노: 100L 단독 독식 (90k+50k=140k)
+        casinoDice(runtime).put(1, new HashMap<>(Map.of(100L, 2)));
+        // 2번 카지노: 100L vs BOT 2:2 동점 상쇄
+        casinoDice(runtime).put(2, new HashMap<>(Map.of(100L, 2, 9_000_000_000_002L, 2)));
+
+        Method settleMethod = LasVegasGameService.class.getDeclaredMethod("settleRound", runtime.getClass());
+        settleMethod.setAccessible(true);
+        settleMethod.invoke(service, runtime);
+
+        Field settlementField = runtime.getClass().getDeclaredField("lastRoundSettlement");
+        settlementField.setAccessible(true);
+        LasVegasGameWsDto.RoundSettlementSummary summary =
+                (LasVegasGameWsDto.RoundSettlementSummary) settlementField.get(runtime);
+
+        assertThat(summary).isNotNull();
+        assertThat(summary.getRoundNo()).isEqualTo(1);
+        assertThat(summary.getCasinos()).hasSize(2);
+        LasVegasGameWsDto.CasinoSettlementItem casino1 = summary.getCasinos().get(0);
+        assertThat(casino1.getCasinoNo()).isEqualTo(1);
+        assertThat(casino1.getSoloSweep()).isTrue();
+        assertThat(casino1.getPayouts()).hasSize(1);
+        assertThat(casino1.getPayouts().get(0).getAmount()).isEqualTo(140_000);
+        LasVegasGameWsDto.CasinoSettlementItem casino2 = summary.getCasinos().get(1);
+        assertThat(casino2.getCasinoNo()).isEqualTo(2);
+        assertThat(casino2.getPayouts()).isEmpty();
+        assertThat(casino2.getCancelledMemberIds()).containsExactlyInAnyOrder(100L, 9_000_000_000_002L);
+    }
+
     private void setRoomIdUnchecked(LasVegasRoom room, Long roomId) {
         try {
             Field field = LasVegasRoom.class.getDeclaredField("lasVegasRoomId");

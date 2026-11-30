@@ -486,7 +486,9 @@ public class LasVegasGameService {
         List<Integer> roll = new ArrayList<>();
         for (int i = 0; i < player.remainingDice; i++) roll.add(ThreadLocalRandom.current().nextInt(1, 7));
         rt.currentRoll = roll;
-        if (auto) rt.lastMessage = player.bot ? "AI가 주사위를 굴렸습니다." : "시간 초과로 자동 주사위 굴림이 실행되었습니다.";
+        if (auto) rt.lastMessage = player.bot
+                ? String.format("%s님이 주사위 %d개를 굴렸습니다.", player.nickname, roll.size())
+                : "시간 초과로 자동 주사위 굴림이 실행되었습니다.";
     }
 
     private void doPlace(RuntimeState rt, Long memberId, int casinoNo, boolean auto) {
@@ -501,35 +503,78 @@ public class LasVegasGameService {
         rt.lastPlacedDiceCount = count;
         rt.lastPlacedAt = OffsetDateTime.now(KST);
         rt.currentRoll = null;
-        if (auto) rt.lastMessage = p != null && p.bot ? "AI가 카지노를 선택했습니다." : "시간 초과로 자동 배팅이 실행되었습니다.";
+        if (auto) rt.lastMessage = p != null && p.bot
+                ? String.format("%s님이 %d번 카지노에 주사위 %d개를 배팅했습니다.", p.nickname, casinoNo, count)
+                : "시간 초과로 자동 배팅이 실행되었습니다.";
     }
 
     private void settleRound(RuntimeState rt) {
+        List<LasVegasGameWsDto.CasinoSettlementItem> settlementItems = new ArrayList<>();
         for (int casinoNo = 1; casinoNo <= CASINO_COUNT; casinoNo++) {
             Map<Long, Integer> dice = rt.casinoDice.getOrDefault(casinoNo, Map.of());
             if (dice.isEmpty()) continue;
             Map<Integer, Long> freq = new HashMap<>();
             dice.values().forEach(v -> freq.merge(v, 1L, Long::sum));
+            List<Long> cancelledMemberIds = dice.entrySet().stream()
+                    .filter(e -> freq.getOrDefault(e.getValue(), 0L) > 1L)
+                    .map(Map.Entry::getKey)
+                    .collect(Collectors.toList());
             List<Map.Entry<Long, Integer>> ranking = dice.entrySet().stream()
                     .filter(e -> freq.getOrDefault(e.getValue(), 0L) == 1L)
                     .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
                     .collect(Collectors.toList());
             List<Integer> money = new ArrayList<>(rt.casinoMoney.getOrDefault(casinoNo, List.of()));
             money.sort(Comparator.reverseOrder());
+            List<LasVegasGameWsDto.PayoutItem> payouts = new ArrayList<>();
+            boolean soloSweep = false;
             if (dice.size() == 1 && !ranking.isEmpty()) {
+                soloSweep = true;
                 RuntimePlayer soloBettor = rt.players.get(ranking.get(0).getKey());
                 if (soloBettor != null) {
+                    int totalWon = 0;
                     for (Integer amount : money) {
                         soloBettor.totalMoney += amount;
+                        totalWon += amount;
+                    }
+                    payouts.add(LasVegasGameWsDto.PayoutItem.builder()
+                            .memberId(soloBettor.memberId)
+                            .nickname(soloBettor.nickname)
+                            .seatNo(soloBettor.seatNo)
+                            .diceCount(ranking.get(0).getValue())
+                            .amount(totalWon)
+                            .rank(1)
+                            .build());
+                }
+            } else {
+                for (int i = 0; i < ranking.size() && i < money.size(); i++) {
+                    RuntimePlayer winner = rt.players.get(ranking.get(i).getKey());
+                    if (winner != null) {
+                        int won = money.get(i);
+                        winner.totalMoney += won;
+                        payouts.add(LasVegasGameWsDto.PayoutItem.builder()
+                                .memberId(winner.memberId)
+                                .nickname(winner.nickname)
+                                .seatNo(winner.seatNo)
+                                .diceCount(ranking.get(i).getValue())
+                                .amount(won)
+                                .rank(i + 1)
+                                .build());
                     }
                 }
-                continue;
             }
-            for (int i = 0; i < ranking.size() && i < money.size(); i++) {
-                RuntimePlayer winner = rt.players.get(ranking.get(i).getKey());
-                if (winner != null) winner.totalMoney += money.get(i);
+            if (!payouts.isEmpty() || !cancelledMemberIds.isEmpty()) {
+                settlementItems.add(LasVegasGameWsDto.CasinoSettlementItem.builder()
+                        .casinoNo(casinoNo)
+                        .soloSweep(soloSweep)
+                        .cancelledMemberIds(cancelledMemberIds)
+                        .payouts(payouts)
+                        .build());
             }
         }
+        rt.lastRoundSettlement = LasVegasGameWsDto.RoundSettlementSummary.builder()
+                .roundNo(rt.roundNo)
+                .casinos(settlementItems)
+                .build();
     }
 
     private void awardGameCompletion(RuntimeState rt, Long roomId) {
@@ -702,30 +747,107 @@ public class LasVegasGameService {
         List<Integer> money = new ArrayList<>(rt.casinoMoney.getOrDefault(casinoNo, List.of()));
         money.sort(Comparator.reverseOrder());
 
-        int ownPayout = projectedPayout(afterDice, money, memberId);
-        int beforeBestOpponent = bestOpponentPayout(beforeDice, money, memberId);
-        int afterBestOpponent = bestOpponentPayout(afterDice, money, memberId);
-        int deniedOpponent = Math.max(0, beforeBestOpponent - afterBestOpponent);
-        int currentOwnDice = beforeDice.getOrDefault(memberId, 0);
-        boolean createsTie = countFrequency(afterDice, afterDice.getOrDefault(memberId, 0)) > 1;
+        int beforeOwnPayout = projectedPayout(beforeDice, money, memberId);
+        int afterOwnPayout = projectedPayout(afterDice, money, memberId);
+        int marginalOwnGain = afterOwnPayout - beforeOwnPayout;
+
+        int beforeOwnDice = beforeDice.getOrDefault(memberId, 0);
+        int afterOwnDice = afterDice.getOrDefault(memberId, 0);
+        boolean wasTiedOut = beforeOwnDice > 0 && countFrequency(beforeDice, beforeOwnDice) > 1;
+        boolean createsTie = countFrequency(afterDice, afterOwnDice) > 1;
+        boolean escapesTie = wasTiedOut && !createsTie && afterOwnPayout > 0;
         boolean soloClaim = afterDice.size() == 1;
         int topMoney = money.stream().findFirst().orElse(0);
         int totalMoney = money.stream().reduce(0, Integer::sum);
 
-        double score = ownPayout * (0.88 + profile.patience * 0.22 + profile.opportunism * 0.12);
-        score += deniedOpponent * (0.22 + profile.disruption * 0.30);
-        score += diceCount * (1_350.0 + profile.riskTolerance * 1_200.0);
-        score += currentOwnDice * (850.0 + profile.patience * 850.0);
+        // 전체 누적 보유금 1위(선두 상대)를 파악해 선두 견제 가중치를 적용한다.
+        int maxOpponentMoney = rt.players.values().stream()
+                .filter(p -> !Objects.equals(p.memberId, memberId))
+                .mapToInt(p -> p.totalMoney)
+                .max()
+                .orElse(0);
+        double opponentSwing = 0.0;
+        for (RuntimePlayer other : rt.players.values()) {
+            if (Objects.equals(other.memberId, memberId)) continue;
+            int beforeOther = projectedPayout(beforeDice, money, other.memberId);
+            int afterOther = projectedPayout(afterDice, money, other.memberId);
+            double weight = (maxOpponentMoney > 0 && other.totalMoney >= maxOpponentMoney) ? 1.35 : 1.0;
+            opponentSwing += (beforeOther - afterOther) * weight;
+        }
+
+        int totalOpponentRemaining = rt.players.values().stream()
+                .filter(p -> !Objects.equals(p.memberId, memberId))
+                .mapToInt(p -> Math.max(0, p.remainingDice))
+                .sum();
+        int opponentCount = Math.max(1, rt.players.size() - 1);
+        double avgOpponentRemaining = (double) totalOpponentRemaining / opponentCount;
+        int ownRemainingAfter = player == null ? 0 : Math.max(0, player.remainingDice - diceCount);
+        boolean isFinalRound = rt.roundNo >= rt.roundCount;
+
+        // 1) 순수 추가 기대 수익(marginalOwnGain)이 최우선 지표 (이미 이기고 있는 카지노에 과잉 투자 방지)
+        double score = marginalOwnGain * (1.05 + profile.patience * 0.16 + profile.opportunism * 0.12);
+        // 이미 확보 중인 수익을 굳히는 방어 가치는 상대가 바짝 추격 중일 때만 인정
+        int highestOpponentDice = beforeDice.entrySet().stream()
+                .filter(e -> !Objects.equals(e.getKey(), memberId))
+                .mapToInt(Map.Entry::getValue)
+                .max()
+                .orElse(0);
+        if (beforeOwnPayout > 0 && afterOwnPayout >= beforeOwnPayout) {
+            int leadMargin = beforeOwnDice - highestOpponentDice;
+            if (leadMargin <= 1 && totalOpponentRemaining > 0) {
+                score += beforeOwnPayout * (0.24 + profile.patience * 0.14);
+            } else if (marginalOwnGain <= 0) {
+                // 이미 안전하게 이기고 있는데 주사위를 또 낭비하면 페널티
+                score -= diceCount * 7_500.0;
+            }
+        }
+
+        // 2) 상대 수익 견제(선두 상대 가중) 및 어부지리(제3자에게 더 큰 돈을 넘겨주는 실수) 방지
+        double disruptionWeight = (isFinalRound ? 0.48 : 0.34) + profile.disruption * 0.28;
+        score += opponentSwing * disruptionWeight;
+
+        // 3) 주사위 효율(주사위 1개당 기대값) & 후반부 마지막 턴 유리(Stalling) 전략
+        double perDieEfficiency = (double) Math.max(0, marginalOwnGain) / Math.max(1, diceCount);
+        score += perDieEfficiency * (0.18 + profile.patience * 0.10);
+        if (diceCount == 1 && avgOpponentRemaining >= 2.5 && ownRemainingAfter >= 2) {
+            // 초반/중반에는 주사위 1개만 소모해 턴을 길게 끌고 가는 전술 보너스
+            score += 4_800.0 + profile.patience * 3_200.0;
+        }
+        if (diceCount >= 3 && marginalOwnGain < 50_000 && opponentSwing < 50_000) {
+            // 저액 카지노에 주사위 3개 이상 몰아쓰는 낭비 방지
+            score -= (diceCount - 2) * 5_500.0;
+        }
+
+        // 4) 단독 독식 / 1위 확보 / 동점 탈출 보너스
         if (soloClaim) {
-            score += Math.min(16_000, totalMoney * (0.07 + profile.opportunism * 0.08));
+            score += Math.min(18_000.0, totalMoney * (0.09 + profile.opportunism * 0.08));
         }
-        if (ownPayout >= topMoney && topMoney > 0) {
-            score += 3_500.0 + profile.opportunism * 4_500.0;
+        if (afterOwnPayout >= topMoney && topMoney > 0 && marginalOwnGain > 0) {
+            score += 4_500.0 + profile.opportunism * 4_500.0;
         }
-        if (createsTie && ownPayout == 0) {
-            score -= 12_000.0 + profile.patience * 10_000.0;
+        if (escapesTie) {
+            score += 14_000.0 + profile.opportunism * 5_000.0;
         }
-        score += profile.noise("casino", rt.roundNo, casinoNo) * 700.0 - 350.0;
+
+        // 5) 동점 상쇄 판단: 무의미한 자폭은 강하게 피하되, 1~2개 주사위로 고액 1위를 폭파하는 외과적 저격은 허용
+        if (createsTie && afterOwnPayout == 0) {
+            boolean surgicalTieBomb = diceCount <= 2 && opponentSwing >= 60_000;
+            if (surgicalTieBomb) {
+                score += opponentSwing * 0.16 - 4_000.0;
+            } else {
+                score -= 16_000.0 + profile.patience * 10_000.0;
+            }
+        }
+
+        // 6) 파이널 라운드 역전 압박 보정
+        if (isFinalRound && player != null && maxOpponentMoney > player.totalMoney) {
+            int deficit = maxOpponentMoney - player.totalMoney;
+            if (afterOwnPayout >= deficit && marginalOwnGain > 0) {
+                score += 9_000.0;
+            }
+        }
+
+        score += profile.noise("casino", rt.roundNo, casinoNo) * 500.0 - 250.0;
         return score;
     }
 
@@ -1245,6 +1367,7 @@ public class LasVegasGameService {
                 .lastPlacedAt(rt.lastPlacedAt == null ? null : rt.lastPlacedAt.format(TIME_FORMATTER))
                 .players(players)
                 .casinos(casinos)
+                .lastRoundSettlement(rt.lastRoundSettlement)
                 .build();
     }
 
@@ -1273,6 +1396,7 @@ public class LasVegasGameService {
         public Integer lastPlacedCasinoNo;
         public Integer lastPlacedDiceCount;
         public String lastPlacedAt;
+        public LasVegasGameWsDto.RoundSettlementSummary lastRoundSettlement;
 
         static RuntimeSnapshot from(RuntimeState runtime) {
             RuntimeSnapshot snapshot = new RuntimeSnapshot();
@@ -1292,6 +1416,7 @@ public class LasVegasGameService {
             snapshot.lastPlacedCasinoNo = runtime.lastPlacedCasinoNo;
             snapshot.lastPlacedDiceCount = runtime.lastPlacedDiceCount;
             snapshot.lastPlacedAt = runtime.lastPlacedAt == null ? null : runtime.lastPlacedAt.format(TIME_FORMATTER);
+            snapshot.lastRoundSettlement = runtime.lastRoundSettlement;
             return snapshot;
         }
 
@@ -1317,6 +1442,7 @@ public class LasVegasGameService {
             runtime.lastPlacedCasinoNo = lastPlacedCasinoNo;
             runtime.lastPlacedDiceCount = lastPlacedDiceCount;
             runtime.lastPlacedAt = lastPlacedAt == null ? null : OffsetDateTime.parse(lastPlacedAt, TIME_FORMATTER);
+            runtime.lastRoundSettlement = lastRoundSettlement;
             return runtime;
         }
     }
@@ -1369,6 +1495,7 @@ public class LasVegasGameService {
         private Integer lastPlacedCasinoNo;
         private Integer lastPlacedDiceCount;
         private OffsetDateTime lastPlacedAt;
+        private LasVegasGameWsDto.RoundSettlementSummary lastRoundSettlement;
 
         private RuntimeState(int roundCount, int turnTimeSeconds, List<Long> turnOrder, Map<Long, RuntimePlayer> players) {
             this.roundCount = roundCount;
