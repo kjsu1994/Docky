@@ -304,6 +304,118 @@ class MafiaRulesTest {
         assertThat(rules.sanitize(state, 1).mySubmitted).isTrue();
     }
 
+    @Test
+    void policeBotDoesNotReinvestigateAlreadyCheckedSeat() {
+        MafiaRules.State state = controlledState();
+        state.botSeatNos = new java.util.ArrayList<>(List.of(1));
+        state.phase = "NIGHT_POLICE";
+        state.roundNo = 2;
+        MafiaRules.Investigation prev = new MafiaRules.Investigation();
+        prev.roundNo = 1;
+        prev.targetSeatNo = 2;
+        prev.mafia = false;
+        state.policeInvestigation = prev;
+        state.policeInvestigationHistory.add(prev);
+
+        rules.playBots(state);
+
+        assertThat(state.policeTargetSeatNo).isNotEqualTo(2);
+        assertThat(state.policeInvestigationHistory).hasSize(2);
+        assertThat(state.policeInvestigationHistory.get(1).targetSeatNo).isNotEqualTo(2);
+    }
+
+    @Test
+    void mafiaBotTeamCoordinatesSameNightTarget() {
+        MafiaRules.State state = controlledState();
+        state.players.add(player(6, "MAFIA", "MAFIA"));
+        state.playerCount = 6;
+        state.mafiaCount = 2;
+        state.alivePlayerCount = 6;
+        state.aliveMafiaCount = 2;
+        state.botSeatNos = new java.util.ArrayList<>(List.of(2, 6));
+        state.phase = "NIGHT_MAFIA";
+        state.roundNo = 2;
+        // 2번 마피아가 이미 4번을 지목한 상태에서 6번 마피아가 행동하면 표 분산 대신 합의해야 한다.
+        state.mafiaVotes.put(2, 4);
+
+        rules.playBots(state);
+
+        assertThat(state.mafiaVotes).containsEntry(6, 4);
+    }
+
+    @Test
+    void discussionPhaseGeneratesRoleAwareAiStatementsAndPoliceClaim() {
+        MafiaRules.State state = controlledState();
+        state.botSeatNos = new java.util.ArrayList<>(List.of(1, 2, 3, 4));
+        state.phase = "DAWN";
+        state.roundNo = 2;
+        MafiaRules.Investigation foundMafia = new MafiaRules.Investigation();
+        foundMafia.roundNo = 1;
+        foundMafia.targetSeatNo = 2;
+        foundMafia.mafia = true;
+        state.policeInvestigation = foundMafia;
+        state.policeInvestigationHistory.add(foundMafia);
+
+        rules.applyAction(state, 5, action("ADVANCE", null));
+
+        assertThat(state.phase).isEqualTo("DISCUSSION");
+        assertThat(state.publicRoleClaims).containsEntry(1, "POLICE");
+        assertThat(state.discussionLog)
+                .anySatisfy(stmt -> {
+                    assertThat(stmt.seatNo).isEqualTo(1);
+                    assertThat(stmt.kind).isEqualTo("POLICE_CLAIM");
+                    assertThat(stmt.targetSeatNo).isEqualTo(2);
+                });
+        // 마피아 2번도 맞경찰 블러핑이나 반박 발언을 생성해야 한다.
+        assertThat(state.discussionLog)
+                .anySatisfy(stmt -> assertThat(stmt.seatNo).isEqualTo(2));
+    }
+
+    @Test
+    void humanStatementUpdatesDiscussionLogAndInfluencesBotReaction() {
+        MafiaRules.State state = controlledState();
+        state.botSeatNos = new java.util.ArrayList<>(List.of(2, 3, 4, 5));
+        state.phase = "DISCUSSION";
+        state.roundNo = 1;
+
+        rules.applyAction(state, 1, statementAction("CLAIM_POLICE_MAFIA", 2, null));
+
+        assertThat(state.publicRoleClaims).containsEntry(1, "POLICE");
+        assertThat(state.discussionLog)
+                .anySatisfy(stmt -> {
+                    assertThat(stmt.seatNo).isEqualTo(1);
+                    assertThat(stmt.kind).isEqualTo("POLICE_CLAIM");
+                    assertThat(stmt.targetSeatNo).isEqualTo(2);
+                });
+        // 마피아 2번이 즉각 반박/맞경찰 발언을 남기거나 시민팀 봇이 반응해야 한다.
+        assertThat(state.discussionLog.size()).isGreaterThanOrEqualTo(2);
+        assertThat(state.discussionLog)
+                .anySatisfy(stmt -> assertThat(stmt.seatNo).isEqualTo(2));
+    }
+
+    private TabletopGameRoomDto.ActionRequest statementAction(String pieceCode, Integer targetSeatNo, String text) {
+        return new TabletopGameRoomDto.ActionRequest(
+                "STATEMENT",
+                pieceCode,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(),
+                null,
+                null,
+                null,
+                null,
+                targetSeatNo,
+                null,
+                null,
+                null,
+                null,
+                null
+        );
+    }
+
     private int roleCount(MafiaRules.State state, String role) {
         return (int) state.players.stream().filter(player -> role.equals(player.role)).count();
     }
