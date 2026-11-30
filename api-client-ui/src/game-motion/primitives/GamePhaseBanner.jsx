@@ -64,7 +64,7 @@ export const GamePhaseBanner = ({
 
   return (
     <div
-      className="pointer-events-none sticky top-2 z-40 flex h-0 w-full justify-center overflow-visible px-2"
+      className="pointer-events-none sticky top-[70px] z-40 flex h-0 w-full justify-center overflow-visible px-2 sm:top-[76px]"
       aria-live="polite"
       data-smoke="game-phase-banner"
     >

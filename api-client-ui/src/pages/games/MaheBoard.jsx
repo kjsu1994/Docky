@@ -1,11 +1,11 @@
-﻿import { useEffect, useMemo, useRef } from "react";
+﻿import { useEffect, useMemo, useRef, useState } from "react";
 import { Crown, Dices, FastForward, Shield } from "lucide-react";
 import { notifyError } from "../../utils/toast.js";
 import { getTabletopSeatNo } from "../../adapters/tabletopGameAdapter.js";
 import { useGameGsapMotion } from "../../hooks/useGameGsapMotion.js";
 import { AnimatedNumber, GamePhaseBanner, TactileDice3D, useGameFx } from "../../game-motion/index.js";
 import { MaheIslandStage } from "./mahe/MaheIslandStage.jsx";
-import { MaheTurtleArt } from "./mahe/MaheAnimatedTurtle.jsx";
+import { getMaheTurtlePalette, MaheTurtleArt } from "./mahe/MaheAnimatedTurtle.jsx";
 import { useMaheChoreography } from "./mahe/useMaheChoreography.js";
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
@@ -111,7 +111,7 @@ const maheRiskToneClasses = {
   ready: "border-line bg-control/70 text-ink-muted",
   safe: "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
   caution: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-  danger: "border-rose-500/35 bg-rose-500/12 text-rose-700 dark:text-rose-300",
+  danger: "border-rose-500/35 bg--500/15 text-rose-700 dark:text-rose-300",
   bust: "border-rose-500/45 bg-rose-500/20 text-rose-800 dark:text-rose-200",
 };
 
@@ -164,15 +164,23 @@ const summarizeMaheDiceChoice = (diceCount, activePosition, trackSize) => {
   };
 };
 
-const MaheScoreTurtleBadge = ({ seatNo, isActive = false, isWinner = false }) => (
+const MaheScoreTurtleBadge = ({ seatNo, isActive = false, isWinner = false, isMe = false, isHighlighted = false }) => (
   <span data-smoke="mahe-turtle-art" className="inline-flex items-center">
-    <MaheTurtleArt seatNo={seatNo} compact mood={isWinner ? "happy" : "idle"} isActive={isActive} />
+    <MaheTurtleArt
+      seatNo={seatNo}
+      compact
+      mood={isWinner ? "happy" : "idle"}
+      isActive={isActive}
+      isMe={isMe}
+      isHighlighted={isHighlighted}
+    />
   </span>
 );
 
 const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction }) => {
   const maheBoardRef = useRef(null);
   const oceanFxRef = useRef(null);
+  const [highlightedSeatNo, setHighlightedSeatNo] = useState(null);
   const trackSize = Number(get(gameState, "track_size", "trackSize", 21));
   const variantName = get(gameState, "variant_name", "variantName", "본게임");
   const phase = gameState?.phase || "ROLLING";
@@ -413,6 +421,48 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
     return seats.sort((a, b) => a - b);
   }, [choreography.visualPositions]);
 
+  const visualPositionBySeatNo = useMemo(() => {
+    const map = new Map();
+    turtles.forEach((t) => {
+      const s = Number(get(t, "seat_no", "seatNo", 0));
+      if (s) map.set(s, Number(t.position || 0));
+    });
+    choreography.visualPositions.forEach((pos, seatNo) => {
+      map.set(Number(seatNo), Number(pos || 0));
+    });
+    return map;
+  }, [choreography.visualPositions, turtles]);
+
+  const turtleQuickSpotRows = useMemo(() => {
+    const seatSet = new Set();
+    scores.forEach((s) => {
+      const n = Number(get(s, "seat_no", "seatNo", 0));
+      if (n) seatSet.add(n);
+    });
+    turtles.forEach((t) => {
+      const n = Number(get(t, "seat_no", "seatNo", 0));
+      if (n) seatSet.add(n);
+    });
+    return Array.from(seatSet)
+      .sort((a, b) => a - b)
+      .map((seatNo) => {
+        const position = visualPositionBySeatNo.get(seatNo) ?? 0;
+        const stackAtPos = position > 0 ? (choreography.visualStacks.get(position) || [seatNo]) : visualStartSeatNos;
+        const stackDepth = position > 0 ? stackAtPos.length : 1;
+        const stackIndex = position > 0 ? stackAtPos.map(Number).indexOf(seatNo) : 0;
+        return {
+          seatNo,
+          name: playerName(seatNo),
+          position,
+          stackDepth,
+          isTopOfStack: stackDepth > 1 && stackIndex === stackDepth - 1,
+          isMe: seatNo === Number(mySeatNo),
+          isActive: seatNo === activeSeatNo && phase !== "FINISHED",
+          palette: getMaheTurtlePalette(seatNo),
+        };
+      });
+  }, [activeSeatNo, choreography.visualStacks, mySeatNo, phase, playerName, scores, turtles, visualPositionBySeatNo, visualStartSeatNos]);
+
   const startActive = activePosition === 0;
   const startProjected = Boolean(projectedSteps) && projectedDestination === 0;
   const startSpaceLabel = visualStartSeatNos.length
@@ -521,21 +571,23 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
       <button
         key={count}
         type="button"
-        className={`min-h-[74px] rounded-xl px-3 py-2.5 text-left text-white shadow-sm transition active:scale-[0.98] disabled:opacity-40 ${tone}`}
+        className={`min-h-[78px] rounded-xl px-2.5 py-2.5 text-left text-white shadow-sm transition active:scale-[0.98] disabled:opacity-40 ${tone}`}
         disabled={!canChoose}
         onClick={() => choose(count).catch(() => notifyError("주사위 개수 선택 실패"))}
         aria-label={choiceLabel}
         title={choiceLabel}
       >
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-sm font-black">{count}개</span>
-          <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-black">안전 {summary.safePercent}%</span>
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <span className="shrink-0 whitespace-nowrap text-sm font-black">{count}개</span>
+          <span className="shrink-0 whitespace-nowrap rounded-full bg-white/20 px-1.5 py-0.5 text-[9px] font-black leading-none">
+            안전 {summary.safePercent}%
+          </span>
         </div>
-        <div className="mt-1 text-[10px] font-bold leading-relaxed text-white/90">
-          실패 {summary.bustPercent}% · 성공 {summary.minSafeSteps}-{summary.maxSafeSteps}칸
+        <div className="mt-1.5 text-[10px] font-bold leading-snug text-white/90">
+          실패 {summary.bustPercent}% · {summary.minSafeSteps}-{summary.maxSafeSteps}칸
         </div>
-        <div className="text-[10px] font-bold leading-relaxed text-white/90">
-          {summary.scorePercent > 0 ? `득점 가능 ${summary.scorePercent}%` : `성공 평균 ${summary.expectedSafeSteps}칸`}
+        <div className="text-[10px] font-bold leading-snug text-white/90">
+          {summary.scorePercent > 0 ? `득점 ${summary.scorePercent}%` : `평균 ${summary.expectedSafeSteps}칸`}
         </div>
       </button>
     );
@@ -563,7 +615,7 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
             const outcomeTone = outcome.bust
               ? "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300"
               : outcome.scores
-                ? "border-amber-500/30 bg-amber-500/12 text-amber-800 dark:text-amber-200"
+                ? "border-amber-500/30 bg--500/15 text-amber-800 dark:text-amber-200"
                 : "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
             return (
               <div
@@ -596,6 +648,7 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
         title={maheBanner.title}
         subtitle={maheBanner.subtitle}
         tone={maheBanner.tone}
+        durationMs={maheBanner.tone === "turn" ? 1400 : 2200}
       />
       <div ref={maheBoardRef} className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div
@@ -668,6 +721,9 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
             trackSize={trackSize}
             activePosition={activePosition}
             activeSeatNo={activeSeatNo}
+            mySeatNo={mySeatNo}
+            highlightedSeatNo={highlightedSeatNo}
+            onHighlightSeat={setHighlightedSeatNo}
             projectedSteps={projectedSteps}
             projectedDestination={projectedDestination}
             projectedScores={projectedScores}
@@ -699,10 +755,64 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
             dizzySeats={choreography.dizzySeats}
             celebratingSeats={choreography.celebratingSeats}
             tensionLevel={choreography.tensionLevel}
-            speedMultiplier={choreography.speedMultiplier}
-            onToggleSpeed={choreography.toggleSpeed}
             onSkipChoreography={choreography.skipChoreography}
           />
+
+          {/* 한눈에 보는 거북이 위치 범례 & 스포트라이트 칩 (탭/호버 시 해당 거북이 황금 강조) */}
+          {turtleQuickSpotRows.length > 0 && (
+            <div className="mt-3 rounded-2xl border border-line/70 bg-control/60 px-2.5 py-2" data-smoke="mahe-turtle-legend">
+              <div className="mb-1.5 flex items-center justify-between gap-2 text-[10px] font-black text-ink-muted">
+                <span>거북이 현재 위치 (눌러서 강조)</span>
+                {highlightedSeatNo !== null && (
+                  <button
+                    type="button"
+                    onClick={() => setHighlightedSeatNo(null)}
+                    className="rounded-full bg-surface px-2 py-0.5 text-[10px] font-black text-ink shadow-sm"
+                  >
+                    강조 해제
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {turtleQuickSpotRows.map((row) => {
+                  const isSpot = highlightedSeatNo === row.seatNo;
+                  return (
+                    <button
+                      key={`legend-seat-${row.seatNo}`}
+                      type="button"
+                      onMouseEnter={() => setHighlightedSeatNo(row.seatNo)}
+                      onMouseLeave={() => setHighlightedSeatNo((prev) => (prev === row.seatNo ? null : prev))}
+                      onClick={() => setHighlightedSeatNo((prev) => (prev === row.seatNo ? null : row.seatNo))}
+                      className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-black transition ${
+                        isSpot
+                          ? "border-amber-400 bg--500/20 text-ink ring-2 ring-amber-400/50"
+                          : row.isActive
+                            ? "border-emerald-500/40 bg--500/15 text-ink"
+                            : row.isMe
+                              ? "border-sky-500/40 bg--500/15 text-ink"
+                              : "border-line/70 bg-surface text-ink"
+                      }`}
+                    >
+                      <span
+                        className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-black text-white shadow-sm"
+                        style={{ backgroundColor: row.palette.shell }}
+                      >
+                        {row.seatNo}
+                      </span>
+                      <span className="max-w-[68px] truncate">{row.name}</span>
+                      {row.isMe && (
+                        <span className="rounded bg-sky-600 px-1 py-0.5 text-[9px] font-black leading-none text-white">나</span>
+                      )}
+                      <span className="rounded-full bg-control px-1.5 py-0.5 text-[10px] font-extrabold text-ink-muted">
+                        {row.position > 0 ? `${row.position}칸` : "해변"}
+                        {row.stackDepth > 1 ? `·${row.stackDepth}단` : ""}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* 모바일 전용 하단 고정 액션 스트립 (터치 영역 >= 44px, 연출 오버레이와 완전 분리) */}
           <div
@@ -844,7 +954,7 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
               </div>
             </div>
             {finalEggText && (
-              <div className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/12 px-3 py-2 text-xs font-bold leading-relaxed text-amber-800 dark:text-amber-200">
+              <div className="mt-2 rounded-xl border border-amber-500/30 bg--500/15 px-3 py-2 text-xs font-bold leading-relaxed text-amber-800 dark:text-amber-200">
                 {finalEggText}
               </div>
             )}
@@ -880,7 +990,7 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
               <div className="text-[11px] font-bold text-ink-muted">동점이면 알 카드 수가 많은 플레이어가 앞섭니다.</div>
             </div>
             {phase === "FINISHED" && winners.length > 0 && (
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/12 px-3 py-2">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg--500/15 px-3 py-2">
                 <div className="flex items-center gap-2 text-sm font-black text-amber-800 dark:text-amber-200">
                   <Crown className="h-4 w-4 text-amber-500" />
                   최종 승자 · {winnerText}
@@ -892,28 +1002,52 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
               {scores.map((score) => {
                 const seatNo = Number(get(score, "seat_no", "seatNo", 0));
                 const isJustScored = choreography.eggFlight?.scorerSeatNo === seatNo;
+                const isMe = seatNo === Number(mySeatNo);
+                const isSpot = highlightedSeatNo === seatNo;
+                const pos = visualPositionBySeatNo.get(seatNo) ?? 0;
+                const stackAtPos = pos > 0 ? (choreography.visualStacks.get(pos) || [seatNo]) : [];
                 return (
                   <div
                     key={seatNo || score.label}
                     data-gsap="mahe-score-row"
-                    className={`flex items-center justify-between rounded-xl border px-3 py-2 transition-all duration-300 ${
-                      isJustScored
-                        ? "border-amber-400 bg-amber-500/15 ring-2 ring-amber-400/50"
-                        : seatNo === activeSeatNo && phase !== "FINISHED"
-                          ? "border-emerald-500/35 bg-emerald-500/10"
-                          : "border-line/60 bg-control/60"
+                    onMouseEnter={() => setHighlightedSeatNo(seatNo)}
+                    onMouseLeave={() => setHighlightedSeatNo((prev) => (prev === seatNo ? null : prev))}
+                    onClick={() => setHighlightedSeatNo((prev) => (prev === seatNo ? null : seatNo))}
+                    className={`flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2 transition-all duration-200 ${
+                      isSpot
+                        ? "border-amber-400 bg-amber-500/15 ring-2 ring-amber-400/60"
+                        : isJustScored
+                          ? "border-amber-400 bg-amber-500/15 ring-2 ring-amber-400/50"
+                          : seatNo === activeSeatNo && phase !== "FINISHED"
+                            ? "border-emerald-500/35 bg-emerald-500/10"
+                            : "border-line/60 bg-control/60 hover:border-line"
                     }`}
                   >
-                    <div className="flex items-center gap-2">
-                      <MaheScoreTurtleBadge seatNo={seatNo} isActive={seatNo === activeSeatNo} isWinner={Boolean(score.winner)} />
-                      <div>
-                        <div className="text-xs font-black text-ink">{playerName(seatNo)}</div>
-                        <div className="text-[10px] font-bold text-ink-muted">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <MaheScoreTurtleBadge
+                        seatNo={seatNo}
+                        isActive={seatNo === activeSeatNo}
+                        isWinner={Boolean(score.winner)}
+                        isMe={isMe}
+                        isHighlighted={isSpot}
+                      />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1 text-xs font-black text-ink">
+                          <span className="truncate">{playerName(seatNo)}</span>
+                          {isMe && (
+                            <span className="rounded bg-sky-600 px-1 py-0.5 text-[9px] font-black leading-none text-white">나</span>
+                          )}
+                          <span className="rounded-full bg-surface px-1.5 py-0.5 text-[9px] font-extrabold text-ink-muted ring-1 ring-line/60">
+                            {pos > 0 ? `${pos}번 칸` : "출발 해변"}
+                            {stackAtPos.length > 1 ? ` · ${stackAtPos.length}단` : ""}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-[10px] font-bold text-ink-muted">
                           알 {(score.cards || []).length}장 · {(score.cards || []).join(", ") || "-"}
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1 text-sm font-black tabular-nums text-ink">
+                    <div className="flex shrink-0 items-center gap-1 text-sm font-black tabular-nums text-ink">
                       {score.winner && <Crown className="h-4 w-4 text-amber-500" />}
                       <AnimatedNumber value={Number(score.score || 0)} />
                     </div>

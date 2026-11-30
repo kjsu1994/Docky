@@ -187,7 +187,7 @@ const MobileGameJumpNav = ({ game, gameState }) => {
           <a
             key={link.href}
             href={link.href}
-            className="inline-flex min-h-10 items-center justify-center rounded-xl px-3 text-xs font-black text-slate-700 hover:bg-slate-100 focus:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-slate-300"
+            className="inline-flex min-h-10 items-center justify-center rounded-xl px-3 text-xs font-black text-ink transition hover:bg-control focus:bg-control focus:outline-none focus:ring-2 focus:ring-focus/30"
           >
             {link.label}
           </a>
@@ -7436,13 +7436,13 @@ export const TabletopGame = ({ game }) => {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="break-words text-xl font-black text-slate-900">{selectedRoom.title}</div>
+                  <div className="break-words text-xl font-black text-ink">{selectedRoom.title}</div>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-black">
-                  <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-600">방 코드 {codeOf(selectedRoom)}</span>
+                  <span className="rounded-full border border-line/70 bg-control px-2.5 py-1 text-ink-muted">방 코드 {codeOf(selectedRoom)}</span>
                   <button
                     type="button"
-                    className="inline-flex min-h-8 items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-black text-amber-700"
+                    className="inline-flex min-h-8 items-center gap-1 rounded-full border border-amber-500/30 bg--500/15 px-2.5 py-1 text-[11px] font-black text-amber-700 transition hover:bg-amber-500/20 dark:text-amber-300"
                     onClick={copySelectedRoomCode}
                     title="방 코드 복사"
                     aria-label={`방 코드 ${codeOf(selectedRoom)} 복사`}
@@ -7450,26 +7450,26 @@ export const TabletopGame = ({ game }) => {
                     <Copy className="h-3 w-3" />
                     코드 복사
                   </button>
-                  <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-600">{variantGroupLabel(game, selectedRoomVariant)}</span>
-                  <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-600">{variantNameOf(selectedRoom)}</span>
+                  <span className="rounded-full border border-line/70 bg-control px-2.5 py-1 text-ink-muted">{variantGroupLabel(game, selectedRoomVariant)}</span>
+                  <span className="rounded-full border border-line/70 bg-control px-2.5 py-1 text-ink-muted">{variantNameOf(selectedRoom)}</span>
                 </div>
               </div>
               <div className="grid w-full grid-cols-1 gap-2 sm:w-auto sm:flex sm:flex-wrap">
-                <Link to="/app/games" className="hidden min-h-11 items-center justify-center rounded-xl bg-slate-100 px-4 py-2 text-sm font-black text-slate-700 transition hover:bg-slate-900 hover:text-white sm:inline-flex">
+                <Link to="/app/games" className="hidden min-h-11 items-center justify-center rounded-xl border border-line bg-control px-4 py-2 text-sm font-black text-ink transition hover:bg-ink hover:text-surface sm:inline-flex">
                   게임 목록
                 </Link>
                 {isHost && status === "PLAYING" && (
-                  <button className="min-h-11 rounded-xl bg-amber-100 px-4 py-2 text-sm font-black text-amber-700 disabled:opacity-40" disabled={busy} onClick={forceFinish} aria-label={`${selectedRoom.title} 게임 강제 종료`}>
+                  <button className="min-h-11 rounded-xl border border-amber-500/30 bg-amber-500/15 px-4 py-2 text-sm font-black text-amber-700 transition hover:bg-amber-500/25 disabled:opacity-40 dark:text-amber-300" disabled={busy} onClick={forceFinish} aria-label={`${selectedRoom.title} 게임 강제 종료`}>
                     강제 종료
                   </button>
                 )}
                 {isHost && status === "FINISHED" && (
-                  <button className="min-h-11 rounded-xl bg-emerald-100 px-4 py-2 text-sm font-black text-emerald-700 disabled:opacity-40" disabled={busy} onClick={rematch} aria-label={`${selectedRoom.title} 다시 하기`}>
+                  <button className="min-h-11 rounded-xl border border-emerald-500/30 bg-emerald-500/15 px-4 py-2 text-sm font-black text-emerald-700 transition hover:bg-emerald-500/25 disabled:opacity-40 dark:text-emerald-300" disabled={busy} onClick={rematch} aria-label={`${selectedRoom.title} 다시 하기`}>
                     다시 하기
                   </button>
                 )}
                 {status === "WAITING" && !isHost && (
-                  <button className="min-h-11 rounded-xl bg-slate-100 px-4 py-2 text-sm font-black text-slate-700 disabled:opacity-40" disabled={busy} onClick={toggleReady} aria-label={myReady ? `${selectedRoom.title} 준비 취소` : `${selectedRoom.title} 준비하기`}>
+                  <button className="min-h-11 rounded-xl border border-line bg-control px-4 py-2 text-sm font-black text-ink transition hover:bg-surface disabled:opacity-40" disabled={busy} onClick={toggleReady} aria-label={myReady ? `${selectedRoom.title} 준비 취소` : `${selectedRoom.title} 준비하기`}>
                     {myReady ? "준비 취소" : "준비하기"}
                   </button>
                 )}
@@ -7494,16 +7494,16 @@ export const TabletopGame = ({ game }) => {
                     {canStart ? (startUsesBots || soloAiStartAvailable ? "AI와 시작" : "시작") : "시작 대기"}
                   </button>
                 )}
-                <button className="min-h-11 rounded-xl bg-rose-50 px-4 py-2 text-sm font-black text-rose-600 disabled:opacity-40" disabled={busy} onClick={leaveRoom} aria-label={`${selectedRoom.title} 방 퇴장`}>
+                <button className="min-h-11 rounded-xl border border-rose-500/25 bg--500/15 px-4 py-2 text-sm font-black text-rose-600 transition hover:bg-rose-500/20 disabled:opacity-40 dark:text-rose-300" disabled={busy} onClick={leaveRoom} aria-label={`${selectedRoom.title} 방 퇴장`}>
                   퇴장
                 </button>
               </div>
             </div>
 
             <div className="mt-4 grid grid-cols-3 gap-2 text-xs">
-              <div className="rounded-xl bg-slate-50 px-3 py-2" role="status" aria-live="polite" aria-atomic="true"><div className="font-black text-slate-700">상태</div><div className="font-bold text-slate-500">{statusLabels[status] || status}</div></div>
-              <div className="rounded-xl bg-slate-50 px-3 py-2"><div className="font-black text-slate-700">규칙</div><div className="font-bold text-slate-500">{variantGroupLabel(game, selectedRoomVariant)}</div></div>
-              <div className="rounded-xl bg-slate-50 px-3 py-2"><div className="font-black text-slate-700">인원</div><div className="font-bold text-slate-500">{status === "WAITING" && startUsesBots ? `${players.length}+AI ${effectiveStartBotCount}/${maxPlayersOf(selectedRoom)}명` : `${players.length}/${maxPlayersOf(selectedRoom)}명`}</div></div>
+              <div className="rounded-xl border border-line/70 bg-control/75 px-3 py-2" role="status" aria-live="polite" aria-atomic="true"><div className="font-black text-ink">상태</div><div className="font-bold text-ink-muted">{statusLabels[status] || status}</div></div>
+              <div className="rounded-xl border border-line/70 bg-control/75 px-3 py-2"><div className="font-black text-ink">규칙</div><div className="font-bold text-ink-muted">{variantGroupLabel(game, selectedRoomVariant)}</div></div>
+              <div className="rounded-xl border border-line/70 bg-control/75 px-3 py-2"><div className="font-black text-ink">인원</div><div className="font-bold text-ink-muted">{status === "WAITING" && startUsesBots ? `${players.length}+AI ${effectiveStartBotCount}/${maxPlayersOf(selectedRoom)}명` : `${players.length}/${maxPlayersOf(selectedRoom)}명`}</div></div>
             </div>
 
             {isHost && status === "WAITING" && (
@@ -7546,7 +7546,7 @@ export const TabletopGame = ({ game }) => {
                   />
                 </div>
                 {selectedSettingsVariant && (
-                  <div className="rounded-xl bg-white px-3 py-2 text-xs font-bold leading-relaxed text-slate-500 md:col-span-3">
+                  <div className="rounded-xl border border-line/70 bg-surface px-3 py-2 text-xs font-bold leading-relaxed text-ink-muted md:col-span-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex flex-wrap gap-1.5 text-[10px] font-black">
                         <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-700">{variantGroupLabel(game, selectedSettingsVariant)}</span>
@@ -7570,12 +7570,12 @@ export const TabletopGame = ({ game }) => {
               </div>
             )}
             {busy && !actionBusy && (
-              <div className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs font-black text-amber-700" role="status" aria-live="polite" aria-atomic="true">
+              <div className="mt-3 rounded-xl border border-amber-500/30 bg--500/15 px-3 py-2 text-xs font-black text-amber-700 dark:text-amber-300" role="status" aria-live="polite" aria-atomic="true">
                 방 요청을 처리하는 중입니다.
               </div>
             )}
             {actionBusy && (
-              <div className="mt-3 rounded-xl bg-sky-50 px-3 py-2 text-xs font-black text-sky-700" role="status" aria-live="polite" aria-atomic="true">
+              <div className="mt-3 rounded-xl border border-sky-500/30 bg--500/15 px-3 py-2 text-xs font-black text-sky-700 dark:text-sky-300" role="status" aria-live="polite" aria-atomic="true">
                 서버에서 행동을 판정하는 중입니다.
               </div>
             )}
@@ -7602,8 +7602,8 @@ export const TabletopGame = ({ game }) => {
               <MobileGameJumpNav game={game} gameState={gameState} />
               <div className="tabletop-board-shell relative" aria-busy={actionBusy ? "true" : "false"}>
             {actionBusy && gameState && (
-              <div className="absolute inset-0 z-40 flex items-start justify-center rounded-[1.5rem] bg-white/55 p-4 backdrop-blur-[1px]">
-                <div className="sticky top-4 rounded-full border border-sky-100 bg-white px-4 py-2 text-xs font-black text-sky-700 shadow-lg" role="status" aria-live="polite" aria-atomic="true">
+              <div className="absolute inset-0 z-40 flex items-start justify-center rounded-[1.5rem] bg-surface/65 p-4 backdrop-blur-[2px]">
+                <div className="sticky top-4 rounded-full border border-sky-500/30 bg-surface px-4 py-2 text-xs font-black text-sky-700 shadow-lg dark:text-sky-300" role="status" aria-live="polite" aria-atomic="true">
                   서버 판정 중 · 잠시만 기다려주세요
                 </div>
               </div>
@@ -7718,8 +7718,8 @@ const PlayersPanel = ({ game, gameState, players, selectedRoom, status, mySeatNo
 
   return (
     <div className="surface-panel p-4" data-smoke="tabletop-players-panel">
-      <div className="mb-3 flex items-center gap-2 text-sm font-black text-slate-900">
-        <GameUxGlyph type="player" className="h-4 w-4 text-primary-600" />
+      <div className="mb-3 flex items-center gap-2 text-sm font-black text-ink">
+        <GameUxGlyph type="player" className="h-4 w-4 text-primary-600 dark:text-primary-400" />
         플레이어
       </div>
       <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-1">
@@ -7734,17 +7734,17 @@ const PlayersPanel = ({ game, gameState, players, selectedRoom, status, mySeatNo
           const botProfile = player.__botProfile || null;
           const bot = Boolean(player.__bot || botProfile);
           const cardTone = winner
-            ? "border-emerald-200 bg-emerald-50"
+            ? "border-emerald-500/30 bg-emerald-500/10"
             : active
-              ? "border-amber-200 bg-amber-50"
+              ? "border-amber-500/30 bg-amber-500/10"
               : mine
-                ? "border-sky-200 bg-sky-50"
-                : "border-slate-100 bg-slate-50";
+                ? "border-sky-500/30 bg-sky-500/10"
+                : "border-line/70 bg-control/60";
           const tags = [
             winner ? { key: "winner", label: "승리", className: "bg-emerald-600 text-white" } : null,
-            active && !winner ? { key: "active", label: "현재 차례", className: "bg-amber-100 text-amber-800" } : null,
-            mine && !winner ? { key: "mine", label: "내 좌석", className: "bg-sky-100 text-sky-700" } : null,
-            bot && !winner ? { key: "bot", label: "AI", className: "bg-violet-100 text-violet-700" } : null,
+            active && !winner ? { key: "active", label: "현재 차례", className: "bg--500/20 text-amber-800 dark:text-amber-200" } : null,
+            mine && !winner ? { key: "mine", label: "내 좌석", className: "bg--500/20 text-sky-700 dark:text-sky-300" } : null,
+            bot && !winner ? { key: "bot", label: "AI", className: "bg--500/20 text-violet-700 dark:text-violet-300" } : null,
           ].filter(Boolean);
           return (
             <div key={pid || seatNo} className={`rounded-card border px-3 py-2 ${cardTone}`} data-smoke="tabletop-player-card">
@@ -7759,12 +7759,12 @@ const PlayersPanel = ({ game, gameState, players, selectedRoom, status, mySeatNo
                     size="sm"
                   />
                   <div className="min-w-0">
-                    <div className="truncate text-sm font-black text-slate-900">{player.nickname}</div>
-                    <div className="truncate text-[11px] font-bold text-slate-500">
+                    <div className="truncate text-sm font-black text-ink">{player.nickname}</div>
+                    <div className="truncate text-[11px] font-bold text-ink-muted">
                       좌석 {seatNo || "-"}{host ? " · 방장" : ""}{scoreText ? ` · ${scoreText}` : ""}
                     </div>
                     {botProfile && (
-                      <div className="mt-0.5 truncate text-[10px] font-bold text-violet-600" data-smoke="tabletop-bot-profile">
+                      <div className="mt-0.5 truncate text-[10px] font-bold text-violet-600 dark:text-violet-300" data-smoke="tabletop-bot-profile">
                         {botProfile.archetype || "AI"}{botProfile.styleSummary ? ` - ${botProfile.styleSummary}` : ""}
                       </div>
                     )}

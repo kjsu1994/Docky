@@ -1,5 +1,12 @@
 /** @type {import('tailwindcss').Config} */
 export default {
+  darkMode: [
+    "variant",
+    [
+      ':is([data-theme="dark"] &)',
+      '@media (prefers-color-scheme: dark) { :is(html:not([data-theme="light"]) &) }',
+    ],
+  ],
   content: ["./index.html", "./src/**/*.{js,jsx}"],
   theme: {
     extend: {
