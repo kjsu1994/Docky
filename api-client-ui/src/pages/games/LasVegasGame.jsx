@@ -35,6 +35,16 @@ import {
 import { clearGameResumeRoom, rememberGameResumeRoom } from "../../utils/gameResumeStorage.js";
 import { LasVegasCasinoFloor } from "./lasvegas/LasVegasCasinoFloor.jsx";
 import { getLasVegasPlayerPalette, LAS_VEGAS_AI_SEAT_NAMES } from "./lasvegas/lasVegasPalette.js";
+import { useImmersiveGameChrome } from "../../contexts/GameChromeContext.jsx";
+import {
+    GameChatDrawer,
+    GameLobbyShell,
+    GamePlayTopBar,
+    GameRoomInfoModal,
+    GameRulesModal,
+    GameWaitingRoomShell,
+    useGameShellUi,
+} from "../../components/game-shell/index.js";
 
 const ROOM_STORAGE_KEY = "las_vegas_last_room_id";
 const ROOM_TITLE_STORAGE_KEY = "las_vegas_last_room_title";
@@ -3137,6 +3147,9 @@ export const LasVegasGame = () => {
     const isWaiting = normalizedRoomStatus === "WAITING";
     const isPlaying = normalizedRoomStatus === "PLAYING";
     const isFinished = normalizedRoomStatus === "FINISHED";
+    const isPlayingOrFinished = Boolean(selectedRoom && !isWaiting);
+    useImmersiveGameChrome(isPlayingOrFinished);
+    const shellUi = useGameShellUi({ resetKey: gameChatRoomId || "" });
 
     useEffect(() => {
         setPageGuideContext({
@@ -4091,8 +4104,27 @@ export const LasVegasGame = () => {
         }
     };
 
+    const myReady = Boolean(
+        myMemberId &&
+            (readyMemberIds.has(Number(myMemberId)) ||
+                players.some(
+                    (player) => Number(getLasVegasPlayerId(player) || 0) === Number(myMemberId) && isReadyPlayer(player)
+                ))
+    );
+
+    const copySelectedRoomCode = async () => {
+        const roomCode = selectedRoom?.roomCode;
+        if (!roomCode) return;
+        try {
+            await navigator.clipboard?.writeText?.(roomCode);
+            notifySuccess(`방 코드 ${roomCode} 복사 완료`);
+        } catch {
+            notifyError("방 코드를 복사할 수 없습니다.");
+        }
+    };
+
     return (
-        <GameMotionProvider className="game-shell space-y-6">
+        <GameMotionProvider className={`game-shell ${isPlayingOrFinished ? "space-y-2.5 sm:space-y-3" : "space-y-4"}`}>
             <style>{`
                 @keyframes chip-float {
                     0% { transform: translateY(0) rotate(0deg); opacity: 0; }
@@ -4101,250 +4133,231 @@ export const LasVegasGame = () => {
                 }
                 .chip-burst { position: absolute; width: 14px; height: 14px; border-radius: 9999px; animation: chip-float 1.8s ease-out forwards; }
             `}</style>
-            {!selectedRoom && (
-                <section className="rounded-[2rem] border border-white/20 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-700 p-6 text-slate-100 shadow-2xl">
-                <div className="relative">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-3.5">
-                        <div className="h-14 w-20 shrink-0 overflow-hidden rounded-2xl border border-white/25 bg-slate-950/60 shadow-lg sm:h-16 sm:w-28">
-                            <img src="/images/studio/cover-las-vegas.jpg" alt="라스베가스 스튜디오 커버" className="h-full w-full object-cover" />
-                        </div>
-                        <div className="min-w-0">
-                            <div className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-200 backdrop-blur">
-                                <Dices className="h-3 w-3 text-amber-300" />
-                                주사위 배팅 · 실시간 테이블
-                            </div>
-                            <h1 className="mt-1 text-xl font-black tracking-tight text-white sm:text-3xl">라스베가스 라이브 테이블</h1>
-                            <p className="text-xs font-medium text-slate-300">방장 설정 + 실시간 턴 + 자동 타임아웃 액션</p>
-                        </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <GameMotionControls />
-                        <Link to="/app/games" className="hidden min-h-10 items-center justify-center rounded-full border border-white/20 bg-white/10 px-4 text-xs font-extrabold text-white backdrop-blur transition hover:bg-white hover:text-slate-900 sm:inline-flex">
-                            게임 목록
-                        </Link>
-                    </div>
-                </div>
-                <div className="mb-4 flex flex-wrap gap-1.5 text-[11px] font-black text-slate-200" data-smoke="las-vegas-route-artwork">
-                    <span data-smoke="tabletop-game-artwork" className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 backdrop-blur">Las Vegas</span>
-                    <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 backdrop-blur">{createForm.roundCount}R</span>
-                    <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 backdrop-blur">{createForm.turnTimeSeconds}초</span>
-                </div>
-                <form className="grid grid-cols-1 gap-3 md:grid-cols-4" onSubmit={createRoom}>
-                    <label className="space-y-1.5">
-                        <span className="block text-[11px] font-black text-slate-200">방 제목</span>
-                    <input
-                        name="title"
-                        className="min-h-11 w-full rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-sm font-bold text-white placeholder:text-slate-300 backdrop-blur"
-                        placeholder="새 방 제목"
-                        value={createForm.title}
-                        onChange={(e) => setCreateForm((prev) => ({ ...prev, title: e.target.value }))}
-                    />
-                    </label>
-                    <label className="space-y-1.5">
-                        <span className="block text-[11px] font-black text-slate-200">라운드</span>
-                    <input
-                        name="roundCount"
-                        className="min-h-11 w-full rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-sm font-bold text-white backdrop-blur"
-                        type="text"
-                        inputMode="numeric"
-                        value={createForm.roundCount}
-                        onChange={(e) => setCreateForm((prev) => ({ ...prev, roundCount: normalizeNumericText(e.target.value, 1, 10) }))}
-                    />
-                    </label>
-                    <label className="space-y-1.5">
-                        <span className="block text-[11px] font-black text-slate-200">턴 제한</span>
-                    <input
-                        name="turnTimeSeconds"
-                        className="min-h-11 w-full rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-sm font-bold text-white backdrop-blur"
-                        type="text"
-                        inputMode="numeric"
-                        value={createForm.turnTimeSeconds}
-                        onChange={(e) => setCreateForm((prev) => ({ ...prev, turnTimeSeconds: normalizeNumericText(e.target.value, 5, 180) }))}
-                    />
-                    </label>
-                    <button type="submit" className="min-h-11 self-end rounded-xl bg-emerald-500 px-4 py-2 text-sm font-black text-white shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-400 disabled:opacity-50" disabled={creating}>
-                        {creating ? "생성 중..." : "방 만들기"}
-                    </button>
-                </form>
-                </div>
-                </section>
-            )}
 
             {!selectedRoom && (
-                <section className="surface-panel p-5">
-                    <h2 className="mb-4 flex items-center gap-2 text-lg font-black text-ink">
-                        <Users className="h-5 w-5" />
-                        대기 중인 방
-                    </h2>
-                    <LasVegasJoinCodePanel
-                        joinCode={joinCode}
-                        setJoinCode={setJoinCode}
-                        loading={loading}
-                        joinRoomByCode={joinRoomByCode}
-                    />
-                    <div className="space-y-2.5">
-                        {!rooms.length && (
-                            <LasVegasLobbyEmptyState loading={loading} onRefresh={() => fetchRooms().catch(() => {})} />
-                        )}
-                        {rooms.map((room) => {
-                            const roomId = normalizeRoomId(room);
-                            const players = lasVegasLobbyPlayers(room);
-                            const playersCount = toPlainInt(room.memberCount, players.length);
-                            const maxPlayers = toPlainInt(room.maxPlayers, 6);
-                            const minPlayers = toPlainInt(room.minPlayers, 2);
-                            const status = String(room.roomStatus || "WAITING").toUpperCase();
-                            const roomFull = maxPlayers > 0 && playersCount >= maxPlayers;
-                            const joinable = status === "WAITING" && !roomFull;
-                            const joinDisabled = loading || !joinable;
-                            const readiness = lasVegasLobbyRoomReadiness(room);
-                            return (
-                                <div
-                                    key={roomId}
-                                    className="surface-card p-4"
-                                    data-smoke="las-vegas-lobby-room-card"
-                                    data-room-status={status}
-                                    data-joinable={joinable ? "true" : "false"}
-                                    data-member-count={playersCount}
-                                    data-max-players={maxPlayers || ""}
-                                >
-                                    <div className="grid gap-3 lg:grid-cols-[132px_minmax(0,1fr)_132px] lg:items-center">
-                                        <LasVegasLobbyRoomCardArt
-                                            status={status}
-                                            playersCount={playersCount}
-                                            minPlayers={minPlayers}
-                                            maxPlayers={maxPlayers}
-                                            roundCount={room.roundCount}
-                                            turnTimeSeconds={room.turnTimeSeconds}
-                                            readiness={readiness}
-                                            joinable={joinable}
-                                            roomFull={roomFull}
-                                            className="h-24 w-full"
-                                        />
-                                        <div className="min-w-0">
-                                            <div className="flex flex-wrap items-center gap-2">
-                                                <div className="break-words text-sm font-black text-ink">{room.title}</div>
-                                                <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-black ${lasVegasRoomStatusTone(status)}`}>
-                                                    {lasVegasRoomStatusLabel(status)}
-                                                </span>
-                                            </div>
-                                            <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] font-black">
-                                                <span className={`rounded-full border border-line/70 px-2 py-1 ${roomFull ? "bg-rose-500/15 text-rose-700 dark:text-rose-300" : "bg-control text-ink-muted"}`}>
-                                                    {playersCount}/{maxPlayers || "-"}명{roomFull ? " · 가득 참" : ""}
-                                                </span>
-                                                <span className="rounded-full border border-line/70 bg-control px-2 py-1 text-ink-muted">코드 {room.roomCode}</span>
-                                                <span className="rounded-full border border-line/70 bg-control px-2 py-1 text-ink-muted">{toPlainInt(room.roundCount, 4)}라운드</span>
-                                                <span className="rounded-full border border-line/70 bg-control px-2 py-1 text-ink-muted">턴 {toPlainInt(room.turnTimeSeconds, 25)}초</span>
-                                            </div>
+                <GameLobbyShell
+                    gameTitle="라스베가스"
+                    subtitle="주사위를 굴려 6개 카지노 머니 카드를 두고 배팅 경쟁을 펼치는 실시간 테이블 게임"
+                    tags={["주사위 배팅", `${createForm.roundCount}라운드`, `${createForm.turnTimeSeconds}초`]}
+                    coverImage="/images/studio/cover-las-vegas.jpg"
+                    routeArtworkSmoke="las-vegas-route-artwork"
+                    onOpenRules={() => shellUi.setRulesOpen(true)}
+                    roomCount={rooms.length}
+                    onRefreshRooms={() => fetchRooms().catch(() => {})}
+                    refreshing={loading}
+                    joinCode={joinCode}
+                    onJoinCodeChange={setJoinCode}
+                    onJoinByCode={joinRoomByCode}
+                    joinCodePlaceholder="방 코드 입력"
+                    joinCodePanelSmoke="las-vegas-join-code-panel"
+                    joinCodeInputSmoke="las-vegas-join-code-input"
+                    joinCodeSubmitSmoke="las-vegas-join-code-submit"
+                    emptyStateSmoke="las-vegas-lobby-empty-state"
+                    emptyTitle="대기 중인 방이 없습니다"
+                    emptySubtitle="왼쪽에서 새 테이블을 만들거나 초대 코드로 바로 참가할 수 있습니다."
+                    createRoomSlot={
+                        <form className="space-y-3" onSubmit={createRoom} aria-label="라스베가스 방 만들기">
+                            <label className="block space-y-1.5">
+                                <span className="block text-[11px] font-black text-ink-muted">방 제목</span>
+                                <input
+                                    name="title"
+                                    className="min-h-11 w-full rounded-xl border border-line bg-control px-3 py-2 text-base font-bold text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-focus/20 sm:text-sm"
+                                    placeholder="새 방 제목"
+                                    value={createForm.title}
+                                    onChange={(e) => setCreateForm((prev) => ({ ...prev, title: e.target.value }))}
+                                />
+                            </label>
+                            <div className="grid grid-cols-2 gap-3">
+                                <label className="block space-y-1.5">
+                                    <span className="block text-[11px] font-black text-ink-muted">라운드 (1~10)</span>
+                                    <input
+                                        name="roundCount"
+                                        className="min-h-11 w-full rounded-xl border border-line bg-control px-3 py-2 text-base font-bold text-ink focus:border-primary-500 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-focus/20 sm:text-sm"
+                                        type="text"
+                                        inputMode="numeric"
+                                        value={createForm.roundCount}
+                                        onChange={(e) =>
+                                            setCreateForm((prev) => ({
+                                                ...prev,
+                                                roundCount: normalizeNumericText(e.target.value, 1, 10),
+                                            }))
+                                        }
+                                    />
+                                </label>
+                                <label className="block space-y-1.5">
+                                    <span className="block text-[11px] font-black text-ink-muted">턴 제한(초)</span>
+                                    <input
+                                        name="turnTimeSeconds"
+                                        className="min-h-11 w-full rounded-xl border border-line bg-control px-3 py-2 text-base font-bold text-ink focus:border-primary-500 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-focus/20 sm:text-sm"
+                                        type="text"
+                                        inputMode="numeric"
+                                        value={createForm.turnTimeSeconds}
+                                        onChange={(e) =>
+                                            setCreateForm((prev) => ({
+                                                ...prev,
+                                                turnTimeSeconds: normalizeNumericText(e.target.value, 5, 180),
+                                            }))
+                                        }
+                                    />
+                                </label>
+                            </div>
+                            <div className="flex items-center justify-between rounded-xl border border-line/70 bg-control/60 px-3 py-2 text-xs font-bold text-ink-muted">
+                                <span>2~6인 테이블 · AI 추가 지원</span>
+                                <span className="font-black text-ink">{createForm.roundCount}R · {createForm.turnTimeSeconds}초</span>
+                            </div>
+                            <button
+                                type="submit"
+                                className="min-h-12 w-full rounded-2xl bg-emerald-600 px-4 py-3 text-sm font-black text-white shadow-sm transition hover:bg-emerald-500 active:scale-[0.99] touch-manipulation disabled:opacity-50"
+                                disabled={creating}
+                            >
+                                {creating ? "생성 중..." : "방 만들기"}
+                            </button>
+                        </form>
+                    }
+                    roomsSlot={rooms.map((room) => {
+                        const roomId = normalizeRoomId(room);
+                        const roomPlayersList = lasVegasLobbyPlayers(room);
+                        const playersCount = toPlainInt(room.memberCount, roomPlayersList.length);
+                        const maxPlayers = toPlainInt(room.maxPlayers, 6);
+                        const status = String(room.roomStatus || "WAITING").toUpperCase();
+                        const roomFull = maxPlayers > 0 && playersCount >= maxPlayers;
+                        const joinable = status === "WAITING" && !roomFull;
+                        const joinDisabled = loading || !joinable;
+                        return (
+                            <div
+                                key={roomId}
+                                className="rounded-2xl border border-line bg-control/60 px-3.5 py-3 transition hover:border-primary-400/50"
+                                data-smoke="las-vegas-lobby-room-card"
+                                data-room-status={status}
+                                data-joinable={joinable ? "true" : "false"}
+                                data-member-count={playersCount}
+                                data-max-players={maxPlayers || ""}
+                            >
+                                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                    <div className="min-w-0 flex-1">
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <div className="truncate text-sm font-black text-ink">{room.title}</div>
+                                            <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-black ${lasVegasRoomStatusTone(status)}`}>
+                                                {lasVegasRoomStatusLabel(status)}
+                                            </span>
                                         </div>
-                                        <button
-                                            type="button"
-                                            className="min-h-11 w-full rounded-xl bg-ink px-4 py-2 text-sm font-black text-surface transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-                                            disabled={joinDisabled}
-                                            onClick={() => joinRoom(roomId)}
-                                            aria-label={`${room.title} ${playersCount}/${maxPlayers || "-"}명 ${roomFull ? "가득 참" : status !== "WAITING" ? "진행 중" : "입장"}`}
-                                            title={`${room.title} · ${playersCount}/${maxPlayers || "-"}명 · ${toPlainInt(room.roundCount, 4)}라운드`}
-                                            data-smoke="las-vegas-lobby-room-primary"
-                                        >
-                                            {roomFull ? "가득 참" : status !== "WAITING" ? "진행 중" : "입장"}
-                                        </button>
+                                        <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] font-bold text-ink-muted">
+                                            <span
+                                                className={`rounded-full border px-2 py-0.5 ${
+                                                    roomFull
+                                                        ? "border-rose-500/30 bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                                                        : "border-line bg-surface text-ink"
+                                                }`}
+                                            >
+                                                {playersCount}/{maxPlayers || "-"}명
+                                            </span>
+                                            <span className="rounded-full border border-line bg-surface px-2 py-0.5">
+                                                코드 {room.roomCode}
+                                            </span>
+                                            <span className="rounded-full border border-line bg-surface px-2 py-0.5">
+                                                {toPlainInt(room.roundCount, 4)}라운드 · {toPlainInt(room.turnTimeSeconds, 25)}초
+                                            </span>
+                                        </div>
                                     </div>
+                                    <button
+                                        type="button"
+                                        className="min-h-11 w-full shrink-0 rounded-xl bg-ink px-4 py-2 text-sm font-black text-ink-inverse transition hover:bg-primary-600 touch-manipulation disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto sm:min-w-[96px]"
+                                        disabled={joinDisabled}
+                                        onClick={() => joinRoom(roomId)}
+                                        aria-label={`${room.title} ${playersCount}/${maxPlayers || "-"}명 ${roomFull ? "가득 참" : status !== "WAITING" ? "진행 중" : "입장"}`}
+                                        data-smoke="las-vegas-lobby-room-primary"
+                                    >
+                                        {roomFull ? "가득 참" : status !== "WAITING" ? "진행 중" : "입장"}
+                                    </button>
                                 </div>
-                            );
-                        })}
-                    </div>
-                </section>
+                            </div>
+                        );
+                    })}
+                />
             )}
 
-            {selectedRoom && (
-                <section className="space-y-4">
-                    <div className="surface-panel p-5">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                            <div>
-                                <div className="text-lg font-black text-ink">{selectedRoom.title}</div>
-                                <div className="text-xs text-ink-muted">방 코드 {selectedRoom.roomCode}</div>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                                <GameMotionControls />
-                                <Link to="/app/games" className="hidden min-h-9 items-center rounded-xl border border-line bg-control px-3 py-1.5 text-xs font-black text-ink transition hover:bg-ink hover:text-surface sm:inline-flex">
-                                    게임 목록
-                                </Link>
-                                {isWaiting && !isHost && (
-                                    <button className="min-h-9 rounded-xl border border-line bg-control px-3 py-1.5 text-xs font-black text-ink transition hover:bg-surface" onClick={toggleReady}>
-                                        준비하기
-                                    </button>
-                                )}
-                                {isHost && isWaiting && (
+            {selectedRoom && isWaiting && (
+                <GameWaitingRoomShell
+                    roomTitle={selectedRoom.title}
+                    roomCode={selectedRoom.roomCode || ""}
+                    summaryBadges={[
+                        effectiveStartBotCount > 0
+                            ? `${players.length}+AI ${effectiveStartBotCount}/${toPlainInt(selectedRoom?.maxPlayers, 6)}명`
+                            : `${players.length}/${toPlainInt(selectedRoom?.maxPlayers, 6)}명`,
+                        `${toPlainInt(selectedRoom?.roundCount, 4)}라운드`,
+                        `턴 ${toPlainInt(selectedRoom?.turnTimeSeconds, 25)}초`,
+                    ]}
+                    onOpenRules={() => shellUi.setRulesOpen(true)}
+                    onLeave={leaveRoom}
+                    isHost={isHost}
+                    canStart={Boolean(canStart && !loading)}
+                    startLabel={canStart ? (startReadiness?.startUsesBots ? "AI와 시작" : "게임 시작") : "시작 대기"}
+                    startDisabledReason={!canStart ? startStatusText : ""}
+                    onStart={startGame}
+                    isReady={myReady}
+                    onToggleReady={toggleReady}
+                    readyBusy={loading}
+                    botCount={effectiveStartBotCount}
+                    botMin={0}
+                    botMax={startBotMax}
+                    botOptions={startBotOptions}
+                    onBotCountChange={(nextCount) => setStartBotCount(toPlainInt(nextCount, 0))}
+                    settingsSlot={
+                        isHost ? (
+                            <div className="space-y-2.5">
+                                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                                    <label className="space-y-1">
+                                        <span className="block text-[11px] font-black text-ink-muted">라운드 (1~10)</span>
+                                        <input
+                                            type="text"
+                                            inputMode="numeric"
+                                            className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-base font-bold text-ink focus:border-primary-500 focus:outline-none sm:text-sm"
+                                            value={settingsForm.roundCount}
+                                            onChange={(e) =>
+                                                setSettingsForm((prev) => ({
+                                                    ...prev,
+                                                    roundCount: normalizeNumericText(e.target.value, 1, 10),
+                                                }))
+                                            }
+                                        />
+                                    </label>
+                                    <label className="space-y-1">
+                                        <span className="block text-[11px] font-black text-ink-muted">턴 제한(초)</span>
+                                        <input
+                                            type="text"
+                                            inputMode="numeric"
+                                            className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-base font-bold text-ink focus:border-primary-500 focus:outline-none sm:text-sm"
+                                            value={settingsForm.turnTimeSeconds}
+                                            onChange={(e) =>
+                                                setSettingsForm((prev) => ({
+                                                    ...prev,
+                                                    turnTimeSeconds: normalizeNumericText(e.target.value, 5, 180),
+                                                }))
+                                            }
+                                        />
+                                    </label>
                                     <button
-                                        className="min-h-9 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-black text-white shadow-sm transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
-                                        onClick={startGame}
-                                        disabled={!canStart || loading}
-                                        aria-label={canStart ? `${selectedRoom.title} ${startReadiness?.startUsesBots ? "AI와 시작" : "게임 시작"}` : `${selectedRoom.title} 시작 대기: ${startStatusText}`}
-                                        title={canStart ? (startReadiness?.startUsesBots ? "AI와 시작" : "게임 시작") : startStatusText}
+                                        type="button"
+                                        className="min-h-11 rounded-xl bg-ink px-4 py-2 text-xs font-black text-ink-inverse transition hover:bg-primary-600 touch-manipulation"
+                                        onClick={updateSettings}
                                     >
-                                        {canStart ? (startReadiness?.startUsesBots ? "AI와 시작" : "시작") : "시작 대기"}
+                                        설정 저장
                                     </button>
-                                )}
-                                {isHost && isPlaying && (
-                                    <button
-                                        className="min-h-9 rounded-xl border border-amber-500/30 bg-amber-500/15 px-3 py-1.5 text-xs font-black text-amber-700 transition hover:bg-amber-500/25 disabled:opacity-50 dark:text-amber-300"
-                                        onClick={forceFinishGame}
-                                        disabled={forceFinishing}
-                                    >
-                                        {forceFinishing ? "종료 중..." : "강제 종료"}
-                                    </button>
-                                )}
-                                <button className="min-h-9 rounded-xl border border-rose-500/30 bg-rose-500/15 px-3 py-1.5 text-xs font-black text-rose-600 transition hover:bg-rose-500/25 dark:text-rose-300" onClick={leaveRoom}>퇴장</button>
-                            </div>
-                        </div>
-                        {isHost && isFinished && (
-                            <div className="mt-3 flex justify-end">
-                                <button
-                                    className="rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-black text-white disabled:opacity-50"
-                                    onClick={rematchGame}
-                                    disabled={rematching}
-                                >
-                                    {rematching ? "준비 중..." : "한 판 더 하기"}
-                                </button>
-                            </div>
-                        )}
-                        {isHost && isWaiting && (
-                            <div className="mt-4 grid grid-cols-1 gap-2 rounded-2xl border border-line bg-control p-3 md:grid-cols-4">
-                                <label className="space-y-1.5">
-                                    <span className="block text-[11px] font-black text-ink-muted">추가 AI</span>
-                                <select
-                                    className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm font-bold text-ink focus:border-primary-500 focus:outline-none focus:ring-4 focus:ring-focus/20"
-                                    value={effectiveStartBotCount}
-                                    onChange={(event) => setStartBotCount(toPlainInt(event.target.value, 0))}
-                                    aria-label="추가 AI 수"
-                                    title="추가 AI 수"
-                                >
-                                    {startBotOptions.map((count) => (
-                                        <option key={count} value={count}>AI {count}명</option>
-                                    ))}
-                                </select>
-                                </label>
-                                <label className="space-y-1.5">
-                                    <span className="block text-[11px] font-black text-ink-muted">라운드</span>
-                                    <input type="text" inputMode="numeric" className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm font-bold text-ink focus:border-primary-500 focus:outline-none focus:ring-4 focus:ring-focus/20" value={settingsForm.roundCount} onChange={(e) => setSettingsForm((prev) => ({ ...prev, roundCount: normalizeNumericText(e.target.value, 1, 10) }))} />
-                                </label>
-                                <label className="space-y-1.5">
-                                    <span className="block text-[11px] font-black text-ink-muted">턴 제한</span>
-                                    <input type="text" inputMode="numeric" className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm font-bold text-ink focus:border-primary-500 focus:outline-none focus:ring-4 focus:ring-focus/20" value={settingsForm.turnTimeSeconds} onChange={(e) => setSettingsForm((prev) => ({ ...prev, turnTimeSeconds: normalizeNumericText(e.target.value, 5, 180) }))} />
-                                </label>
-                                <button className="min-h-11 self-end rounded-xl bg-ink px-3 py-2 text-sm font-black text-surface transition hover:opacity-90" onClick={updateSettings}>방 설정 저장</button>
+                                </div>
                                 {effectiveStartBotCount > 0 && (
-                                    <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-violet-500/25 bg-violet-500/10 px-3 py-2 text-[11px] font-bold text-ink md:col-span-4">
+                                    <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-violet-500/25 bg-violet-500/10 px-3 py-2 text-[11px] font-bold text-ink">
                                         <span className="font-black text-violet-700 dark:text-violet-300">
-                                            총 {players.length + effectiveStartBotCount}명 테이블 (참가자 {players.length} + AI {effectiveStartBotCount}명)
+                                            AI 합류 예정:
                                         </span>
-                                        <span className="text-ink-muted">· 합류 예정:</span>
                                         {Array.from({ length: effectiveStartBotCount }, (_, i) => {
                                             const seatNo = players.length + i + 1;
                                             const pal = getLasVegasPlayerPalette(seatNo);
                                             const botName = LAS_VEGAS_AI_SEAT_NAMES[seatNo] || `AI ${seatNo}`;
                                             return (
-                                                <span key={`bot-prev-${seatNo}`} className="inline-flex items-center gap-1 rounded-full border border-line/70 bg-surface px-2 py-0.5 text-[10px] font-black text-ink">
+                                                <span
+                                                    key={`bot-prev-${seatNo}`}
+                                                    className="inline-flex items-center gap-1 rounded-full border border-line/70 bg-surface px-2 py-0.5 text-[10px] font-black text-ink"
+                                                >
                                                     <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: pal.fill }} />
                                                     {botName}
                                                 </span>
@@ -4353,69 +4366,102 @@ export const LasVegasGame = () => {
                                     </div>
                                 )}
                             </div>
-                        )}
-                    </div>
+                        ) : null
+                    }
+                    playersSlot={
+                        <GameRoomPlayersPanel
+                            players={players}
+                            selectedRoom={selectedRoom}
+                            roomStatus={roomStatus}
+                            myMemberId={myMemberId}
+                            hostMemberId={hostMemberId}
+                            maxPlayers={toPlainInt(selectedRoom?.maxPlayers, 6)}
+                            previewBotCount={effectiveStartBotCount}
+                            getMemberId={getLasVegasPlayerId}
+                            getReady={(player) => readyMemberIds.has(Number(getLasVegasPlayerId(player) || 0)) || isReadyPlayer(player)}
+                            dataSmoke="las-vegas-player-roster"
+                        />
+                    }
+                    chatSlot={
+                        <GameRoomChatPanel
+                            gameCode="las-vegas"
+                            roomId={gameChatRoomId}
+                            resetKey={normalizedRoomStatus}
+                            title="대기방 채팅"
+                            compact
+                        />
+                    }
+                />
+            )}
 
-                    {isWaiting ? (
-                        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
-                            <GameRoomPlayersPanel
-                                players={players}
-                                selectedRoom={selectedRoom}
-                                roomStatus={roomStatus}
-                                myMemberId={myMemberId}
-                                hostMemberId={hostMemberId}
-                                maxPlayers={toPlainInt(selectedRoom?.maxPlayers, 6)}
-                                getMemberId={getLasVegasPlayerId}
-                                getReady={(player) => readyMemberIds.has(Number(getLasVegasPlayerId(player) || 0)) || isReadyPlayer(player)}
-                                dataSmoke="las-vegas-player-roster"
-                            />
-                            <GameRoomChatPanel
-                                gameCode="las-vegas"
-                                roomId={gameChatRoomId}
-                                resetKey={normalizedRoomStatus}
-                                title="방 채팅"
-                            />
-                        </div>
-                    ) : (
-                    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
-                        <div className="space-y-4">
-                            {showGameBoard ? (
-                                <LasVegasCasinoFloor
-                                    boardRef={gameBoardRef}
-                                    state={state}
-                                    selectedRoom={selectedRoom}
-                                    roomStatus={roomStatus}
-                                    myMemberId={myMemberId}
-                                    myTurn={myTurn}
-                                    canRoll={canRoll}
-                                    canBet={canBet}
-                                    isFinished={isFinished}
-                                    secondsLeft={secondsLeft}
-                                    lastPlacedText={lastPlacedText}
-                                    hotCasinoNo={hotCasinoNo}
-                                    lastPlacedCasinoNo={lastPlacedCasinoNo}
-                                    currentRoll={currentRoll}
-                                    currentRollCountByFace={currentRollCountByFace}
-                                    casinoRows={casinoRows}
-                                    highlightedMemberId={highlightedMemberId}
-                                    onHighlightMember={setHighlightedMemberId}
-                                    onRoll={() => publishGameAction("ROLL_DICE")}
-                                    onBet={(face) => publishGameAction("PLACE_DICE", face)}
-                                />
-                            ) : (
-                                <div className="surface-panel p-4">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <div>
-                                            <div className="text-sm font-black text-ink">대기방</div>
-                                            <div className="mt-1 text-xs font-bold text-ink-muted">참가자 준비 후 방장이 시작합니다.</div>
-                                        </div>
-                                        <span className="rounded-full border border-line/70 bg-control px-2.5 py-1 text-[11px] font-black text-ink-muted">
-                                            {players.length}/{toPlainInt(selectedRoom?.maxPlayers, 6)}명
-                                        </span>
-                                    </div>
-                                </div>
-                            )}
+            {selectedRoom && !isWaiting && (
+                <section className="space-y-2.5 sm:space-y-3">
+                    <GamePlayTopBar
+                        gameTitle="라스베가스"
+                        roomTitle={selectedRoom.title}
+                        statusBadge={lasVegasRoomStatusLabel(normalizedRoomStatus)}
+                        canRematch={Boolean(isHost && isFinished)}
+                        rematchLabel={rematching ? "준비 중..." : "한 판 더"}
+                        onRematch={rematchGame}
+                        onOpenRules={() => shellUi.setRulesOpen(true)}
+                        onOpenChat={() => shellUi.setChatOpen(true)}
+                        chatUnreadCount={shellUi.chatUnread}
+                        onOpenRoomInfo={() => shellUi.setInfoOpen(true)}
+                        onLeave={leaveRoom}
+                    />
 
+                    {showGameBoard && (
+                        <LasVegasCasinoFloor
+                            boardRef={gameBoardRef}
+                            state={state}
+                            selectedRoom={selectedRoom}
+                            roomStatus={roomStatus}
+                            myMemberId={myMemberId}
+                            myTurn={myTurn}
+                            canRoll={canRoll}
+                            canBet={canBet}
+                            isFinished={isFinished}
+                            secondsLeft={secondsLeft}
+                            lastPlacedText={lastPlacedText}
+                            hotCasinoNo={hotCasinoNo}
+                            lastPlacedCasinoNo={lastPlacedCasinoNo}
+                            currentRoll={currentRoll}
+                            currentRollCountByFace={currentRollCountByFace}
+                            casinoRows={casinoRows}
+                            highlightedMemberId={highlightedMemberId}
+                            onHighlightMember={setHighlightedMemberId}
+                            onRoll={() => publishGameAction("ROLL_DICE")}
+                            onBet={(face) => publishGameAction("PLACE_DICE", face)}
+                        />
+                    )}
+
+                    <GameChatDrawer
+                        open={shellUi.chatOpen}
+                        onClose={() => shellUi.setChatOpen(false)}
+                        gameCode="las-vegas"
+                        roomId={gameChatRoomId}
+                        resetKey={normalizedRoomStatus}
+                        title="방 채팅"
+                        onMessageCountChange={shellUi.handleChatCountChange}
+                    />
+
+                    <GameRoomInfoModal
+                        open={shellUi.infoOpen}
+                        onClose={() => shellUi.setInfoOpen(false)}
+                        roomTitle={selectedRoom.title}
+                        roomCode={selectedRoom.roomCode || ""}
+                        onCopyCode={copySelectedRoomCode}
+                        metaItems={[
+                            { label: "상태", value: lasVegasRoomStatusLabel(normalizedRoomStatus) },
+                            { label: "라운드", value: `${state?.currentRound || 1}/${toPlainInt(selectedRoom?.roundCount, 4)}R` },
+                            { label: "인원", value: `${players.length}/${toPlainInt(selectedRoom?.maxPlayers, 6)}명` },
+                        ]}
+                        canForceFinish={Boolean(isHost && isPlaying)}
+                        onForceFinish={forceFinishGame}
+                        canRematch={Boolean(isHost && isFinished)}
+                        rematchLabel={rematching ? "준비 중..." : "한 판 더 하기"}
+                        onRematch={rematchGame}
+                        playersSlot={
                             <LasVegasPlayerRosterPanel
                                 players={players}
                                 selectedRoom={selectedRoom}
@@ -4426,29 +4472,18 @@ export const LasVegasGame = () => {
                                 highlightedMemberId={highlightedMemberId}
                                 onHighlightMember={setHighlightedMemberId}
                             />
-                        </div>
-
-                        <GameRoomChatPanel
-                            gameCode="las-vegas"
-                            roomId={gameChatRoomId}
-                            resetKey={normalizedRoomStatus}
-                            title="방 채팅"
-                        />
-                    </div>
-                    )}
+                        }
+                    />
                 </section>
             )}
 
-            <section className="surface-panel p-4 text-xs text-ink-muted">
-                <div className="mb-1.5 flex items-center gap-1.5 font-black text-ink">
-                    <Play className="h-3.5 w-3.5 text-amber-500" />
-                    게임규칙
-                </div>
-                <div>각 라운드마다 1번부터 6번 카지노에 머니 카드가 배치되고, 모든 카지노는 최소 7만원 이상이되도록 카드가 깔립니다.</div>
-                <div>내 차례에는 주사위를 굴린 뒤 같은 숫자 주사위를 한 카지노에 모두 배치해야 하며, 시간 초과시에는 자동으로 굴림 또는 배치가 진행됩니다.</div>
-                <div>라운드 종료 후 같은 카지노에서 주사위 수가 동점인 플레이어는 모두 탈락하고, 남은 플레이어가 많은 주사위 순서대로 큰 금액 카드부터 가져갑니다.</div>
-                <div>한 카지노에 배팅한 플레이어가 정확히 1명뿐이면 그 플레이어가 해당 카지노의 머니 카드를 모두 가져가며, 모든 라운드 수익 합계가 가장 큰 플레이어가 최종 우승합니다.</div>
-            </section>
+            <GameRulesModal
+                open={shellUi.rulesOpen}
+                onClose={() => shellUi.setRulesOpen(false)}
+                gameCode="las-vegas"
+                gameTitle="라스베가스"
+                coverImage="/images/studio/cover-las-vegas.jpg"
+            />
         </GameMotionProvider>
     );
 };

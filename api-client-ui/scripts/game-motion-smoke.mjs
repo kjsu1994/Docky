@@ -75,22 +75,14 @@ for (const snippet of ["--mouse-x", ".spotlight-card::before", ".cursor-dot", ".
 }
 
 for (const snippet of [
-    "GameCardSelectionPanel",
-    "GameCardMotionPreview",
-    "gameCardMotionKinds",
-    'data-smoke="game-card-selection-panel"',
-    'dataSmoke="game-card-hover-art"',
-    'variant="hero"',
-    'data-game-selected={selected ? "true" : "false"}',
-    'data-touch-preview-mode="tap"',
-    'data-compact-auto-preview={compactCards ? "visible-cards" : "hover"}',
-    "activeGamePreviews",
-    "setActiveGamePreviews",
-    ".slice(0, 4)",
-    "(hover: none)",
-    "handleEntryClick",
+    'data-smoke="game-card"',
+    'data-smoke="game-card-entry-link"',
+    'data-touch-preview-mode="direct"',
+    'data-compact-auto-preview="direct"',
+    "STUDIO_GAME_COVERS",
+    "touch-manipulation",
 ]) {
-    assert(gamesHub.includes(snippet), `GamesHub hover/hold expansion missing ${snippet}`);
+    assert(gamesHub.includes(snippet), `GamesHub direct card entry missing ${snippet}`);
 }
 
 assert(!gamesHub.includes('data-smoke="game-card-selection-art"'), "GamesHub must not render duplicate lower motion art in selection panels");

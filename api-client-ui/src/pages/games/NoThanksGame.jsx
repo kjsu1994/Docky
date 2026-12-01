@@ -39,6 +39,16 @@ import { clearGameResumeRoom, rememberGameResumeRoom } from "../../utils/gameRes
 import { NoThanksVaultStage } from "./nothanks/NoThanksVaultStage.jsx";
 import { useNoThanksChoreography } from "./nothanks/useNoThanksChoreography.js";
 import { groupNoThanksRuns, previewNoThanksTake } from "./nothanks/noThanksLogicHelpers.js";
+import { useImmersiveGameChrome } from "../../contexts/GameChromeContext.jsx";
+import {
+  GameChatDrawer,
+  GameLobbyShell,
+  GamePlayTopBar,
+  GameRoomInfoModal,
+  GameRulesModal,
+  GameWaitingRoomShell,
+  useGameShellUi,
+} from "../../components/game-shell/index.js";
 
 const ROOM_STORAGE_KEY = "no_thanks_last_room_id";
 const ROOM_TITLE_STORAGE_KEY = "no_thanks_last_room_title";
@@ -809,6 +819,9 @@ export const NoThanksGame = () => {
     };
   }, [createForm.startChipCount, createForm.title, createForm.turnTimeSeconds, joinCode, rooms]);
   const roomStatusNormalized = String(roomStatus || "WAITING").toUpperCase();
+  const isPlayingOrFinished = Boolean(selectedRoom && roomStatusNormalized !== "WAITING");
+  useImmersiveGameChrome(isPlayingOrFinished);
+  const shellUi = useGameShellUi({ resetKey: gameChatRoomId || "" });
   const startReadiness = useMemo(() => {
     if (!selectedRoom) return null;
     const roomPlayersForReadiness = Array.isArray(players) ? players : [];
@@ -1554,8 +1567,23 @@ export const NoThanksGame = () => {
   const canPassVault = roomStatusNormalized === "PLAYING" && isMyTurn && myChips > 0;
   const turnOwnerName = turnMemberId ? noThanksPlayerName(players, turnMemberId) : "대기";
 
+  const copySelectedRoomCode = async () => {
+    const roomCode = selectedRoom?.roomCode;
+    if (!roomCode) return;
+    try {
+      await navigator.clipboard?.writeText?.(roomCode);
+      notifySuccess(`방 코드 ${roomCode} 복사 완료`);
+    } catch {
+      notifyError("방 코드를 복사할 수 없습니다.");
+    }
+  };
+
   return (
-    <GameMotionProvider className="game-shell animate-fade-in space-y-6 pb-20 md:pb-6">
+    <GameMotionProvider
+      className={`game-shell animate-fade-in ${
+        isPlayingOrFinished ? "space-y-2.5 pb-20 sm:space-y-3 md:pb-4" : "space-y-4"
+      }`}
+    >
       <style>{`
         @keyframes no-thanks-chip-drop {
           0% { transform: translate(68px, -70px) scale(0.7) rotate(0deg); opacity: 0; }
@@ -1563,343 +1591,364 @@ export const NoThanksGame = () => {
           100% { transform: translate(var(--chip-x), var(--chip-y)) scale(1) rotate(var(--chip-rotate)); opacity: 1; }
         }
       `}</style>
-      {!selectedRoom && (
-        <section className="rounded-[1.5rem] border border-line/80 bg-surface p-5 shadow-panel sm:rounded-[2rem] sm:p-7">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-2 rounded-full border border-line bg-control px-4 py-1 text-[11px] font-black uppercase tracking-[0.2em] text-ink-muted">
-              <Play className="h-3.5 w-3.5 text-emerald-500" />
-              노땡스
-            </div>
-            <div className="flex items-center gap-2">
-              <GameMotionControls />
-              <Link to="/app/games" className="hidden min-h-10 items-center justify-center rounded-xl border border-line bg-control px-4 text-sm font-black text-ink transition hover:bg-slate-900 hover:text-white sm:inline-flex">
-                게임 목록
-              </Link>
-            </div>
-          </div>
-          <div className="mt-4 flex flex-wrap items-center gap-3.5" data-smoke="no-thanks-route-artwork">
-            <div className="h-14 w-20 shrink-0 overflow-hidden rounded-2xl border border-line/80 bg-control shadow-card sm:h-16 sm:w-28">
-              <img src="/images/studio/cover-no-thanks.jpg" alt="노땡스 스튜디오 커버" className="h-full w-full object-cover" />
-            </div>
-            <div className="flex flex-wrap gap-1.5 text-[11px] font-bold text-ink-muted">
-              <span data-smoke="tabletop-game-artwork" className="rounded-full border border-line/70 bg-control px-2.5 py-1">No Thanks</span>
-              <span className="rounded-full border border-line/70 bg-control px-2.5 py-1">칩 {createForm.startChipCount}</span>
-              <span className="rounded-full border border-line/70 bg-control px-2.5 py-1">{createForm.turnTimeSeconds}초</span>
-            </div>
-          </div>
-          <div className="mt-4 flex items-center gap-2">
-            <h1 className="text-3xl font-black tracking-tight text-ink sm:text-4xl">노땡스</h1>
-          </div>
-        </section>
-      )}
 
       {!selectedRoom && (
-        <section className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
-          <form onSubmit={createRoom} className="surface-panel p-5">
-            <div className="flex items-center gap-2">
-              <div className="text-lg font-black text-ink">방 만들기</div>
-            </div>
-            <div className="mt-4 space-y-3">
+        <GameLobbyShell
+          gameTitle="노 땡스!"
+          subtitle="원치 않는 카드는 칩으로 넘기고, 연속 숫자 조합으로 벌점을 최소화하는 심리전 카드 게임"
+          tags={["3~6인", `기본 ${createForm.startChipCount}칩`, `${createForm.turnTimeSeconds}초`]}
+          coverImage="/images/studio/cover-no-thanks.jpg"
+          routeArtworkSmoke="no-thanks-route-artwork"
+          onOpenRules={() => shellUi.setRulesOpen(true)}
+          roomCount={rooms.length}
+          onRefreshRooms={() => fetchRooms().catch(() => {})}
+          refreshing={false}
+          joinCode={joinCode}
+          onJoinCodeChange={setJoinCode}
+          onJoinByCode={joinByCode}
+          joinCodePlaceholder="방 코드 입력"
+          joinCodePanelSmoke="no-thanks-join-code-panel"
+          joinCodeInputSmoke="no-thanks-join-code-input"
+          joinCodeSubmitSmoke="no-thanks-join-code-submit"
+          emptyStateSmoke="no-thanks-lobby-empty-state"
+          emptyTitle="대기 중인 방이 없습니다"
+          emptySubtitle="왼쪽에서 새 방을 만들거나 초대 코드로 바로 입장할 수 있습니다."
+          createRoomSlot={
+            <form onSubmit={createRoom} className="space-y-3" aria-label="노땡스 방 만들기">
               <label className="block space-y-1.5">
                 <span className="block text-[11px] font-black text-ink-muted">방 제목</span>
-                <input name="title" className="w-full rounded-xl border border-line bg-control px-3 py-2 text-sm font-bold text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-focus/20" placeholder="방 제목" value={createForm.title} onChange={(e) => setCreateForm((prev) => ({ ...prev, title: e.target.value }))} />
+                <input
+                  name="title"
+                  className="min-h-11 w-full rounded-xl border border-line bg-control px-3 py-2 text-base font-bold text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-focus/20 sm:text-sm"
+                  placeholder="방 제목"
+                  value={createForm.title}
+                  onChange={(e) => setCreateForm((prev) => ({ ...prev, title: e.target.value }))}
+                />
               </label>
               <div className="grid grid-cols-2 gap-3">
-                <label className="space-y-1.5">
+                <label className="block space-y-1.5">
                   <span className="block text-[11px] font-black text-ink-muted">시작 칩</span>
-                  <input name="startChipCount" type="text" inputMode="numeric" className="w-full rounded-xl border border-line bg-control px-3 py-2 text-sm font-bold text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-focus/20" placeholder="개수" value={createForm.startChipCount} onChange={(e) => setCreateForm((prev) => ({ ...prev, startChipCount: normalizeNumberDraft(e.target.value) }))} onBlur={() => normalizeCreateField("startChipCount", 5, 20, 11)} />
+                  <input
+                    name="startChipCount"
+                    type="text"
+                    inputMode="numeric"
+                    className="min-h-11 w-full rounded-xl border border-line bg-control px-3 py-2 text-base font-bold text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-focus/20 sm:text-sm"
+                    placeholder="11"
+                    value={createForm.startChipCount}
+                    onChange={(e) =>
+                      setCreateForm((prev) => ({ ...prev, startChipCount: normalizeNumberDraft(e.target.value) }))
+                    }
+                    onBlur={() => normalizeCreateField("startChipCount", 5, 20, 11)}
+                  />
                 </label>
-                <label className="space-y-1.5">
-                  <span className="block text-[11px] font-black text-ink-muted">턴 제한</span>
-                  <input name="turnTimeSeconds" type="text" inputMode="numeric" className="w-full rounded-xl border border-line bg-control px-3 py-2 text-sm font-bold text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-focus/20" placeholder="초 단위" value={createForm.turnTimeSeconds} onChange={(e) => setCreateForm((prev) => ({ ...prev, turnTimeSeconds: normalizeNumberDraft(e.target.value) }))} onBlur={() => normalizeCreateField("turnTimeSeconds", 5, 60, 15)} />
+                <label className="block space-y-1.5">
+                  <span className="block text-[11px] font-black text-ink-muted">턴 제한(초)</span>
+                  <input
+                    name="turnTimeSeconds"
+                    type="text"
+                    inputMode="numeric"
+                    className="min-h-11 w-full rounded-xl border border-line bg-control px-3 py-2 text-base font-bold text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-focus/20 sm:text-sm"
+                    placeholder="15"
+                    value={createForm.turnTimeSeconds}
+                    onChange={(e) =>
+                      setCreateForm((prev) => ({ ...prev, turnTimeSeconds: normalizeNumberDraft(e.target.value) }))
+                    }
+                    onBlur={() => normalizeCreateField("turnTimeSeconds", 5, 60, 15)}
+                  />
                 </label>
               </div>
-              <button type="submit" className="w-full rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-black text-white dark:bg-amber-400 dark:text-slate-950">노땡스 방 만들기</button>
-            </div>
-          </form>
-
-          <section className="surface-panel p-5">
-            <div className="flex items-center justify-between">
-              <div className="text-lg font-black text-ink">대기 중인 방</div>
-              <button className="rounded-xl border border-line bg-control px-3 py-1.5 text-xs font-black text-ink" onClick={() => fetchRooms().catch(() => {})}>새로고침</button>
-            </div>
-            <NoThanksJoinCodePanel
-              joinCode={joinCode}
-              setJoinCode={setJoinCode}
-              joinByCode={joinByCode}
-            />
-            <div className="mt-4 space-y-2.5">
-              {!rooms.length && (
-                <NoThanksLobbyEmptyState loading={false} onRefresh={() => fetchRooms().catch(() => {})} />
-              )}
-              {rooms.map((room) => {
-                const roomId = roomIdOf(room);
-                const players = noThanksLobbyPlayers(room);
-                const playersCount = parseIntSafe(room.memberCount, players.length);
-                const maxPlayers = parseIntSafe(room.maxPlayers, 6);
-                const minPlayers = parseIntSafe(room.minPlayers, 3);
-                const status = String(room.roomStatus || "WAITING").toUpperCase();
-                const roomFull = maxPlayers > 0 && playersCount >= maxPlayers;
-                const joinable = status === "WAITING" && !roomFull;
-                const joinDisabled = !joinable;
-                const readiness = noThanksLobbyRoomReadiness(room);
-                const hostPlayer = players.find((player) => playerIdOf(player) === Number(room.hostMemberId || 0));
-                return (
-                  <div
-                    key={roomId}
-                    className="surface-card p-4"
-                    data-smoke="no-thanks-lobby-room-card"
-                    data-room-status={status}
-                    data-joinable={joinable ? "true" : "false"}
-                    data-member-count={playersCount}
-                    data-max-players={maxPlayers || ""}
-                  >
-                    <div className="grid gap-3 lg:grid-cols-[132px_minmax(0,1fr)_132px] lg:items-center">
-                      <NoThanksLobbyRoomCardArt
-                        status={status}
-                        playersCount={playersCount}
-                        minPlayers={minPlayers}
-                        maxPlayers={maxPlayers}
-                        startChipCount={room.startChipCount}
-                        turnTimeSeconds={room.turnTimeSeconds}
-                        readiness={readiness}
-                        joinable={joinable}
-                        roomFull={roomFull}
-                        className="h-24 w-full"
-                      />
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <div className="break-words text-sm font-black text-ink">{room.title}</div>
-                          <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-black ${noThanksRoomStatusTone(status)}`}>
-                            {noThanksRoomStatusLabel(status)}
-                          </span>
-                        </div>
-                        <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] font-black">
-                          <span className={`rounded-full border border-line px-2 py-1 ${roomFull ? "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-200" : "bg-control text-ink-muted"}`}>
-                            {playersCount}/{maxPlayers || "-"}명{roomFull ? " · 가득 참" : ""}
-                          </span>
-                          <span className="rounded-full border border-line bg-control px-2 py-1 text-ink-muted">최소 {minPlayers || "-"}명</span>
-                          <span className="rounded-full border border-line bg-control px-2 py-1 text-ink-muted">코드 {room.roomCode}</span>
-                          <span className="rounded-full border border-line bg-control px-2 py-1 text-ink-muted">시작 칩 {parseIntSafe(room.startChipCount, 11)}</span>
-                          <span className="rounded-full border border-line bg-control px-2 py-1 text-ink-muted">턴 {parseIntSafe(room.turnTimeSeconds, 15)}초</span>
-                        </div>
-                        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-bold text-ink-muted">
-                          <span>방장 {hostPlayer?.nickname || "-"}</span>
-                          <span>칩 관리 카드 게임</span>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="min-h-11 w-full rounded-xl bg-slate-900 px-4 py-2 text-sm font-black text-white disabled:cursor-not-allowed disabled:opacity-50"
-                        disabled={joinDisabled}
-                        onClick={() => joinRoom(roomId)}
-                        aria-label={`${room.title} ${playersCount}/${maxPlayers || "-"}명 ${roomFull ? "가득 참" : status !== "WAITING" ? "진행 중" : "입장"}`}
-                        title={`${room.title} · ${playersCount}/${maxPlayers || "-"}명 · 시작 칩 ${parseIntSafe(room.startChipCount, 11)}`}
-                        data-smoke="no-thanks-lobby-room-primary"
+              <div className="flex items-center justify-between rounded-xl border border-line/70 bg-control/60 px-3 py-2 text-xs font-bold text-ink-muted">
+                <span>공식 룰 · 3~5인 11칩 · 6인 자동 9칩</span>
+                <span className="font-black text-ink">AI 지원</span>
+              </div>
+              <button
+                type="submit"
+                className="min-h-12 w-full rounded-2xl bg-ink px-4 py-3 text-sm font-black text-ink-inverse shadow-sm transition hover:bg-primary-600 active:scale-[0.99] touch-manipulation"
+              >
+                노땡스 방 만들기
+              </button>
+            </form>
+          }
+          roomsSlot={rooms.map((room) => {
+            const roomId = roomIdOf(room);
+            const listedPlayers = noThanksLobbyPlayers(room);
+            const playersCount = parseIntSafe(room.memberCount, listedPlayers.length);
+            const maxPlayers = parseIntSafe(room.maxPlayers, 6);
+            const minPlayers = parseIntSafe(room.minPlayers, 3);
+            const status = String(room.roomStatus || "WAITING").toUpperCase();
+            const roomFull = maxPlayers > 0 && playersCount >= maxPlayers;
+            const joinable = status === "WAITING" && !roomFull;
+            const joinDisabled = !joinable;
+            const hostPlayer = listedPlayers.find((player) => playerIdOf(player) === Number(room.hostMemberId || 0));
+            return (
+              <div
+                key={roomId}
+                className="rounded-2xl border border-line bg-control/60 px-3.5 py-3 transition hover:border-primary-400/50"
+                data-smoke="no-thanks-lobby-room-card"
+                data-room-status={status}
+                data-joinable={joinable ? "true" : "false"}
+                data-member-count={playersCount}
+                data-max-players={maxPlayers || ""}
+              >
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="truncate text-sm font-black text-ink">{room.title}</div>
+                      <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-black ${noThanksRoomStatusTone(status)}`}>
+                        {noThanksRoomStatusLabel(status)}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] font-bold text-ink-muted">
+                      <span
+                        className={`rounded-full border px-2 py-0.5 ${
+                          roomFull
+                            ? "border-rose-500/30 bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                            : "border-line bg-surface text-ink"
+                        }`}
                       >
-                        {roomFull ? "가득 참" : status !== "WAITING" ? "진행 중" : "입장"}
-                      </button>
+                        {playersCount}/{maxPlayers || "-"}명
+                      </span>
+                      <span className="rounded-full border border-line bg-surface px-2 py-0.5">
+                        코드 {room.roomCode}
+                      </span>
+                      <span className="rounded-full border border-line bg-surface px-2 py-0.5">
+                        칩 {parseIntSafe(room.startChipCount, 11)} · {parseIntSafe(room.turnTimeSeconds, 15)}초
+                      </span>
+                      <span className="hidden rounded-full border border-line bg-surface px-2 py-0.5 sm:inline-flex">
+                        방장 {hostPlayer?.nickname || "-"}
+                      </span>
+                      <span className="sr-only">최소 {minPlayers || "-"}명</span>
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          </section>
-        </section>
+                  <button
+                    type="button"
+                    className="min-h-11 w-full shrink-0 rounded-xl bg-ink px-4 py-2 text-sm font-black text-ink-inverse transition hover:bg-primary-600 touch-manipulation disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto sm:min-w-[96px]"
+                    disabled={joinDisabled}
+                    onClick={() => joinRoom(roomId)}
+                    aria-label={`${room.title} ${playersCount}/${maxPlayers || "-"}명 ${roomFull ? "가득 참" : status !== "WAITING" ? "진행 중" : "입장"}`}
+                    data-smoke="no-thanks-lobby-room-primary"
+                  >
+                    {roomFull ? "가득 참" : status !== "WAITING" ? "진행 중" : "입장"}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        />
       )}
 
-      {selectedRoom && (
-        <section className="space-y-4">
-          <div className="surface-panel p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <div className="text-lg font-black text-ink">{selectedRoom.title}</div>
-                </div>
-                <div className="text-xs font-bold text-ink-muted">방 코드 {selectedRoom.roomCode}</div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <GameMotionControls />
-                <Link to="/app/games" className="hidden rounded-xl border border-line bg-control px-3 py-1.5 text-xs font-black text-ink transition hover:bg-slate-900 hover:text-white sm:inline-flex">
-                  게임 목록
-                </Link>
-                {isHost && roomStatusNormalized === "PLAYING" && <button className="rounded-xl bg-amber-100 px-3 py-1.5 text-xs font-black text-amber-700" onClick={forceFinishGame}>강제 종료</button>}
-                {roomStatusNormalized === "WAITING" && !isHost && (
-                  <button className="rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-black text-slate-700" onClick={toggleReady}>
-                    <span className="sr-only">준비 토글</span>
-                    {readyMemberIds.has(myMemberId) ? "준비 취소" : "준비하기"}
-                  </button>
-                )}
-                {isHost && roomStatusNormalized === "WAITING" && (
-                  <button
-                    className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-black text-white disabled:cursor-not-allowed disabled:opacity-50"
-                    onClick={startGame}
-                    disabled={!canStart}
-                    aria-label={canStart ? `${selectedRoom.title} ${startReadiness?.startUsesBots ? "AI와 시작" : "게임 시작"}` : `${selectedRoom.title} 시작 대기: ${startStatusText}`}
-                    title={canStart ? (startReadiness?.startUsesBots ? "AI와 시작" : "게임 시작") : startStatusText}
-                  >
-                    {canStart ? (startReadiness?.startUsesBots ? "AI와 시작" : "시작") : "시작 대기"}
-                  </button>
-                )}
-                <button className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-black text-rose-600 dark:border-rose-500/35 dark:bg-rose-950/60 dark:text-rose-200" onClick={leaveRoom}>퇴장</button>
-              </div>
-            </div>
-
-            {isHost && roomStatusNormalized === "FINISHED" && (
-              <div className="mt-3 flex justify-end">
-                <button className="rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-black text-white" onClick={rematchGame}>한 판 더 하기</button>
-              </div>
-            )}
-
-            <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
-              <div className="rounded-xl border border-line bg-control px-3 py-2"><div className="font-black text-ink">방장</div><div className="truncate text-ink-muted">{hostNickname}</div></div>
-              <div className="rounded-xl border border-line bg-control px-3 py-2"><div className="font-black text-ink">인원</div><div className="text-ink-muted">{players.length}/{parseIntSafe(selectedRoom.maxPlayers, 6)}명</div></div>
-              <div className="rounded-xl border border-line bg-control px-3 py-2"><div className="font-black text-ink">상태</div><div className="text-ink-muted">{noThanksRoomStatusLabel(roomStatus)}</div></div>
-            </div>
-
-            {isHost && roomStatusNormalized === "WAITING" && (
-              <div className="mt-4 grid grid-cols-1 gap-2 rounded-2xl border border-line bg-control p-3 md:grid-cols-4">
-                <label className="space-y-1.5">
-                  <span className="block text-[11px] font-black text-ink-muted">추가 AI</span>
-                  <select
-                    className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm font-bold text-ink focus:border-primary-500 focus:outline-none focus:ring-4 focus:ring-focus/20"
-                    value={effectiveStartBotCount}
-                    onChange={(event) => setStartBotCount(parseIntSafe(event.target.value, 0))}
-                    aria-label="추가 AI 수"
-                    title="추가 AI 수"
-                  >
-                    {startBotOptions.map((count) => (
-                      <option key={count} value={count}>AI {count}명</option>
-                    ))}
-                  </select>
+      {selectedRoom && roomStatusNormalized === "WAITING" && (
+        <GameWaitingRoomShell
+          roomTitle={selectedRoom.title}
+          roomCode={selectedRoom.roomCode || ""}
+          summaryBadges={[
+            effectiveStartBotCount > 0
+              ? `${players.length}+AI ${effectiveStartBotCount}/${parseIntSafe(selectedRoom.maxPlayers, 6)}명`
+              : `${players.length}/${parseIntSafe(selectedRoom.maxPlayers, 6)}명`,
+            `시작 칩 ${parseIntSafe(selectedRoom.startChipCount, 11)}`,
+            `턴 ${parseIntSafe(selectedRoom.turnTimeSeconds, 15)}초`,
+          ]}
+          onOpenRules={() => shellUi.setRulesOpen(true)}
+          onLeave={leaveRoom}
+          isHost={isHost}
+          canStart={Boolean(canStart)}
+          startLabel={canStart ? (startReadiness?.startUsesBots ? "AI와 시작" : "게임 시작") : "시작 대기"}
+          startDisabledReason={!canStart ? startStatusText : ""}
+          onStart={startGame}
+          isReady={readyMemberIds.has(myMemberId)}
+          onToggleReady={toggleReady}
+          botCount={effectiveStartBotCount}
+          botMin={0}
+          botMax={startBotMax}
+          botOptions={startBotOptions}
+          onBotCountChange={(nextCount) => setStartBotCount(parseIntSafe(nextCount, 0))}
+          settingsSlot={
+            isHost ? (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                <label className="space-y-1">
+                  <span className="block text-[11px] font-black text-ink-muted">시작 칩 (5~20)</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-base font-bold text-ink focus:border-primary-500 focus:outline-none sm:text-sm"
+                    value={settingsForm.startChipCount}
+                    onChange={(e) =>
+                      setSettingsForm((prev) => ({ ...prev, startChipCount: normalizeNumberDraft(e.target.value) }))
+                    }
+                    onBlur={() => normalizeSettingsField("startChipCount", 5, 20, 11)}
+                  />
                 </label>
-                <label className="space-y-1.5">
-                  <span className="block text-[11px] font-black text-ink-muted">시작 칩</span>
-                  <input type="text" inputMode="numeric" className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm font-bold text-ink focus:border-primary-500 focus:outline-none focus:ring-4 focus:ring-focus/20" value={settingsForm.startChipCount} onChange={(e) => setSettingsForm((prev) => ({ ...prev, startChipCount: normalizeNumberDraft(e.target.value) }))} onBlur={() => normalizeSettingsField("startChipCount", 5, 20, 11)} />
+                <label className="space-y-1">
+                  <span className="block text-[11px] font-black text-ink-muted">턴 제한(초)</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-base font-bold text-ink focus:border-primary-500 focus:outline-none sm:text-sm"
+                    value={settingsForm.turnTimeSeconds}
+                    onChange={(e) =>
+                      setSettingsForm((prev) => ({ ...prev, turnTimeSeconds: normalizeNumberDraft(e.target.value) }))
+                    }
+                    onBlur={() => normalizeSettingsField("turnTimeSeconds", 5, 60, 15)}
+                  />
                 </label>
-                <label className="space-y-1.5">
-                  <span className="block text-[11px] font-black text-ink-muted">턴 제한</span>
-                  <input type="text" inputMode="numeric" className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm font-bold text-ink focus:border-primary-500 focus:outline-none focus:ring-4 focus:ring-focus/20" value={settingsForm.turnTimeSeconds} onChange={(e) => setSettingsForm((prev) => ({ ...prev, turnTimeSeconds: normalizeNumberDraft(e.target.value) }))} onBlur={() => normalizeSettingsField("turnTimeSeconds", 5, 60, 15)} />
-                </label>
-                <button className="min-h-11 self-end rounded-xl bg-slate-900 px-3 py-2 text-sm font-black text-white" onClick={saveSettings}>설정 저장</button>
+                <button
+                  type="button"
+                  className="min-h-11 rounded-xl bg-ink px-4 py-2 text-xs font-black text-ink-inverse transition hover:bg-primary-600 touch-manipulation"
+                  onClick={saveSettings}
+                >
+                  설정 저장
+                </button>
               </div>
-            )}
-          </div>
-
-          {roomStatusNormalized === "WAITING" ? (
-            <div className="grid grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
-              <GameRoomPlayersPanel
-                players={players}
-                selectedRoom={selectedRoom}
-                roomStatus={roomStatus}
-                myMemberId={myMemberId}
-                hostMemberId={hostMemberId}
-                maxPlayers={parseIntSafe(selectedRoom.maxPlayers, 6)}
-                getMemberId={playerIdOf}
-                getReady={(player) => readyMemberIds.has(playerIdOf(player)) || isReadyPlayer(player)}
-                dataSmoke="no-thanks-player-roster"
-              />
-
-              <GameRoomChatPanel
-                gameCode="no-thanks"
-                roomId={gameChatRoomId}
-                resetKey={roomStatusNormalized}
-                title="방 채팅"
-              />
-            </div>
-          ) : (
-          <div ref={gameBoardRef} className="grid grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
-            <div className="space-y-4">
-              <NoThanksFxBridge
-                roomStatus={roomStatus}
-                isMyTurn={isMyTurn}
-                currentCard={currentCard}
-                potChips={potChips}
-                boardRef={gameBoardRef}
-              />
-              <NoThanksVaultStage
-                gameState={gameState}
-                mePlayer={myPlayer}
-                myMemberId={myMemberId}
-                isMyTurn={isMyTurn}
-                isFinished={roomStatusNormalized === "FINISHED"}
-                remainingSec={secondsLeft}
-                turnOwnerName={turnOwnerName}
-                fxRef={vaultFxRef}
-                callout={vaultCallout}
-                cardAnimKey={cardAnimKey}
-                potPulseKey={potPulseKey}
-                reducedMotion={reducedMotion}
-                canPass={canPassVault}
-                canTake={canTakeVault}
-                submittingAction={actionFeedback.status === "pending"}
-                onPass={() => publishAction("PASS")}
-                onTake={() => publishAction("TAKE")}
-              />
-
-              <NoThanksActionAvailabilityPanel
-                roomStatus={roomStatus}
-                isMyTurn={isMyTurn}
-                myChips={myChips}
-                currentCard={currentCard}
-                potChips={potChips}
-                myCards={myPlayer?.cards}
-                onTake={() => publishAction("TAKE")}
-                onPass={() => publishAction("PASS")}
-              />
-
-              {!!sortedPlayers.length && (
-                <div className="grid gap-2.5 md:grid-cols-2">
-                  {sortedPlayers.map((player, index) => {
-                    const memberId = playerIdOf(player);
-                    return (
-                      <NoThanksPlayerStateCard
-                        key={memberId || `no-thanks-player-${index}`}
-                        player={player}
-                        currentCard={currentCard}
-                        isCurrent={memberId > 0 && memberId === Number(turnMemberId || 0)}
-                        isWinner={memberId > 0 && memberId === Number(winnerMemberId || 0)}
-                        isMe={memberId > 0 && memberId === Number(myMemberId || 0)}
-                      />
-                    );
-                  })}
-                </div>
-              )}
-
-              {roomStatusNormalized === "PLAYING" && (
-                <div className="fixed inset-x-0 bottom-0 z-30 border-t border-amber-300/60 bg-surface/95 px-3 py-2.5 backdrop-blur md:hidden dark:border-amber-500/30">
-                  <div className="mx-auto grid max-w-md grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={!canPassVault}
-                      onClick={() => publishAction("PASS")}
-                      className="min-h-11 rounded-xl bg-amber-500 px-3 py-2 text-xs font-black text-slate-950 shadow-sm disabled:opacity-45"
-                    >
-                      칩 내고 넘기기 ({myChips}칩)
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!canTakeVault}
-                      onClick={() => publishAction("TAKE")}
-                      className="min-h-11 rounded-xl bg-slate-900 px-3 py-2 text-xs font-black text-white shadow-sm dark:bg-slate-100 dark:text-slate-950 disabled:opacity-45"
-                    >
-                      {myChips <= 0 && isMyTurn ? "강제 수령" : `카드 ${currentCard ?? ""} + ${potChips}칩`}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
+            ) : null
+          }
+          playersSlot={
+            <GameRoomPlayersPanel
+              players={players}
+              selectedRoom={selectedRoom}
+              roomStatus={roomStatus}
+              myMemberId={myMemberId}
+              hostMemberId={hostMemberId}
+              maxPlayers={parseIntSafe(selectedRoom.maxPlayers, 6)}
+              previewBotCount={effectiveStartBotCount}
+              getMemberId={playerIdOf}
+              getReady={(player) => readyMemberIds.has(playerIdOf(player)) || isReadyPlayer(player)}
+              dataSmoke="no-thanks-player-roster"
+            />
+          }
+          chatSlot={
             <GameRoomChatPanel
               gameCode="no-thanks"
               roomId={gameChatRoomId}
               resetKey={roomStatusNormalized}
-              title="방 채팅"
+              title="대기방 채팅"
+              compact
             />
-          </div>
+          }
+        />
+      )}
+
+      {selectedRoom && roomStatusNormalized !== "WAITING" && (
+        <section ref={gameBoardRef} className="space-y-2.5 sm:space-y-3">
+          <GamePlayTopBar
+            gameTitle="노 땡스!"
+            roomTitle={selectedRoom.title}
+            statusBadge={noThanksRoomStatusLabel(roomStatus)}
+            canRematch={Boolean(isHost && roomStatusNormalized === "FINISHED")}
+            rematchLabel="한 판 더"
+            onRematch={rematchGame}
+            onOpenRules={() => shellUi.setRulesOpen(true)}
+            onOpenChat={() => shellUi.setChatOpen(true)}
+            chatUnreadCount={shellUi.chatUnread}
+            onOpenRoomInfo={() => shellUi.setInfoOpen(true)}
+            onLeave={leaveRoom}
+          />
+
+          <NoThanksFxBridge
+            roomStatus={roomStatus}
+            isMyTurn={isMyTurn}
+            currentCard={currentCard}
+            potChips={potChips}
+            boardRef={gameBoardRef}
+          />
+
+          <NoThanksVaultStage
+            gameState={gameState}
+            mePlayer={myPlayer}
+            myMemberId={myMemberId}
+            isMyTurn={isMyTurn}
+            isFinished={roomStatusNormalized === "FINISHED"}
+            remainingSec={secondsLeft}
+            turnOwnerName={turnOwnerName}
+            fxRef={vaultFxRef}
+            callout={vaultCallout}
+            cardAnimKey={cardAnimKey}
+            potPulseKey={potPulseKey}
+            reducedMotion={reducedMotion}
+            canPass={canPassVault}
+            canTake={canTakeVault}
+            submittingAction={actionFeedback.status === "pending"}
+            onPass={() => publishAction("PASS")}
+            onTake={() => publishAction("TAKE")}
+          />
+
+          {!!sortedPlayers.length && (
+            <div className="grid gap-2.5 md:grid-cols-2">
+              {sortedPlayers.map((player, index) => {
+                const memberId = playerIdOf(player);
+                return (
+                  <NoThanksPlayerStateCard
+                    key={memberId || `no-thanks-player-${index}`}
+                    player={player}
+                    currentCard={currentCard}
+                    isCurrent={memberId > 0 && memberId === Number(turnMemberId || 0)}
+                    isWinner={memberId > 0 && memberId === Number(winnerMemberId || 0)}
+                    isMe={memberId > 0 && memberId === Number(myMemberId || 0)}
+                  />
+                );
+              })}
+            </div>
           )}
+
+          {roomStatusNormalized === "PLAYING" && (
+            <div className="fixed inset-x-0 bottom-0 z-30 border-t border-amber-300/60 bg-surface/95 px-3 py-2.5 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] backdrop-blur md:hidden dark:border-amber-500/30">
+              <div className="mx-auto grid max-w-md grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={!canPassVault}
+                  onClick={() => publishAction("PASS")}
+                  className="min-h-11 rounded-xl bg-amber-500 px-3 py-2 text-xs font-black text-slate-950 shadow-sm touch-manipulation disabled:opacity-45"
+                >
+                  칩 내고 넘기기 ({myChips}칩)
+                </button>
+                <button
+                  type="button"
+                  disabled={!canTakeVault}
+                  onClick={() => publishAction("TAKE")}
+                  className="min-h-11 rounded-xl bg-slate-900 px-3 py-2 text-xs font-black text-white shadow-sm touch-manipulation dark:bg-slate-100 dark:text-slate-950 disabled:opacity-45"
+                >
+                  {myChips <= 0 && isMyTurn ? "강제 수령" : `카드 ${currentCard ?? ""} + ${potChips}칩`}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <GameChatDrawer
+            open={shellUi.chatOpen}
+            onClose={() => shellUi.setChatOpen(false)}
+            gameCode="no-thanks"
+            roomId={gameChatRoomId}
+            resetKey={roomStatusNormalized}
+            title="방 채팅"
+            onMessageCountChange={shellUi.handleChatCountChange}
+          />
+
+          <GameRoomInfoModal
+            open={shellUi.infoOpen}
+            onClose={() => shellUi.setInfoOpen(false)}
+            roomTitle={selectedRoom.title}
+            roomCode={selectedRoom.roomCode || ""}
+            onCopyCode={copySelectedRoomCode}
+            metaItems={[
+              { label: "방장", value: hostNickname },
+              { label: "인원", value: `${players.length}/${parseIntSafe(selectedRoom.maxPlayers, 6)}명` },
+              { label: "상태", value: noThanksRoomStatusLabel(roomStatus) },
+            ]}
+            canForceFinish={Boolean(isHost && roomStatusNormalized === "PLAYING")}
+            onForceFinish={forceFinishGame}
+            canRematch={Boolean(isHost && roomStatusNormalized === "FINISHED")}
+            rematchLabel="한 판 더 하기"
+            onRematch={rematchGame}
+          />
         </section>
       )}
+
+      <GameRulesModal
+        open={shellUi.rulesOpen}
+        onClose={() => shellUi.setRulesOpen(false)}
+        gameCode="no-thanks"
+        gameTitle="노 땡스!"
+        coverImage="/images/studio/cover-no-thanks.jpg"
+      />
     </GameMotionProvider>
   );
 };

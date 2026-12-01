@@ -40,6 +40,16 @@ import { GameActionCueBar, GameFlowMeter, GameResultSpotlight, GameUxGlyph, Play
 import { canUseTabletopSoloAiStart, supportsTabletopAiBotStart } from "./tabletopStartPolicy.js";
 import { GameMotionControls, GameMotionProvider } from "../../game-motion/index.js";
 import { clearGameResumeRoom, rememberGameResumeRoom } from "../../utils/gameResumeStorage.js";
+import { useImmersiveGameChrome } from "../../contexts/GameChromeContext.jsx";
+import {
+  GameChatDrawer,
+  GameLobbyShell,
+  GamePlayTopBar,
+  GameRoomInfoModal,
+  GameRulesModal,
+  GameWaitingRoomShell,
+  useGameShellUi,
+} from "../../components/game-shell/index.js";
 
 const PokerBoard = lazy(() => import("./PokerBoard.jsx").then((module) => ({ default: module.PokerBoard })));
 const CatanBoard = lazy(() => import("./CatanBoard.jsx").then((module) => ({ default: module.CatanBoard })));
@@ -6320,6 +6330,9 @@ export const TabletopGame = ({ game }) => {
     return seatNo;
   };
   const status = statusOf(selectedRoom);
+  const isPlayingOrFinished = Boolean(selectedRoom && status !== "WAITING");
+  useImmersiveGameChrome(isPlayingOrFinished);
+  const shellUi = useGameShellUi({ resetKey: idOf(selectedRoom) || "" });
   const soundTurnSeatNo = tabletopTurnSeatForSound(game, gameState);
   const soundActionSignal = tabletopActionSignalForSound(game, gameState);
   const isHost = selectedRoom && hostMemberIdOf(selectedRoom) === myMemberId;
@@ -7197,398 +7210,323 @@ export const TabletopGame = ({ game }) => {
 
   if (!config) return null;
 
+  const activeVariantCode = selectedRoom
+    ? get(selectedRoom, "variant_code", "variantCode", createForm.variantCode)
+    : createForm.variantCode;
+  const lobbyTags = String(config.eyebrow || "")
+    .split("·")
+    .map((part) => part.trim())
+    .filter(Boolean);
+
   return (
-    <GameMotionProvider className={`game-shell tabletop-game tabletop-${game} animate-fade-in space-y-5 sm:space-y-6`}>
-      <section className="relative isolate overflow-hidden rounded-[1.5rem] border border-line/80 bg-surface shadow-panel sm:rounded-[2rem]">
-        {TABLETOP_STUDIO_COVERS[game] ? (
-          <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-            <img
-              src={TABLETOP_STUDIO_COVERS[game]}
-              alt=""
-              className="h-full w-full object-cover opacity-[0.16] dark:opacity-[0.22]"
-              loading="eager"
-              decoding="async"
-            />
-            <div className="absolute inset-0 bg-gradient-to-r from-surface via-surface/92 to-surface/65" />
-          </div>
-        ) : (
-          <div className={`pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${config.accent}`} aria-hidden="true" />
-        )}
-        <div className="relative p-4 sm:p-6 lg:p-7">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="min-w-0 flex-1 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div className="inline-flex items-center gap-2 rounded-full border border-line/80 bg-control/90 px-3.5 py-1 text-[11px] font-extrabold text-ink-muted backdrop-blur">
-                  <Dices className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
-                  {config.eyebrow}
-                </div>
-                <div className="flex items-center gap-2">
-                  <GameMotionControls />
-                  <Link
-                    to="/app/games"
-                    className="hidden min-h-10 items-center justify-center rounded-full border border-line bg-control/90 px-4 text-xs font-extrabold text-ink transition hover:bg-ink hover:text-surface sm:inline-flex"
-                  >
-                    게임 목록
-                  </Link>
-                </div>
-              </div>
-              <div className="flex items-center gap-3.5">
-                {TABLETOP_STUDIO_COVERS[game] ? (
-                  <div className="h-14 w-20 shrink-0 overflow-hidden rounded-2xl border border-line/80 bg-control shadow-card sm:h-16 sm:w-28">
-                    <img src={TABLETOP_STUDIO_COVERS[game]} alt={`${config.title} 스튜디오 커버`} className="h-full w-full object-cover" />
-                  </div>
-                ) : null}
-                <div className="min-w-0">
-                  <h1 className="text-2xl font-black tracking-tight text-ink sm:text-4xl">{config.title}</h1>
-                  <p className="mt-1 line-clamp-2 max-w-2xl text-xs font-medium text-ink-muted sm:text-sm">{config.description}</p>
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-1.5 text-[11px] font-bold text-ink-muted" data-smoke="tabletop-route-artwork">
-                <span data-smoke="tabletop-game-artwork" className="rounded-full border border-line/70 bg-surface/85 px-2.5 py-1 backdrop-blur">{config.title}</span>
-                <span className="rounded-full border border-line/70 bg-surface/85 px-2.5 py-1 backdrop-blur">{config.eyebrow}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
+    <GameMotionProvider
+      className={`game-shell tabletop-game tabletop-${game} animate-fade-in ${
+        isPlayingOrFinished ? "space-y-2.5 sm:space-y-3" : "space-y-4"
+      }`}
+    >
       {!selectedRoom && (
-        <section className="space-y-4" aria-busy={initialLoading ? "true" : "false"}>
-          <div className="grid gap-4 xl:grid-cols-[1.05fr_0.95fr]">
-          <form onSubmit={createRoom} className="surface-panel p-4 sm:p-5" aria-label={`${config.title} 방 만들기`}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-lg font-black text-slate-900">방 만들기</div>
-              {initialLoading && <span className="rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-black text-sky-700">불러오는 중</span>}
-            </div>
-            <div className="mt-4 grid grid-cols-1 gap-3">
-              <div className="text-[11px] font-black text-ink-muted">방 제목</div>
-              <input
-                name="title"
-                className="min-h-11 rounded-xl border border-line bg-control px-3 py-2 text-sm font-bold text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-focus/20"
-                placeholder="방 제목"
-                aria-label="방 제목"
-                value={createForm.title}
-                onChange={(event) => setCreateForm((prev) => ({ ...prev, title: event.target.value }))}
-              />
-              <div className="text-[11px] font-black text-ink-muted">규칙</div>
-              <select
-                name="variantCode"
-                className="min-h-11 rounded-xl border border-line bg-control px-3 py-2 text-sm font-bold text-ink focus:border-primary-500 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-focus/20"
-                value={createForm.variantCode}
-                aria-label={`${config.title} 규칙 선택`}
-                disabled={initialLoading || !variants.length}
-                onChange={(event) => setCreateForm((prev) => ({ ...prev, variantCode: event.target.value }))}
-              >
-                <VariantOptions game={game} variants={variants} />
-              </select>
-              {variants.length ? (
-                <VariantChoiceGrid
-                  game={game}
-                  variants={variants}
-                  value={createForm.variantCode}
-                  onChange={(variantCode) => setCreateForm((prev) => ({ ...prev, variantCode }))}
-                />
-              ) : (
-                <div className="rounded-xl bg-slate-50 px-3 py-4 text-sm font-bold leading-relaxed text-slate-500" role="status" aria-live="polite">
-                  {initialLoading ? "선택 가능한 규칙을 불러오는 중입니다." : "선택 가능한 규칙을 불러오지 못했습니다. 잠시 후 새로고침해주세요."}
-                </div>
-              )}
-              <div className="text-[11px] font-black text-ink-muted">턴 제한 시간</div>
-              <input
-                name="turnTimeSeconds"
-                type="text"
-                inputMode="numeric"
-                className="min-h-11 rounded-xl border border-line bg-control px-3 py-2 text-sm font-bold text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-focus/20"
-                placeholder="턴 시간(초)"
-                aria-label="턴 시간 초"
-                value={createForm.turnTimeSeconds}
-                onChange={(event) => setCreateForm((prev) => ({ ...prev, turnTimeSeconds: event.target.value.replace(/[^\d]/g, "") }))}
-                onBlur={() => setCreateForm((prev) => ({ ...prev, turnTimeSeconds: clampDigits(prev.turnTimeSeconds, 5, 180, 30) }))}
-              />
-              {selectedVariant && (
-                <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold text-slate-500">
-                  <span className="inline-flex rounded-full bg-white px-2 py-1 text-[10px] font-black text-slate-700">
-                    {variantGroupLabel(game, selectedVariant)}
-                  </span>
-                  <span className="text-[11px] font-black text-slate-500">
-                    {get(selectedVariant, "min_players", "minPlayers", 0)}~{get(selectedVariant, "max_players", "maxPlayers", 0)}명
-                  </span>
-                </div>
-              )}
-              <button type="submit" data-smoke="tabletop-create-room-submit" className="min-h-11 rounded-xl bg-slate-900 px-4 py-3 text-sm font-black text-white disabled:opacity-50" disabled={busy || initialLoading || !variants.length} aria-label={`${config.title} ${variantDisplayName(selectedVariant)} 방 만들기`}>
-                {initialLoading ? "준비 중" : "방 만들기"}
-              </button>
-            </div>
-          </form>
-
-          <section className="surface-panel p-4 sm:p-5">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="text-lg font-black text-slate-900">대기 중인 방</div>
-              <button type="button" className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl bg-slate-100 px-3 py-2 text-sm font-black text-slate-700 disabled:opacity-50" onClick={refreshRooms} disabled={roomsRefreshing || initialLoading} aria-label={`${config.title} 대기방 목록 새로고침`}>
-                <RefreshCw className={`h-3.5 w-3.5 ${roomsRefreshing ? "animate-spin" : ""}`} />
-                {roomsRefreshing ? "갱신 중" : "새로고침"}
-              </button>
-            </div>
-            {!!loadError && (
-              <div className="mt-3 flex flex-col gap-2 rounded-xl border border-rose-100 bg-rose-50 px-3 py-2 text-xs font-bold leading-relaxed text-rose-700 sm:flex-row sm:items-center sm:justify-between" role="alert">
-                <span>{loadError}</span>
-                <button
-                  type="button"
-                  className="inline-flex min-h-9 shrink-0 items-center justify-center rounded-lg bg-white px-3 py-1.5 text-xs font-black text-rose-700 shadow-sm disabled:opacity-50"
-                  onClick={retryLobbyLoad}
-                  disabled={initialLoading}
+        <div aria-busy={initialLoading ? "true" : "false"}>
+          <GameLobbyShell
+            gameTitle={config.title}
+            subtitle={config.description}
+            tags={lobbyTags}
+            coverImage={TABLETOP_STUDIO_COVERS[game] || ""}
+            routeArtworkSmoke="tabletop-route-artwork"
+            onOpenRules={() => shellUi.setRulesOpen(true)}
+            roomCount={rooms.length}
+            onRefreshRooms={refreshRooms}
+            refreshing={roomsRefreshing || initialLoading}
+            joinCode={joinCode}
+            onJoinCodeChange={setJoinCode}
+            onJoinByCode={joinByCode}
+            joinCodePlaceholder="방 코드 입력 (예: AB12CD)"
+            joinCodePanelSmoke="tabletop-join-code-panel"
+            joinCodeInputSmoke="tabletop-join-code-input"
+            joinCodeSubmitSmoke="tabletop-join-code-submit"
+            emptyStateSmoke="tabletop-lobby-empty-state"
+            emptyTitle={initialLoading ? "대기방 목록을 불러오는 중입니다" : "대기 중인 방이 없습니다"}
+            emptySubtitle="왼쪽에서 새 방을 만들거나 초대 코드로 바로 참가할 수 있습니다."
+            errorBanner={
+              loadError ? (
+                <div
+                  className="mt-3 flex flex-col gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-bold leading-relaxed text-rose-700 dark:text-rose-300 sm:flex-row sm:items-center sm:justify-between"
+                  role="alert"
                 >
-                  다시 시도
-                </button>
-              </div>
-            )}
-            <TabletopJoinCodePanel
-              game={game}
-              config={config}
-              joinCode={joinCode}
-              setJoinCode={setJoinCode}
-              busy={busy}
-              initialLoading={initialLoading}
-              joinByCode={joinByCode}
-            />
-            <div className="mt-4 space-y-2.5">
-              {initialLoading && !rooms.length && (
-                <TabletopLobbyEmptyState game={game} config={config} initialLoading />
-              )}
-              {!initialLoading && !rooms.length && (
-                <TabletopLobbyEmptyState game={game} config={config} initialLoading={false} />
-              )}
-              {rooms.map((room) => {
-                const roomVariant = variantForRoom(room, variants);
-                const listedPlayers = playersOf(room);
-                const listedMaxPlayers = maxPlayersOf(room);
-                const listedMinPlayers = minPlayersOf(room);
-                const listedStatus = statusOf(room);
-                const alreadyInListedRoom = listedPlayers.some((player) => memberIdOf(player) === myMemberId);
-                const listedRoomFull = listedMaxPlayers > 0 && listedPlayers.length >= listedMaxPlayers;
-                const listedJoinDisabled = busy || (!alreadyInListedRoom && (listedRoomFull || listedStatus !== "WAITING"));
-                const listedCanJoin = listedStatus === "WAITING" && !listedRoomFull;
-                const readiness = tabletopLobbyRoomReadiness(room);
-                const actionSignal = tabletopLobbyRoomActionSignal(room, alreadyInListedRoom);
-                const hostPlayer = listedPlayers.find((player) => memberIdOf(player) === hostMemberIdOf(room));
-                const statusTone = tabletopRoomStatusTone(listedStatus);
-                const listedVariantGroupLabel = variantGroupLabel(game, roomVariant);
-                const roomHelpText = [
-                  variantNameOf(room),
-                  variantSummaryOf(room) || get(roomVariant, "summary", "summary", ""),
-                  readiness.detail,
-                  actionSignal.detail,
-                ].filter(Boolean).join(" · ");
-                return (
-                  <div
-                    key={idOf(room)}
-                    className="rounded-2xl border border-slate-100 bg-slate-50 px-3 py-3"
-                    data-smoke="tabletop-lobby-room-card"
-                    data-room-status={listedStatus || ""}
-                    data-joinable={listedCanJoin ? "true" : "false"}
-                    data-member-count={listedPlayers.length}
-                    data-max-players={listedMaxPlayers || ""}
-                  >
-                    <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_168px] lg:items-center">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <div className="break-words text-sm font-black text-slate-900">{room.title}</div>
-                          <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-black ${statusTone}`}>
-                            {statusLabels[listedStatus] || listedStatus || "대기 중"}
-                          </span>
-                          {alreadyInListedRoom && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-black text-emerald-700">참가 중</span>}
-                        </div>
-                        <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] font-black">
-                          <span className="rounded-full bg-white px-2 py-1 text-slate-600">{listedVariantGroupLabel}</span>
-                          <span
-                            className={`rounded-full px-2 py-1 ${listedRoomFull ? "bg-rose-50 text-rose-700" : "bg-white text-slate-600"}`}
-                            data-smoke="tabletop-lobby-room-slot"
-                          >
-                            {listedPlayers.length}/{listedMaxPlayers || "-"}명{listedRoomFull ? " · 가득 참" : ""}
-                          </span>
-                          <span className="rounded-full bg-white px-2 py-1 text-slate-600">최소 {listedMinPlayers || "-"}명</span>
-                          <span className="rounded-full bg-white px-2 py-1 text-slate-600">코드 {codeOf(room)}</span>
-                        </div>
-                        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-500">
-                          <span>방장 {hostPlayer?.nickname || "-"}</span>
-                          <span>턴 {turnSecondsOf(room)}초</span>
-                          <span data-smoke="tabletop-lobby-room-readiness">{readiness.value}</span>
-                          <span className="sr-only" data-smoke="tabletop-lobby-room-action-signal">{actionSignal.value}</span>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="min-h-11 w-full rounded-xl bg-slate-900 px-4 py-2 text-sm font-black text-white disabled:cursor-not-allowed disabled:opacity-50"
-                        disabled={listedJoinDisabled}
-                        onClick={() => (alreadyInListedRoom ? openRoom(room) : joinRoom(idOf(room)))}
-                        aria-label={`${room.title} ${variantNameOf(room)} ${listedPlayers.length}/${listedMaxPlayers || "-"}명 ${alreadyInListedRoom ? "열기" : listedRoomFull ? "가득 참" : listedStatus !== "WAITING" ? "진행 중" : "입장"}`}
-                        title={`${room.title} · ${variantNameOf(room)} · ${listedPlayers.length}/${listedMaxPlayers || "-"}명`}
-                        data-smoke="tabletop-lobby-room-primary"
-                      >
-                        {alreadyInListedRoom ? "열기" : listedRoomFull ? "가득 참" : listedStatus !== "WAITING" ? "진행 중" : "입장"}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-          </div>
-        </section>
-      )}
-
-      {selectedRoom && (
-        <section className="space-y-4">
-          <div className="surface-panel p-4 sm:p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="break-words text-xl font-black text-ink">{selectedRoom.title}</div>
-                </div>
-                <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-black">
-                  <span className="rounded-full border border-line/70 bg-control px-2.5 py-1 text-ink-muted">방 코드 {codeOf(selectedRoom)}</span>
+                  <span>{loadError}</span>
                   <button
                     type="button"
-                    className="inline-flex min-h-8 items-center gap-1 rounded-full border border-amber-500/30 bg--500/15 px-2.5 py-1 text-[11px] font-black text-amber-700 transition hover:bg-amber-500/20 dark:text-amber-300"
-                    onClick={copySelectedRoomCode}
-                    title="방 코드 복사"
-                    aria-label={`방 코드 ${codeOf(selectedRoom)} 복사`}
+                    className="inline-flex min-h-9 shrink-0 items-center justify-center rounded-lg border border-rose-500/30 bg-surface px-3 py-1.5 text-xs font-black text-rose-700 dark:text-rose-300 disabled:opacity-50"
+                    onClick={retryLobbyLoad}
+                    disabled={initialLoading}
                   >
-                    <Copy className="h-3 w-3" />
-                    코드 복사
+                    다시 시도
                   </button>
-                  <span className="rounded-full border border-line/70 bg-control px-2.5 py-1 text-ink-muted">{variantGroupLabel(game, selectedRoomVariant)}</span>
-                  <span className="rounded-full border border-line/70 bg-control px-2.5 py-1 text-ink-muted">{variantNameOf(selectedRoom)}</span>
                 </div>
-              </div>
-              <div className="grid w-full grid-cols-1 gap-2 sm:w-auto sm:flex sm:flex-wrap">
-                <Link to="/app/games" className="hidden min-h-11 items-center justify-center rounded-xl border border-line bg-control px-4 py-2 text-sm font-black text-ink transition hover:bg-ink hover:text-surface sm:inline-flex">
-                  게임 목록
-                </Link>
-                {isHost && status === "PLAYING" && (
-                  <button className="min-h-11 rounded-xl border border-amber-500/30 bg-amber-500/15 px-4 py-2 text-sm font-black text-amber-700 transition hover:bg-amber-500/25 disabled:opacity-40 dark:text-amber-300" disabled={busy} onClick={forceFinish} aria-label={`${selectedRoom.title} 게임 강제 종료`}>
-                    강제 종료
-                  </button>
-                )}
-                {isHost && status === "FINISHED" && (
-                  <button className="min-h-11 rounded-xl border border-emerald-500/30 bg-emerald-500/15 px-4 py-2 text-sm font-black text-emerald-700 transition hover:bg-emerald-500/25 disabled:opacity-40 dark:text-emerald-300" disabled={busy} onClick={rematch} aria-label={`${selectedRoom.title} 다시 하기`}>
-                    다시 하기
-                  </button>
-                )}
-                {status === "WAITING" && !isHost && (
-                  <button className="min-h-11 rounded-xl border border-line bg-control px-4 py-2 text-sm font-black text-ink transition hover:bg-surface disabled:opacity-40" disabled={busy} onClick={toggleReady} aria-label={myReady ? `${selectedRoom.title} 준비 취소` : `${selectedRoom.title} 준비하기`}>
-                    {myReady ? "준비 취소" : "준비하기"}
-                  </button>
-                )}
-                {showStartBotSelector && (
-                  <label className="flex min-h-11 items-center gap-2 rounded-xl border border-line bg-control px-3 py-2 text-xs font-black text-ink">
-                    <span className="shrink-0">추가 AI</span>
+              ) : null
+            }
+            createRoomSlot={
+              <form
+                onSubmit={createRoom}
+                className="space-y-3"
+                aria-label={`${config.title} 방 만들기`}
+              >
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-black text-ink-muted">방 제목</label>
+                  <input
+                    name="title"
+                    className="min-h-11 w-full rounded-xl border border-line bg-control px-3 py-2 text-base font-bold text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-focus/20 sm:text-sm"
+                    placeholder={`${config.title} 친선전`}
+                    aria-label="방 제목"
+                    value={createForm.title}
+                    onChange={(event) => setCreateForm((prev) => ({ ...prev, title: event.target.value }))}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_120px]">
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] font-black text-ink-muted">규칙</label>
                     <select
-                      className="min-h-7 rounded-lg border border-line bg-surface px-2 py-1 text-xs font-black text-ink focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-focus/20"
-                      value={effectiveStartBotCount}
-                      aria-label="추가 AI 수"
-                      disabled={busy}
-                      onChange={(event) => setStartBotCount(clampTabletopBotCount(event.target.value, startBotMin, startBotMax))}
+                      name="variantCode"
+                      className="min-h-11 w-full rounded-xl border border-line bg-control px-3 py-2 text-base font-bold text-ink focus:border-primary-500 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-focus/20 sm:text-sm"
+                      value={createForm.variantCode}
+                      aria-label={`${config.title} 규칙 선택`}
+                      disabled={initialLoading || !variants.length}
+                      onChange={(event) => setCreateForm((prev) => ({ ...prev, variantCode: event.target.value }))}
                     >
-                      {startBotOptions.map((count) => (
-                        <option key={count} value={count}>{count}명</option>
-                      ))}
+                      <VariantOptions game={game} variants={variants} />
                     </select>
-                  </label>
-                )}
-                {isHost && status === "WAITING" && (
-                  <button className="min-h-11 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-black text-white disabled:opacity-40" disabled={!canStart || busy} onClick={startGame} aria-label={canStart ? `${selectedRoom.title} 게임 시작` : `${selectedRoom.title} 시작 대기: ${startStatusText}`} title={canStart ? effectiveStartRuleHint : startStatusText}>
-                    {canStart ? (startUsesBots || soloAiStartAvailable ? "AI와 시작" : "시작") : "시작 대기"}
-                  </button>
-                )}
-                <button className="min-h-11 rounded-xl border border-rose-500/25 bg--500/15 px-4 py-2 text-sm font-black text-rose-600 transition hover:bg-rose-500/20 disabled:opacity-40 dark:text-rose-300" disabled={busy} onClick={leaveRoom} aria-label={`${selectedRoom.title} 방 퇴장`}>
-                  퇴장
-                </button>
-              </div>
-            </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] font-black text-ink-muted">턴 제한(초)</label>
+                    <input
+                      name="turnTimeSeconds"
+                      type="text"
+                      inputMode="numeric"
+                      className="min-h-11 w-full rounded-xl border border-line bg-control px-3 py-2 text-base font-bold text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-focus/20 sm:text-sm"
+                      placeholder="30"
+                      aria-label="턴 시간 초"
+                      value={createForm.turnTimeSeconds}
+                      onChange={(event) =>
+                        setCreateForm((prev) => ({
+                          ...prev,
+                          turnTimeSeconds: event.target.value.replace(/[^\d]/g, ""),
+                        }))
+                      }
+                      onBlur={() =>
+                        setCreateForm((prev) => ({
+                          ...prev,
+                          turnTimeSeconds: clampDigits(prev.turnTimeSeconds, 5, 180, 30),
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
 
-            <div className="mt-4 grid grid-cols-3 gap-2 text-xs">
-              <div className="rounded-xl border border-line/70 bg-control/75 px-3 py-2" role="status" aria-live="polite" aria-atomic="true"><div className="font-black text-ink">상태</div><div className="font-bold text-ink-muted">{statusLabels[status] || status}</div></div>
-              <div className="rounded-xl border border-line/70 bg-control/75 px-3 py-2"><div className="font-black text-ink">규칙</div><div className="font-bold text-ink-muted">{variantGroupLabel(game, selectedRoomVariant)}</div></div>
-              <div className="rounded-xl border border-line/70 bg-control/75 px-3 py-2"><div className="font-black text-ink">인원</div><div className="font-bold text-ink-muted">{status === "WAITING" && startUsesBots ? `${players.length}+AI ${effectiveStartBotCount}/${maxPlayersOf(selectedRoom)}명` : `${players.length}/${maxPlayersOf(selectedRoom)}명`}</div></div>
-            </div>
-
-            {isHost && status === "WAITING" && (
-              <div className="mt-4 grid grid-cols-1 gap-2 rounded-2xl border border-line bg-control p-3 md:grid-cols-[minmax(0,1fr)_160px_140px]">
-                <label className="space-y-1.5">
-                  <span className="block text-[11px] font-black text-ink-muted">규칙</span>
-                <select
-                  className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm font-bold text-ink focus:border-primary-500 focus:outline-none focus:ring-4 focus:ring-focus/20"
-                  value={settingsForm.variantCode}
-                  aria-label="방 규칙 변경"
-                  onChange={(event) => setSettingsForm((prev) => ({ ...prev, variantCode: event.target.value }))}
-                >
-                  <VariantOptions game={game} variants={variants} disabledCodes={settingsDisabledVariantCodes} />
-                </select>
-                </label>
-                <label className="space-y-1.5">
-                  <span className="block text-[11px] font-black text-ink-muted">턴 제한</span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm font-bold text-ink focus:border-primary-500 focus:outline-none focus:ring-4 focus:ring-focus/20"
-                  value={settingsForm.turnTimeSeconds}
-                  aria-label="방 턴 시간 초 변경"
-                  onChange={(event) => setSettingsForm((prev) => ({ ...prev, turnTimeSeconds: event.target.value.replace(/[^\d]/g, "") }))}
-                  onBlur={() => setSettingsForm((prev) => ({ ...prev, turnTimeSeconds: clampDigits(prev.turnTimeSeconds, 5, 180, 30) }))}
-                />
-                </label>
-                <button className="min-h-11 rounded-xl bg-slate-900 px-3 py-2 text-sm font-black text-white disabled:cursor-not-allowed disabled:opacity-40" disabled={selectedSettingsTooManyPlayers || busy} onClick={saveSettings} type="button" aria-label={selectedSettingsTooManyPlayers ? "현재 인원 때문에 방 설정 저장 불가" : "방 설정 저장"} title={selectedSettingsTooManyPlayers ? "현재 인원이 선택한 규칙의 최대 인원을 초과합니다." : "방 설정 저장"}>
-                  설정 저장
-                </button>
-                <div className="md:col-span-3">
+                {variants.length > 1 && (
                   <VariantChoiceGrid
                     game={game}
                     variants={variants}
-                    value={settingsForm.variantCode}
+                    value={createForm.variantCode}
                     compact
-                    disabledCodes={settingsDisabledVariantCodes}
-                    disabledReasonByCode={settingsDisabledReasonByCode}
-                    onChange={(variantCode) => setSettingsForm((prev) => ({ ...prev, variantCode }))}
+                    onChange={(variantCode) => setCreateForm((prev) => ({ ...prev, variantCode }))}
                   />
-                </div>
-                {selectedSettingsVariant && (
-                  <div className="rounded-xl border border-line/70 bg-surface px-3 py-2 text-xs font-bold leading-relaxed text-ink-muted md:col-span-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex flex-wrap gap-1.5 text-[10px] font-black">
-                        <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-700">{variantGroupLabel(game, selectedSettingsVariant)}</span>
-                        <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-700">
-                          {get(selectedSettingsVariant, "min_players", "minPlayers", 0)}~{get(selectedSettingsVariant, "max_players", "maxPlayers", 0)}명
-                        </span>
-                      </div>
-                    </div>
-                    {players.length < Number(get(selectedSettingsVariant, "min_players", "minPlayers", 0)) && (
-                      <div className="mt-1 text-amber-700">
-                        현재 인원으로는 시작할 수 없습니다. 최소 {get(selectedSettingsVariant, "min_players", "minPlayers", 0)}명이 필요합니다.
-                      </div>
-                    )}
-                    {players.length > Number(get(selectedSettingsVariant, "max_players", "maxPlayers", 0)) && (
-                      <div className="mt-1 text-rose-700">
-                        현재 인원이 이 규칙의 최대 인원을 초과합니다.
-                      </div>
-                    )}
+                )}
+
+                {selectedVariant && (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-line/70 bg-control/60 px-3 py-2 text-xs font-bold text-ink-muted">
+                    <span className="truncate font-black text-ink">
+                      {variantGroupLabel(game, selectedVariant)}
+                    </span>
+                    <span className="shrink-0 rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] font-black text-ink-muted">
+                      {get(selectedVariant, "min_players", "minPlayers", 0)}~{get(selectedVariant, "max_players", "maxPlayers", 0)}명
+                    </span>
                   </div>
                 )}
-              </div>
-            )}
-            {busy && !actionBusy && (
-              <div className="mt-3 rounded-xl border border-amber-500/30 bg--500/15 px-3 py-2 text-xs font-black text-amber-700 dark:text-amber-300" role="status" aria-live="polite" aria-atomic="true">
-                방 요청을 처리하는 중입니다.
-              </div>
-            )}
-            {actionBusy && (
-              <div className="mt-3 rounded-xl border border-sky-500/30 bg--500/15 px-3 py-2 text-xs font-black text-sky-700 dark:text-sky-300" role="status" aria-live="polite" aria-atomic="true">
-                서버에서 행동을 판정하는 중입니다.
-              </div>
-            )}
-          </div>
 
-          {status === "WAITING" && (
+                <button
+                  type="submit"
+                  data-smoke="tabletop-create-room-submit"
+                  className="min-h-12 w-full rounded-2xl bg-ink px-4 py-3 text-sm font-black text-ink-inverse shadow-sm transition hover:bg-primary-600 active:scale-[0.99] touch-manipulation disabled:opacity-50"
+                  disabled={busy || initialLoading || !variants.length}
+                  aria-label={`${config.title} ${variantDisplayName(selectedVariant)} 방 만들기`}
+                >
+                  {initialLoading ? "규칙 불러오는 중..." : "방 만들기"}
+                </button>
+              </form>
+            }
+            roomsSlot={rooms.map((room) => {
+              const roomVariant = variantForRoom(room, variants);
+              const listedPlayers = playersOf(room);
+              const listedMaxPlayers = maxPlayersOf(room);
+              const listedMinPlayers = minPlayersOf(room);
+              const listedStatus = statusOf(room);
+              const alreadyInListedRoom = listedPlayers.some((player) => memberIdOf(player) === myMemberId);
+              const listedRoomFull = listedMaxPlayers > 0 && listedPlayers.length >= listedMaxPlayers;
+              const listedJoinDisabled =
+                busy || (!alreadyInListedRoom && (listedRoomFull || listedStatus !== "WAITING"));
+              const listedCanJoin = listedStatus === "WAITING" && !listedRoomFull;
+              const readiness = tabletopLobbyRoomReadiness(room);
+              const actionSignal = tabletopLobbyRoomActionSignal(room, alreadyInListedRoom);
+              const hostPlayer = listedPlayers.find((player) => memberIdOf(player) === hostMemberIdOf(room));
+              const statusTone = tabletopRoomStatusTone(listedStatus);
+              const listedVariantGroupLabel = variantGroupLabel(game, roomVariant);
+              return (
+                <div
+                  key={idOf(room)}
+                  className="rounded-2xl border border-line bg-control/60 px-3.5 py-3 transition hover:border-primary-400/50"
+                  data-smoke="tabletop-lobby-room-card"
+                  data-room-status={listedStatus || ""}
+                  data-joinable={listedCanJoin ? "true" : "false"}
+                  data-member-count={listedPlayers.length}
+                  data-max-players={listedMaxPlayers || ""}
+                >
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="truncate text-sm font-black text-ink">{room.title}</div>
+                        <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-black ${statusTone}`}>
+                          {statusLabels[listedStatus] || listedStatus || "대기 중"}
+                        </span>
+                        {alreadyInListedRoom && (
+                          <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-black text-emerald-700 dark:text-emerald-300">
+                            참가 중
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] font-bold text-ink-muted">
+                        <span className="rounded-full border border-line bg-surface px-2 py-0.5">
+                          {listedVariantGroupLabel}
+                        </span>
+                        <span
+                          className={`rounded-full border px-2 py-0.5 ${
+                            listedRoomFull
+                              ? "border-rose-500/30 bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                              : "border-line bg-surface text-ink"
+                          }`}
+                          data-smoke="tabletop-lobby-room-slot"
+                        >
+                          {listedPlayers.length}/{listedMaxPlayers || "-"}명
+                        </span>
+                        <span className="rounded-full border border-line bg-surface px-2 py-0.5">
+                          코드 {codeOf(room)}
+                        </span>
+                        <span className="hidden rounded-full border border-line bg-surface px-2 py-0.5 sm:inline-flex">
+                          방장 {hostPlayer?.nickname || "-"} · {turnSecondsOf(room)}초
+                        </span>
+                        <span className="sr-only" data-smoke="tabletop-lobby-room-readiness">{readiness.value}</span>
+                        <span className="sr-only" data-smoke="tabletop-lobby-room-action-signal">{actionSignal.value}</span>
+                        <span className="sr-only">최소 {listedMinPlayers || "-"}명</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="min-h-11 w-full shrink-0 rounded-xl bg-ink px-4 py-2 text-sm font-black text-ink-inverse transition hover:bg-primary-600 touch-manipulation disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto sm:min-w-[96px]"
+                      disabled={listedJoinDisabled}
+                      onClick={() => (alreadyInListedRoom ? openRoom(room) : joinRoom(idOf(room)))}
+                      aria-label={`${room.title} ${variantNameOf(room)} ${listedPlayers.length}/${listedMaxPlayers || "-"}명 ${alreadyInListedRoom ? "열기" : listedRoomFull ? "가득 참" : listedStatus !== "WAITING" ? "진행 중" : "입장"}`}
+                      data-smoke="tabletop-lobby-room-primary"
+                    >
+                      {alreadyInListedRoom ? "열기" : listedRoomFull ? "가득 참" : listedStatus !== "WAITING" ? "진행 중" : "입장"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          />
+        </div>
+      )}
+
+      {selectedRoom && status === "WAITING" && (
+        <GameWaitingRoomShell
+          roomTitle={selectedRoom.title}
+          roomCode={codeOf(selectedRoom)}
+          summaryBadges={[
+            variantNameOf(selectedRoom) || variantGroupLabel(game, selectedRoomVariant),
+            startUsesBots
+              ? `${players.length}+AI ${effectiveStartBotCount}/${maxPlayersOf(selectedRoom)}명`
+              : `${players.length}/${maxPlayersOf(selectedRoom)}명`,
+            `턴 ${turnSecondsOf(selectedRoom)}초`,
+          ].filter(Boolean)}
+          onOpenRules={() => shellUi.setRulesOpen(true)}
+          onLeave={leaveRoom}
+          isHost={Boolean(isHost)}
+          canStart={Boolean(canStart && !busy)}
+          startLabel={canStart ? (startUsesBots || soloAiStartAvailable ? "AI와 시작" : "게임 시작") : "시작 대기"}
+          startDisabledReason={!canStart ? startStatusText : ""}
+          onStart={startGame}
+          isReady={Boolean(myReady)}
+          onToggleReady={toggleReady}
+          readyBusy={busy}
+          botCount={effectiveStartBotCount}
+          botMin={startBotMin}
+          botMax={showStartBotSelector ? startBotMax : 0}
+          botOptions={startBotOptions}
+          onBotCountChange={(nextCount) =>
+            setStartBotCount(clampTabletopBotCount(nextCount, startBotMin, startBotMax))
+          }
+          settingsSlot={
+            isHost ? (
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_112px_112px] sm:items-end">
+                  <label className="space-y-1">
+                    <span className="block text-[11px] font-black text-ink-muted">규칙 변경</span>
+                    <select
+                      className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-base font-bold text-ink focus:border-primary-500 focus:outline-none sm:text-sm"
+                      value={settingsForm.variantCode}
+                      aria-label="방 규칙 변경"
+                      onChange={(event) =>
+                        setSettingsForm((prev) => ({ ...prev, variantCode: event.target.value }))
+                      }
+                    >
+                      <VariantOptions
+                        game={game}
+                        variants={variants}
+                        disabledCodes={settingsDisabledVariantCodes}
+                      />
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="block text-[11px] font-black text-ink-muted">턴 제한(초)</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      className="min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-base font-bold text-ink focus:border-primary-500 focus:outline-none sm:text-sm"
+                      value={settingsForm.turnTimeSeconds}
+                      aria-label="방 턴 시간 초 변경"
+                      onChange={(event) =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          turnTimeSeconds: event.target.value.replace(/[^\d]/g, ""),
+                        }))
+                      }
+                      onBlur={() =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          turnTimeSeconds: clampDigits(prev.turnTimeSeconds, 5, 180, 30),
+                        }))
+                      }
+                    />
+                  </label>
+                  <button
+                    className="min-h-11 rounded-xl bg-ink px-3 py-2 text-xs font-black text-ink-inverse transition hover:bg-primary-600 touch-manipulation disabled:cursor-not-allowed disabled:opacity-40"
+                    disabled={selectedSettingsTooManyPlayers || busy}
+                    onClick={saveSettings}
+                    type="button"
+                    aria-label={selectedSettingsTooManyPlayers ? "현재 인원 때문에 방 설정 저장 불가" : "방 설정 저장"}
+                  >
+                    설정 저장
+                  </button>
+                </div>
+                {selectedSettingsVariant &&
+                  players.length > Number(get(selectedSettingsVariant, "max_players", "maxPlayers", 0)) && (
+                    <div className="text-xs font-bold text-rose-600 dark:text-rose-300">
+                      현재 인원이 선택한 규칙의 최대 인원을 초과합니다.
+                    </div>
+                  )}
+              </div>
+            ) : null
+          }
+          playersSlot={
             <GameRoomPlayersPanel
               players={players}
               selectedRoom={selectedRoom}
@@ -7596,79 +7534,153 @@ export const TabletopGame = ({ game }) => {
               myMemberId={myMemberId}
               hostMemberId={hostMemberIdOf(selectedRoom)}
               maxPlayers={maxPlayersOf(selectedRoom)}
+              previewBotCount={effectiveStartBotCount}
               getMemberId={memberIdOf}
               getSeatNo={seatNoOf}
               getReady={isReady}
-              getDetail={(player, { seatNo, isHost }) => `좌석 ${seatNo || "-"}${isHost ? " · 방장" : ""}`}
+              getDetail={(player, { seatNo, isHost: hostFlag }) => `좌석 ${seatNo || "-"}${hostFlag ? " · 방장" : ""}`}
               dataSmoke={`${game}-waiting-player-roster`}
             />
+          }
+          chatSlot={
+            <GameRoomChatPanel
+              gameCode={game}
+              roomId={idOf(selectedRoom)}
+              resetKey={status}
+              title="대기방 채팅"
+              compact
+            />
+          }
+        />
+      )}
+
+      {selectedRoom && status !== "WAITING" && (
+        <section className="space-y-2.5 sm:space-y-3">
+          <GamePlayTopBar
+            gameTitle={config.title}
+            roomTitle={selectedRoom.title}
+            statusBadge={statusLabels[status] || status}
+            canRematch={Boolean(isHost && status === "FINISHED")}
+            rematchLabel="다시 하기"
+            onRematch={rematch}
+            onOpenRules={() => shellUi.setRulesOpen(true)}
+            onOpenChat={() => shellUi.setChatOpen(true)}
+            chatUnreadCount={shellUi.chatUnread}
+            onOpenRoomInfo={() => shellUi.setInfoOpen(true)}
+            onLeave={leaveRoom}
+          />
+
+          {busy && !actionBusy && (
+            <div
+              className="rounded-xl border border-amber-500/30 bg-amber-500/15 px-3 py-1.5 text-xs font-black text-amber-700 dark:text-amber-300"
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+            >
+              방 요청을 처리하는 중입니다.
+            </div>
           )}
 
           {gameState && (
-            <>
-              <MobileGameJumpNav game={game} gameState={gameState} />
-              <div className="tabletop-board-shell relative" aria-busy={actionBusy ? "true" : "false"}>
-            {actionBusy && gameState && (
-              <div className="absolute inset-0 z-40 flex items-start justify-center rounded-[1.5rem] bg-surface/65 p-4 backdrop-blur-[2px]">
-                <div className="sticky top-4 rounded-full border border-sky-500/30 bg-surface px-4 py-2 text-xs font-black text-sky-700 shadow-lg dark:text-sky-300" role="status" aria-live="polite" aria-atomic="true">
-                  서버 판정 중 · 잠시만 기다려주세요
+            <div className="tabletop-board-shell relative" aria-busy={actionBusy ? "true" : "false"}>
+              {actionBusy && (
+                <div className="absolute inset-0 z-40 flex items-start justify-center rounded-[1.5rem] bg-surface/65 p-4 backdrop-blur-[2px]">
+                  <div
+                    className="sticky top-16 rounded-full border border-sky-500/30 bg-surface px-4 py-2 text-xs font-black text-sky-700 shadow-lg dark:text-sky-300"
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
+                  >
+                    서버 판정 중 · 잠시만 기다려주세요
+                  </div>
                 </div>
-              </div>
-            )}
-            {game === "blokus" && gameState ? (
-              <Suspense fallback={<TabletopBoardFallback />}>
-                <BlokusBoard room={selectedRoom} gameState={gameState} mySeatNo={mySeatNo} onAction={sendAction} />
-              </Suspense>
-            ) : game === "catan" && gameState ? (
-              <Suspense fallback={<TabletopBoardFallback />}>
-                <CatanBoard gameState={gameState} players={displayPlayers} mySeatNo={mySeatNo} onAction={sendAction} />
-              </Suspense>
-            ) : game === "mahe" && gameState ? (
-              <Suspense fallback={<TabletopBoardFallback />}>
-                <MaheBoard gameState={gameState} players={displayPlayers} mySeatNo={mySeatNo} onAction={sendAction} />
-              </Suspense>
-            ) : game === "dalmuti" && gameState ? (
-              <Suspense fallback={<TabletopBoardFallback />}>
-                <DalmutiBoard gameState={gameState} players={displayPlayers} mySeatNo={mySeatNo} onAction={sendAction} />
-              </Suspense>
-            ) : game === "six-nimmt" && gameState ? (
-              <Suspense fallback={<TabletopBoardFallback />}>
-                <SixNimmtBoard gameState={gameState} players={displayPlayers} mySeatNo={mySeatNo} onAction={sendAction} />
-              </Suspense>
-            ) : game === "telestrations" && gameState ? (
-              <Suspense fallback={<TabletopBoardFallback />}>
-                <TelestrationsBoard gameState={gameState} players={displayPlayers} mySeatNo={mySeatNo} isHost={isHost} onAction={sendAction} />
-              </Suspense>
-            ) : game === "mafia" && gameState ? (
-              <Suspense fallback={<TabletopBoardFallback />}>
-                <MafiaBoard gameState={gameState} players={displayPlayers} mySeatNo={mySeatNo} isHost={isHost} onAction={sendAction} />
-              </Suspense>
-            ) : game === "poker" && gameState ? (
-              <Suspense fallback={<TabletopBoardFallback />}>
-                <PokerBoard gameState={gameState} players={displayPlayers} mySeatNo={mySeatNo} onAction={sendAction} />
-              </Suspense>
-            ) : null}
-
-            {(game === "catan" || game === "blokus" || game === "mahe" || game === "dalmuti") && gameState && (
-              <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-                <div />
-                <aside className="space-y-4">
-                  <PlayersPanel game={game} gameState={gameState} players={displayPlayers} selectedRoom={selectedRoom} status={status} mySeatNo={mySeatNo} />
-                </aside>
-              </div>
-            )}
-              </div>
-            </>
+              )}
+              {game === "blokus" ? (
+                <Suspense fallback={<TabletopBoardFallback />}>
+                  <BlokusBoard room={selectedRoom} gameState={gameState} mySeatNo={mySeatNo} onAction={sendAction} />
+                </Suspense>
+              ) : game === "catan" ? (
+                <Suspense fallback={<TabletopBoardFallback />}>
+                  <CatanBoard gameState={gameState} players={displayPlayers} mySeatNo={mySeatNo} onAction={sendAction} />
+                </Suspense>
+              ) : game === "mahe" ? (
+                <Suspense fallback={<TabletopBoardFallback />}>
+                  <MaheBoard gameState={gameState} players={displayPlayers} mySeatNo={mySeatNo} onAction={sendAction} />
+                </Suspense>
+              ) : game === "dalmuti" ? (
+                <Suspense fallback={<TabletopBoardFallback />}>
+                  <DalmutiBoard gameState={gameState} players={displayPlayers} mySeatNo={mySeatNo} onAction={sendAction} />
+                </Suspense>
+              ) : game === "six-nimmt" ? (
+                <Suspense fallback={<TabletopBoardFallback />}>
+                  <SixNimmtBoard gameState={gameState} players={displayPlayers} mySeatNo={mySeatNo} onAction={sendAction} />
+                </Suspense>
+              ) : game === "telestrations" ? (
+                <Suspense fallback={<TabletopBoardFallback />}>
+                  <TelestrationsBoard gameState={gameState} players={displayPlayers} mySeatNo={mySeatNo} isHost={isHost} onAction={sendAction} />
+                </Suspense>
+              ) : game === "mafia" ? (
+                <Suspense fallback={<TabletopBoardFallback />}>
+                  <MafiaBoard gameState={gameState} players={displayPlayers} mySeatNo={mySeatNo} isHost={isHost} onAction={sendAction} />
+                </Suspense>
+              ) : game === "poker" ? (
+                <Suspense fallback={<TabletopBoardFallback />}>
+                  <PokerBoard gameState={gameState} players={displayPlayers} mySeatNo={mySeatNo} onAction={sendAction} />
+                </Suspense>
+              ) : null}
+            </div>
           )}
 
-          <GameRoomChatPanel
+          <GameChatDrawer
+            open={shellUi.chatOpen}
+            onClose={() => shellUi.setChatOpen(false)}
             gameCode={game}
             roomId={idOf(selectedRoom)}
             resetKey={`${status}-${get(gameState, "phase", "phase", "")}`}
             title="방 채팅"
+            onMessageCountChange={shellUi.handleChatCountChange}
+          />
+
+          <GameRoomInfoModal
+            open={shellUi.infoOpen}
+            onClose={() => shellUi.setInfoOpen(false)}
+            roomTitle={selectedRoom.title}
+            roomCode={codeOf(selectedRoom)}
+            onCopyCode={copySelectedRoomCode}
+            metaItems={[
+              { label: "상태", value: statusLabels[status] || status },
+              { label: "규칙", value: variantNameOf(selectedRoom) || variantGroupLabel(game, selectedRoomVariant) },
+              { label: "인원", value: `${displayPlayers.length}/${maxPlayersOf(selectedRoom) || displayPlayers.length}명` },
+            ]}
+            canForceFinish={Boolean(isHost && status === "PLAYING")}
+            onForceFinish={forceFinish}
+            canRematch={Boolean(isHost && status === "FINISHED")}
+            rematchLabel="다시 하기"
+            onRematch={rematch}
+            playersSlot={
+              gameState ? (
+                <PlayersPanel
+                  game={game}
+                  gameState={gameState}
+                  players={displayPlayers}
+                  selectedRoom={selectedRoom}
+                  status={status}
+                  mySeatNo={mySeatNo}
+                />
+              ) : null
+            }
           />
         </section>
       )}
+
+      <GameRulesModal
+        open={shellUi.rulesOpen}
+        onClose={() => shellUi.setRulesOpen(false)}
+        gameCode={game}
+        variantCode={activeVariantCode}
+        gameTitle={config.title}
+        coverImage={TABLETOP_STUDIO_COVERS[game] || ""}
+      />
     </GameMotionProvider>
   );
 };
@@ -7749,9 +7761,9 @@ const PlayersPanel = ({ game, gameState, players, selectedRoom, status, mySeatNo
                 : "border-line/70 bg-control/60";
           const tags = [
             winner ? { key: "winner", label: "승리", className: "bg-emerald-600 text-white" } : null,
-            active && !winner ? { key: "active", label: "현재 차례", className: "bg--500/20 text-amber-800 dark:text-amber-200" } : null,
-            mine && !winner ? { key: "mine", label: "내 좌석", className: "bg--500/20 text-sky-700 dark:text-sky-300" } : null,
-            bot && !winner ? { key: "bot", label: "AI", className: "bg--500/20 text-violet-700 dark:text-violet-300" } : null,
+            active && !winner ? { key: "active", label: "현재 차례", className: "bg-amber-500/20 text-amber-800 dark:text-amber-200" } : null,
+            mine && !winner ? { key: "mine", label: "내 좌석", className: "bg-sky-500/20 text-sky-700 dark:text-sky-300" } : null,
+            bot && !winner ? { key: "bot", label: "AI", className: "bg-violet-500/20 text-violet-700 dark:text-violet-300" } : null,
           ].filter(Boolean);
           return (
             <div key={pid || seatNo} className={`rounded-card border px-3 py-2 ${cardTone}`} data-smoke="tabletop-player-card">

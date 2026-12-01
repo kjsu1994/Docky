@@ -23,6 +23,9 @@ export const GameRoomChatPanel = ({
   resetKey = "",
   title = "방 채팅",
   className = "",
+  compact = false,
+  drawer = false,
+  onMessageCountChange,
 }) => {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
@@ -174,7 +177,10 @@ export const GameRoomChatPanel = ({
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages]);
+    if (typeof onMessageCountChange === "function") {
+      onMessageCountChange(messages.length);
+    }
+  }, [messages, onMessageCountChange]);
 
   const sendMessage = () => {
     const message = input.trim();
@@ -196,23 +202,29 @@ export const GameRoomChatPanel = ({
     setInput("");
   };
 
+  const listHeightClass = drawer
+    ? "min-h-0 flex-1"
+    : compact
+      ? "h-[200px] sm:h-[240px]"
+      : "h-[min(34vh,260px)] sm:h-[300px] xl:h-[340px]";
+
   return (
     <aside
-      className={`surface-panel p-4 ${className}`}
+      className={`${drawer ? "flex h-full flex-col bg-surface p-3.5" : "surface-panel p-3.5 sm:p-4"} ${className}`}
       data-smoke="game-room-chat-panel"
       data-chat-game={gameCode}
     >
-      <div className="mb-3 flex items-center justify-between gap-3">
+      <div className="mb-2.5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-sm font-black text-ink">
           <MessageSquare className="h-4 w-4" />
           {title}
         </div>
-        <span className={`rounded-full px-2 py-1 text-[10px] font-black ${connected ? "bg-emerald-500/10 text-emerald-700" : "bg-control text-ink-muted"}`}>
+        <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${connected ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-control text-ink-muted"}`}>
           {connected ? "연결됨" : "대기"}
         </span>
       </div>
 
-      <div ref={scrollRef} className="mb-3 h-[min(34vh,260px)] space-y-2 overflow-auto overscroll-contain rounded-panel bg-control/80 p-3 text-xs sm:h-[320px] xl:h-[360px]">
+      <div ref={scrollRef} className={`mb-2.5 space-y-2 overflow-auto overscroll-contain rounded-panel bg-control/80 p-3 text-xs ${listHeightClass}`}>
         {loading && (
           <div className="rounded-card border border-line bg-surface px-3 py-2 font-bold text-ink-muted">
             채팅을 불러오는 중입니다.
@@ -220,13 +232,13 @@ export const GameRoomChatPanel = ({
         )}
         {!loading && !messages.length && (
           <div
-            className="flex min-h-40 flex-col items-center justify-center rounded-panel border border-dashed border-line bg-surface px-4 py-6 text-center"
+            className="flex min-h-32 flex-col items-center justify-center rounded-panel border border-dashed border-line bg-surface px-4 py-5 text-center"
             data-smoke="game-chat-empty-state"
             data-chat-game={gameCode}
           >
-            <MessageSquare className="h-7 w-7 text-ink-subtle" />
-            <div className="mt-2 text-sm font-black text-ink-muted">아직 채팅 내역이 없습니다</div>
-            <div className="mt-1 text-xs font-bold leading-relaxed text-ink-subtle">이 방 안에서만 보이고, 한 판이 끝나면 남지 않습니다.</div>
+            <MessageSquare className="h-6 w-6 text-ink-subtle" />
+            <div className="mt-2 text-xs font-black text-ink-muted">아직 채팅 내역이 없습니다</div>
+            <div className="mt-1 text-[11px] font-bold leading-relaxed text-ink-subtle">이 방 안에서만 보이고, 한 판이 끝나면 남지 않습니다.</div>
           </div>
         )}
         {messages.map((message) => (
@@ -249,13 +261,13 @@ export const GameRoomChatPanel = ({
 
       <div className="flex gap-2">
         <input
-          className="input-base min-w-0 flex-1 px-3 py-2"
+          className="input-base min-h-11 min-w-0 flex-1 px-3 py-2 text-base sm:text-sm"
           placeholder="메시지를 입력하세요"
           value={input}
           maxLength={GAME_ROOM_CHAT_MESSAGE_MAX_LENGTH}
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter") {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent?.isComposing) {
               event.preventDefault();
               sendMessage();
             }
@@ -263,7 +275,7 @@ export const GameRoomChatPanel = ({
         />
         <button
           type="button"
-          className="inline-flex min-h-10 items-center justify-center rounded-control bg-ink px-3 text-xs font-black text-ink-inverse transition hover:bg-primary-600 disabled:opacity-40"
+          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control bg-ink px-3 text-xs font-black text-ink-inverse transition hover:bg-primary-600 touch-manipulation disabled:opacity-40"
           disabled={!input.trim() || !canUseChat}
           onClick={sendMessage}
           aria-label="게임 채팅 전송"

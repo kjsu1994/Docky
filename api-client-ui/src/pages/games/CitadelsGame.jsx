@@ -24,6 +24,16 @@ import { TabletopGameArtwork } from "./TabletopGameArtwork.jsx";
 import { canUseTabletopSoloAiStart, supportsTabletopAiBotStart } from "./tabletopStartPolicy.js";
 import { GameMotionControls, GameMotionProvider, GamePhaseBanner, useGameFx } from "../../game-motion/index.js";
 import { clearGameResumeRoom, rememberGameResumeRoom } from "../../utils/gameResumeStorage.js";
+import { useImmersiveGameChrome } from "../../contexts/GameChromeContext.jsx";
+import {
+  GameChatDrawer,
+  GameLobbyShell,
+  GamePlayTopBar,
+  GameRoomInfoModal,
+  GameRulesModal,
+  GameWaitingRoomShell,
+  useGameShellUi,
+} from "../../components/game-shell/index.js";
 
 const GAME_CODE = "citadels";
 const ROOM_STORAGE_KEY = "citadels_last_room_id";
@@ -4319,6 +4329,9 @@ export const CitadelsGame = () => {
   const myMemberId = currentMemberIdOf(user);
   const players = selectedRoom?.players || [];
   const status = roomStatusOf(selectedRoom);
+  const isPlayingOrFinished = Boolean(selectedRoom && status !== "WAITING");
+  useImmersiveGameChrome(isPlayingOrFinished);
+  const shellUi = useGameShellUi({ resetKey: roomIdOf(selectedRoom) || "" });
   const hostMemberId = Number(selectedRoom?.hostMemberId || 0);
   const isHost = Boolean(selectedRoom && hostMemberId === myMemberId);
   const mySeatNo = seatNoOf(players.find((player) => memberIdOf(player) === myMemberId));
@@ -5073,86 +5086,204 @@ export const CitadelsGame = () => {
     </section>
   );
 
+  const copySelectedRoomCode = async () => {
+    const code = roomCodeOf(selectedRoom);
+    if (!code) return;
+    try {
+      await navigator.clipboard?.writeText?.(code);
+      notifySuccess(`방 코드 ${code} 복사 완료`);
+    } catch {
+      notifyError("방 코드를 복사할 수 없습니다.");
+    }
+  };
+
   return (
-    <GameMotionProvider className="game-shell animate-fade-in space-y-5 sm:space-y-6">
-      <section className="relative isolate overflow-hidden rounded-[1.5rem] border border-line/80 bg-surface shadow-panel sm:rounded-[2rem]">
-        <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-          <img src="/images/studio/cover-citadels.jpg" alt="" className="h-full w-full object-cover opacity-[0.16] dark:opacity-[0.22]" />
-          <div className="absolute inset-0 bg-gradient-to-r from-surface via-surface/92 to-surface/65" />
-        </div>
-        <div className="relative p-4 sm:p-6 lg:p-7">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-2 rounded-full border border-line/80 bg-control/90 px-3.5 py-1 text-[11px] font-extrabold text-ink-muted backdrop-blur">
-              <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-              비밀 캐릭터 · 도시 건설
-            </div>
-            <div className="flex items-center gap-2">
-              <GameMotionControls />
-              <Link to="/app/games" className="hidden min-h-10 items-center justify-center rounded-full border border-line bg-control/90 px-4 text-xs font-extrabold text-ink transition hover:bg-ink hover:text-surface sm:inline-flex">
-                게임 목록
-              </Link>
-            </div>
-          </div>
-          <div className="mt-3.5 flex items-center gap-3.5">
-            <div className="h-14 w-20 shrink-0 overflow-hidden rounded-2xl border border-line/80 bg-control shadow-card sm:h-16 sm:w-28">
-              <img src="/images/studio/cover-citadels.jpg" alt="시티델 스튜디오 커버" className="h-full w-full object-cover" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="text-2xl font-black tracking-tight text-ink sm:text-4xl">시티델</h1>
-              <p className="mt-1 line-clamp-2 text-xs font-medium text-ink-muted sm:text-sm">비밀 캐릭터 선택과 8구역 도시 건설을 서버 판정으로 즐기는 전략 카드게임</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
+    <GameMotionProvider
+      className={`game-shell animate-fade-in ${isPlayingOrFinished ? "space-y-2.5 sm:space-y-3" : "space-y-4"}`}
+    >
       {!selectedRoom && (
-        <>
-        <section className="grid gap-4 xl:grid-cols-[1fr_1fr]">
-          <form onSubmit={createRoom} className="surface-panel p-5">
-            <div className="flex items-center gap-2">
-              <div className="text-lg font-black text-slate-900">방 만들기</div>
-            </div>
-            <div className="mt-4 space-y-3">
-              <input aria-label="방 제목" className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" placeholder="방 제목" value={createForm.title} onChange={(event) => setCreateForm((prev) => ({ ...prev, title: event.target.value }))} />
-              <select aria-label="시티델 규칙 선택" className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold" value={createForm.variantCode} onChange={(event) => setCreateForm((prev) => ({ ...prev, variantCode: event.target.value }))}>
-                {variants.map((variant) => (
-                  <option key={variant.code} value={variant.code}>{variant.displayName} · {variant.minPlayers}~{variant.maxPlayers}명</option>
-                ))}
-              </select>
-              <input aria-label="턴 시간" className="min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" inputMode="numeric" value={createForm.turnTimeSeconds} onChange={(event) => setCreateForm((prev) => ({ ...prev, turnTimeSeconds: event.target.value.replace(/[^\d]/g, "") }))} placeholder="턴 시간(초)" />
-              <button type="submit" disabled={busy} className="min-h-11 w-full rounded-xl bg-slate-900 px-4 py-3 text-sm font-black text-white disabled:opacity-50">방 만들기</button>
-            </div>
-          </form>
-
-          <section className="surface-panel p-5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="text-lg font-black text-slate-900">대기 중인 방</div>
-              <button type="button" onClick={() => fetchRooms().catch(() => notifyError("목록을 불러오지 못했습니다."))} className="inline-flex min-h-10 items-center gap-1 rounded-xl bg-slate-100 px-3 text-xs font-black text-slate-700">
-                <RefreshCw className="h-3.5 w-3.5" />
-                새로고침
+        <GameLobbyShell
+          gameTitle="시티델"
+          subtitle="비밀 캐릭터 선택과 8구역 도시 건설을 서버 판정으로 즐기는 전략 카드게임"
+          tags={["비밀 캐릭터", "도시 건설", "2~8인"]}
+          coverImage="/images/studio/cover-citadels.jpg"
+          routeArtworkSmoke="citadels-route-artwork"
+          onOpenRules={() => shellUi.setRulesOpen(true)}
+          roomCount={rooms.length}
+          onRefreshRooms={() => fetchRooms().catch(() => notifyError("목록을 불러오지 못했습니다."))}
+          refreshing={busy}
+          joinCode={joinCode}
+          onJoinCodeChange={setJoinCode}
+          onJoinByCode={joinByCode}
+          joinCodePlaceholder="방 코드 입력"
+          joinCodePanelSmoke="citadels-join-code-panel"
+          joinCodeInputSmoke="citadels-join-code-input"
+          joinCodeSubmitSmoke="citadels-join-code-submit"
+          emptyStateSmoke="citadels-lobby-empty-state"
+          emptyTitle="대기 중인 방이 없습니다"
+          emptySubtitle="왼쪽에서 새 방을 만들거나 초대 코드로 바로 입장할 수 있습니다."
+          createRoomSlot={
+            <form onSubmit={createRoom} className="space-y-3" aria-label="시티델 방 만들기">
+              <label className="block space-y-1.5">
+                <span className="block text-[11px] font-black text-ink-muted">방 제목</span>
+                <input
+                  aria-label="방 제목"
+                  className="min-h-11 w-full rounded-xl border border-line bg-control px-3 py-2 text-base font-bold text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-focus/20 sm:text-sm"
+                  placeholder="방 제목"
+                  value={createForm.title}
+                  onChange={(event) => setCreateForm((prev) => ({ ...prev, title: event.target.value }))}
+                />
+              </label>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_120px]">
+                <label className="block space-y-1.5">
+                  <span className="block text-[11px] font-black text-ink-muted">규칙</span>
+                  <select
+                    aria-label="시티델 규칙 선택"
+                    className="min-h-11 w-full rounded-xl border border-line bg-control px-3 py-2 text-base font-bold text-ink focus:border-primary-500 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-focus/20 sm:text-sm"
+                    value={createForm.variantCode}
+                    onChange={(event) => setCreateForm((prev) => ({ ...prev, variantCode: event.target.value }))}
+                  >
+                    {variants.map((variant) => (
+                      <option key={variant.code} value={variant.code}>
+                        {variant.displayName} · {variant.minPlayers}~{variant.maxPlayers}명
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block space-y-1.5">
+                  <span className="block text-[11px] font-black text-ink-muted">턴 시간(초)</span>
+                  <input
+                    aria-label="턴 시간"
+                    className="min-h-11 w-full rounded-xl border border-line bg-control px-3 py-2 text-base font-bold text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-focus/20 sm:text-sm"
+                    inputMode="numeric"
+                    value={createForm.turnTimeSeconds}
+                    onChange={(event) =>
+                      setCreateForm((prev) => ({
+                        ...prev,
+                        turnTimeSeconds: event.target.value.replace(/[^\d]/g, ""),
+                      }))
+                    }
+                    placeholder="45"
+                  />
+                </label>
+              </div>
+              <button
+                type="submit"
+                disabled={busy}
+                className="min-h-12 w-full rounded-2xl bg-ink px-4 py-3 text-sm font-black text-ink-inverse shadow-sm transition hover:bg-primary-600 active:scale-[0.99] touch-manipulation disabled:opacity-50"
+              >
+                방 만들기
               </button>
-            </div>
-            <CitadelsJoinCodePanel
-              joinCode={joinCode}
-              setJoinCode={setJoinCode}
-              busy={busy}
-              joinByCode={joinByCode}
-            />
-            <div className="mt-4 space-y-2.5">
-              {!rooms.length && (
-                <CitadelsLobbyEmptyState busy={busy} onRefresh={() => fetchRooms().catch(() => notifyError("목록을 불러오지 못했습니다."))} />
-              )}
-              {rooms.map((room) => (
-                <CitadelsLobbyRoomCard key={roomIdOf(room)} room={room} busy={busy} onJoin={joinRoom} />
-              ))}
-            </div>
-          </section>
-        </section>
-        </>
+            </form>
+          }
+          roomsSlot={rooms.map((room) => {
+            const listedPlayers = room?.players || [];
+            const listedMax = Number(room?.maxPlayers || 8);
+            const listedStatus = roomStatusOf(room) || "WAITING";
+            const listedFull = listedMax > 0 && listedPlayers.length >= listedMax;
+            const joinable = listedStatus === "WAITING" && !listedFull;
+            return (
+              <div
+                key={roomIdOf(room)}
+                className="rounded-2xl border border-line bg-control/60 px-3.5 py-3 transition hover:border-primary-400/50"
+                data-smoke="citadels-lobby-room-card"
+                data-room-status={listedStatus}
+                data-joinable={joinable ? "true" : "false"}
+              >
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="truncate text-sm font-black text-ink">{room.title}</div>
+                      <span className="inline-flex rounded-full bg-primary-500/15 px-2 py-0.5 text-[10px] font-black text-primary-700 dark:text-primary-300">
+                        {statusLabels[listedStatus] || listedStatus}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] font-bold text-ink-muted">
+                      <span className="rounded-full border border-line bg-surface px-2 py-0.5 text-ink">
+                        {listedPlayers.length}/{listedMax}명
+                      </span>
+                      <span className="rounded-full border border-line bg-surface px-2 py-0.5">
+                        코드 {roomCodeOf(room)}
+                      </span>
+                      {room.variantName && (
+                        <span className="rounded-full border border-line bg-surface px-2 py-0.5">
+                          {room.variantName}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy || !joinable}
+                    onClick={() => joinRoom(roomIdOf(room))}
+                    className="min-h-11 w-full shrink-0 rounded-xl bg-ink px-4 py-2 text-sm font-black text-ink-inverse transition hover:bg-primary-600 touch-manipulation disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto sm:min-w-[96px]"
+                  >
+                    {listedFull ? "가득 참" : listedStatus !== "WAITING" ? "진행 중" : "입장"}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        />
       )}
 
-      {selectedRoom && (
-        <section className="space-y-4">
+      {selectedRoom && status === "WAITING" && (
+        <GameWaitingRoomShell
+          roomTitle={selectedRoom.title}
+          roomCode={roomCodeOf(selectedRoom)}
+          summaryBadges={[
+            selectedRoom.variantName,
+            startUsesBots
+              ? `${players.length}+AI ${effectiveStartBotCount}/${selectedRoom.maxPlayers}명`
+              : `${players.length}/${selectedRoom.maxPlayers}명`,
+          ].filter(Boolean)}
+          onOpenRules={() => shellUi.setRulesOpen(true)}
+          onLeave={leaveRoom}
+          isHost={isHost}
+          canStart={Boolean(canStart && !busy)}
+          startLabel={canStart ? (startUsesBots || soloAiStartAvailable ? "AI와 시작" : "게임 시작") : "시작 대기"}
+          startDisabledReason={!canStart ? startBlockedText : ""}
+          onStart={startGame}
+          isReady={myReady}
+          onToggleReady={toggleReady}
+          readyBusy={busy}
+          botCount={effectiveStartBotCount}
+          botMin={startBotMin}
+          botMax={showStartBotSelector ? startBotMax : 0}
+          botOptions={startBotOptions}
+          onBotCountChange={(nextCount) =>
+            setStartBotCount(clampCitadelsBotCount(nextCount, startBotMin, startBotMax))
+          }
+          playersSlot={
+            <GameRoomPlayersPanel
+              players={players}
+              selectedRoom={selectedRoom}
+              roomStatus={status}
+              myMemberId={myMemberId}
+              hostMemberId={hostMemberId}
+              maxPlayers={maxPlayers}
+              previewBotCount={effectiveStartBotCount}
+              getMemberId={memberIdOf}
+              getSeatNo={seatNoOf}
+              getReady={isReady}
+              getDetail={(player, { seatNo, isHost: hostFlag }) => `좌석 ${seatNo || "-"}${hostFlag ? " · 방장" : ""}`}
+              dataSmoke="citadels-waiting-player-roster"
+            />
+          }
+          chatSlot={
+            <GameRoomChatPanel
+              gameCode={GAME_CODE}
+              roomId={roomIdOf(selectedRoom)}
+              resetKey={status}
+              title="대기방 채팅"
+              compact
+            />
+          }
+        />
+      )}
+
+      {selectedRoom && status !== "WAITING" && (
+        <section className="space-y-2.5 sm:space-y-3">
           <CitadelsFxBridge
             status={status}
             phase={phase}
@@ -5161,107 +5292,67 @@ export const CitadelsGame = () => {
             roundNo={Number(get(gameState, "round_no", "roundNo", 1))}
             eventCount={events.length}
           />
-          <div className="surface-panel p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <div className="text-xl font-black text-slate-900">{selectedRoom.title}</div>
-                </div>
-                <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-black text-slate-600">
-                  <span className="rounded-full bg-slate-100 px-2 py-1">방 코드 {roomCodeOf(selectedRoom)}</span>
-                  <span className="rounded-full bg-slate-100 px-2 py-1">{statusLabels[status] || status}</span>
-                  <span className="rounded-full bg-slate-100 px-2 py-1">{selectedRoom.variantName}</span>
-                  <span className="rounded-full bg-slate-100 px-2 py-1">{status === "WAITING" && startUsesBots ? `${players.length}+AI ${effectiveStartBotCount}/${selectedRoom.maxPlayers}명` : `${players.length}/${selectedRoom.maxPlayers}명`}</span>
-                  {finalRound && <span className="rounded-full bg-rose-100 px-2 py-1 text-rose-700">마지막 라운드</span>}
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Link to="/app/games" className="hidden min-h-10 items-center justify-center rounded-xl bg-slate-100 px-4 text-xs font-black text-slate-700 transition hover:bg-slate-900 hover:text-white sm:inline-flex">
-                  게임 목록
-                </Link>
-                {status === "WAITING" && !isHost && (
-                  <>
-                    <button type="button" disabled={busy} onClick={toggleReady} className="min-h-10 rounded-xl bg-slate-100 px-4 text-xs font-black text-slate-700">
-                      {myReady ? "준비 취소" : "준비하기"}
-                    </button>
-                    <span className="inline-flex min-h-10 items-center rounded-xl bg-amber-50 px-4 text-xs font-black text-amber-700" title="방장만 게임을 시작할 수 있습니다.">
-                      방장 시작 대기
-                    </span>
-                  </>
-                )}
-                {showStartBotSelector && (
-                  <label className="flex min-h-10 items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50 px-3 text-xs font-black text-emerald-800">
-                    <span className="shrink-0">AI</span>
-                    <select
-                      className="min-h-7 rounded-lg border border-emerald-200 bg-white px-2 text-xs font-black text-emerald-900"
-                      value={effectiveStartBotCount}
-                      aria-label="추가 AI 수"
-                      disabled={busy}
-                      onChange={(event) => setStartBotCount(clampCitadelsBotCount(event.target.value, startBotMin, startBotMax))}
-                    >
-                      {startBotOptions.map((count) => (
-                        <option key={count} value={count}>{count}명</option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                {status === "WAITING" && isHost && (
-                  <button type="button" disabled={!canStart || busy} onClick={startGame} className="min-h-10 rounded-xl bg-emerald-600 px-4 text-xs font-black text-white disabled:opacity-50">
-                    {startUsesBots || soloAiStartAvailable ? "AI와 시작하기" : "시작하기"}
-                  </button>
-                )}
-                {status === "PLAYING" && isHost && (
-                  <button type="button" disabled={busy} onClick={forceFinishGame} className="min-h-10 rounded-xl bg-slate-900 px-4 text-xs font-black text-white disabled:opacity-50">
-                    강제 종료
-                  </button>
-                )}
-                {status === "FINISHED" && isHost && (
-                  <button type="button" disabled={busy} onClick={rematchRoom} className="min-h-10 rounded-xl bg-emerald-600 px-4 text-xs font-black text-white disabled:opacity-50">
-                    다시 하기
-                  </button>
-                )}
-                <button type="button" disabled={busy} onClick={leaveRoom} className="min-h-10 rounded-xl bg-rose-50 px-4 text-xs font-black text-rose-600">나가기</button>
-              </div>
-            </div>
-          </div>
 
-          {status === "WAITING" && (
-            <GameRoomPlayersPanel
-              players={players}
-              selectedRoom={selectedRoom}
-              roomStatus={status}
-              myMemberId={myMemberId}
-              hostMemberId={hostMemberId}
-              maxPlayers={maxPlayers}
-              getMemberId={memberIdOf}
-              getSeatNo={seatNoOf}
-              getReady={isReady}
-              getDetail={(player, { seatNo, isHost }) => `좌석 ${seatNo || "-"}${isHost ? " · 방장" : ""}`}
-              dataSmoke="citadels-waiting-player-roster"
-            />
-          )}
+          <GamePlayTopBar
+            gameTitle="시티델"
+            roomTitle={selectedRoom.title}
+            statusBadge={finalRound ? "마지막 라운드" : statusLabels[status] || status}
+            canRematch={Boolean(isHost && status === "FINISHED")}
+            rematchLabel="다시 하기"
+            onRematch={rematchRoom}
+            onOpenRules={() => shellUi.setRulesOpen(true)}
+            onOpenChat={() => shellUi.setChatOpen(true)}
+            chatUnreadCount={shellUi.chatUnread}
+            onOpenRoomInfo={() => shellUi.setInfoOpen(true)}
+            onLeave={leaveRoom}
+          />
 
           {gameState && (
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
               <main className="space-y-4">
-                <section className={`rounded-2xl border p-5 shadow-lg ${isMyTurn || isMySelection || isMyDistrictChoice || isMyGraveyardChoice ? "border-amber-200 bg-amber-50/60" : "border-slate-200 bg-white"}`}>
+                <section
+                  className={`rounded-2xl border p-4 shadow-panel sm:p-5 ${
+                    isMyTurn || isMySelection || isMyDistrictChoice || isMyGraveyardChoice
+                      ? "border-amber-500/40 bg-amber-500/10"
+                      : "border-line bg-surface"
+                  }`}
+                >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <div className="flex items-center gap-2 text-sm font-black text-slate-500">
+                      <div className="flex items-center gap-2 text-xs font-black text-ink-muted">
                         현재 흐름
                       </div>
-                      <div className="mt-1 text-2xl font-black text-slate-900">
-                        {phase === "CHARACTER_SELECTION" ? `${playerName(players, chooserSeatNo)} 캐릭터 ${selectionStep === "DISCARD" ? "버림" : "선택"}` : phase === "DISTRICT_CHOICE" ? `${playerName(players, pendingChoiceSeatNo)} 구역 카드 선택` : phase === "GRAVEYARD_CHOICE" ? `${playerName(players, pendingGraveyardSeatNo)} 묘지 선택` : phase === "FINISHED" ? "게임 종료" : `${characterName(activeCharacter)} · ${playerName(players, activeSeatNo)} 차례`}
+                      <div className="mt-1 text-xl font-black text-ink sm:text-2xl">
+                        {phase === "CHARACTER_SELECTION"
+                          ? `${playerName(players, chooserSeatNo)} 캐릭터 ${selectionStep === "DISCARD" ? "버림" : "선택"}`
+                          : phase === "DISTRICT_CHOICE"
+                            ? `${playerName(players, pendingChoiceSeatNo)} 구역 카드 선택`
+                            : phase === "GRAVEYARD_CHOICE"
+                              ? `${playerName(players, pendingGraveyardSeatNo)} 묘지 선택`
+                              : phase === "FINISHED"
+                                ? "게임 종료"
+                                : `${characterName(activeCharacter)} · ${playerName(players, activeSeatNo)} 차례`}
                       </div>
                     </div>
-                    {winnerSeatNo > 0 && <div className="rounded-full bg-emerald-100 px-4 py-2 text-sm font-black text-emerald-700">승자 {playerName(players, winnerSeatNo)}</div>}
+                    {winnerSeatNo > 0 && (
+                      <div className="rounded-full bg-emerald-500/15 px-4 py-2 text-sm font-black text-emerald-700 dark:text-emerald-300">
+                        승자 {playerName(players, winnerSeatNo)}
+                      </div>
+                    )}
                   </div>
-                  <div className="mt-4 rounded-2xl border border-white/80 bg-white/80 p-3 shadow-sm" role="status" aria-live="polite" aria-atomic="true">
+                  <div
+                    className="mt-3 rounded-2xl border border-line bg-surface/90 p-3 shadow-sm"
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
+                  >
                     <div className="flex items-start gap-3">
-                      <div className="mt-0.5 rounded-xl bg-amber-500 p-2 text-white"><Target className="h-4 w-4" /></div>
+                      <div className="mt-0.5 rounded-xl bg-amber-500 p-2 text-white">
+                        <Target className="h-4 w-4" />
+                      </div>
                       <div className="min-w-0 flex-1">
-                        <div className="text-[11px] font-black text-amber-700">지금 할 일</div>
-                        <div className="mt-0.5 text-sm font-black leading-relaxed text-slate-900">{turnGuidance}</div>
+                        <div className="text-[11px] font-black text-amber-700 dark:text-amber-300">지금 할 일</div>
+                        <div className="mt-0.5 text-sm font-black leading-relaxed text-ink">{turnGuidance}</div>
                         <div className="mt-2 grid grid-cols-4 gap-1.5">
                           {[
                             { label: "금화", value: myGold },
@@ -5269,9 +5360,9 @@ export const CitadelsGame = () => {
                             { label: "건설", value: `${builtThisTurn}/${buildLimit}` },
                             { label: "색상", value: colorProgress.completed ? "보너스" : `${5 - colorProgress.missing.length}/5` },
                           ].map((item) => (
-                            <div key={item.label} className="min-w-0 rounded-xl bg-slate-50 px-2 py-1.5">
-                              <div className="truncate text-[10px] font-bold text-slate-400">{item.label}</div>
-                              <div className="truncate text-[11px] font-black text-slate-700">{item.value}</div>
+                            <div key={item.label} className="min-w-0 rounded-xl border border-line/70 bg-control px-2 py-1.5">
+                              <div className="truncate text-[10px] font-bold text-ink-muted">{item.label}</div>
+                              <div className="truncate text-[11px] font-black text-ink">{item.value}</div>
                             </div>
                           ))}
                         </div>
@@ -5281,17 +5372,22 @@ export const CitadelsGame = () => {
                 </section>
 
                 {phase === "CHARACTER_SELECTION" && (
-                  <section className="surface-panel p-5">
+                  <section className="surface-panel p-4 sm:p-5">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-lg font-black text-slate-900">캐릭터 선택</div>
-                      <div className="text-xs font-bold text-slate-500">{isMySelection ? "내가 처리할 차례입니다." : "선택 차례를 기다리는 중입니다."}</div>
+                      <div className="text-lg font-black text-ink">캐릭터 선택</div>
+                      <div className="text-xs font-bold text-ink-muted">
+                        {isMySelection ? "내가 처리할 차례입니다." : "선택 차례를 기다리는 중입니다."}
+                      </div>
                     </div>
                     {!!faceUpRemovedCharacters.length && (
-                      <div className="mb-4 rounded-2xl bg-slate-50 p-3">
-                        <div className="mb-2 text-xs font-black text-slate-500">공개로 제외된 캐릭터</div>
+                      <div className="mb-4 rounded-2xl border border-line bg-control/70 p-3">
+                        <div className="mb-2 text-xs font-black text-ink-muted">공개로 제외된 캐릭터</div>
                         <div className="flex flex-wrap gap-2">
                           {faceUpRemovedCharacters.map((card) => (
-                            <span key={card.code} className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-black text-slate-600">
+                            <span
+                              key={card.code}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-xs font-black text-ink"
+                            >
                               <CitadelsCharacterSigil code={card.code} className="h-5 w-5" />
                               {characterName(card.code)}
                             </span>
@@ -5306,7 +5402,12 @@ export const CitadelsGame = () => {
                           code={card.code}
                           mode={selectionStep === "DISCARD" ? "버릴 캐릭터" : "선택할 캐릭터"}
                           disabled={!isMySelection || actionBusy}
-                          onClick={() => sendAction({ actionType: selectionStep === "DISCARD" ? "DISCARD_CHARACTER" : "CHOOSE_CHARACTER", pieceCode: card.code })}
+                          onClick={() =>
+                            sendAction({
+                              actionType: selectionStep === "DISCARD" ? "DISCARD_CHARACTER" : "CHOOSE_CHARACTER",
+                              pieceCode: card.code,
+                            })
+                          }
                         />
                       ))}
                     </div>
@@ -5314,56 +5415,114 @@ export const CitadelsGame = () => {
                 )}
 
                 {phase === "DISTRICT_CHOICE" && (
-                  <section className="surface-panel p-5">
-                    <div className="mb-3 text-lg font-black text-slate-900">구역 카드 보관</div>
+                  <section className="surface-panel p-4 sm:p-5">
+                    <div className="mb-3 text-lg font-black text-ink">구역 카드 보관</div>
                     <div className="grid gap-3 sm:grid-cols-2">
                       {pendingChoices.map((card) => {
                         const cardId = cardIdOf(card);
                         return (
-                          <CitadelsCard key={cardId} card={card} selected={pendingKeepIds.includes(cardId)} onClick={isMyDistrictChoice ? () => toggleKeepCard(cardId) : undefined} actionLabel={pendingKeepIds.includes(cardId) ? "보관 선택됨" : "클릭해서 선택"} />
+                          <CitadelsCard
+                            key={cardId}
+                            card={card}
+                            selected={pendingKeepIds.includes(cardId)}
+                            onClick={isMyDistrictChoice ? () => toggleKeepCard(cardId) : undefined}
+                            actionLabel={pendingKeepIds.includes(cardId) ? "보관 선택됨" : "클릭해서 선택"}
+                          />
                         );
                       })}
                     </div>
-                    <button type="button" disabled={!isMyDistrictChoice || pendingKeepIds.length !== pendingKeepCount || actionBusy} onClick={() => sendAction({ actionType: "KEEP_DISTRICT_CARDS", cardIds: pendingKeepIds })} className="mt-4 min-h-11 w-full rounded-xl bg-slate-900 px-4 text-sm font-black text-white disabled:opacity-50">
+                    <button
+                      type="button"
+                      disabled={!isMyDistrictChoice || pendingKeepIds.length !== pendingKeepCount || actionBusy}
+                      onClick={() => sendAction({ actionType: "KEEP_DISTRICT_CARDS", cardIds: pendingKeepIds })}
+                      className="mt-4 min-h-11 w-full rounded-xl bg-ink px-4 text-sm font-black text-ink-inverse disabled:opacity-50"
+                    >
                       {pendingKeepCount}장 보관
                     </button>
                   </section>
                 )}
 
                 {phase === "GRAVEYARD_CHOICE" && (
-                  <section className="rounded-2xl border border-violet-100 bg-white p-5 shadow-lg">
-                    <div className="text-lg font-black text-slate-900">묘지 선택</div>
-                    <div className="mt-1 text-xs font-bold leading-relaxed text-slate-500">{cardNameOf(pendingGraveyardCard)}을 금화 1개로 손패에 되돌릴 수 있습니다.</div>
+                  <section className="surface-panel border-violet-500/30 p-4 sm:p-5">
+                    <div className="text-lg font-black text-ink">묘지 선택</div>
+                    <div className="mt-1 text-xs font-bold leading-relaxed text-ink-muted">
+                      {cardNameOf(pendingGraveyardCard)}을 금화 1개로 손패에 되돌릴 수 있습니다.
+                    </div>
                     <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                      <button type="button" disabled={!isMyGraveyardChoice || actionBusy || myGold < 1} onClick={() => sendAction({ actionType: "GRAVEYARD_KEEP" })} className="min-h-11 rounded-xl bg-violet-600 px-4 text-sm font-black text-white disabled:opacity-40">금화 1개 내고 회수</button>
-                      <button type="button" disabled={!isMyGraveyardChoice || actionBusy} onClick={() => sendAction({ actionType: "GRAVEYARD_DECLINE" })} className="min-h-11 rounded-xl bg-slate-100 px-4 text-sm font-black text-slate-700 disabled:opacity-40">버린 카드로 두기</button>
+                      <button
+                        type="button"
+                        disabled={!isMyGraveyardChoice || actionBusy || myGold < 1}
+                        onClick={() => sendAction({ actionType: "GRAVEYARD_KEEP" })}
+                        className="min-h-11 rounded-xl bg-violet-600 px-4 text-sm font-black text-white disabled:opacity-40"
+                      >
+                        금화 1개 내고 회수
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!isMyGraveyardChoice || actionBusy}
+                        onClick={() => sendAction({ actionType: "GRAVEYARD_DECLINE" })}
+                        className="min-h-11 rounded-xl border border-line bg-control px-4 text-sm font-black text-ink disabled:opacity-40"
+                      >
+                        버린 카드로 두기
+                      </button>
                     </div>
                   </section>
                 )}
 
                 {phase === "TURN_ACTION" && renderActionPanel()}
 
-                <section className="surface-panel p-5">
-                  <div className="mb-3 flex items-center gap-2 text-lg font-black text-slate-900"><Users className="h-5 w-5" />도시 현황</div>
+                <section className="surface-panel p-4 sm:p-5">
+                  <div className="mb-3 flex items-center gap-2 text-base font-black text-ink">
+                    <Users className="h-4 w-4" />
+                    도시 현황
+                  </div>
                   <div className="grid gap-3 md:grid-cols-2">
                     {citadelsPlayers.map((player) => {
                       const seatNo = Number(get(player, "seat_no", "seatNo", 0));
                       const city = cityOf(player);
                       const characterCodes = charactersOf(player);
                       return (
-                        <div key={seatNo} className={`rounded-2xl border p-3 ${seatNo === activeSeatNo ? "border-amber-200 bg-amber-50" : "border-slate-100 bg-slate-50"}`}>
+                        <div
+                          key={seatNo}
+                          className={`rounded-2xl border p-3 ${
+                            seatNo === activeSeatNo
+                              ? "border-amber-500/40 bg-amber-500/10"
+                              : "border-line bg-control/60"
+                          }`}
+                        >
                           <div className="flex items-center justify-between gap-2">
-                            <div className="font-black text-slate-900">{playerName(players, seatNo)}</div>
-                            {seatNo === Number(get(gameState, "crown_seat_no", "crownSeatNo", 0)) && <Crown className="h-4 w-4 text-amber-500" />}
+                            <div className="font-black text-ink">{playerName(players, seatNo)}</div>
+                            {seatNo === Number(get(gameState, "crown_seat_no", "crownSeatNo", 0)) && (
+                              <Crown className="h-4 w-4 text-amber-500" />
+                            )}
                           </div>
-                          <div className="mt-1 text-xs font-bold text-slate-500">금화 {get(player, "gold", "gold", 0)} · 손패 {get(player, "hand_count", "handCount", 0)} · 구역 {city.length}</div>
-                          {!!characterCodes.length && <div className="mt-2 flex flex-wrap gap-1">{characterCodes.map((code) => <span key={code} className="rounded-full bg-white px-2 py-1 text-[10px] font-black text-slate-600">{characterName(code)}</span>)}</div>}
+                          <div className="mt-1 text-xs font-bold text-ink-muted">
+                            금화 {get(player, "gold", "gold", 0)} · 손패 {get(player, "hand_count", "handCount", 0)} · 구역 {city.length}
+                          </div>
+                          {!!characterCodes.length && (
+                            <div className="mt-2 flex flex-wrap gap-1">
+                              {characterCodes.map((code) => (
+                                <span
+                                  key={code}
+                                  className="rounded-full border border-line bg-surface px-2 py-0.5 text-[10px] font-black text-ink-muted"
+                                >
+                                  {characterName(code)}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                           <div className="mt-3 grid gap-2">
                             {city.map((card) => {
                               const blockedReason = destroyBlockedReason(player, card);
-                              const canDestroy = activeCharacter === "WARLORD" && isMyTurn && actionTaken && !warlordDestroyed && !blockedReason;
+                              const canDestroy =
+                                activeCharacter === "WARLORD" && isMyTurn && actionTaken && !warlordDestroyed && !blockedReason;
                               return (
-                                <div key={cardIdOf(card)} className={`rounded-xl border px-3 py-2 text-xs font-bold ${colorClasses[cardColorOf(card)] || "border-slate-200 bg-white text-slate-700"}`}>
+                                <div
+                                  key={cardIdOf(card)}
+                                  className={`rounded-xl border px-3 py-2 text-xs font-bold ${
+                                    colorClasses[cardColorOf(card)] || "border-line bg-surface text-ink"
+                                  }`}
+                                >
                                   <div className="flex items-center justify-between gap-2">
                                     <span className="inline-flex min-w-0 items-center gap-2">
                                       <CitadelsDistrictArt color={cardColorOf(card)} cost={cardCostOf(card)} compact className="h-10 w-14 shrink-0" />
@@ -5372,7 +5531,18 @@ export const CitadelsGame = () => {
                                     <span className="shrink-0">{cardCostOf(card)}</span>
                                   </div>
                                   {activeCharacter === "WARLORD" && isMyTurn && actionTaken && !warlordDestroyed && (
-                                    <button type="button" disabled={!canDestroy || actionBusy} className="mt-2 min-h-8 w-full rounded-lg bg-white/80 px-2 text-[10px] font-black text-rose-700 disabled:text-slate-400 disabled:opacity-70" onClick={() => sendAction({ actionType: "WARLORD_DESTROY", targetSeatNo: seatNo, cardIds: [cardIdOf(card)] })}>
+                                    <button
+                                      type="button"
+                                      disabled={!canDestroy || actionBusy}
+                                      className="mt-2 min-h-8 w-full rounded-lg bg-white/80 px-2 text-[10px] font-black text-rose-700 disabled:text-slate-400 disabled:opacity-70"
+                                      onClick={() =>
+                                        sendAction({
+                                          actionType: "WARLORD_DESTROY",
+                                          targetSeatNo: seatNo,
+                                          cardIds: [cardIdOf(card)],
+                                        })
+                                      }
+                                    >
                                       {blockedReason || `파괴 비용 ${warlordDestroyCost(player, card)}`}
                                     </button>
                                   )}
@@ -5380,7 +5550,11 @@ export const CitadelsGame = () => {
                               );
                             })}
                           </div>
-                          {phase === "FINISHED" && <div className="mt-3 rounded-xl bg-white px-3 py-2 text-xs font-black text-slate-700">점수 {citadelsScoreOf(player)} · 보너스 {citadelsBonusScoreOf(player)}</div>}
+                          {phase === "FINISHED" && (
+                            <div className="mt-3 rounded-xl border border-line bg-surface px-3 py-2 text-xs font-black text-ink">
+                              점수 {citadelsScoreOf(player)} · 보너스 {citadelsBonusScoreOf(player)}
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -5390,15 +5564,21 @@ export const CitadelsGame = () => {
 
               <aside className="space-y-4">
                 <section className="surface-panel p-4">
-                  <div className="mb-3 text-sm font-black text-slate-900">최근 기록</div>
+                  <div className="mb-3 text-sm font-black text-ink">최근 기록</div>
                   <div className="max-h-[420px] space-y-2 overflow-auto pr-1">
                     {[...events].slice(-12).reverse().map((event) => {
                       const eventType = get(event, "event_type", "eventType", "");
                       const seatNo = Number(get(event, "seat_no", "seatNo", 0));
                       return (
-                        <div key={get(event, "event_no", "eventNo", eventType)} className="rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600">
-                          <div className="font-black text-slate-800">{actionLabels[eventType] || eventType}</div>
-                          <div className="mt-1">{seatNo ? playerName(players, seatNo) : "시스템"} · {characterName(get(event, "character_code", "characterCode", ""))}</div>
+                        <div
+                          key={get(event, "event_no", "eventNo", eventType)}
+                          className="rounded-xl border border-line/70 bg-control px-3 py-2 text-xs font-bold text-ink-muted"
+                        >
+                          <div className="font-black text-ink">{actionLabels[eventType] || eventType}</div>
+                          <div className="mt-1">
+                            {seatNo ? playerName(players, seatNo) : "시스템"} ·{" "}
+                            {characterName(get(event, "character_code", "characterCode", ""))}
+                          </div>
                         </div>
                       );
                     })}
@@ -5418,14 +5598,44 @@ export const CitadelsGame = () => {
             </div>
           )}
 
-          <GameRoomChatPanel
+          <GameChatDrawer
+            open={shellUi.chatOpen}
+            onClose={() => shellUi.setChatOpen(false)}
             gameCode={GAME_CODE}
             roomId={roomIdOf(selectedRoom)}
             resetKey={`${status}-${phase || ""}`}
             title="방 채팅"
+            onMessageCountChange={shellUi.handleChatCountChange}
+          />
+
+          <GameRoomInfoModal
+            open={shellUi.infoOpen}
+            onClose={() => shellUi.setInfoOpen(false)}
+            roomTitle={selectedRoom.title}
+            roomCode={roomCodeOf(selectedRoom)}
+            onCopyCode={copySelectedRoomCode}
+            metaItems={[
+              { label: "상태", value: finalRound ? "마지막 라운드" : statusLabels[status] || status },
+              { label: "규칙", value: selectedRoom.variantName || "기본판" },
+              { label: "인원", value: `${players.length}/${selectedRoom.maxPlayers || players.length}명` },
+            ]}
+            canForceFinish={Boolean(isHost && status === "PLAYING")}
+            onForceFinish={forceFinishGame}
+            canRematch={Boolean(isHost && status === "FINISHED")}
+            rematchLabel="다시 하기"
+            onRematch={rematchRoom}
           />
         </section>
       )}
+
+      <GameRulesModal
+        open={shellUi.rulesOpen}
+        onClose={() => shellUi.setRulesOpen(false)}
+        gameCode={GAME_CODE}
+        variantCode={selectedRoom?.variantCode || createForm.variantCode}
+        gameTitle="시티델"
+        coverImage="/images/studio/cover-citadels.jpg"
+      />
     </GameMotionProvider>
   );
 };

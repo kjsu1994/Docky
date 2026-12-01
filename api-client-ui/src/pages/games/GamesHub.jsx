@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ArrowRight, BookOpen, CircleHelp, Dices, Sparkles, X } from "lucide-react";
 import { GameUxGlyph, PlayingCardArt } from "./GameUxAssets.jsx";
 import { TabletopGameArtwork, tabletopGameArtProfiles } from "./TabletopGameArtwork.jsx";
@@ -127,6 +127,7 @@ const STUDIO_GAME_COVERS = {
   blokus: "/images/studio/cover-blokus.jpg",
   mahe: "/images/studio/cover-mahe.jpg",
   dalmuti: "/images/studio/cover-dalmuti.jpg",
+  "six-nimmt": "/images/studio/cover-six-nimmt.jpg",
   telestrations: "/images/studio/cover-telestrations.jpg",
   mafia: "/images/studio/cover-mafia.jpg",
   citadels: "/images/studio/cover-citadels.jpg",
@@ -782,65 +783,54 @@ const GameHubResumeEmptyState = ({ profile, activeTab = "board" }) => {
 const GameHubResumePanel = ({ entries, activeTab = "board" }) => {
   const profile = resumePanelProfiles[activeTab] || resumePanelProfiles.board;
   const visibleEntries = entries.slice(0, 4);
-  const hasEntries = entries.length > 0;
-  if (!hasEntries) return null;
+  if (!entries.length) return null;
 
   return (
     <section
-      className="rounded-2xl border border-emerald-100 bg-emerald-50/70 p-3"
+      className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3"
       data-smoke="game-hub-resume-panel"
       data-active-tab={activeTab}
       data-resume-count={entries.length}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex items-center gap-2 text-sm font-black text-emerald-900">
-            <GameUxGlyph type="stage" className="h-3.5 w-3.5" />
-            {profile.badge}
+        <div className="inline-flex items-center gap-2 text-xs font-black text-emerald-800 dark:text-emerald-200">
+          <GameUxGlyph type="stage" className="h-3.5 w-3.5" />
+          {profile.badge}
         </div>
-        <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-black text-emerald-700">{entries.length}개</span>
+        <span className="rounded-full border border-emerald-500/30 bg-surface px-2 py-0.5 text-[10px] font-black text-emerald-700 dark:text-emerald-300">
+          {entries.length}개
+        </span>
       </div>
 
-      <div className="mt-2 grid gap-2 md:grid-cols-2 xl:grid-cols-4">
-          {visibleEntries.map((entry) => {
-            const displayTitle = entry.resumeKind === "room" ? entry.resumeTitle : entry.resumeValue;
-            const compactLabel = displayTitle || profile.itemLabel;
-            const detailText = entry.resumeKind === "room"
-              ? `${entry.title} 최근 방`
-              : entry.title;
-            return (
-              <Link
-                key={entry.resumeStorageKey}
-                to={entry.to}
-                aria-label={`${entry.title} ${compactLabel} ${profile.itemCta}`}
-                className="group flex min-h-[108px] flex-col justify-between rounded-xl border border-slate-200 bg-slate-50 p-3 transition hover:-translate-y-0.5 hover:border-emerald-300 hover:bg-white hover:shadow-md focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-200"
-                data-smoke="game-hub-resume-item"
-                data-game-title={entry.title}
-                data-resume-kind={entry.resumeKind}
-                data-room-title={entry.resumeTitle || ""}
-                data-storage-key={entry.resumeStorageKey}
-                title={profile.description}
-                onMouseEnter={() => preloadGameRoute(entry.to)}
-                onFocus={() => preloadGameRoute(entry.to)}
-              >
-                <span className="flex items-start justify-between gap-2">
-                  <span className="min-w-0">
-                    <span className="block text-[10px] font-black text-emerald-600">{entry.title}</span>
-                    <span className="mt-1 block truncate text-base font-black text-slate-950">{compactLabel}</span>
-                  </span>
-                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-950 text-white">
-                    <GameUxGlyph type="stage" className="h-4 w-4" />
-                  </span>
-                </span>
-                <span className="mt-3 flex items-center justify-between gap-2 text-xs font-black text-slate-500">
-                  <span className="min-w-0 truncate">{detailText}</span>
-                  <span className="inline-flex shrink-0 items-center gap-1 text-emerald-700">
-                    {profile.itemCta}
-                    <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
-                  </span>
-                </span>
-              </Link>
-            );
-          })}
+      <div className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        {visibleEntries.map((entry) => {
+          const displayTitle = entry.resumeKind === "room" ? entry.resumeTitle : entry.resumeValue;
+          const compactLabel = displayTitle || profile.itemLabel;
+          return (
+            <Link
+              key={entry.resumeStorageKey}
+              to={entry.to}
+              aria-label={`${entry.title} ${compactLabel} ${profile.itemCta}`}
+              className="group flex items-center justify-between gap-2.5 rounded-xl border border-line bg-surface px-3 py-2.5 transition hover:border-emerald-500/50 hover:shadow-sm touch-manipulation"
+              data-smoke="game-hub-resume-item"
+              data-game-title={entry.title}
+              data-resume-kind={entry.resumeKind}
+              data-room-title={entry.resumeTitle || ""}
+              data-storage-key={entry.resumeStorageKey}
+              onMouseEnter={() => preloadGameRoute(entry.to)}
+              onFocus={() => preloadGameRoute(entry.to)}
+            >
+              <div className="min-w-0">
+                <span className="block text-[10px] font-black text-emerald-700 dark:text-emerald-300">{entry.title}</span>
+                <span className="block truncate text-sm font-black text-ink">{compactLabel}</span>
+              </div>
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-black text-white">
+                {profile.itemCta}
+                <ArrowRight className="h-3 w-3" />
+              </span>
+            </Link>
+          );
+        })}
       </div>
     </section>
   );
@@ -2639,167 +2629,113 @@ const GameCardSelectionPanel = ({ game, experience, selected = false }) => {
   );
 };
 
-const GameCard = ({ game, onOpenManual, selected = false, onActivate = () => {}, onDeactivate = () => {} }) => {
+const GameCard = ({ game, onOpenManual }) => {
   const titleId = `game-card-${game.preview}-title`;
   const descId = `game-card-${game.preview}-desc`;
   const highlightText = (game.highlights || []).join(", ");
-  const touchTapArmedRef = useRef(false);
-  const compactCards = useCompactGameHubCards();
   const experience = gameExperienceProfiles[game.preview] || {
     genre: game.mode,
     focus: "현재 상태와 가능한 행동 확인",
     pace: game.players,
     feel: "방 흐름을 유지하는 플레이",
   };
-  const activate = () => {
-    preloadGameRoute(game.to);
-    onActivate(game.preview);
-  };
-  const deactivate = (options) => {
-    touchTapArmedRef.current = false;
-    onDeactivate(game.preview, options);
-  };
-  const shouldUseTapPreview = () => (
-    typeof window !== "undefined" &&
-    (window.matchMedia?.("(hover: none)")?.matches || navigator.maxTouchPoints > 0)
-  );
-  const handleEntryClick = (event) => {
-    const touchClick = event.nativeEvent?.pointerType === "touch" || event.nativeEvent?.sourceCapabilities?.firesTouchEvents;
-    if (!shouldUseTapPreview() && !touchClick) return;
-    if (touchTapArmedRef.current) {
-      touchTapArmedRef.current = false;
-      return;
-    }
-    event.preventDefault();
-    touchTapArmedRef.current = true;
-    activate();
-  };
-  const handleEntryTouchEnd = (event) => {
-    if (touchTapArmedRef.current) return;
-    event.preventDefault();
-    touchTapArmedRef.current = true;
-    activate();
-  };
-
   const studioCover = STUDIO_GAME_COVERS[game.preview] || "";
 
   return (
     <article
-      className={`game-card-sheen group relative min-w-0 overflow-hidden rounded-[1.35rem] border bg-surface shadow-card transition-all duration-300 will-change-transform hover:z-10 hover:-translate-y-1 hover:border-blue-500/35 hover:shadow-panel focus-within:z-10 focus-within:border-blue-500/45 focus-within:shadow-panel sm:rounded-[1.6rem] ${
-        selected ? "z-10 border-blue-500/45 shadow-panel ring-2 ring-blue-500/20" : "border-line/80"
-      }`}
-      onPointerEnter={(event) => {
-        preloadGameRoute(game.to);
-        if (event.pointerType !== "touch") activate();
-      }}
-      onPointerLeave={(event) => {
-        if (event.pointerType !== "touch") deactivate();
-      }}
-      onMouseEnter={activate}
-      onMouseLeave={() => deactivate()}
+      className="game-card-sheen group relative min-w-0 overflow-hidden rounded-[1.25rem] border border-line/85 bg-surface shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:border-primary-500/45 hover:shadow-panel sm:rounded-[1.5rem]"
+      onPointerEnter={() => preloadGameRoute(game.to)}
       data-smoke="game-card"
       data-game-title={game.title}
       data-min-players={game.minPlayers}
       data-max-players={game.maxPlayers}
-      data-game-selected={selected ? "true" : "false"}
       data-motion-preview={game.preview}
-      data-touch-preview-mode="tap"
+      data-touch-preview-mode="direct"
     >
       <Link
         to={game.to}
         aria-labelledby={titleId}
         aria-describedby={descId}
         aria-label={`${game.title} 입장하기 · ${game.players} · ${game.mode}${highlightText ? ` · ${highlightText}` : ""}`}
-        className="block h-full min-w-0 rounded-[calc(1.35rem-1px)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-200/70 sm:rounded-[calc(1.6rem-1px)]"
-        onFocus={activate}
-        onBlur={() => deactivate()}
-        onClick={handleEntryClick}
-        onTouchEnd={handleEntryTouchEnd}
-        onTouchCancel={() => {
-          touchTapArmedRef.current = false;
-        }}
+        className="block h-full min-w-0 rounded-[calc(1.25rem-1px)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-focus/30 touch-manipulation sm:rounded-[calc(1.5rem-1px)]"
+        onFocus={() => preloadGameRoute(game.to)}
         data-smoke="game-card-entry-link"
       >
-        <div className={`flex h-full min-w-0 flex-col bg-surface p-2 transition-colors duration-300 sm:p-3.5 ${selected ? "bg-surface" : ""}`}>
+        <div className="flex h-full min-w-0 flex-col bg-surface p-2 sm:p-3">
           <div
-            className={`relative overflow-hidden rounded-[1rem] transition-all duration-300 sm:rounded-[1.2rem] ${
+            className={`relative overflow-hidden rounded-[0.95rem] sm:rounded-[1.1rem] ${
               studioCover ? "bg-slate-950" : `bg-gradient-to-br ${game.tone} p-2 sm:p-3`
             }`}
             aria-hidden="true"
           >
-            <div className="absolute left-2.5 top-2.5 z-20 rounded-full border border-white/60 bg-white/95 px-2.5 py-0.5 text-[10px] font-extrabold text-slate-900 shadow-sm backdrop-blur-md dark:border-white/15 dark:bg-slate-950/90 dark:text-white">
-              {game.featured ? "대표 경험" : experience.genre}
+            <div className="absolute left-2 top-2 z-10 rounded-full border border-white/50 bg-white/95 px-2 py-0.5 text-[10px] font-extrabold text-slate-900 shadow-sm backdrop-blur-md dark:border-white/15 dark:bg-slate-950/90 dark:text-white">
+              {game.featured ? "인기" : experience.genre}
             </div>
             {studioCover ? (
-              <div className={`relative h-28 min-w-0 overflow-hidden transition-all duration-300 sm:h-40 ${selected ? "h-32 sm:h-44" : ""}`}>
+              <div className="relative h-28 min-w-0 overflow-hidden sm:h-36">
                 <img
                   src={studioCover}
                   alt=""
                   loading="lazy"
                   decoding="async"
-                  className={`studio-cover-img h-full w-full object-cover transition-all duration-500 ${
-                    selected
-                      ? "scale-[1.05] opacity-90"
-                      : "opacity-100 group-hover:scale-[1.06] group-hover:opacity-80 group-focus-within:opacity-80"
-                  }`}
+                  className="studio-cover-img h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.05]"
                 />
-                <div
-                  className={`pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/45 via-transparent to-transparent transition-opacity duration-300 ${
-                    selected ? "opacity-85" : "opacity-55 group-hover:opacity-85"
-                  }`}
-                />
-                <GameCardMotionPreview game={game} selected={selected} variant="hero" dataSmoke="game-card-hover-art" overlayCover />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/45 via-transparent to-transparent" />
               </div>
             ) : (
-              <div className={`relative flex h-24 min-w-0 items-center justify-center overflow-hidden rounded-lg bg-white/15 p-1 transition-all duration-300 sm:h-auto sm:min-h-36 sm:rounded-xl sm:p-3 ${selected ? "h-28 sm:min-h-40" : ""}`}>
-                <div className={`transition-all duration-300 ${selected ? "scale-90 opacity-0 sm:scale-105" : "scale-75 opacity-100 sm:scale-100 group-hover:opacity-0 group-focus-within:opacity-0"}`}>
-                  <GamePreview type={game.preview} />
-                </div>
-                <GameCardMotionPreview game={game} selected={selected} variant="hero" dataSmoke="game-card-hover-art" />
+              <div className="relative flex h-24 min-w-0 items-center justify-center overflow-hidden rounded-lg bg-white/15 p-1 sm:h-36 sm:rounded-xl sm:p-2.5">
+                <VideoGameArtwork type={game.preview} />
               </div>
             )}
           </div>
-          <div className="px-1 pt-2.5 sm:px-1.5 sm:pt-3.5">
-            <div className="flex flex-wrap items-center gap-1 pr-8 sm:gap-1.5 sm:pr-11">
-              <span className="inline-flex items-center gap-1 rounded-full bg-control px-2 py-0.5 text-[10px] font-bold text-ink-muted sm:px-2.5 sm:py-1 sm:text-[11px]">
-                <Dices className="h-3 w-3 text-blue-600 dark:text-sky-400" />
+
+          <div className="px-1 pt-2.5 sm:px-1.5 sm:pt-3">
+            <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold sm:gap-1.5 sm:text-[11px]">
+              <span className="inline-flex items-center gap-1 rounded-full bg-control px-2 py-0.5 text-ink-muted">
+                <Dices className="h-3 w-3 text-primary-600 dark:text-primary-400" />
                 {game.players}
               </span>
-              <span className="rounded-full border border-line/70 bg-surface px-2 py-0.5 text-[10px] font-bold text-ink sm:px-2.5 sm:py-1 sm:text-[11px]">
+              <span className="rounded-full border border-line/70 bg-surface px-2 py-0.5 text-ink">
                 {game.mode}
               </span>
-              <span className="hidden rounded-full bg-control px-2.5 py-1 text-[11px] font-semibold text-ink-subtle sm:inline-flex">
-                {experience.pace}
-              </span>
             </div>
-            <h2 id={titleId} className="mt-2 text-[15px] font-black leading-tight tracking-tight text-ink sm:mt-3 sm:text-[1.35rem]">
+            <h2
+              id={titleId}
+              className="mt-1.5 truncate text-[15px] font-black leading-tight tracking-tight text-ink sm:mt-2 sm:text-lg"
+            >
               {game.title}
             </h2>
-            <p id={descId} className="sr-only">{game.description}</p>
-            {!compactCards && <GameCardBriefPanel game={game} experience={experience} />}
-            {!compactCards && <GameCardSelectionPanel game={game} experience={experience} selected={selected} />}
+            <p
+              id={descId}
+              className="mt-0.5 line-clamp-1 hidden text-xs font-medium text-ink-muted sm:block"
+            >
+              {game.description}
+            </p>
           </div>
+
           <div className="flex-1" />
-          <div className="mt-3 px-1 pb-0.5 sm:mt-4 sm:px-1.5">
-            <div className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-ink px-3 py-2 text-xs font-extrabold text-surface shadow-sm transition-all duration-200 group-hover:bg-blue-600 group-hover:text-white sm:min-h-11 sm:gap-2 sm:rounded-full sm:px-4 sm:text-sm">
+
+          <div className="mt-2.5 px-1 pb-0.5 sm:mt-3 sm:px-1.5">
+            <div className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-ink px-3 py-2 text-xs font-extrabold text-ink-inverse transition-colors duration-200 group-hover:bg-primary-600 group-hover:text-white sm:min-h-10 sm:text-xs">
               입장하기
-              <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-1 sm:h-4 sm:w-4" />
+              <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
             </div>
           </div>
         </div>
       </Link>
+
       <button
         type="button"
-        className="absolute right-3 top-3 z-20 inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/60 bg-white/95 text-slate-800 shadow-md backdrop-blur-md transition hover:scale-105 hover:bg-slate-900 hover:text-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-300 dark:border-white/15 dark:bg-slate-950/90 dark:text-white dark:hover:bg-white dark:hover:text-slate-950 sm:right-5 sm:top-5 sm:h-10 sm:w-10"
+        className="absolute right-2.5 top-2.5 z-20 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/60 bg-white/95 text-slate-800 shadow-md backdrop-blur-md transition hover:scale-105 hover:bg-slate-900 hover:text-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-focus/40 touch-manipulation dark:border-white/15 dark:bg-slate-950/90 dark:text-white dark:hover:bg-white dark:hover:text-slate-950 sm:right-4 sm:top-4 sm:h-9 sm:w-9"
         aria-label={`${game.title} 설명서 열기`}
-        title={`${game.title} 설명서`}
+        title={`${game.title} 규칙·설명서`}
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();
           onOpenManual(game);
         }}
       >
-        <CircleHelp className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
+        <CircleHelp className="h-4 w-4" />
       </button>
     </article>
   );
@@ -3738,72 +3674,40 @@ export const GamesHub = () => {
   const [activeTab, setActiveTab] = useState("board");
   const [activeFilter, setActiveFilter] = useState("all");
   const [manualGame, setManualGame] = useState(null);
-  const [resumeEntries, setResumeEntries] = useState([]);
-  const [hubBanners, setHubBanners] = useState([]);
-  const [bannerIndex, setBannerIndex] = useState(0);
-  const [bannerLoading, setBannerLoading] = useState(true);
-  const [bannerUnavailable, setBannerUnavailable] = useState(false);
-  const [activeGamePreviews, setActiveGamePreviews] = useState([]);
-  const bannerImpressionRef = useRef(new Set());
-  const touchPreviewTimerRef = useRef(null);
-  const compactAutoPreviewFrameRef = useRef(0);
-  const compactCards = useCompactGameHubCards();
+  const [resumeEntries, setResumeEntries] = useState(() => readGameHubResumeEntries(boardGames));
   const closeManual = useCallback(() => setManualGame(null), []);
-  const bannerCount = hubBanners.length;
-  const normalizedBannerIndex = bannerCount ? ((bannerIndex % bannerCount) + bannerCount) % bannerCount : 0;
-  const activeBanner = bannerCount ? hubBanners[normalizedBannerIndex] : null;
-  const resumeGames = activeTab === "video" ? videoGames : boardGames;
+
+  const currentTabGames = useMemo(
+    () => (activeTab === "video" ? videoGames : boardGames),
+    [activeTab]
+  );
+
+  const filterCounts = useMemo(
+    () =>
+      Object.fromEntries(
+        gameHubFilterOptions.map((option) => [option.key, currentTabGames.filter(option.predicate).length])
+      ),
+    [currentTabGames]
+  );
+
+  const selectedFilterOption = useMemo(
+    () => gameHubFilterOptions.find((option) => option.key === activeFilter) || gameHubFilterOptions[0],
+    [activeFilter]
+  );
+
+  const sections = gameSectionsByTab[activeTab] || gameSectionsByTab.board;
+  const filteredSections = useMemo(
+    () =>
+      sections.map((section) => ({
+        ...section,
+        games: section.games.filter(selectedFilterOption.predicate),
+      })),
+    [sections, selectedFilterOption]
+  );
+
   const refreshResumeEntries = useCallback(() => {
-    setResumeEntries(readGameHubResumeEntries(resumeGames));
-  }, [resumeGames]);
-  const gameSections = gameSectionsByTab[activeTab] || gameSectionsByTab.board;
-  const selectedFilter = gameHubFilterOptions.find((option) => option.key === activeFilter) || gameHubFilterOptions[0];
-  const filteredSections = gameSections.map((section) => ({
-    ...section,
-    totalGames: section.games.length,
-    games: section.games.filter(selectedFilter.predicate),
-  }));
-  const visibleGames = filteredSections.flatMap((section) => section.games);
-
-  const activateGamePreview = useCallback((preview) => {
-    if (touchPreviewTimerRef.current) {
-      window.clearTimeout(touchPreviewTimerRef.current);
-      touchPreviewTimerRef.current = null;
-    }
-    setActiveGamePreviews(preview ? [preview] : []);
-  }, []);
-
-  const deactivateGamePreview = useCallback((preview, options = {}) => {
-    const clearPreview = () => {
-      setActiveGamePreviews((current) => (current.includes(preview) ? [] : current));
-      touchPreviewTimerRef.current = null;
-    };
-    if (touchPreviewTimerRef.current) {
-      window.clearTimeout(touchPreviewTimerRef.current);
-      touchPreviewTimerRef.current = null;
-    }
-    if (options.delay) {
-      touchPreviewTimerRef.current = window.setTimeout(clearPreview, options.delay);
-      return;
-    }
-    clearPreview();
-  }, []);
-
-  const sendGameHubBannerEvent = useCallback(async (banner, eventType) => {
-    try {
-      await homeAdapter.trackBannerEvent(banner, eventType);
-    } catch {
-      // Banner analytics must not block game hub interactions.
-    }
-  }, []);
-
-  const showNextBanner = useCallback(() => {
-    setBannerIndex((prev) => (bannerCount ? (prev + 1) % bannerCount : 0));
-  }, [bannerCount]);
-
-  const showPrevBanner = useCallback(() => {
-    setBannerIndex((prev) => (bannerCount ? (prev - 1 + bannerCount) % bannerCount : 0));
-  }, [bannerCount]);
+    setResumeEntries(readGameHubResumeEntries(currentTabGames));
+  }, [currentTabGames]);
 
   useEffect(() => {
     refreshResumeEntries();
@@ -3833,299 +3737,145 @@ export const GamesHub = () => {
   }, [refreshResumeEntries, user]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    setBannerLoading(true);
-    setBannerUnavailable(false);
-
-    homeAdapter.fetchBanners({ user, signal: controller.signal, limit: 5 })
-      .then((banners) => {
-        if (controller.signal.aborted) return;
-        setHubBanners(banners);
-        setBannerIndex(0);
-        bannerImpressionRef.current = new Set();
-        setBannerUnavailable(false);
-      })
-      .catch((error) => {
-        if (controller.signal.aborted || isGameHubBannerRequestCanceled(error)) return;
-        setHubBanners([]);
-        setBannerIndex(0);
-        setBannerUnavailable(true);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) {
-          setBannerLoading(false);
-        }
-      });
-
-    return () => controller.abort();
-  }, [user]);
-
-  useEffect(() => {
-    if (!bannerCount || bannerIndex < bannerCount) return;
-    setBannerIndex(0);
-  }, [bannerCount, bannerIndex]);
-
-  useEffect(() => {
-    if (bannerCount <= 1) return undefined;
-    const timer = window.setInterval(showNextBanner, 4500);
-    return () => window.clearInterval(timer);
-  }, [bannerCount, showNextBanner]);
-
-  useEffect(() => {
-    if (!activeBanner?.id) return;
-    const key = String(activeBanner.id);
-    if (bannerImpressionRef.current.has(key)) return;
-    bannerImpressionRef.current.add(key);
-    sendGameHubBannerEvent(activeBanner, "IMPRESSION");
-  }, [activeBanner, sendGameHubBannerEvent]);
-
-  useEffect(() => {
     setActiveFilter("all");
-    setActiveGamePreviews([]);
   }, [activeTab]);
 
-  useEffect(() => {
-    if (!activeGamePreviews.length) return;
-    const visiblePreviewSet = new Set(visibleGames.map((game) => game.preview));
-    const nextPreviews = activeGamePreviews.filter((preview) => visiblePreviewSet.has(preview));
-    if (nextPreviews.length === activeGamePreviews.length) return;
-    setActiveGamePreviews(nextPreviews);
-  }, [activeGamePreviews, visibleGames]);
-
-  useEffect(() => {
-    if (!compactCards || typeof window === "undefined" || typeof document === "undefined") return undefined;
-
-    const selectVisibleCards = () => {
-      compactAutoPreviewFrameRef.current = 0;
-      const cards = Array.from(document.querySelectorAll('[data-smoke="game-card"][data-motion-preview]'));
-      const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
-      if (!cards.length || !viewportHeight) return;
-
-      const focusY = viewportHeight * 0.52;
-      const minVisible = Math.min(180, viewportHeight * 0.28);
-      const visibleCards = [];
-
-      for (const card of cards) {
-        const rect = card.getBoundingClientRect();
-        const visibleHeight = Math.min(rect.bottom, viewportHeight) - Math.max(rect.top, 0);
-        if (visibleHeight <= 0 || visibleHeight < Math.min(rect.height * 0.28, minVisible)) continue;
-
-        const centerY = rect.top + rect.height / 2;
-        const score = Math.abs(centerY - focusY) - visibleHeight * 0.08;
-        const preview = card.getAttribute("data-motion-preview") || "";
-        if (preview) {
-          visibleCards.push({
-            preview,
-            score,
-            centerY,
-            top: rect.top,
-            left: rect.left,
-            height: rect.height,
-          });
-        }
-      }
-
-      if (visibleCards.length) {
-        const rowTolerance = Math.max(28, Math.min(84, Math.min(...visibleCards.map((card) => card.height)) * 0.42));
-        const rows = visibleCards
-          .sort((left, right) => left.centerY - right.centerY || left.left - right.left)
-          .reduce((groups, card) => {
-            const row = groups.find((entry) => Math.abs(entry.centerY - card.centerY) <= rowTolerance);
-            if (row) {
-              row.cards.push(card);
-              row.centerY = row.cards.reduce((sum, item) => sum + item.centerY, 0) / row.cards.length;
-              row.score = Math.min(row.score, card.score);
-              return groups;
-            }
-            groups.push({ centerY: card.centerY, score: card.score, cards: [card] });
-            return groups;
-          }, []);
-        const nextPreviews = rows
-          .sort((left, right) => left.score - right.score || left.centerY - right.centerY)
-          .slice(0, 2)
-          .flatMap((row) => row.cards.sort((left, right) => left.left - right.left).map((card) => card.preview))
-          .slice(0, 4);
-        setActiveGamePreviews((current) => (
-          current.length === nextPreviews.length && current.every((preview, index) => preview === nextPreviews[index])
-            ? current
-            : nextPreviews
-        ));
-      }
-    };
-
-    const scheduleCenteredPreview = () => {
-      if (compactAutoPreviewFrameRef.current) return;
-      compactAutoPreviewFrameRef.current = window.requestAnimationFrame(selectVisibleCards);
-    };
-
-    scheduleCenteredPreview();
-    window.addEventListener("scroll", scheduleCenteredPreview, { passive: true });
-    window.addEventListener("resize", scheduleCenteredPreview);
-    window.addEventListener("orientationchange", scheduleCenteredPreview);
-
-    return () => {
-      window.removeEventListener("scroll", scheduleCenteredPreview);
-      window.removeEventListener("resize", scheduleCenteredPreview);
-      window.removeEventListener("orientationchange", scheduleCenteredPreview);
-      if (compactAutoPreviewFrameRef.current) {
-        window.cancelAnimationFrame(compactAutoPreviewFrameRef.current);
-        compactAutoPreviewFrameRef.current = 0;
-      }
-    };
-  }, [activeFilter, activeTab, compactCards, visibleGames.length]);
-
-  useEffect(() => () => {
-    if (touchPreviewTimerRef.current) {
-      window.clearTimeout(touchPreviewTimerRef.current);
-    }
-    if (compactAutoPreviewFrameRef.current) {
-      window.cancelAnimationFrame(compactAutoPreviewFrameRef.current);
-      compactAutoPreviewFrameRef.current = 0;
-    }
-  }, []);
-
   return (
-    <div className="animate-fade-in space-y-5 pb-6 sm:space-y-6" data-compact-auto-preview={compactCards ? "visible-cards" : "hover"}>
-      <section className="relative isolate overflow-hidden rounded-[1.5rem] border border-line/80 bg-surface p-4 shadow-panel sm:rounded-[2rem] sm:p-6 lg:p-7">
-        <div
-          className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-blue-500/[0.08] blur-3xl dark:bg-sky-500/[0.15]"
-          aria-hidden="true"
-        />
-        <div
-          className="pointer-events-none absolute -bottom-24 left-1/3 h-64 w-64 rounded-full bg-amber-400/[0.08] blur-3xl dark:bg-indigo-500/[0.12]"
-          aria-hidden="true"
-        />
-        <div className="relative space-y-5">
-          <div className="grid gap-5 lg:grid-cols-[1.08fr_0.92fr] lg:items-center lg:gap-8">
-            <div className="min-w-0 space-y-3.5 sm:space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="inline-flex items-center gap-2 rounded-full border border-line/80 bg-control/85 px-3.5 py-1 text-[11px] font-extrabold text-ink-muted backdrop-blur">
-                    <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
-                    게임 허브 · 프리미엄 라운지
-                  </div>
-                  <h1 className="mt-2.5 break-keep text-[1.42rem] font-black leading-[1.2] tracking-[-0.03em] text-ink sm:mt-3 sm:text-4xl">
-                    오늘 밤, 어떤 테이블을 열까요?
-                  </h1>
-                </div>
-                <div className="relative mt-0.5 h-16 w-24 shrink-0 overflow-hidden rounded-2xl border border-line/80 bg-control shadow-card sm:h-20 sm:w-32 lg:hidden">
-                  <img
-                    src="/images/studio/games-hub-hero.jpg"
-                    alt="Docky 프리미엄 보드게임 테이블 아트워크"
-                    className="h-full w-full object-cover"
-                    loading="eager"
-                    decoding="async"
-                  />
-                </div>
-              </div>
-              <p className="max-w-xl text-xs font-medium leading-relaxed text-ink-muted sm:text-[15px]">
-                실시간 멀티플레이 보드게임 {boardGames.length}종과 아케이드 비디오게임 {videoGames.length}종을
-                별도 설치 없이 모바일과 데스크톱에서 바로 즐겨보세요.
-              </p>
-
-              <div className="grid max-w-md grid-cols-2 rounded-2xl border border-line/70 bg-control/85 p-1 backdrop-blur" role="tablist" aria-label="게임 종류">
-                {[
-                  { key: "board", label: "보드게임", count: boardGames.length },
-                  { key: "video", label: "비디오게임", count: videoGames.length },
-                ].map((tab) => {
-                  const selected = activeTab === tab.key;
-                  return (
-                    <button
-                      key={tab.key}
-                      type="button"
-                      role="tab"
-                      aria-selected={selected}
-                      className={`min-h-11 rounded-xl px-4 text-sm font-black transition-all duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-200 ${
-                        selected ? "bg-surface text-ink shadow-card" : "text-ink-muted hover:text-ink"
-                      }`}
-                      onClick={() => {
-                        setActiveTab(tab.key);
-                        setActiveFilter("all");
-                      }}
-                    >
-                      {tab.label}
-                      <span className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[11px] font-bold ${selected ? "bg-blue-500/12 text-blue-600 dark:text-sky-300" : "text-ink-subtle"}`}>
-                        {tab.count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+    <div className="animate-fade-in space-y-4 pb-6" data-compact-auto-preview="direct">
+      {/* Compact Studio Lounge Header (~124px) — Cards Appear Immediately Above the Fold! */}
+      <section className="surface-panel overflow-hidden px-4 py-3.5 sm:px-5 sm:py-4">
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="h-11 w-16 shrink-0 overflow-hidden rounded-xl border border-line bg-control shadow-sm">
+              <img
+                src="/images/studio/games-hub-hero.jpg"
+                alt="Docky 게임 허브 라운지"
+                className="h-full w-full object-cover"
+                loading="eager"
+                decoding="async"
+              />
             </div>
-
-            <div className="hidden min-w-0 lg:block">
-              <div className="relative overflow-hidden rounded-[1.5rem] border border-line/80 bg-control shadow-panel">
-                <div className="relative aspect-[16/9] w-full overflow-hidden">
-                  <img
-                    src="/images/studio/games-hub-hero.jpg"
-                    alt="Docky 보드게임 라운지 스튜디오 아트워크"
-                    className="studio-hero-float h-full w-full object-cover"
-                    loading="eager"
-                    decoding="async"
-                  />
-                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/60 via-slate-950/10 to-transparent" aria-hidden="true" />
-                  <div className="absolute bottom-3.5 left-3.5 right-3.5 flex items-center justify-between gap-2 rounded-2xl border border-white/50 bg-white/95 px-3.5 py-2.5 text-slate-900 shadow-lg backdrop-blur-xl dark:border-white/15 dark:bg-slate-950/90 dark:text-white">
-                    <div className="min-w-0">
-                      <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400">실시간 테이블 & AI 봇</p>
-                      <p className="truncate text-xs font-black">보드게임 {boardGames.length}종 · 비디오게임 {videoGames.length}종</p>
-                    </div>
-                    <span className="shrink-0 rounded-full bg-slate-950 px-2.5 py-1 text-[10px] font-black text-white dark:bg-white dark:text-slate-950">
-                      STUDIO EDITION
-                    </span>
-                  </div>
-                </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-lg font-black tracking-tight text-ink sm:text-2xl">게임 허브</h1>
+                <span className="inline-flex items-center gap-1 rounded-full border border-line bg-control px-2.5 py-0.5 text-[11px] font-bold text-ink-muted">
+                  <Sparkles className="h-3 w-3 text-primary-600 dark:text-primary-400" />
+                  보드 {boardGames.length} · 비디오 {videoGames.length}
+                </span>
               </div>
+              <p className="mt-0.5 truncate text-xs font-semibold text-ink-muted">
+                원하는 게임을 눌러 바로 방을 만들거나 AI와 함께 즉시 시작하세요.
+              </p>
             </div>
           </div>
 
-          <GameHubHeroBanner
-            banners={hubBanners}
-            activeIndex={normalizedBannerIndex}
-            loading={bannerLoading}
-            unavailable={bannerUnavailable}
-            onNext={showNextBanner}
-            onPrev={showPrevBanner}
-            onSelect={setBannerIndex}
-            onBannerEvent={sendGameHubBannerEvent}
-          />
+          {/* Board / Video Switcher */}
+          <div
+            className="grid w-full grid-cols-2 rounded-xl border border-line bg-control p-1 md:w-auto md:min-w-[260px]"
+            role="tablist"
+            aria-label="게임 종류"
+          >
+            {[
+              { key: "board", label: "보드게임", count: boardGames.length },
+              { key: "video", label: "비디오게임", count: videoGames.length },
+            ].map((tab) => {
+              const selected = activeTab === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  className={`min-h-10 rounded-lg px-3.5 text-xs font-black transition touch-manipulation sm:text-sm ${
+                    selected ? "bg-surface text-ink shadow-sm" : "text-ink-muted hover:text-ink"
+                  }`}
+                  onClick={() => {
+                    setActiveTab(tab.key);
+                    setActiveFilter("all");
+                  }}
+                >
+                  {tab.label}
+                  <span
+                    className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-black ${
+                      selected ? "bg-primary-500/15 text-primary-700 dark:text-primary-300" : "text-ink-subtle"
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Integrated Compact Filter Strip */}
+        <div
+          className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-line pt-3"
+          data-smoke="game-hub-filter-panel"
+          data-active-filter={activeFilter}
+        >
+          {gameHubFilterOptions.map((option) => {
+            const selected = option.key === activeFilter;
+            return (
+              <button
+                key={option.key}
+                type="button"
+                className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-black transition touch-manipulation ${
+                  selected
+                    ? "border-ink bg-ink text-ink-inverse shadow-sm"
+                    : "border-line bg-control text-ink-muted hover:bg-surface hover:text-ink"
+                }`}
+                onClick={() => setActiveFilter(option.key)}
+                aria-label={`${option.label} 필터: ${option.detail}`}
+                title={option.detail}
+                data-smoke="game-hub-filter-option"
+                data-selected={selected ? "true" : "false"}
+              >
+                <span>{option.label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
+                    selected ? "bg-ink-inverse/15 text-ink-inverse" : "bg-surface text-ink-muted"
+                  }`}
+                >
+                  {filterCounts[option.key] || 0}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </section>
 
       <GameHubResumePanel entries={resumeEntries} activeTab={activeTab} />
 
-      <GameHubQuickFilterPanel activeTab={activeTab} activeFilter={activeFilter} onFilterChange={setActiveFilter} />
-
       {filteredSections.map((section) => (
         <section key={section.title} className="space-y-3">
-          <div className="flex flex-row items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-2">
-              <h2 className="text-lg font-black text-ink sm:text-xl">{section.title}</h2>
-            </div>
-            <div className="text-[11px] font-black text-ink-subtle">{section.games.length}개</div>
+          <div className="flex flex-row items-center justify-between gap-2 px-0.5">
+            <h2 className="text-base font-black text-ink sm:text-lg">{section.title}</h2>
+            <span className="rounded-full bg-control px-2.5 py-0.5 text-[11px] font-black text-ink-muted">
+              {section.games.length}개
+            </span>
           </div>
           {section.games.length ? (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
               {section.games.map((game) => (
-                <GameCard
-                  key={game.to}
-                  game={game}
-                  onOpenManual={setManualGame}
-                  selected={activeGamePreviews.includes(game.preview)}
-                  onActivate={activateGamePreview}
-                  onDeactivate={deactivateGamePreview}
-                />
+                <GameCard key={game.to} game={game} onOpenManual={setManualGame} />
               ))}
             </div>
           ) : (
             <div className="rounded-2xl border border-dashed border-line bg-control p-4 text-sm font-bold text-ink-muted">
               이 조건에 맞는 게임이 없습니다.
-              <button type="button" className="ml-2 font-black text-ink underline" onClick={() => setActiveFilter("all")}>
+              <button
+                type="button"
+                className="ml-2 font-black text-ink underline"
+                onClick={() => setActiveFilter("all")}
+              >
                 전체 보기
               </button>
             </div>
           )}
         </section>
       ))}
+
       <BusinessPrivacyFooter headingId="gamehub-footer-info-heading" />
       <GameManualModal game={manualGame} onClose={closeManual} />
     </div>
