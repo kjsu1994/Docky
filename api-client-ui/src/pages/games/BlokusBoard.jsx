@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Ban, CheckCircle2, Crown, FlipHorizontal, RotateCw, Shield } from "lucide-react";
-import { m } from "motion/react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Crown } from "lucide-react";
 import { notifyError } from "../../utils/toast.js";
-import { GamePhaseBanner, SPRING_PIECE_SNAP, useGameFx } from "../../game-motion/index.js";
+import { GamePhaseBanner, useGameFx } from "../../game-motion/index.js";
+import { getCrystalTheme } from "./blokus/blokusCrystalPalette.js";
+import useBlokusChoreography from "./blokus/useBlokusChoreography.js";
+import BlokusAtelierStage from "./blokus/BlokusAtelierStage.jsx";
+import BlokusPieceTray from "./blokus/BlokusPieceTray.jsx";
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const playersOf = (room) => (Array.isArray(room?.players) ? room.players : []);
@@ -101,7 +104,7 @@ const TabletopHistoryEmptyState = ({
   ];
   return (
     <div
-      className="overflow-hidden rounded-xl border border-slate-100 bg-slate-50 p-2"
+      className="overflow-hidden rounded-xl border border-line bg-control p-2"
       data-smoke="tabletop-history-empty-state"
       data-history-game={game}
     >
@@ -110,14 +113,14 @@ const TabletopHistoryEmptyState = ({
           <TabletopHistoryEmptyArt tone={game} gameLabel={gameLabel} nextLabel={nextAction} />
         </div>
         <div className="min-w-0 p-1">
-          <div className="text-xs font-black text-slate-900">{title}</div>
-          <div className="mt-1 text-[11px] font-bold leading-relaxed text-slate-500">{detail}</div>
+          <div className="text-xs font-black text-ink">{title}</div>
+          <div className="mt-1 text-[11px] font-bold leading-relaxed text-ink-muted">{detail}</div>
           <div className="mt-2 grid gap-1.5">
             {items.map((item) => (
-              <div key={item.label} className="rounded-lg bg-white px-2 py-1.5" data-smoke="tabletop-history-empty-item">
-                <div className="text-[9px] font-black text-slate-400">{item.label}</div>
-                <div className="text-[11px] font-black text-slate-900">{item.value}</div>
-                <div className="text-[10px] font-bold leading-snug text-slate-500">{item.detail}</div>
+              <div key={item.label} className="rounded-lg border border-line bg-surface px-2 py-1.5" data-smoke="tabletop-history-empty-item">
+                <div className="text-[9px] font-black text-ink-muted">{item.label}</div>
+                <div className="text-[11px] font-black text-ink">{item.value}</div>
+                <div className="text-[10px] font-bold leading-snug text-ink-muted">{item.detail}</div>
               </div>
             ))}
           </div>
@@ -149,6 +152,7 @@ const transformCells = (piece, rotation, flipped, anchorX = 0, anchorY = 0) => {
 };
 
 const BlokusPieceArt = ({ piece, color = "BLUE", className = "h-8 max-w-full" }) => {
+  const uniqueId = useId();
   const cells = normalizeCells((piece?.cells || []).map((cell) => ({ x: Number(cell.x), y: Number(cell.y) })));
   if (!cells.length) {
     return (
@@ -159,20 +163,32 @@ const BlokusPieceArt = ({ piece, color = "BLUE", className = "h-8 max-w-full" })
   }
   const width = Math.max(...cells.map((cell) => cell.x), 0) + 1;
   const height = Math.max(...cells.map((cell) => cell.y), 0) + 1;
-  const palette = blokusPiecePalette[color] || blokusPiecePalette.BLUE;
-  const cellSize = 18;
+  const theme = getCrystalTheme(color);
+  const [cTop, cMid, cDeep] = theme.svgStops;
+  const gradId = `bk-gem-${uniqueId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const cellSize = 20;
   const padding = 3;
   const viewWidth = width * cellSize + padding * 2;
   const viewHeight = height * cellSize + padding * 2;
   return (
     <svg viewBox={`0 0 ${viewWidth} ${viewHeight}`} className={className} data-smoke="blokus-piece-art" role="img" aria-label={`${piece?.name || piece?.code || "블로커스 조각"} 미리보기`}>
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor={cTop} />
+          <stop offset="48%" stopColor={cMid} />
+          <stop offset="100%" stopColor={cDeep} />
+        </linearGradient>
+      </defs>
       {cells.map((cell) => {
         const x = padding + cell.x * cellSize;
         const y = padding + cell.y * cellSize;
+        const sz = cellSize - 2.2;
         return (
           <g key={`${cell.x}:${cell.y}`}>
-            <rect x={x} y={y} width={cellSize - 2} height={cellSize - 2} rx="3" fill={palette.fill} stroke={palette.stroke} strokeWidth="2" />
-            <path d={`M${x + 4} ${y + 5}h${cellSize - 10}`} stroke={palette.shine} strokeWidth="2" strokeLinecap="round" opacity="0.7" />
+            <rect x={x + 0.8} y={y + 1.4} width={sz} height={sz} rx="4" fill="#020617" opacity="0.24" />
+            <rect x={x} y={y} width={sz} height={sz} rx="4" fill={`url(#${gradId})`} stroke={cDeep} strokeWidth="1.4" />
+            <rect x={x + 2.4} y={y + 2.4} width={sz - 4.8} height={sz - 4.8} rx="2.2" fill="none" stroke="#ffffff" strokeWidth="1" opacity="0.55" />
+            <path d={`M${x + 3.5} ${y + 4.8}h${sz - 8.5}`} stroke="#ffffff" strokeWidth="2.1" strokeLinecap="round" opacity="0.78" />
           </g>
         );
       })}
@@ -615,22 +631,22 @@ const BlokusRemainingPiecesEmptyPanel = ({
       data-empty-color={currentColor || ""}
       data-can-pass={canPass ? "true" : "false"}
       data-completed={completed ? "true" : "false"}
-      className={`overflow-hidden rounded-2xl border border-sky-100 bg-gradient-to-br from-sky-50 via-white to-amber-50 shadow-sm ${compact ? "p-3" : "p-4"}`}
+      className={`overflow-hidden rounded-2xl border border-line bg-control text-ink shadow-sm ${compact ? "p-3" : "p-4"}`}
     >
       <div className={`grid gap-3 ${compact ? "" : "lg:grid-cols-[240px_minmax(0,1fr)]"}`}>
         <BlokusRemainingPiecesEmptyArt currentColor={currentColor} colorLabel={colorLabel} compact={compact} canPass={canPass} />
         <div>
-          <div className="inline-flex rounded-full bg-white/85 px-2.5 py-1 text-[10px] font-black text-sky-700">남은 조각 브리핑</div>
-          <div className="mt-2 text-sm font-black text-slate-950">남은 조각이 없습니다</div>
-          <div className="mt-1 text-xs font-bold leading-relaxed text-slate-600">
+          <div className="inline-flex rounded-full border border-sky-300/60 bg-sky-500/15 px-2.5 py-1 text-[10px] font-black text-sky-700 dark:text-sky-200">남은 조각 브리핑</div>
+          <div className="mt-2 text-sm font-black text-ink">남은 조각이 없습니다</div>
+          <div className="mt-1 text-xs font-bold leading-relaxed text-ink-muted">
             {completed ? "현재 색은 모든 조각을 사용했습니다. 이제 배치 선택보다 패스 가능 여부, 다음 색 흐름, 최종 점수 보너스 근거를 확인해야 합니다." : "선택 목록이 비어 있어 보드 배치보다 상태 해석이 우선입니다. 서버가 내려준 현재 색과 가능 위치를 기준으로 다음 행동을 판단합니다."}
           </div>
           <div className={`mt-3 grid gap-2 ${compact ? "" : "sm:grid-cols-2"}`}>
             {emptyItems.map((item) => (
-              <div key={item.key} data-smoke="blokus-remaining-empty-item" data-empty-key={item.key} className="rounded-lg border border-white/80 bg-white/85 px-3 py-2">
-                <div className="text-[10px] font-black text-slate-400">{item.label}</div>
-                <div className="mt-0.5 text-xs font-black leading-snug text-slate-900">{item.value}</div>
-                <div className="mt-1 text-[11px] font-bold leading-snug text-slate-500">{item.detail}</div>
+              <div key={item.key} data-smoke="blokus-remaining-empty-item" data-empty-key={item.key} className="rounded-lg border border-line bg-surface px-3 py-2">
+                <div className="text-[10px] font-black text-ink-muted">{item.label}</div>
+                <div className="mt-0.5 text-xs font-black leading-snug text-ink">{item.value}</div>
+                <div className="mt-1 text-[11px] font-bold leading-snug text-ink-muted">{item.detail}</div>
               </div>
             ))}
           </div>
@@ -647,6 +663,11 @@ const BlokusBoard = ({ room, gameState, mySeatNo, onAction }) => {
   const [hoverCell, setHoverCell] = useState(null);
   const [anchorCell, setAnchorCell] = useState(null);
   const [boardCellSize, setBoardCellSize] = useState(defaultBlokusBoardCellSize);
+  const [showBeacons, setShowBeacons] = useState(true);
+  const [invalidShake, setInvalidShake] = useState(false);
+  const fxCanvasRef = useRef(null);
+  const skipAnchorResetRef = useRef(false);
+  const shakeTimerRef = useRef(0);
   const boardSize = Number(get(gameState, "board_size", "boardSize", 20));
   const duoRule = Boolean(get(gameState, "duo_rule", "duoRule", false));
   const variantCode = get(gameState, "variant_code", "variantCode", "BASE");
@@ -911,28 +932,38 @@ const BlokusBoard = ({ room, gameState, mySeatNo, onAction }) => {
       label: "차례",
       value: phase === "FINISHED" ? "게임 종료" : currentColorState?.label || currentColor || "-",
       detail: currentTurnLabel,
-      tone: myTurn ? "border-emerald-100 bg-emerald-50 text-emerald-800" : "border-slate-100 bg-slate-50 text-slate-700",
+      tone: myTurn
+        ? "border-emerald-300/60 bg-emerald-500/10 text-emerald-800 dark:border-emerald-400/35 dark:text-emerald-200"
+        : "border-line bg-control text-ink",
     },
     {
       key: "piece",
       label: "선택 조각",
       value: selectedPiece?.name || "미선택",
       detail: selectedPiece ? `${selectedPieceSize}칸 · 가능 ${selectedPieceLegalCount.toLocaleString("ko-KR")}곳` : "조각 목록에서 선택",
-      tone: selectedPiece ? "border-sky-100 bg-sky-50 text-sky-800" : "border-amber-100 bg-amber-50 text-amber-800",
+      tone: selectedPiece
+        ? "border-sky-300/60 bg-sky-500/10 text-sky-800 dark:border-sky-400/35 dark:text-sky-200"
+        : "border-amber-300/60 bg-amber-500/10 text-amber-800 dark:border-amber-400/35 dark:text-amber-200",
     },
     {
       key: "placement",
       label: "배치 판정",
       value: placementStatus.legal ? "배치 가능" : anchorCell ? placementStatus.reason || "배치 불가" : "위치 미선택",
       detail: anchorCell ? blokusBlockedReason : blokusPlacementRuleText,
-      tone: placementStatus.legal ? "border-emerald-100 bg-emerald-50 text-emerald-800" : anchorCell ? "border-rose-100 bg-rose-50 text-rose-800" : "border-slate-100 bg-white text-slate-700",
+      tone: placementStatus.legal
+        ? "border-emerald-300/60 bg-emerald-500/10 text-emerald-800 dark:border-emerald-400/35 dark:text-emerald-200"
+        : anchorCell
+          ? "border-rose-300/60 bg-rose-500/10 text-rose-800 dark:border-rose-400/35 dark:text-rose-200"
+          : "border-line bg-control text-ink",
     },
     {
       key: "pressure",
       label: "남은 압박",
       value: `${remainingSquares.toLocaleString("ko-KR")}칸`,
       detail: `전체 ${totalLegalPlacementCount.toLocaleString("ko-KR")}곳 · 막힌 조각 ${blokusBlockedPieceCount}개 · 최고 ${blokusBestPieceName} ${blokusBestLegalCount.toLocaleString("ko-KR")}곳`,
-      tone: canPass ? "border-amber-100 bg-amber-50 text-amber-800" : "border-slate-100 bg-slate-50 text-slate-700",
+      tone: canPass
+        ? "border-amber-300/60 bg-amber-500/10 text-amber-800 dark:border-amber-400/35 dark:text-amber-200"
+        : "border-line bg-control text-ink",
     },
   ];
   const placeButtonEnabled = myTurn && Boolean(anchorCell) && Boolean(placementStatus.legal);
@@ -956,6 +987,10 @@ const BlokusBoard = ({ room, gameState, mySeatNo, onAction }) => {
   }, [remainingPieceCodes, selectedPieceCode]);
 
   useEffect(() => {
+    if (skipAnchorResetRef.current) {
+      skipAnchorResetRef.current = false;
+      return;
+    }
     setAnchorCell(null);
   }, [selectedPieceCode, rotation, flipped, currentColor]);
 
@@ -964,6 +999,46 @@ const BlokusBoard = ({ room, gameState, mySeatNo, onAction }) => {
     if (!blokusBoardCellSizes.includes(boardCellSize)) return;
     window.localStorage?.setItem(blokusBoardCellSizeStorageKey, String(boardCellSize));
   }, [boardCellSize]);
+
+  useEffect(() => () => {
+    if (shakeTimerRef.current) window.clearTimeout(shakeTimerRef.current);
+  }, []);
+
+  // 내 차례 열린 대각선 코너 비콘 계산
+  const openCornerKeys = useMemo(() => {
+    const keys = new Set();
+    if (!currentColor || phase !== "PLAYING") return keys;
+    if (!colorsOnBoard.has(currentColor)) {
+      const validStarts = (startPoints || []).filter(
+        (pt) => !get(pt, "color", "color", null) || get(pt, "color", "color", null) === currentColor,
+      );
+      if (validStarts.length) {
+        validStarts.forEach((pt) => {
+          const k = `${Number(pt.x)}:${Number(pt.y)}`;
+          if (!occupied.has(k)) keys.add(k);
+        });
+      } else if (blokusStartCorners[currentColor]) {
+        const corner = blokusStartCorners[currentColor];
+        if (!occupied.has(`${corner.x}:${corner.y}`)) keys.add(`${corner.x}:${corner.y}`);
+      }
+      return keys;
+    }
+    const diagonal = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+    const orthogonal = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    board.forEach((cell) => {
+      if (cell.color !== currentColor) return;
+      diagonal.forEach(([dx, dy]) => {
+        const cx = Number(cell.x) + dx;
+        const cy = Number(cell.y) + dy;
+        if (cx < 0 || cy < 0 || cx >= boardSize || cy >= boardSize) return;
+        const k = `${cx}:${cy}`;
+        if (occupied.has(k)) return;
+        const sideTouch = orthogonal.some(([ox, oy]) => colorByCell.get(`${cx + ox}:${cy + oy}`) === currentColor);
+        if (!sideTouch) keys.add(k);
+      });
+    });
+    return keys;
+  }, [board, boardSize, colorByCell, colorsOnBoard, currentColor, occupied, phase, startPoints]);
 
   const selectFirstPlayablePiece = () => {
     if (!firstPlayablePieceCode) return;
@@ -975,37 +1050,97 @@ const BlokusBoard = ({ room, gameState, mySeatNo, onAction }) => {
   };
 
   const { playFoley, haptic, confetti } = useGameFx();
-  const prevPhaseRef = useRef(phase);
-  const prevBoardCountRef = useRef(board.length);
 
-  useEffect(() => {
-    if (board.length > prevBoardCountRef.current) {
-      playFoley("place");
-      haptic("place");
-    }
-    prevBoardCountRef.current = board.length;
-  }, [board.length, haptic, playFoley]);
+  const {
+    speedMultiplier,
+    toggleSpeed,
+    slamCellKeys,
+    cutInEvent,
+    skipChoreography,
+  } = useBlokusChoreography({
+    phase,
+    moveHistory,
+    canvasRef: fxCanvasRef,
+    playFoley,
+    haptic,
+    confetti,
+  });
 
-  useEffect(() => {
-    if (phase !== prevPhaseRef.current) {
-      if (phase === "FINISHED") {
-        playFoley("win");
-        haptic("win");
-        confetti({ count: 54 });
+  const handleRotate = useCallback(() => {
+    if (!myTurn) return;
+    playFoley("pieceRotate");
+    haptic("tap");
+    setRotation((value) => (value + 90) % 360);
+  }, [haptic, myTurn, playFoley]);
+
+  const handleFlip = useCallback(() => {
+    if (!myTurn) return;
+    playFoley("pieceFlip");
+    haptic("tap");
+    setFlipped((value) => !value);
+  }, [haptic, myTurn, playFoley]);
+
+  // 원탭 스마트 자동 각도 맞춤 (선택 칸 우선, 없으면 열린 코너 비콘 중 최적 위치에 즉시 스냅!)
+  const autoFitSelectedPiece = useCallback(() => {
+    if (!myTurn || !selectedPiece || !currentColor) return;
+    const orientations = blokusPieceOrientations(selectedPiece);
+    const tryTargets = [];
+    if (anchorCell) tryTargets.push(anchorCell);
+    openCornerKeys.forEach((k) => {
+      const [cx, cy] = k.split(":").map(Number);
+      if (!anchorCell || anchorCell.x !== cx || anchorCell.y !== cy) {
+        tryTargets.push({ x: cx, y: cy });
       }
-      prevPhaseRef.current = phase;
+    });
+
+    for (const target of tryTargets) {
+      for (const ori of orientations) {
+        for (const rel of ori.cells) {
+          const ax = target.x - rel.x;
+          const ay = target.y - rel.y;
+          const placed = ori.cells.map((c) => ({ x: c.x + ax, y: c.y + ay }));
+          const status = blokusPlacementStatus({
+            cells: placed,
+            boardSize,
+            occupied,
+            colorByCell,
+            colorsOnBoard,
+            color: currentColor,
+            startPoints,
+          });
+          if (status.legal) {
+            skipAnchorResetRef.current = true;
+            setRotation(ori.rotation);
+            setFlipped(ori.flipped);
+            setAnchorCell({ x: ax, y: ay });
+            setHoverCell(null);
+            playFoley("pieceRotate");
+            haptic("tap");
+            return;
+          }
+        }
+      }
     }
-  }, [confetti, haptic, phase, playFoley]);
+    playFoley("invalidBuzz");
+    notifyError("이 조각을 놓을 수 있는 각도가 없습니다. 다른 조각을 선택해 보세요.");
+  }, [
+    anchorCell,
+    boardSize,
+    colorByCell,
+    colorsOnBoard,
+    currentColor,
+    haptic,
+    myTurn,
+    occupied,
+    openCornerKeys,
+    playFoley,
+    selectedPiece,
+    startPoints,
+  ]);
 
-  const blokusBanner = phase === "FINISHED"
-    ? { signal: "bk-fin", title: winnerText ? `${winnerText} 승리!` : "블로커스 종료", subtitle: `최종 ${winningScore}점`, tone: "gold" }
-    : myTurn
-      ? { signal: `bk-turn-${currentColor}-${moveHistory.length}`, title: `내 차례 · ${currentColorState?.label || currentColor || ""}`, subtitle: canPass ? "놓을 곳이 없어 패스해야 합니다" : `가능 위치 ${totalLegalPlacementCount}곳`, tone: canPass ? "danger" : "turn" }
-      : { signal: "", title: "", subtitle: "", tone: "phase" };
-
-  const place = async (x, y) => {
+  const place = useCallback(async (x, y) => {
     if (!myTurn || !selectedPieceCode) return;
-    playFoley("place");
+    playFoley("crystalPlace", { pieceSize: selectedPieceSize || 3 });
     haptic("place");
     await onAction({
       action_type: "PLACE",
@@ -1017,7 +1152,42 @@ const BlokusBoard = ({ room, gameState, mySeatNo, onAction }) => {
     });
     setAnchorCell(null);
     setHoverCell(null);
-  };
+  }, [flipped, haptic, myTurn, onAction, playFoley, rotation, selectedPieceCode, selectedPieceSize]);
+
+  // 데스크톱 키보드 단축키 (R 회전, F 뒤집기, A 자동맞춤, Enter 배치, Esc 취소)
+  useEffect(() => {
+    if (!myTurn) return undefined;
+    const onKeyDown = (event) => {
+      const tag = String(event.target?.tagName || "").toUpperCase();
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || event.isComposing) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === "r") {
+        event.preventDefault();
+        handleRotate();
+      } else if (key === "f") {
+        event.preventDefault();
+        handleFlip();
+      } else if (key === "a") {
+        event.preventDefault();
+        autoFitSelectedPiece();
+      } else if (key === "enter" && placeButtonEnabled && anchorCell) {
+        event.preventDefault();
+        place(anchorCell.x, anchorCell.y).catch(() => notifyError("둘 수 없는 위치입니다."));
+      } else if (key === "escape") {
+        setAnchorCell(null);
+        setHoverCell(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [anchorCell, autoFitSelectedPiece, handleFlip, handleRotate, myTurn, place, placeButtonEnabled]);
+
+  const blokusBanner = phase === "FINISHED"
+    ? { signal: "bk-fin", title: winnerText ? `${winnerText} 승리!` : "블로커스 종료", subtitle: `최종 ${winningScore}점`, tone: "gold" }
+    : myTurn
+      ? { signal: `bk-turn-${currentColor}-${moveHistory.length}`, title: `내 차례 · ${currentColorState?.label || currentColor || ""}`, subtitle: canPass ? "놓을 곳이 없어 패스해야 합니다" : `가능 위치 ${totalLegalPlacementCount}곳`, tone: canPass ? "danger" : "turn" }
+      : { signal: "", title: "", subtitle: "", tone: "phase" };
 
   const selectCell = async (x, y) => {
     if (!myTurn || !selectedPieceCode) return;
@@ -1026,14 +1196,36 @@ const BlokusBoard = ({ room, gameState, mySeatNo, onAction }) => {
       await place(x, y);
       return;
     }
+    const candidateCells = selectedPiece ? transformCells(selectedPiece, rotation, flipped, x, y) : [];
+    const candidateStatus = blokusPlacementStatus({
+      cells: candidateCells,
+      boardSize,
+      occupied,
+      colorByCell,
+      colorsOnBoard,
+      color: currentColor,
+      startPoints,
+    });
+    if (!candidateStatus.legal) {
+      playFoley("invalidBuzz");
+      setInvalidShake(true);
+      if (shakeTimerRef.current) window.clearTimeout(shakeTimerRef.current);
+      shakeTimerRef.current = window.setTimeout(() => setInvalidShake(false), 360);
+    } else {
+      playFoley("pieceRotate");
+    }
     setAnchorCell({ x, y });
     setHoverCell(null);
   };
 
   const pass = async () => {
     if (!myTurn) return;
+    playFoley("blockPass");
     await onAction({ action_type: "PASS" });
   };
+
+  const canAutoFit = myTurn && Boolean(selectedPiece) && selectedPieceLegalCount > 0;
+  const activeColorTheme = getCrystalTheme(currentColor);
 
   return (
     <>
@@ -1042,277 +1234,95 @@ const BlokusBoard = ({ room, gameState, mySeatNo, onAction }) => {
       title={blokusBanner.title}
       subtitle={blokusBanner.subtitle}
       tone={blokusBanner.tone}
+      durationMs={Math.round(1700 / speedMultiplier)}
     />
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
       <div className="space-y-4">
-      <div id="blokus-board-panel" className="scroll-mt-24 rounded-[1.5rem] border border-slate-200 bg-white p-3 shadow-lg sm:p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-sm font-black text-slate-900">
-            <Shield className="h-4 w-4 text-primary-600" />
-            블로커스 보드
-          </div>
-          {duoRule && (
-            <div className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-black text-indigo-700">
-              듀오 · 14x14 중앙 시작점
-            </div>
+        <BlokusAtelierStage
+          phase={phase}
+          duoRule={duoRule}
+          boardSize={boardSize}
+          boardCellSize={boardCellSize}
+          boardCellSizes={blokusBoardCellSizes}
+          onChangeBoardCellSize={setBoardCellSize}
+          currentColor={currentColor}
+          currentTurnLabel={currentTurnLabel}
+          myTurn={myTurn}
+          canPass={canPass}
+          selectedPiece={selectedPiece}
+          selectedPieceCode={selectedPieceCode}
+          selectedPieceLegalCount={selectedPieceLegalCount}
+          totalLegalPlacementCount={totalLegalPlacementCount}
+          placementAnchor={placementAnchor}
+          placementStatus={placementStatus}
+          anchorCell={anchorCell}
+          occupied={occupied}
+          previewCells={previewCells}
+          openCornerKeys={openCornerKeys}
+          slamCellKeys={slamCellKeys}
+          startPointByCell={startPointByCell}
+          showBeacons={showBeacons}
+          onToggleBeacons={() => setShowBeacons((v) => !v)}
+          speedMultiplier={speedMultiplier}
+          onToggleSpeed={toggleSpeed}
+          cutInEvent={cutInEvent}
+          onSkipChoreography={skipChoreography}
+          invalidShake={invalidShake}
+          fxCanvasRef={fxCanvasRef}
+          blokusTurnGuidance={blokusTurnGuidance}
+          blokusQuickFacts={blokusQuickFacts}
+          winners={winners}
+          winnerText={winnerText}
+          winningScore={winningScore}
+          variantNotice={variantNotice}
+          currentColorShared={currentColorShared}
+          currentColorControllers={currentColorControllers}
+          playerName={playerName}
+          onHoverCell={(x, y) => {
+            if (!anchorCell) setHoverCell({ x, y });
+          }}
+          onLeaveBoard={() => {
+            if (!anchorCell) setHoverCell(null);
+          }}
+          onSelectCell={(x, y) => selectCell(x, y).catch(() => notifyError("둘 수 없는 위치입니다."))}
+          rotation={rotation}
+          flipped={flipped}
+          onRotate={handleRotate}
+          onFlip={handleFlip}
+          onAutoFit={autoFitSelectedPiece}
+          canAutoFit={canAutoFit}
+          quickPieceCodes={quickPieceCodes}
+          pieceByCode={pieceByCode}
+          legalPlacementCountsByPieceCode={legalPlacementCountsByPieceCode}
+          onSelectPieceCode={setSelectedPieceCode}
+          placeButtonEnabled={placeButtonEnabled}
+          placeButtonHint={placeButtonHint}
+          selectedPieceBlocked={selectedPieceBlocked}
+          onPlace={() => anchorCell && place(anchorCell.x, anchorCell.y).catch(() => notifyError("놓을 수 없는 위치입니다."))}
+          onPass={() => pass().catch(() => notifyError("아직 놓을 수 있는 조각이 있습니다."))}
+          onSelectFirstPlayablePiece={selectFirstPlayablePiece}
+          renderPieceArt={(piece, color, className) => <BlokusPieceArt piece={piece} color={color} className={className} />}
+          renderEmptyRemainingPanel={(compact) => (
+            <BlokusRemainingPiecesEmptyPanel
+              currentColor={currentColor || "BLUE"}
+              colorLabel={currentColorState?.label || currentColor || "현재 색"}
+              currentTurnLabel={currentTurnLabel}
+              canPass={canPass}
+              myTurn={myTurn}
+              currentScoreDetail={currentBlokusScoreDetail}
+              totalLegalPlacementCount={totalLegalPlacementCount}
+              compact={compact}
+            />
           )}
-          <div
-            className={`rounded-full border px-3 py-1 text-xs font-black ${colorBgSoft[currentColor] || "bg-slate-50"} ${colorText[currentColor] || "text-slate-600"}`}
-            role="status"
-            aria-live="polite"
-            aria-atomic="true"
-          >
-            {currentTurnLabel}
-          </div>
-          {myTurn && placementAnchor && (
-            <div className={`rounded-full px-3 py-1 text-xs font-black ${placementStatus.legal ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}`}>
-              {placementStatus.legal ? "배치 가능" : placementStatus.reason || "배치 불가"}
-            </div>
-          )}
-          {myTurn && selectedPiece && !placementAnchor && (
-            <div className={`rounded-full px-3 py-1 text-xs font-black ${selectedPieceLegalCount > 0 ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}`}>
-              선택 조각 가능 위치 {selectedPieceLegalCount.toLocaleString("ko-KR")}곳
-            </div>
-          )}
-          {myTurn && (
-            <div className={`rounded-full px-3 py-1 text-xs font-black ${canPass ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-600"}`}>
-              전체 가능 위치 {totalLegalPlacementCount.toLocaleString("ko-KR")}곳
-            </div>
-          )}
-        </div>
-        <div className="mb-3 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 via-white to-fuchsia-50 p-3 shadow-sm" role="status" aria-live="polite" aria-atomic="true">
-          <div className="flex items-start gap-3">
-            <div className={`mt-0.5 rounded-2xl p-2 text-white shadow-sm ${colorClasses[currentColor] || "bg-slate-700"}`}>
-              <Shield className="h-4 w-4" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-[11px] font-black text-blue-700">지금 할 일</div>
-              <div className="mt-0.5 text-sm font-black leading-relaxed text-slate-900">{blokusTurnGuidance}</div>
-              <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                {blokusQuickFacts.map((item) => (
-                  <div key={item.label} className="rounded-xl bg-white/80 px-2.5 py-2">
-                    <div className="text-[10px] font-bold text-slate-400">{item.label}</div>
-                    <div className="truncate text-[11px] font-black text-slate-700">{item.value}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-        {phase === "FINISHED" && winners.length > 0 && (
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2">
-            <div className="flex items-center gap-2 text-sm font-black text-amber-900">
-              <Crown className="h-4 w-4 text-amber-500" />
-              최종 승자 · {winnerText}
-            </div>
-            <div className="text-xs font-black text-amber-700">최종 점수 {winningScore}</div>
-          </div>
-        )}
-        {variantNotice && phase !== "FINISHED" && (
-          <div className="mb-3 rounded-xl border border-sky-100 bg-sky-50 px-3 py-2 text-xs font-bold leading-relaxed text-sky-800">
-            {variantNotice}
-            {currentColorShared && currentColorControllers.length > 0 ? ` 현재 공유 색 담당 순서: ${currentColorControllers.map((seatNo) => playerName(seatNo)).join(" → ")}.` : ""}
-          </div>
-        )}
-        <div className="mb-3 flex flex-col gap-2 rounded-xl bg-slate-50 px-3 py-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
-            {blokusBoardCellSizes.map((size) => (
-              <button
-                key={size}
-                type="button"
-                className={`min-h-11 rounded-lg px-3 text-xs font-black ${boardCellSize === size ? "bg-slate-900 text-white" : "bg-white text-slate-600"}`}
-                onClick={() => setBoardCellSize(size)}
-              >
-                {size === 16 ? "모바일" : size === 20 ? "촘촘" : size === 24 ? "표준" : "확대"}
-              </button>
-            ))}
-          </div>
-          <div className="text-xs font-bold text-slate-500">
-            {anchorCell ? `선택 ${anchorCell.x + 1}, ${anchorCell.y + 1}` : "위치 미선택"}
-          </div>
-        </div>
-        <div className="tabletop-board-scroll overflow-auto rounded-xl border border-slate-300 bg-slate-200">
-          <div
-            className="grid"
-            aria-label="블로커스 보드"
-            style={{
-              gridTemplateColumns: `repeat(${boardSize}, ${boardCellSize}px)`,
-              width: boardSize * boardCellSize,
-              height: boardSize * boardCellSize,
-            }}
-            onMouseLeave={() => {
-              if (!anchorCell) setHoverCell(null);
-            }}
-          >
-            {Array.from({ length: boardSize * boardSize }, (_, index) => {
-              const x = index % boardSize;
-              const y = Math.floor(index / boardSize);
-              const cell = occupied.get(`${x}:${y}`);
-              const color = cell?.color;
-              const preview = previewCells.has(`${x}:${y}`);
-              const anchored = anchorCell?.x === x && anchorCell?.y === y;
-              const startPoint = startPointByCell.get(`${x}:${y}`);
-              const cellLabelParts = [`${x + 1}열 ${y + 1}행`];
-              if (cell) {
-                cellLabelParts.push(`${blokusColorLabels[color] || color} 조각`);
-              } else if (startPoint) {
-                cellLabelParts.push("시작점");
-              } else {
-                cellLabelParts.push("빈 칸");
-              }
-              if (anchored) cellLabelParts.push("현재 선택 위치");
-              if (preview && !cell) cellLabelParts.push(placementStatus.legal ? "배치 미리보기 가능" : placementStatus.reason || "배치 미리보기 불가");
-              if (preview && cell) cellLabelParts.push("이미 차지한 칸과 겹침");
-              if (myTurn && selectedPiece) cellLabelParts.push(`${selectedPiece.name || selectedPieceCode} 배치 기준`);
-              const cellLabel = cellLabelParts.join(" · ");
-              return (
-                <button
-                  key={`${x}:${y}`}
-                  type="button"
-                  className={[
-                    "relative border border-white/60 transition-all",
-                    color ? `${colorClasses[color] || "bg-slate-500"} shadow-inner` : startPoint ? "bg-amber-100 hover:bg-amber-200" : "bg-slate-50 hover:bg-slate-100",
-                    preview && !cell && placementStatus.legal ? `${colorClasses[currentColor] || "bg-slate-400"} z-10 scale-105 opacity-95 ring-2 ring-slate-950 ring-offset-1 ring-offset-white shadow-[0_0_0_2px_rgba(255,255,255,0.9)_inset]` : "",
-                    preview && !cell && !placementStatus.legal ? "z-10 scale-105 bg-rose-300 ring-2 ring-rose-700 ring-offset-1 ring-offset-white" : "",
-                    preview && cell ? "z-10 ring-2 ring-rose-700 ring-offset-1 ring-offset-white" : "",
-                    anchored ? "z-20 ring-2 ring-slate-950 ring-offset-2 ring-offset-amber-200" : "",
-                  ].join(" ")}
-                  style={{ width: boardCellSize, height: boardCellSize }}
-                  onMouseEnter={() => {
-                    if (!anchorCell) setHoverCell({ x, y });
-                  }}
-                  onFocus={() => {
-                    if (!anchorCell) setHoverCell({ x, y });
-                  }}
-                  onClick={() => selectCell(x, y).catch(() => notifyError("둘 수 없는 위치입니다."))}
-                  aria-label={cellLabel}
-                  aria-pressed={anchored}
-                  title={cellLabel}
-                >
-                  {startPoint && !cell && (
-                    <span className="absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-500 shadow-sm" />
-                  )}
-                  {preview && !cell && (
-                    <span className={`absolute inset-[22%] rounded-[3px] border ${placementStatus.legal ? "border-white/90 bg-white/25" : "border-rose-900/70 bg-white/20"}`} />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-        <div id="blokus-action-strip" className="tabletop-mobile-action-strip sticky z-20 mt-3 scroll-mt-24 rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-xl backdrop-blur xl:hidden">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-500">
-            <span className="font-black text-slate-800">{selectedPiece?.name || "조각 선택"}</span>
-            <span>{anchorCell ? `선택 ${anchorCell.x + 1}, ${anchorCell.y + 1}` : "보드에서 위치 선택"}</span>
-            <span className={selectedPieceLegalCount > 0 ? "text-emerald-600" : "text-rose-600"}>
-              가능 위치 {selectedPieceLegalCount.toLocaleString("ko-KR")}
-            </span>
-          </div>
-          <div className="mb-2 grid grid-cols-[auto_auto_minmax(0,1fr)] gap-2">
-            <button
-              type="button"
-              className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-700 disabled:opacity-40"
-              onClick={() => setRotation((value) => (value + 90) % 360)}
-              disabled={!myTurn}
-              aria-label={`선택 조각을 90도 회전합니다. 현재 ${rotation}도`}
-              title="회전"
-            >
-              <RotateCw className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-700 disabled:opacity-40"
-              onClick={() => setFlipped((value) => !value)}
-              disabled={!myTurn}
-              aria-label={`선택 조각을 뒤집습니다. 현재 ${flipped ? "뒤집힌 상태" : "기본 방향"}`}
-              title="뒤집기"
-            >
-              <FlipHorizontal className="h-4 w-4" />
-            </button>
-            <div className="tabletop-scroll-rail flex min-w-0 gap-2 overflow-x-auto pb-1">
-              {quickPieceCodes.map((pieceCode) => {
-                const piece = pieceByCode.get(pieceCode);
-                const selected = pieceCode === selectedPieceCode;
-                const legalCount = Number(legalPlacementCountsByPieceCode.get(pieceCode) || 0);
-                return (
-                  <button
-                    key={`quick-${pieceCode}`}
-                    type="button"
-                    className={`flex h-16 min-w-[78px] flex-col items-center justify-between rounded-xl border px-2 py-1.5 text-[10px] font-black transition ${selected ? "border-slate-900 bg-slate-900 text-white" : legalCount > 0 ? "border-emerald-100 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-white text-slate-500"}`}
-                    onClick={() => setSelectedPieceCode(pieceCode)}
-                    disabled={!myTurn}
-                    aria-pressed={selected}
-                    aria-label={`${piece?.name || pieceCode} 조각 선택 · ${piece?.size || piece?.cells?.length || 0}칸 · 가능 위치 ${legalCount.toLocaleString("ko-KR")}곳${selected ? " · 현재 선택됨" : ""}`}
-                    title={`${piece?.name || pieceCode} · 가능 위치 ${legalCount.toLocaleString("ko-KR")}곳`}
-                  >
-                    <span className="max-w-full truncate">{piece?.name || pieceCode}</span>
-                    <m.div
-                      animate={selected ? { rotate: rotation, scaleX: flipped ? -1 : 1 } : { rotate: 0, scaleX: 1 }}
-                      transition={SPRING_PIECE_SNAP}
-                      className="flex items-center justify-center"
-                    >
-                      <BlokusPieceArt piece={piece} color={currentColor || "BLUE"} className="h-7 max-w-full" />
-                    </m.div>
-                  </button>
-                );
-              })}
-              {!quickPieceCodes.length && (
-                <div className="min-w-[220px]">
-                  <BlokusRemainingPiecesEmptyPanel
-                    currentColor={currentColor || "BLUE"}
-                    colorLabel={currentColorState?.label || currentColor || "현재 색"}
-                    currentTurnLabel={currentTurnLabel}
-                    canPass={canPass}
-                    myTurn={myTurn}
-                    currentScoreDetail={currentBlokusScoreDetail}
-                    totalLegalPlacementCount={totalLegalPlacementCount}
-                    compact
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-          <div className="grid grid-cols-[1fr_auto] gap-2">
-            <button
-              type="button"
-              className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-3 text-sm font-black text-white ${placeButtonEnabled ? "bg-emerald-600 shadow-lg shadow-emerald-200" : "bg-slate-400 opacity-70"}`}
-              disabled={!placeButtonEnabled}
-              onClick={() => anchorCell && place(anchorCell.x, anchorCell.y).catch(() => notifyError("놓을 수 없는 위치입니다."))}
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              놓기
-            </button>
-            <button
-              type="button"
-              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-slate-100 px-3 py-3 text-xs font-black text-slate-700 disabled:opacity-40"
-              onClick={() => pass().catch(() => notifyError("아직 놓을 수 있는 조각이 있습니다."))}
-              disabled={!canPass}
-            >
-              패스
-            </button>
-          </div>
-          <div className={`mt-2 rounded-xl px-3 py-2 text-[11px] font-bold ${canPass ? "bg-amber-50 text-amber-700" : "bg-slate-50 text-slate-500"}`}>
-            {canPass ? "남은 모든 조각이 막혀 패스할 수 있습니다." : placeButtonHint}
-          </div>
-          {selectedPieceBlocked && (
-            <button
-              type="button"
-              className="mt-2 inline-flex w-full min-h-11 items-center justify-center rounded-xl bg-emerald-50 px-3 py-2 text-xs font-black text-emerald-700"
-              onClick={selectFirstPlayablePiece}
-            >
-              둘 수 있는 조각 자동 선택
-            </button>
-          )}
-        </div>
-      </div>
+        />
 
-        <section className="scroll-mt-24 space-y-3 rounded-[1.5rem] border border-slate-200 bg-white p-3 shadow-lg sm:p-4">
+        <section className="scroll-mt-24 space-y-3 rounded-[1.5rem] border border-line bg-surface p-3 text-ink shadow-lg sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="text-sm font-black text-slate-900">핵심 요약</div>
-              <div className="mt-0.5 text-xs font-bold text-slate-500">보드와 조각을 본 뒤 필요한 판단만 압축해서 확인합니다.</div>
+              <div className="text-sm font-black text-ink">핵심 요약</div>
+              <div className="mt-0.5 text-xs font-bold text-ink-muted">보드와 조각을 본 뒤 필요한 판단만 압축해서 확인합니다.</div>
             </div>
-            <div className={`rounded-full px-3 py-1 text-[11px] font-black ${colorBgSoft[currentColor] || "bg-slate-50"} ${colorText[currentColor] || "text-slate-600"}`}>
+            <div className={`rounded-full border px-3 py-1 text-[11px] font-black ${activeColorTheme.badgeCls}`}>
               {currentTurnLabel}
             </div>
           </div>
@@ -1321,7 +1331,7 @@ const BlokusBoard = ({ room, gameState, mySeatNo, onAction }) => {
               <div key={item.key} data-smoke="blokus-bottom-summary-item" data-summary-key={item.key} className={`rounded-xl border px-3 py-2 ${item.tone}`}>
                 <div className="text-[10px] font-black opacity-70">{item.label}</div>
                 <div className="mt-0.5 truncate text-sm font-black">{item.value}</div>
-                <div className="mt-0.5 line-clamp-1 text-[10px] font-bold opacity-70">{item.detail}</div>
+                <div className="mt-0.5 line-clamp-1 text-[10px] font-bold opacity-75">{item.detail}</div>
               </div>
             ))}
           </div>
@@ -1329,173 +1339,105 @@ const BlokusBoard = ({ room, gameState, mySeatNo, onAction }) => {
       </div>
 
       <aside className="space-y-4">
-        <div className="rounded-[1.5rem] border border-slate-200 bg-white p-4 shadow-lg">
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-sm font-black text-slate-900">조각 선택</div>
-            <div className="flex gap-1">
-              <button
-                type="button"
-                className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-700 disabled:opacity-40"
-                onClick={() => setRotation((value) => (value + 90) % 360)}
-                disabled={!myTurn}
-                aria-label={`선택 조각을 90도 회전합니다. 현재 ${rotation}도`}
-                title="회전"
-              >
-                <RotateCw className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-700 disabled:opacity-40"
-                onClick={() => setFlipped((value) => !value)}
-                disabled={!myTurn}
-                aria-label={`선택 조각을 뒤집습니다. 현재 ${flipped ? "뒤집힌 상태" : "기본 방향"}`}
-                title="뒤집기"
-              >
-                <FlipHorizontal className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-          <div className="mt-3 flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold text-slate-500">
-            <span>회전 {rotation}도</span>
-            <span>{flipped ? "뒤집힘" : "기본 방향"}</span>
-          </div>
-          <div className="mt-3 rounded-xl border border-slate-100 bg-slate-50 p-3">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <span className="text-xs font-black text-slate-700">{selectedPiece?.name || "조각"}</span>
-              <span className="text-[11px] font-bold text-slate-500">{selectedPiece ? `${selectedPieceSize}칸` : "-"}</span>
-            </div>
-            <div className="flex min-h-[54px] items-center justify-center rounded-lg bg-white">
-              {selectedPiece ? <BlokusPieceArt piece={{ ...selectedPiece, cells: transformCells(selectedPiece, rotation, flipped, 0, 0) }} color={currentColor || "BLUE"} className="h-12 max-w-full" /> : null}
-            </div>
-          </div>
-          <div className={`mt-3 rounded-xl border px-3 py-2 text-xs font-bold leading-relaxed ${selectedPieceLegalCount > 0 ? "border-emerald-100 bg-emerald-50 text-emerald-700" : "border-rose-100 bg-rose-50 text-rose-700"}`}>
-            {selectedPiece
-              ? selectedPieceLegalCount > 0
-                ? `현재 보드에서 이 조각을 둘 수 있는 위치가 ${selectedPieceLegalCount.toLocaleString("ko-KR")}곳 있습니다.`
-                : "이 조각은 현재 둘 수 없습니다. 다른 조각을 고르거나 모든 조각이 막혔을 때 패스하세요."
-              : "놓을 조각을 선택하세요."}
-          </div>
-          {selectedPieceBlocked && (
-            <button
-              type="button"
-              className="mt-2 inline-flex w-full items-center justify-center rounded-xl bg-emerald-50 px-3 py-2 text-xs font-black text-emerald-700"
-              onClick={selectFirstPlayablePiece}
-            >
-              둘 수 있는 조각 자동 선택
-            </button>
+        <BlokusPieceTray
+          myTurn={myTurn}
+          canPass={canPass}
+          currentColor={currentColor}
+          rotation={rotation}
+          flipped={flipped}
+          selectedPiece={selectedPiece}
+          selectedPieceCode={selectedPieceCode}
+          selectedPieceSize={selectedPieceSize}
+          selectedPieceLegalCount={selectedPieceLegalCount}
+          selectedPieceBlocked={selectedPieceBlocked}
+          remainingPieceCodes={remainingPieceCodes}
+          remainingSquares={remainingSquares}
+          totalLegalPlacementCount={totalLegalPlacementCount}
+          pieceByCode={pieceByCode}
+          legalPlacementCountsByPieceCode={legalPlacementCountsByPieceCode}
+          placeButtonEnabled={placeButtonEnabled}
+          placeButtonHint={placeButtonHint}
+          canAutoFit={canAutoFit}
+          onRotate={handleRotate}
+          onFlip={handleFlip}
+          onAutoFit={autoFitSelectedPiece}
+          onSelectPieceCode={setSelectedPieceCode}
+          onSelectFirstPlayablePiece={selectFirstPlayablePiece}
+          onPlace={() => anchorCell && place(anchorCell.x, anchorCell.y).catch(() => notifyError("둘 수 없는 위치입니다."))}
+          onPass={() => pass().catch(() => notifyError("아직 놓을 수 있는 조각이 있습니다."))}
+          transformCells={transformCells}
+          renderPieceArt={(piece, color, className) => <BlokusPieceArt piece={piece} color={color} className={className} />}
+          renderEmptyRemainingPanel={(compact) => (
+            <BlokusRemainingPiecesEmptyPanel
+              currentColor={currentColor || "BLUE"}
+              colorLabel={currentColorState?.label || currentColor || "현재 색"}
+              currentTurnLabel={currentTurnLabel}
+              canPass={canPass}
+              myTurn={myTurn}
+              currentScoreDetail={currentBlokusScoreDetail}
+              totalLegalPlacementCount={totalLegalPlacementCount}
+              compact={compact}
+            />
           )}
-          <div className="mt-2 grid grid-cols-2 gap-2 text-[11px] font-black">
-            <div className="rounded-xl bg-slate-50 px-3 py-2 text-slate-600">남은 조각 {remainingPieceCodes.length}개</div>
-            <div className="rounded-xl bg-slate-50 px-3 py-2 text-slate-600">남은 칸 {remainingSquares}칸</div>
-            <div className={`col-span-2 rounded-xl px-3 py-2 ${canPass ? "bg-amber-50 text-amber-700" : "bg-slate-50 text-slate-600"}`}>
-              전체 가능 위치 {totalLegalPlacementCount.toLocaleString("ko-KR")}곳
-            </div>
-          </div>
-          <button
-            type="button"
-            className={`mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl px-3 py-3 text-sm font-black text-white ${placeButtonEnabled ? "bg-emerald-600 shadow-lg shadow-emerald-200" : "bg-slate-400 opacity-70"}`}
-            disabled={!placeButtonEnabled}
-            onClick={() => anchorCell && place(anchorCell.x, anchorCell.y).catch(() => notifyError("둘 수 없는 위치입니다."))}
-          >
-            <CheckCircle2 className="h-4 w-4" />
-            선택 위치에 놓기
-          </button>
-          <div className={`mt-2 rounded-xl border px-3 py-2 text-[11px] font-bold leading-relaxed ${placeButtonEnabled ? "border-emerald-100 bg-emerald-50 text-emerald-700" : "border-slate-100 bg-slate-50 text-slate-500"}`}>
-            {placeButtonHint}
-          </div>
-          <div className="mt-3 grid max-h-[360px] grid-cols-2 gap-2 overflow-auto pr-1 sm:grid-cols-3 xl:grid-cols-2">
-            {remainingPieceCodes.map((pieceCode) => {
-              const piece = pieceByCode.get(pieceCode);
-              const selected = pieceCode === selectedPieceCode;
-              const legalCount = Number(legalPlacementCountsByPieceCode.get(pieceCode) || 0);
-              return (
-                <button
-                  key={pieceCode}
-                  type="button"
-                  className={`flex min-h-[82px] flex-col justify-between rounded-xl border p-2 text-left transition ${selected ? "border-slate-900 bg-slate-900 text-white" : legalCount > 0 ? "border-emerald-100 bg-emerald-50 text-emerald-800 hover:border-emerald-300" : "border-slate-200 bg-white text-slate-500 hover:border-slate-400"}`}
-                  onClick={() => setSelectedPieceCode(pieceCode)}
-                  disabled={!myTurn}
-                  aria-label={`${piece?.name || pieceCode} 조각 선택 · ${piece?.size || piece?.cells?.length || 0}칸 · 가능 위치 ${legalCount.toLocaleString("ko-KR")}곳${selected ? " · 현재 선택됨" : ""}`}
-                  aria-pressed={selected}
-                  title={`${piece?.name || pieceCode} · 가능 위치 ${legalCount.toLocaleString("ko-KR")}곳`}
-                >
-                  <span className="flex items-center justify-between gap-1 text-[11px] font-black">
-                    <span className="min-w-0 truncate">{piece?.name || pieceCode}</span>
-                    <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] ${selected ? "bg-white/15 text-white" : legalCount > 0 ? "bg-white text-emerald-700" : "bg-slate-100 text-slate-400"}`}>
-                      {legalCount > 0 ? `${legalCount.toLocaleString("ko-KR")}곳` : "막힘"}
-                    </span>
-                  </span>
-                  <BlokusPieceArt piece={piece} color={currentColor || "BLUE"} className="mt-2 h-8 max-w-full" />
-                </button>
-              );
-            })}
-            {!remainingPieceCodes.length && (
-              <div className="col-span-2 sm:col-span-3 xl:col-span-2">
-                <BlokusRemainingPiecesEmptyPanel
-                  currentColor={currentColor || "BLUE"}
-                  colorLabel={currentColorState?.label || currentColor || "현재 색"}
-                  currentTurnLabel={currentTurnLabel}
-                  canPass={canPass}
-                  myTurn={myTurn}
-                  currentScoreDetail={currentBlokusScoreDetail}
-                  totalLegalPlacementCount={totalLegalPlacementCount}
-                />
-              </div>
-            )}
-          </div>
-          <button
-            type="button"
-            className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-100 px-3 py-3 text-sm font-black text-slate-700 disabled:opacity-40"
-            onClick={() => pass().catch(() => notifyError("아직 둘 수 있는 조각이 있습니다."))}
-            disabled={!canPass}
-          >
-            <Ban className="h-4 w-4" />
-            {canPass ? "둘 수 없음 · 패스" : "패스 불가"}
-          </button>
-          <div className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-[11px] font-bold leading-relaxed text-slate-500">
-            {canPass
-              ? "남은 모든 조각이 막혔습니다. 서버 규칙상 패스가 승인됩니다."
-              : "패스는 남은 모든 조각이 막혔을 때만 가능합니다. 선택 조각이 막혔다면 다른 조각도 확인하세요."}
-          </div>
-        </div>
+        />
 
-        <div className="rounded-[1.5rem] border border-slate-200 bg-white p-4 shadow-lg">
+        <div className="rounded-[1.5rem] border border-line bg-surface p-4 text-ink shadow-lg">
           <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-            <div className="text-sm font-black text-slate-900">점수</div>
-            <div className="text-[11px] font-bold text-slate-500">남은 칸은 감점 · 완주 +15 · 마지막 1칸 +5</div>
+            <div className="text-sm font-black text-ink">점수 & 영토 점유</div>
+            <div className="text-[11px] font-bold text-ink-muted">남은 칸 감점 · 완주 +15 · 마지막 1칸 +5</div>
           </div>
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {scores.map((score) => {
               const scoreColors = get(score, "colors", "colors", []);
               return (
-                <div key={get(score, "score_key", "scoreKey", score.label)} className="flex items-start justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-black text-slate-700">{scoreDisplayLabel(score)}</div>
-                    <div className="mt-2 space-y-1">
-                      {scoreColors.map((color) => {
-                        const detail = blokusScoreDetailsByColor.get(color);
-                        return (
-                          <div key={color} className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold text-slate-500">
-                            <span className={`h-2.5 w-2.5 rounded-full ${colorClasses[color] || "bg-slate-300"}`} />
-                            <span className={`${colorText[color] || "text-slate-600"} font-black`}>{blokusColorLabels[color] || color}</span>
-                            {detail?.shared && <span className="rounded-full bg-sky-50 px-1.5 py-0.5 text-sky-700">공유 색</span>}
-                            {detail?.completed ? (
-                              <>
-                                <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-emerald-700">완주 +15</span>
-                                {detail.monominoBonus > 0 && <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-amber-700">마지막 1칸 +5</span>}
-                              </>
-                            ) : (
-                              <span>남은 {detail?.remainingSquares ?? 0}칸</span>
-                            )}
-                            <span className="text-slate-400">점수 {detail?.score ?? 0}</span>
-                          </div>
-                        );
-                      })}
+                <div
+                  key={get(score, "score_key", "scoreKey", score.label)}
+                  className={`rounded-xl border px-3 py-2.5 ${
+                    score.winner
+                      ? "border-amber-300/80 bg-amber-50/70 dark:border-amber-400/40 dark:bg-amber-950/35"
+                      : "border-line bg-control"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="truncate text-xs font-black text-ink">{scoreDisplayLabel(score)}</div>
+                    <div className="flex shrink-0 items-center gap-1 text-sm font-black text-ink">
+                      {score.winner && <Crown className="h-4 w-4 text-amber-500" />}
+                      {score.score}점
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1 text-sm font-black text-slate-900">
-                    {score.winner && <Crown className="h-4 w-4 text-amber-500" />}
-                    {score.score}
+                  <div className="mt-2 space-y-2">
+                    {scoreColors.map((color) => {
+                      const detail = blokusScoreDetailsByColor.get(color);
+                      const theme = getCrystalTheme(color);
+                      const placedSquares = Math.max(0, 89 - (detail?.remainingSquares ?? 89));
+                      const pct = Math.min(100, Math.round((placedSquares / 89) * 100));
+                      return (
+                        <div key={color} className="space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-bold text-ink-muted">
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className={`h-2.5 w-2.5 rounded-sm ${theme.dotCls}`} />
+                              <span className="font-black text-ink">{blokusColorLabels[color] || color}</span>
+                              {detail?.shared && (
+                                <span className="rounded-full bg-sky-500/15 px-1.5 py-0.5 text-sky-700 dark:text-sky-200">공유 색</span>
+                              )}
+                              {detail?.completed && (
+                                <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-emerald-700 dark:text-emerald-200">완주 +15</span>
+                              )}
+                              {detail?.monominoBonus > 0 && (
+                                <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-amber-800 dark:text-amber-200">마지막 1칸 +5</span>
+                              )}
+                            </span>
+                            <span>{placedSquares}/89칸 ({pct}%)</span>
+                          </div>
+                          <div className="h-1.5 overflow-hidden rounded-full bg-surface">
+                            <div
+                              className={`h-full rounded-full bg-gradient-to-r ${theme.barCls} transition-all duration-300`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               );
@@ -1503,14 +1445,24 @@ const BlokusBoard = ({ room, gameState, mySeatNo, onAction }) => {
           </div>
         </div>
 
-        <div className="rounded-[1.5rem] border border-slate-200 bg-white p-4 shadow-lg">
-          <div className="mb-3 text-sm font-black text-slate-900">최근 수</div>
+        <div className="rounded-[1.5rem] border border-line bg-surface p-4 text-ink shadow-lg">
+          <div className="mb-3 text-sm font-black text-ink">최근 수</div>
           <div className="space-y-2">
-            {moveHistory.slice(-5).reverse().map((move) => (
-              <div key={get(move, "turn_number", "turnNumber", 0)} className="rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold text-slate-500">
-                {get(move, "turn_number", "turnNumber", 0)}수 · {move.pass ? "패스" : get(move, "piece_code", "pieceCode", "")} · {move.color}
-              </div>
-            ))}
+            {moveHistory.slice(-6).reverse().map((move) => {
+              const mTheme = getCrystalTheme(move.color);
+              return (
+                <div key={get(move, "turn_number", "turnNumber", 0)} className="flex items-center justify-between gap-2 rounded-xl border border-line bg-control px-3 py-2 text-xs font-bold text-ink-muted">
+                  <span className="flex items-center gap-2">
+                    <span className={`h-2.5 w-2.5 shrink-0 rounded-sm ${mTheme.dotCls}`} />
+                    <span className="font-black text-ink">{get(move, "turn_number", "turnNumber", 0)}수</span>
+                    <span>{blokusColorLabels[move.color] || move.color}</span>
+                  </span>
+                  <span className="rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] font-black text-ink">
+                    {move.pass ? "패스" : `${get(move, "piece_code", "pieceCode", "")} (${get(move, "cell_count", "cellCount", 0)}칸)`}
+                  </span>
+                </div>
+              );
+            })}
             {!moveHistory.length && (
               <TabletopHistoryEmptyState
                 game="blokus"

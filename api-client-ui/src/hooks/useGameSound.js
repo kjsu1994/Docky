@@ -282,6 +282,37 @@ export const playFoleySound = (kind = "action", options = {}) => {
       playTone(ctx, { start: now, duration: 0.12, freqFrom: 240, freqTo: 135, type: "sine", gainPeak: 0.06 });
       return;
     }
+    if (kind === "crystalPlace") {
+      // 블로커스 반투명 아크릴 보석 타일 착지 "딱!" + 맑은 유리 공명 (칸 수 1~5에 따라 피치 변화)
+      const size = Math.max(1, Math.min(5, Number(options?.pieceSize || 3)));
+      const ringFreq = 1120 - size * 95;
+      playNoiseBurst(ctx, { start: now, duration: 0.036, filterFreq: 2100 - size * 140, q: 2.2, gainPeak: 0.15 });
+      playTone(ctx, { start: now, duration: 0.11, freqFrom: 340 - size * 24, freqTo: 165, type: "triangle", gainPeak: 0.14 });
+      playTone(ctx, { start: now + 0.012, duration: 0.18, freqFrom: ringFreq, freqTo: ringFreq * 0.96, type: "sine", gainPeak: 0.08 });
+      return;
+    }
+    if (kind === "pieceRotate") {
+      // 블로커스 정밀 아크릴 90도 회전 틱
+      playTone(ctx, { start: now, duration: 0.055, freqFrom: 980, freqTo: 1240, type: "sine", gainPeak: 0.07 });
+      playNoiseBurst(ctx, { start: now, duration: 0.02, filterFreq: 2800, q: 2.0, gainPeak: 0.05 });
+      return;
+    }
+    if (kind === "pieceFlip") {
+      // 블로커스 아크릴 좌우 반전 플립 스냅
+      playTone(ctx, { start: now, duration: 0.065, freqFrom: 1180, freqTo: 760, type: "triangle", gainPeak: 0.075 });
+      playNoiseBurst(ctx, { start: now + 0.01, duration: 0.028, filterFreq: 2400, q: 1.6, gainPeak: 0.06 });
+      return;
+    }
+    if (kind === "invalidBuzz") {
+      // 블로커스 배치 불가 부드러운 거부음
+      playTone(ctx, { start: now, duration: 0.11, freqFrom: 190, freqTo: 130, type: "triangle", gainPeak: 0.11 });
+      return;
+    }
+    if (kind === "blockPass") {
+      // 블로커스 턴 패스 차임
+      playTone(ctx, { start: now, duration: 0.16, freqFrom: 440, freqTo: 329.63, type: "sine", gainPeak: 0.085 });
+      return;
+    }
     if (kind === "turn") {
       // 부드러운 내 차례 알림 차임
       playTone(ctx, { start: now, duration: 0.14, freqFrom: 587.33, freqTo: 659.25, type: "sine", gainPeak: 0.11 });
