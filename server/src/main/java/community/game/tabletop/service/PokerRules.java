@@ -56,7 +56,9 @@ public class PokerRules {
             PlayerState player = new PlayerState();
             player.seatNo = seatNo;
             player.bot = seatNo > humanCount;
-            player.name = player.bot ? TabletopBotProfile.forSeat("POKER", seatNo).name : "플레이어 " + seatNo;
+            TabletopBotProfile botProfile = player.bot ? TabletopBotProfile.forSeat("POKER", seatNo) : null;
+            player.name = player.bot ? botProfile.name : "플레이어 " + seatNo;
+            player.botStyle = player.bot ? pokerBotStyleLabel(botProfile) : "";
             player.chips = state.initialChips;
             if (player.bot) {
                 botSeatNos.add(seatNo);
@@ -134,6 +136,8 @@ public class PokerRules {
         target.currentBet = source.currentBet;
         target.pot = source.pot;
         target.lastPot = source.lastPot;
+        target.streetRaiseCount = source.streetRaiseCount;
+        target.actionSeq = source.actionSeq;
         target.winnerSeatNo = source.winnerSeatNo;
         target.resultTitle = source.resultTitle;
         target.resultDetail = source.resultDetail;
@@ -141,6 +145,7 @@ public class PokerRules {
         target.botProfiles = TabletopBotProfile.copySnapshots(source.botProfiles, "POKER", botSeatNos(source));
         target.communityCards = source.communityCards.stream().map(this::copyCard).collect(Collectors.toList());
         target.winners = new ArrayList<>(source.winners);
+        target.winningCardIds = new ArrayList<>(source.winningCardIds);
         target.events = source.events.stream().map(this::copyEvent).collect(Collectors.toList());
 
         boolean reveal = "SHOWDOWN".equals(source.phase) || "HAND_FINISHED".equals(source.phase) || "FINISHED".equals(source.phase);
@@ -210,6 +215,8 @@ public class PokerRules {
         state.pot = 0;
         state.lastPot = 0;
         state.currentBet = 0;
+        state.streetRaiseCount = 0;
+        state.preflopAggressorSeatNo = 0;
         state.activeSeatNo = 0;
         state.smallBlindSeatNo = 0;
         state.bigBlindSeatNo = 0;
@@ -217,6 +224,7 @@ public class PokerRules {
         state.resultTitle = "";
         state.resultDetail = "";
         state.winners = new ArrayList<>();
+        state.winningCardIds = new ArrayList<>();
         state.actedSeatNos = new ArrayList<>();
 
         for (PlayerState player : state.players) {
@@ -229,6 +237,8 @@ public class PokerRules {
             player.smallBlind = false;
             player.bigBlind = false;
             player.handRankLabel = "";
+            player.lastAction = "";
+            player.lastActionAmount = 0;
             player.drawDone = false;
             player.drawCount = 0;
             player.winner = false;
@@ -263,7 +273,11 @@ public class PokerRules {
         small.smallBlind = true;
         big.bigBlind = true;
         postBlind(state, small, state.smallBlind);
+        small.lastAction = "SB";
+        small.lastActionAmount = small.currentBet;
         postBlind(state, big, state.bigBlind);
+        big.lastAction = "BB";
+        big.lastActionAmount = big.currentBet;
         state.currentBet = Math.max(small.currentBet, big.currentBet);
 
         for (int round = 0; round < 2; round++) {
@@ -300,8 +314,11 @@ public class PokerRules {
 
     private void applyBettingAction(State state, PlayerState player, String action, boolean bot) {
         int toCall = Math.max(0, state.currentBet - player.currentBet);
+        state.actionSeq += 1;
         if ("FOLD".equals(action)) {
             player.folded = true;
+            player.lastAction = "FOLD";
+            player.lastActionAmount = 0;
             state.actedSeatNos.add(player.seatNo);
             addEvent(state, "FOLD", player.seatNo, playerName(player) + " 폴드");
             return;
@@ -310,17 +327,23 @@ public class PokerRules {
             if (toCall > 0) {
                 throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
             }
+            player.lastAction = "CHECK";
+            player.lastActionAmount = 0;
             state.actedSeatNos.add(player.seatNo);
             addEvent(state, "CHECK", player.seatNo, playerName(player) + " 체크");
             return;
         }
         if ("CALL".equals(action)) {
             if (toCall <= 0) {
+                player.lastAction = "CHECK";
+                player.lastActionAmount = 0;
                 state.actedSeatNos.add(player.seatNo);
                 addEvent(state, "CHECK", player.seatNo, playerName(player) + " 체크");
                 return;
             }
             int paid = commitChips(state, player, toCall);
+            player.lastAction = player.allIn ? "ALL_IN" : "CALL";
+            player.lastActionAmount = paid;
             state.actedSeatNos.add(player.seatNo);
             addEvent(state, player.allIn ? "ALL_IN" : "CALL", player.seatNo, playerName(player) + " " + paid + "칩 콜");
             return;
@@ -333,9 +356,15 @@ public class PokerRules {
             }
             commitChips(state, player, needed);
             state.currentBet = player.currentBet;
+            state.streetRaiseCount += 1;
+            if ("PREFLOP".equals(state.phase) || "OPENING_BET".equals(state.phase)) {
+                state.preflopAggressorSeatNo = player.seatNo;
+            }
+            player.lastAction = player.allIn ? "ALL_IN" : "RAISE";
+            player.lastActionAmount = needed;
             state.actedSeatNos = new ArrayList<>();
             state.actedSeatNos.add(player.seatNo);
-            addEvent(state, bot ? "BOT_RAISE" : "RAISE", player.seatNo, playerName(player) + " 레이즈");
+            addEvent(state, bot ? "BOT_RAISE" : "RAISE", player.seatNo, playerName(player) + " +" + fixedBetAmount(state) + " 레이즈");
             return;
         }
         if ("ALL_IN".equals(action)) {
@@ -346,8 +375,14 @@ public class PokerRules {
             int paid = commitChips(state, player, player.chips);
             if (player.currentBet > state.currentBet) {
                 state.currentBet = player.currentBet;
+                state.streetRaiseCount += 1;
+                if ("PREFLOP".equals(state.phase) || "OPENING_BET".equals(state.phase)) {
+                    state.preflopAggressorSeatNo = player.seatNo;
+                }
                 state.actedSeatNos = new ArrayList<>();
             }
+            player.lastAction = "ALL_IN";
+            player.lastActionAmount = paid;
             state.actedSeatNos.add(player.seatNo);
             addEvent(state, "ALL_IN", player.seatNo, playerName(player) + " " + paid + "칩 올인");
             if (before == player.currentBet) {
@@ -382,6 +417,9 @@ public class PokerRules {
         }
         player.drawDone = true;
         player.drawCount = removed.size();
+        player.lastAction = removed.isEmpty() ? "STAND_PAT" : "DRAW";
+        player.lastActionAmount = removed.size();
+        state.actionSeq += 1;
         addEvent(state, bot ? "BOT_DRAW" : "DRAW_CARDS", player.seatNo,
                 playerName(player) + (removed.isEmpty() ? " 교체 없이 유지" : " " + removed.size() + "장 교체"));
 
@@ -427,25 +465,61 @@ public class PokerRules {
 
     String chooseBotAction(State state, PlayerState bot) {
         int toCall = Math.max(0, state.currentBet - bot.currentBet);
-        boolean canRaise = toCall + fixedBetAmount(state) <= bot.chips;
+        int fixedStep = fixedBetAmount(state);
+        boolean canRaise = toCall + fixedStep < bot.chips;
         int strength = botHandStrength(state, bot);
         TabletopBotProfile profile = TabletopBotProfile.forSeat("POKER", bot.seatNo);
         int noise = botDecisionNoise(state, bot);
-        int adjustedStrength = clamp(strength + pokerPatienceShift(profile) + noise, 0, 100);
+        int contenders = Math.max(1, remainingContenders(state).size());
+        int streetRaises = Math.max(0, state.streetRaiseCount);
+        boolean raiseCapped = streetRaises >= 3;
+        int positionShift = botPositionShift(state, bot, contenders);
+        int boardDanger = boardTextureDanger(state, bot, strength);
+        int drawReadShift = fiveCardDrawOpponentRead(state, bot, strength);
+        int adjustedStrength = clamp(
+                strength + pokerPatienceShift(profile) + positionShift - boardDanger + drawReadShift + noise,
+                0,
+                100
+        );
         int drawScore = botDrawPotentialScore(state, bot);
         int potOdds = toCall <= 0 ? 0 : toCall * 100 / Math.max(1, state.pot + toCall);
         int stackPressure = toCall <= 0 ? 0 : toCall * 100 / Math.max(1, bot.chips + toCall);
         int callLine = pokerCallLine(profile) + potOdds + stackPressure / 2;
-        int raiseLine = pokerRaiseLine(profile) - (state.communityCards.size() >= 4 ? 4 : 0);
-        int bluffChance = pokerBluffChance(profile) + (remainingContenders(state).size() <= 2 ? 4 : 0);
+        int raiseLine = pokerRaiseLine(profile)
+                - (state.communityCards.size() >= 4 ? 4 : 0)
+                + streetRaises * 12;
+        boolean opponentStoodPat = isFiveCardDraw(state) && "FINAL_BET".equals(state.phase) && hasOpponentStoodPat(state, bot);
+        int bluffChance = opponentStoodPat
+                ? 0
+                : pokerBluffChance(profile) + (contenders <= 2 ? 4 : 0) + (bot.dealer ? 2 : 0);
+
+        // 숏스택 승부수 올인: 유효 스택이 4BB 이하이거나 레이즈 후 칩이 남지 않는 강패는 과감히 올인한다.
+        boolean shortStack = bot.chips > 0 && (bot.chips <= Math.max(state.bigBlind * 4, toCall + fixedStep));
+        if (shortStack && bot.chips > toCall) {
+            int shoveLine = contenders <= 2 ? 62 : 70;
+            if (adjustedStrength >= shoveLine) {
+                return "ALL_IN";
+            }
+        }
+        // 일반 스택에서도 칩이 레이즈 단위보다 살짝 모자란 몬스터 핸드라면 올인으로 마무리한다.
+        if (!canRaise && bot.chips > toCall && !raiseCapped && adjustedStrength >= raiseLine) {
+            return "ALL_IN";
+        }
 
         if (toCall == 0) {
-            if (canRaise && (adjustedStrength >= raiseLine || noise < bluffChance)) {
-                return "RAISE";
+            if (canRaise && !raiseCapped) {
+                boolean isCbetSpot = state.preflopAggressorSeatNo == bot.seatNo
+                        && "FLOP".equals(state.phase)
+                        && contenders <= 2
+                        && boardDanger <= 4
+                        && adjustedStrength >= 50;
+                if (adjustedStrength >= raiseLine || isCbetSpot || (!opponentStoodPat && noise < bluffChance)) {
+                    return "RAISE";
+                }
             }
             return "CHECK";
         }
-        if (canRaise && adjustedStrength >= raiseLine + Math.max(0, potOdds - 18)) {
+        if (canRaise && !raiseCapped && adjustedStrength >= raiseLine + Math.max(0, potOdds - 18)) {
             return "RAISE";
         }
         if (adjustedStrength >= callLine) {
@@ -454,10 +528,85 @@ public class PokerRules {
         if (drawScore >= 14 && potOdds <= 34 && adjustedStrength >= callLine - 10 - drawScore / 2) {
             return "CALL";
         }
-        if (canRaise && adjustedStrength >= callLine - 6 && noise < pokerSemiBluffChance(profile) && drawScore >= 10) {
+        if (canRaise && !raiseCapped && !opponentStoodPat && adjustedStrength >= callLine - 6 && noise < pokerSemiBluffChance(profile) && drawScore >= 10) {
             return "RAISE";
         }
         return "FOLD";
+    }
+
+    private int botPositionShift(State state, PlayerState bot, int contenders) {
+        if (contenders <= 2) {
+            return bot.dealer ? 3 : 0;
+        }
+        if (bot.dealer) {
+            return 5;
+        }
+        if (bot.smallBlind || bot.bigBlind) {
+            return -2;
+        }
+        return 0;
+    }
+
+    private int boardTextureDanger(State state, PlayerState bot, int strength) {
+        if (isFiveCardDraw(state) || state.communityCards.size() < 3) {
+            return 0;
+        }
+        // 투페어 이상 완성 족보는 보드 위협 패널티를 줄이고, 원페어 이하 취약 핸드만 경계한다.
+        if (strength >= 60) {
+            return 0;
+        }
+        int danger = 0;
+        Map<String, Long> suitCounts = state.communityCards.stream()
+                .collect(Collectors.groupingBy(card -> card.suit, Collectors.counting()));
+        long maxSuit = suitCounts.values().stream().mapToLong(Long::longValue).max().orElse(0);
+        if (maxSuit >= 4) {
+            danger += 8;
+        } else if (maxSuit == 3) {
+            danger += 4;
+        }
+        Map<Integer, Long> valueCounts = state.communityCards.stream()
+                .collect(Collectors.groupingBy(card -> card.value, Collectors.counting()));
+        if (valueCounts.values().stream().anyMatch(c -> c >= 2)) {
+            danger += 4;
+        }
+        if (straightDrawPotential(state.communityCards, state.communityCards.size()) >= 9) {
+            danger += 4;
+        }
+        return Math.min(12, danger);
+    }
+
+    private boolean hasOpponentStoodPat(State state, PlayerState bot) {
+        return state.players.stream()
+                .anyMatch(p -> p.seatNo != bot.seatNo && !p.folded && p.drawDone && p.drawCount == 0);
+    }
+
+    private int fiveCardDrawOpponentRead(State state, PlayerState bot, int strength) {
+        if (!isFiveCardDraw(state) || !"FINAL_BET".equals(state.phase)) {
+            return 0;
+        }
+        List<PlayerState> opponents = state.players.stream()
+                .filter(p -> p.seatNo != bot.seatNo && !p.folded && p.drawDone)
+                .collect(Collectors.toList());
+        if (opponents.isEmpty()) {
+            return 0;
+        }
+        boolean anyStandPat = opponents.stream().anyMatch(p -> p.drawCount == 0);
+        if (anyStandPat && strength < 74) {
+            return -14;
+        }
+        boolean allDrewMany = opponents.stream().allMatch(p -> p.drawCount >= 2);
+        if (allDrewMany && strength >= 52) {
+            return 6;
+        }
+        return 0;
+    }
+
+    private String pokerBotStyleLabel(TabletopBotProfile profile) {
+        if (profile == null) return "밸런스·리더";
+        if (profile.riskTolerance >= 0.70) return "공격·블러퍼";
+        if (profile.patience >= 0.70) return "타이트·전략형";
+        if (profile.opportunism >= 0.70) return "기회·압박형";
+        return "밸런스·리더";
     }
 
     private int pokerPatienceShift(TabletopBotProfile profile) {
@@ -592,8 +741,13 @@ public class PokerRules {
     private void resetRoundBets(State state) {
         for (PlayerState player : state.players) {
             player.currentBet = 0;
+            if (!player.folded && !player.allIn) {
+                player.lastAction = "";
+                player.lastActionAmount = 0;
+            }
         }
         state.currentBet = 0;
+        state.streetRaiseCount = 0;
         state.actedSeatNos = new ArrayList<>();
     }
 
@@ -608,6 +762,12 @@ public class PokerRules {
         }
         HandValue best = values.values().stream().max(HandValue::compareTo).orElseThrow();
         List<PlayerState> winners = payShowdownPots(state, values);
+        HandValue winningHand = winners.stream()
+                .map(values::get)
+                .filter(Objects::nonNull)
+                .max(HandValue::compareTo)
+                .orElse(best);
+        state.winningCardIds = new ArrayList<>(winningHand.cardIds);
         state.resultTitle = winnerText(winners, best.label);
         state.resultDetail = showdownResultDetail(state, winners, best.label);
         addEvent(state, "SHOWDOWN", winners.isEmpty() ? 0 : winners.get(0).seatNo, state.resultDetail);
@@ -1144,6 +1304,9 @@ public class PokerRules {
     }
 
     private HandValue evaluateFive(List<Card> cards) {
+        List<String> cardIds = cards.stream()
+                .map(card -> card.id == null ? card.rank + "-" + card.suit : card.id)
+                .collect(Collectors.toList());
         Map<Integer, Integer> counts = new HashMap<>();
         for (Card card : cards) {
             counts.merge(card.value, 1, Integer::sum);
@@ -1151,12 +1314,12 @@ public class PokerRules {
         List<Integer> valuesDesc = counts.keySet().stream().sorted(Comparator.reverseOrder()).collect(Collectors.toList());
         boolean flush = cards.stream().map(card -> card.suit).distinct().count() == 1;
         int straightHigh = straightHigh(valuesDesc);
-        if (flush && straightHigh > 0) return new HandValue(8, List.of(straightHigh), "스트레이트 플러시");
+        if (flush && straightHigh > 0) return new HandValue(8, List.of(straightHigh), "스트레이트 플러시", cardIds);
 
         List<Integer> fours = ranksWithCount(counts, 4);
         if (!fours.isEmpty()) {
             int four = fours.get(0);
-            return new HandValue(7, List.of(four, highestExcept(valuesDesc, four)), "포카드");
+            return new HandValue(7, List.of(four, highestExcept(valuesDesc, four)), "포카드", cardIds);
         }
 
         List<Integer> threes = ranksWithCount(counts, 3);
@@ -1164,30 +1327,30 @@ public class PokerRules {
         if (!threes.isEmpty() && (!pairs.isEmpty() || threes.size() > 1)) {
             int three = threes.get(0);
             int pair = !pairs.isEmpty() ? pairs.get(0) : threes.get(1);
-            return new HandValue(6, List.of(three, pair), "풀하우스");
+            return new HandValue(6, List.of(three, pair), "풀하우스", cardIds);
         }
 
-        if (flush) return new HandValue(5, valuesDesc, "플러시");
-        if (straightHigh > 0) return new HandValue(4, List.of(straightHigh), "스트레이트");
+        if (flush) return new HandValue(5, valuesDesc, "플러시", cardIds);
+        if (straightHigh > 0) return new HandValue(4, List.of(straightHigh), "스트레이트", cardIds);
         if (!threes.isEmpty()) {
             int three = threes.get(0);
             List<Integer> kickers = valuesDesc.stream().filter(value -> value != three).limit(2).collect(Collectors.toList());
             List<Integer> ranks = new ArrayList<>(List.of(three));
             ranks.addAll(kickers);
-            return new HandValue(3, ranks, "트리플");
+            return new HandValue(3, ranks, "트리플", cardIds);
         }
         if (pairs.size() >= 2) {
             int highPair = pairs.get(0);
             int lowPair = pairs.get(1);
-            return new HandValue(2, List.of(highPair, lowPair, highestExcept(valuesDesc, highPair, lowPair)), "투페어");
+            return new HandValue(2, List.of(highPair, lowPair, highestExcept(valuesDesc, highPair, lowPair)), "투페어", cardIds);
         }
         if (pairs.size() == 1) {
             int pair = pairs.get(0);
             List<Integer> ranks = new ArrayList<>(List.of(pair));
             ranks.addAll(valuesDesc.stream().filter(value -> value != pair).limit(3).collect(Collectors.toList()));
-            return new HandValue(1, ranks, "원페어");
+            return new HandValue(1, ranks, "원페어", cardIds);
         }
-        return new HandValue(0, valuesDesc, "하이카드");
+        return new HandValue(0, valuesDesc, "하이카드", cardIds);
     }
 
     private List<Integer> ranksWithCount(Map<Integer, Integer> counts, int count) {
@@ -1296,6 +1459,11 @@ public class PokerRules {
         target.bigBlind = source.bigBlind;
         target.winner = source.winner;
         target.handRankLabel = source.handRankLabel;
+        target.lastAction = source.lastAction;
+        target.lastActionAmount = source.lastActionAmount;
+        target.botStyle = source.bot && (source.botStyle == null || source.botStyle.isBlank())
+                ? pokerBotStyleLabel(TabletopBotProfile.forSeat("POKER", source.seatNo))
+                : source.botStyle;
         target.holeCardCount = source.holeCards == null ? 0 : source.holeCards.size();
         target.drawDone = source.drawDone;
         target.drawCount = source.drawCount;
@@ -1345,6 +1513,9 @@ public class PokerRules {
         public int currentBet;
         public int pot;
         public int lastPot;
+        public int streetRaiseCount;
+        public int actionSeq;
+        public int preflopAggressorSeatNo;
         public int winnerSeatNo;
         public String resultTitle;
         public String resultDetail;
@@ -1357,6 +1528,7 @@ public class PokerRules {
         public List<Card> communityCards = new ArrayList<>();
         public List<PlayerState> players = new ArrayList<>();
         public List<Integer> winners = new ArrayList<>();
+        public List<String> winningCardIds = new ArrayList<>();
         public List<Integer> actedSeatNos = new ArrayList<>();
         public List<Event> events = new ArrayList<>();
     }
@@ -1365,6 +1537,7 @@ public class PokerRules {
         public int seatNo;
         public String name;
         public boolean bot;
+        public String botStyle;
         public int chips;
         public int currentBet;
         public int handContribution;
@@ -1375,6 +1548,8 @@ public class PokerRules {
         public boolean bigBlind;
         public boolean winner;
         public String handRankLabel;
+        public String lastAction;
+        public int lastActionAmount;
         public int holeCardCount;
         public boolean drawDone;
         public int drawCount;
@@ -1399,11 +1574,17 @@ public class PokerRules {
         final int category;
         final List<Integer> ranks;
         final String label;
+        final List<String> cardIds;
 
         HandValue(int category, List<Integer> ranks, String label) {
+            this(category, ranks, label, List.of());
+        }
+
+        HandValue(int category, List<Integer> ranks, String label, List<String> cardIds) {
             this.category = category;
             this.ranks = ranks;
             this.label = label;
+            this.cardIds = cardIds == null ? List.of() : List.copyOf(cardIds);
         }
 
         @Override

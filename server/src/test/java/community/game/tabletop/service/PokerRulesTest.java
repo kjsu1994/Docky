@@ -195,6 +195,91 @@ class PokerRulesTest {
                 .doesNotContain(13);
     }
 
+    @Test
+    void botCapsExcessiveReRaisesOnSameStreet() {
+        PokerRules.State state = holdemDecisionState("FLOP", 40, 12, 0, 180);
+        state.streetRaiseCount = 3;
+        PokerRules.PlayerState bot = state.players.get(1);
+        bot.holeCards = List.of(card(14, "SPADES"), card(14, "HEARTS"));
+        state.communityCards = List.of(
+                card(14, "DIAMONDS"),
+                card(7, "CLUBS"),
+                card(2, "SPADES")
+        );
+
+        assertThat(rules.chooseBotAction(state, bot)).isEqualTo("CALL");
+    }
+
+    @Test
+    void shortStackBotShovesAllInWithStrongHand() {
+        PokerRules.State state = holdemDecisionState("PREFLOP", 12, 4, 0, 14);
+        PokerRules.PlayerState bot = state.players.get(1);
+        bot.holeCards = List.of(card(14, "SPADES"), card(14, "CLUBS"));
+
+        assertThat(rules.chooseBotAction(state, bot)).isEqualTo("ALL_IN");
+    }
+
+    @Test
+    void fiveCardDrawBotRespectsOpponentStandPat() {
+        PokerRules.State state = drawDecisionState(40, 20, 0, 160);
+        PokerRules.PlayerState human = state.players.get(0);
+        human.drawDone = true;
+        human.drawCount = 0; // 상대가 교체 없이 유지(강패 시사)
+        PokerRules.PlayerState bot = state.players.get(1);
+        bot.holeCards = List.of(
+                card(6, "CLUBS"),
+                card(6, "DIAMONDS"),
+                card(9, "SPADES"),
+                card(11, "HEARTS"),
+                card(2, "CLUBS")
+        );
+
+        assertThat(rules.chooseBotAction(state, bot)).isEqualTo("FOLD");
+    }
+
+    @Test
+    void showdownPopulatesWinningCardIdsAndPlayerLastAction() {
+        PokerRules.State state = new PokerRules.State();
+        state.game = "POKER";
+        state.mode = "TEXAS_HOLDEM";
+        state.variantCode = "BASE";
+        state.phase = "RIVER";
+        state.handNo = 1;
+        state.maxHands = 10;
+        state.bigBlind = 4;
+        state.pot = 40;
+        state.currentBet = 4;
+        state.activeSeatNo = 1;
+        PokerRules.PlayerState p1 = humanPlayer();
+        p1.chips = 180;
+        p1.handContribution = 20;
+        p1.currentBet = 0;
+        p1.holeCards = new java.util.ArrayList<>(List.of(card(14, "SPADES"), card(13, "SPADES")));
+        PokerRules.PlayerState p2 = botPlayer(4, 180);
+        p2.handContribution = 20;
+        p2.holeCards = new java.util.ArrayList<>(List.of(card(2, "CLUBS"), card(3, "DIAMONDS")));
+        state.players = new java.util.ArrayList<>(List.of(p1, p2));
+        state.actedSeatNos = new java.util.ArrayList<>(List.of(2));
+        state.communityCards = new java.util.ArrayList<>(List.of(
+                card(12, "SPADES"),
+                card(11, "SPADES"),
+                card(10, "SPADES"),
+                card(4, "HEARTS"),
+                card(7, "CLUBS")
+        ));
+
+        rules.applyAction(state, 1, action("CALL"));
+
+        assertThat(state.phase).isEqualTo("HAND_FINISHED");
+        assertThat(state.winningCardIds).containsExactlyInAnyOrder(
+                "A-SPADES", "K-SPADES", "Q-SPADES", "J-SPADES", "10-SPADES"
+        );
+        assertThat(p1.lastAction).isEqualTo("CALL");
+        PokerRules.State sanitized = rules.sanitize(state, 1);
+        assertThat(sanitized.winningCardIds).hasSize(5);
+        assertThat(sanitized.players.get(1).botStyle).isNotBlank();
+    }
+
     private PokerRules.Card card(int value, String suit) {
         PokerRules.Card card = new PokerRules.Card();
         card.value = value;
