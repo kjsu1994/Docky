@@ -402,6 +402,11 @@ html[data-theme="dark"] {
     --tabletop-secondary-rgb: 244 63 94;
   }
 
+  .tabletop-six-nimmt {
+    --tabletop-accent-rgb: 220 38 38;
+    --tabletop-secondary-rgb: 245 158 11;
+  }
+
   .tabletop-game .tabletop-board-shell {
     isolation: isolate;
     border-radius: var(--radius-panel);
@@ -1351,6 +1356,64 @@ html[data-theme="dark"] {
 
 .blokus-invalid-shake {
   animation: blokus-invalid-shake 0.34s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+/* 노땡스(No Thanks!) Gilded Vault & 6 nimmt! Alpen Lodge 전용 GPU 키프레임 */
+@keyframes nt-card-flip-in {
+  0% { opacity: 0.35; transform: perspective(900px) rotateY(-64deg) scale(0.92); }
+  65% { opacity: 1; transform: perspective(900px) rotateY(8deg) scale(1.03); }
+  100% { opacity: 1; transform: perspective(900px) rotateY(0deg) scale(1); }
+}
+
+@keyframes nt-pot-pulse {
+  0%, 100% { transform: scale(1); }
+  45% { transform: scale(1.09); }
+}
+
+@keyframes nt-run-glow {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.45), 0 10px 28px -8px rgba(16, 185, 129, 0.3); }
+  50% { box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.72), 0 14px 36px -6px rgba(245, 158, 11, 0.48); }
+}
+
+@keyframes sn-reveal-flip {
+  0% { opacity: 0.25; transform: perspective(800px) rotateY(-82deg) translateY(8px) scale(0.9); }
+  70% { opacity: 1; transform: perspective(800px) rotateY(10deg) translateY(-2px) scale(1.04); }
+  100% { opacity: 1; transform: perspective(800px) rotateY(0deg) translateY(0) scale(1); }
+}
+
+@keyframes sn-card-slap {
+  0% { opacity: 0.6; transform: scale(1.22) translateY(-8px); }
+  60% { opacity: 1; transform: scale(0.95) translateY(1px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes sn-row-danger-pulse {
+  0%, 100% { box-shadow: 0 0 0 1.5px rgba(239, 68, 68, 0.45); }
+  50% { box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.8), 0 0 20px rgba(239, 68, 68, 0.24); }
+}
+
+.nt-card-flip-in {
+  animation: nt-card-flip-in 0.46s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.nt-pot-pulse {
+  animation: nt-pot-pulse 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nt-run-glow {
+  animation: nt-run-glow 1.9s ease-in-out infinite;
+}
+
+.sn-reveal-flip {
+  animation: sn-reveal-flip 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sn-card-slap {
+  animation: sn-card-slap 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sn-row-danger-pulse {
+  animation: sn-row-danger-pulse 1.5s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

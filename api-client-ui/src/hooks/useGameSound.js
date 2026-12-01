@@ -313,6 +313,85 @@ export const playFoleySound = (kind = "action", options = {}) => {
       playTone(ctx, { start: now, duration: 0.16, freqFrom: 440, freqTo: 329.63, type: "sine", gainPeak: 0.085 });
       return;
     }
+    if (kind === "ntChipToss") {
+      // 노땡스 주조 황동 칩 토스 클링크
+      playTone(ctx, { start: now, duration: 0.09, freqFrom: 2680, freqTo: 2420, type: "sine", gainPeak: 0.095 });
+      playTone(ctx, { start: now + 0.025, duration: 0.11, freqFrom: 3420, freqTo: 3120, type: "triangle", gainPeak: 0.055 });
+      playNoiseBurst(ctx, { start: now, duration: 0.022, filterFreq: 3200, q: 2.2, gainPeak: 0.04 });
+      return;
+    }
+    if (kind === "ntPotSweep") {
+      // 노땡스 팟 황동 칩 캐스케이드 수확
+      [0, 0.035, 0.072, 0.11, 0.148].forEach((offset, idx) => {
+        playTone(ctx, {
+          start: now + offset,
+          duration: 0.09,
+          freqFrom: 2100 + idx * 240,
+          freqTo: 1920 + idx * 210,
+          type: idx % 2 === 0 ? "sine" : "triangle",
+          gainPeak: 0.08 - idx * 0.008,
+        });
+      });
+      return;
+    }
+    if (kind === "ntRunLink") {
+      // 노땡스 연속 번호 연결 하모닉 차임
+      playTone(ctx, { start: now, duration: 0.14, freqFrom: 587.33, type: "sine", gainPeak: 0.1 });
+      playTone(ctx, { start: now + 0.065, duration: 0.2, freqFrom: 880, type: "triangle", gainPeak: 0.095 });
+      return;
+    }
+    if (kind === "ntBridge") {
+      // 노땡스 양쪽 브릿지 붕괴 골드 3화음 아르페지오
+      [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+        playTone(ctx, {
+          start: now + idx * 0.055,
+          duration: 0.26,
+          freqFrom: freq,
+          type: idx === 3 ? "triangle" : "sine",
+          gainPeak: 0.1 - idx * 0.01,
+        });
+      });
+      return;
+    }
+    if (kind === "ntForcedTake") {
+      // 노땡스 0칩 강제 수령 묵직한 저음
+      playTone(ctx, { start: now, duration: 0.24, freqFrom: 170, freqTo: 92, type: "triangle", gainPeak: 0.16 });
+      playNoiseBurst(ctx, { start: now, duration: 0.06, filterFreq: 900, q: 1.4, gainPeak: 0.09 });
+      return;
+    }
+    if (kind === "snCardLock") {
+      // 6 nimmt! 뒷면 카드 제출 잠금 스냅
+      playNoiseBurst(ctx, { start: now, duration: 0.032, filterFreq: 2200, q: 1.8, gainPeak: 0.09 });
+      playTone(ctx, { start: now, duration: 0.075, freqFrom: 520, freqTo: 360, type: "triangle", gainPeak: 0.075 });
+      return;
+    }
+    if (kind === "snRevealFlip") {
+      // 6 nimmt! 동시 공개 연쇄 카드 플립
+      [0, 0.05, 0.1].forEach((offset, idx) => {
+        playNoiseBurst(ctx, { start: now + offset, duration: 0.045, filterFreq: 1950 + idx * 250, q: 1.2, gainPeak: 0.08 });
+        playTone(ctx, { start: now + offset + 0.01, duration: 0.06, freqFrom: 620 + idx * 90, freqTo: 480 + idx * 70, type: "sine", gainPeak: 0.05 });
+      });
+      return;
+    }
+    if (kind === "snCardPlace") {
+      // 6 nimmt! 오름차순 레인 착지 목재 탁!
+      playNoiseBurst(ctx, { start: now, duration: 0.035, filterFreq: 1650, q: 1.5, gainPeak: 0.11 });
+      playTone(ctx, { start: now, duration: 0.09, freqFrom: 290, freqTo: 155, type: "triangle", gainPeak: 0.11 });
+      return;
+    }
+    if (kind === "snBullBust") {
+      // 6 nimmt! 6번째 카드 스탬피드 / 행 강제 회수 충격음
+      playTone(ctx, { start: now, duration: 0.34, freqFrom: 130, freqTo: 54, type: "sawtooth", gainPeak: 0.15 });
+      playNoiseBurst(ctx, { start: now, duration: 0.11, filterFreq: 1200, q: 1.3, gainPeak: 0.16 });
+      playTone(ctx, { start: now + 0.07, duration: 0.18, freqFrom: 311.13, freqTo: 233.08, type: "triangle", gainPeak: 0.11 });
+      return;
+    }
+    if (kind === "snRoundBell") {
+      // 6 nimmt! 라운드 결산 알프스 종소리
+      playTone(ctx, { start: now, duration: 0.38, freqFrom: 659.25, type: "sine", gainPeak: 0.11 });
+      playTone(ctx, { start: now + 0.08, duration: 0.44, freqFrom: 987.77, type: "triangle", gainPeak: 0.085 });
+      return;
+    }
     if (kind === "turn") {
       // 부드러운 내 차례 알림 차임
       playTone(ctx, { start: now, duration: 0.14, freqFrom: 587.33, freqTo: 659.25, type: "sine", gainPeak: 0.11 });

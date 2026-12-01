@@ -61,6 +61,7 @@ const TABLETOP_STUDIO_COVERS = {
   blokus: "/images/studio/cover-blokus.jpg",
   mahe: "/images/studio/cover-mahe.jpg",
   dalmuti: "/images/studio/cover-dalmuti.jpg",
+  "six-nimmt": "/images/studio/cover-six-nimmt.jpg",
   telestrations: "/images/studio/cover-telestrations.jpg",
   mafia: "/images/studio/cover-mafia.jpg",
   poker: "/images/studio/cover-poker.jpg",
@@ -2825,7 +2826,8 @@ const buildTabletopScoreSignal = (game, gameState, players) => {
     const scoreRows = tabletopScoreRows(
       statePlayers,
       players,
-      (player) => tabletopNumber(get(player, "total_penalty", "totalPenalty", 0)),
+      (player) => tabletopNumber(get(player, "total_penalty", "totalPenalty", 0))
+        + (phase === "FINISHED" ? 0 : tabletopNumber(get(player, "round_penalty", "roundPenalty", 0))),
       "asc"
     );
     const winners = scoreRows.filter((row) => row.winner);
@@ -6100,7 +6102,7 @@ const applySixNimmtPlacementEventToRows = (sourceRows, event) => {
   const card = sixNimmtCardFromEvent(event);
   const rows = cloneSixNimmtRows(sourceRows);
   if (rowIndex === null || !card || !rows[rowIndex]) return rows;
-  if (eventType === "ROW_TAKEN") {
+  if (eventType === "ROW_TAKEN" || eventType === "TAKE_ROW") {
     rows[rowIndex] = { ...rows[rowIndex], cards: [card] };
     return rows;
   }
@@ -6707,7 +6709,8 @@ export const TabletopGame = ({ game }) => {
         viewerRefreshRequested = true;
         refreshSixNimmtViewerHand(roomId, roomSeq);
       };
-      if (eventType === "six_nimmt_resolution_step") {
+      const isResolutionStep = eventType === "six_nimmt_resolution_step";
+      if (isResolutionStep) {
         enqueueSixNimmtReplayStep(payload.gameState);
       } else if (sixNimmtHasNewPlacementEvents(gameStateRef.current, payload.gameState)
         || sixNimmtReplayRunningRef.current
@@ -6717,7 +6720,11 @@ export const TabletopGame = ({ game }) => {
       } else {
         requestViewerRefresh();
       }
-      if (needsViewerHandRefresh && !viewerRefreshRequested) {
+      if (!isResolutionStep
+        && !sixNimmtReplayRunningRef.current
+        && sixNimmtReplayQueueRef.current.length === 0
+        && needsViewerHandRefresh
+        && !viewerRefreshRequested) {
         requestViewerRefresh();
       }
     } else if ((game === "dalmuti" || game === "catan" || game === "poker" || game === "telestrations" || game === "mafia") && payload.gameState) {

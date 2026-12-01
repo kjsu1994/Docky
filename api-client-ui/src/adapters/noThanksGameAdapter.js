@@ -19,6 +19,7 @@ const toNumber = (value, fallback = 0) => {
 };
 
 const toNullableNumber = (value) => {
+    if (value === null || value === undefined || value === "") return null;
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : null;
 };
@@ -70,11 +71,27 @@ export const normalizeNoThanksPlayer = (player = {}) => {
         seatNo: toNumber(pick(player, "seatNo", "seat_no", 0)),
         ready: Boolean(pick(player, "ready", "ready", false)),
         bot: Boolean(pick(player, "bot", "bot", false)),
+        botArchetype: normalizeText(pick(player, "botArchetype", "bot_archetype", "")),
+        botStyle: normalizeText(pick(player, "botStyle", "bot_style", "")),
         chips: toNumber(pick(player, "chips", "chips", 0)),
         cards: asNumberArray(pick(player, "cards", "cards", [])),
         score,
     };
 };
+
+export const normalizeNoThanksActionLog = (entry = {}) => ({
+    actionSeq: toNumber(pick(entry, "actionSeq", "action_seq", 0)),
+    actionType: normalizeText(pick(entry, "actionType", "action_type", "")),
+    actorMemberId: toNullableNumber(pick(entry, "actorMemberId", "actor_member_id", null)),
+    actorNickname: normalizeText(pick(entry, "actorNickname", "actor_nickname", ""), "플레이어"),
+    actorSeatNo: toNumber(pick(entry, "actorSeatNo", "actor_seat_no", 0)),
+    bot: Boolean(pick(entry, "bot", "bot", false)),
+    card: toNullableNumber(pick(entry, "card", "card", null)),
+    potChips: toNumber(pick(entry, "potChips", "pot_chips", 0)),
+    scoreDelta: toNumber(pick(entry, "scoreDelta", "score_delta", 0)),
+    runEffect: normalizeText(pick(entry, "runEffect", "run_effect", "NONE"), "NONE"),
+    runSavedPoints: toNumber(pick(entry, "runSavedPoints", "run_saved_points", 0)),
+});
 
 export const normalizeNoThanksRoom = (room) => {
     if (!room || typeof room !== "object") return null;
@@ -91,7 +108,7 @@ export const normalizeNoThanksRoom = (room) => {
         roomStatus,
         roomStatusLabel: noThanksRoomStatusLabel(roomStatus),
         hostMemberId: toNullableNumber(pick(room, "hostMemberId", "host_member_id", null)),
-        minPlayers: toNumber(pick(room, "minPlayers", "min_players", 2), 2),
+        minPlayers: toNumber(pick(room, "minPlayers", "min_players", 3), 3),
         maxPlayers: toNumber(pick(room, "maxPlayers", "max_players", 6), 6),
         startChipCount: toNumber(pick(room, "startChipCount", "start_chip_count", 11), 11),
         turnTimeSeconds: toNumber(pick(room, "turnTimeSeconds", "turn_time_seconds", 15), 15),
@@ -119,9 +136,21 @@ export const normalizeNoThanksState = (state) => {
         currentCard: toNullableNumber(pick(state, "currentCard", "current_card", null)),
         potChips: toNumber(pick(state, "potChips", "pot_chips", 0)),
         deckRemainingCount: toNumber(pick(state, "deckRemainingCount", "deck_remaining_count", 0)),
+        removedCardCount: toNumber(pick(state, "removedCardCount", "removed_card_count", 9), 9),
+        totalPlayableCards: toNumber(pick(state, "totalPlayableCards", "total_playable_cards", 24), 24),
         removedCards: asNumberArray(pick(state, "removedCards", "removed_cards", [])),
         winnerMemberId: toNullableNumber(pick(state, "winnerMemberId", "winner_member_id", null)),
         message: normalizeText(pick(state, "message", "message", "")),
+        lastActionType: normalizeText(pick(state, "lastActionType", "last_action_type", "")),
+        lastActorMemberId: toNullableNumber(pick(state, "lastActorMemberId", "last_actor_member_id", null)),
+        lastActorNickname: normalizeText(pick(state, "lastActorNickname", "last_actor_nickname", "")),
+        lastActorSeatNo: toNullableNumber(pick(state, "lastActorSeatNo", "last_actor_seat_no", null)),
+        lastCard: toNullableNumber(pick(state, "lastCard", "last_card", null)),
+        lastPotChips: toNullableNumber(pick(state, "lastPotChips", "last_pot_chips", null)),
+        lastScoreDelta: toNullableNumber(pick(state, "lastScoreDelta", "last_score_delta", null)),
+        lastRunEffect: normalizeText(pick(state, "lastRunEffect", "last_run_effect", "NONE"), "NONE"),
+        lastRunSavedPoints: toNumber(pick(state, "lastRunSavedPoints", "last_run_saved_points", 0)),
+        recentActions: asArray(pick(state, "recentActions", "recent_actions", [])).map(normalizeNoThanksActionLog),
         players: asArray(pick(state, "players", "players", [])).map(normalizeNoThanksPlayer),
     };
 };
