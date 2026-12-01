@@ -350,6 +350,81 @@ class SixNimmtRulesTest {
         assertThat(state.rows.get(1).cards).extracting(card -> card.value).containsExactly(60, 65);
     }
 
+    @Test
+    void botRowChoiceStrictlyPrefersLowerBullheadsOverShorterHighBullRow() {
+        SixNimmtRules rules = new SixNimmtRules();
+        SixNimmtRules.State state = controlledState(2);
+        state.botSeatNos = new ArrayList<>(List.of(2));
+        // Row 0: 4 cards = 4 bulls (12, 13, 14, 16) vs Row 1: 1 card = 5 bulls (22)
+        setRows(state, row(12, 13, 14, 16), row(22), row(55), row(77));
+        state.players.get(0).hand = cards(90, 91);
+        state.players.get(1).hand = cards(4, 7);
+
+        rules.applyAction(state, 1, select("C90"));
+
+        // Bot must take row 0 (4 bulls), NOT row 1 (5 bulls)!
+        assertThat(state.players.get(1).roundPenalty).isEqualTo(4);
+        assertThat(state.rows.get(0).cards).extracting(card -> card.value).containsExactly(4);
+    }
+
+    @Test
+    void sanitizeExposesPublicRevealedCardsDuringRowChoiceWhileHidingHands() {
+        SixNimmtRules rules = new SixNimmtRules();
+        SixNimmtRules.State state = controlledState(2);
+        setRows(state, row(20), row(40), row(60), row(80));
+        state.players.get(0).hand = cards(10, 12);
+        state.players.get(1).hand = cards(90, 91);
+
+        rules.applyAction(state, 1, select("C10"));
+        rules.applyAction(state, 2, select("C90"));
+
+        SixNimmtRules.State view = rules.sanitize(state, 1);
+        assertThat(view.phase).isEqualTo("ROW_CHOICE");
+        assertThat(view.revealedCards).hasSize(2);
+        assertThat(view.revealedCards).extracting(rc -> rc.card.value).containsExactly(10, 90);
+        assertThat(view.players.get(1).hand).isEmpty();
+    }
+
+    @Test
+    void sixthCardBustEmitsSingleEventAndRecordsReplacedCardsInResolutionSteps() {
+        SixNimmtRules rules = new SixNimmtRules();
+        SixNimmtRules.State state = controlledState(2);
+        setRows(state, row(10, 12, 13, 14, 16), row(40), row(60), row(80));
+        state.players.get(0).hand = cards(17, 18);
+        state.players.get(1).hand = cards(90, 91);
+
+        rules.applyAction(state, 1, select("C17"));
+        rules.applyAction(state, 2, select("C90"));
+
+        long bustEvents = state.events.stream()
+                .filter(e -> "TAKE_ROW".equals(e.eventType) || "ROW_TAKEN".equals(e.eventType))
+                .count();
+        assertThat(bustEvents).isEqualTo(1);
+        assertThat(state.lastResolutionSteps).hasSize(2);
+        assertThat(state.lastResolutionSteps.get(0).outcome).isEqualTo("SIXTH_CARD_BUST");
+        assertThat(state.lastResolutionSteps.get(0).bullsCollected).isEqualTo(7);
+        assertThat(state.lastResolutionSteps.get(0).replacedCards).hasSize(5);
+    }
+
+    @Test
+    void botUsesCardCountingToChooseZeroUnseenFifthCardOverGuaranteedBust() {
+        SixNimmtRules rules = new SixNimmtRules();
+        SixNimmtRules.State state = controlledState(3);
+        state.botSeatNos = new ArrayList<>(List.of(2, 3));
+        // Row 0: 4 cards ending at 40; 41 was already taken earlier -> 42 has ZERO unseen cards between 40 and 42!
+        // Row 2: 5 cards ending at 70 (guaranteed 11-bull bust for 72!)
+        setRows(state, row(12, 13, 14, 40), row(50), row(55, 61, 62, 63, 70), row(95));
+        state.players.get(0).takenCards = cards(41);
+        state.players.get(0).hand = cards(96, 97);
+        state.players.get(1).hand = cards(42, 72);
+        state.players.get(2).hand = cards(98, 99);
+
+        rules.applyAction(state, 1, select("C96"));
+
+        assertThat(state.rows.get(0).cards).extracting(card -> card.value).containsExactly(12, 13, 14, 40, 42);
+        assertThat(state.players.get(1).roundPenalty).isZero();
+    }
+
     private SixNimmtRules.State controlledState(int playerCount) {
         SixNimmtRules.State state = new SixNimmtRules.State();
         state.game = "SIX_NIMMT";

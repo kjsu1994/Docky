@@ -33,9 +33,29 @@ public class NoThanksGameWsDto {
         private Integer seatNo;
         private Boolean ready;
         private Boolean bot;
+        private String botArchetype;
+        private String botStyle;
         private Integer chips;
         private List<Integer> cards;
         private Integer score;
+    }
+
+    @Getter
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class ActionLogEntry {
+        private Long actionSeq;
+        private String actionType;
+        private Long actorMemberId;
+        private String actorNickname;
+        private Integer actorSeatNo;
+        private Boolean bot;
+        private Integer card;
+        private Integer potChips;
+        private Integer scoreDelta;
+        private String runEffect;
+        private Integer runSavedPoints;
     }
 
     @Getter
@@ -56,9 +76,21 @@ public class NoThanksGameWsDto {
         private Integer currentCard;
         private Integer potChips;
         private Integer deckRemainingCount;
+        private Integer removedCardCount;
+        private Integer totalPlayableCards;
         private List<Integer> removedCards;
         private Long winnerMemberId;
         private String message;
+        private String lastActionType;
+        private Long lastActorMemberId;
+        private String lastActorNickname;
+        private Integer lastActorSeatNo;
+        private Integer lastCard;
+        private Integer lastPotChips;
+        private Integer lastScoreDelta;
+        private String lastRunEffect;
+        private Integer lastRunSavedPoints;
+        private List<ActionLogEntry> recentActions;
         private List<PlayerState> players;
     }
 }

@@ -53,6 +53,15 @@ public final class BoardGameBotProfile {
             {0.52, 0.58, 0.64, 0.48}
     };
 
+    private static final double[][] SIX_NIMMT_TRAITS = {
+            {0.68, 0.42, 0.72, 0.56},
+            {0.28, 0.86, 0.42, 0.34},
+            {0.54, 0.64, 0.76, 0.62},
+            {0.42, 0.72, 0.52, 0.82},
+            {0.80, 0.32, 0.64, 0.50},
+            {0.48, 0.66, 0.68, 0.54}
+    };
+
     public final int seatNo;
     public final String name;
     public final String archetype;
@@ -108,6 +117,9 @@ public final class BoardGameBotProfile {
         }
         if ("NO_THANKS".equals(gameKey)) {
             return NO_THANKS_TRAITS[bucket];
+        }
+        if ("SIX_NIMMT".equals(gameKey)) {
+            return SIX_NIMMT_TRAITS[bucket];
         }
         return DEFAULT_TRAITS[bucket];
     }

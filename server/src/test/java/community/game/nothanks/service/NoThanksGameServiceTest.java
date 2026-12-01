@@ -495,6 +495,123 @@ class NoThanksGameServiceTest {
         assertThat(shouldBotTake(runtime, player)).isTrue();
     }
 
+    @Test
+    void removedCardsStayHiddenDuringPlayAndRevealOnFinish() {
+        Member host = member(100L, "host");
+        NoThanksRoom room = NoThanksRoom.builder()
+                .roomCode("ROOMCODE")
+                .title("No Thanks")
+                .hostMemberId(100L)
+                .chatRoomId(1L)
+                .minPlayers(3)
+                .maxPlayers(6)
+                .startChipCount(11)
+                .turnTimeSeconds(30)
+                .roomStatus(NoThanksRoom.RoomStatus.WAITING)
+                .build();
+        setRoomIdUnchecked(room, 10L);
+        NoThanksRoomMember hostMembership = NoThanksRoomMember.builder()
+                .room(room).member(host).seatNo(1).ready(false).build();
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of(hostMembership));
+
+        service.startGame(10L);
+        NoThanksGameWsDto.StatePayload playing = service.getSnapshot(10L);
+
+        assertThat(playing.getRemovedCardCount()).isEqualTo(9);
+        assertThat(playing.getRemovedCards()).isEmpty();
+        assertThat(playing.getTotalPlayableCards()).isEqualTo(24);
+    }
+
+    @Test
+    void soloHostCanRematchAfterFinishedGame() {
+        Member host = member(100L, "host");
+        NoThanksRoom room = NoThanksRoom.builder()
+                .roomCode("ROOMCODE")
+                .title("No Thanks")
+                .hostMemberId(100L)
+                .chatRoomId(1L)
+                .minPlayers(3)
+                .maxPlayers(6)
+                .startChipCount(11)
+                .turnTimeSeconds(30)
+                .roomStatus(NoThanksRoom.RoomStatus.FINISHED)
+                .build();
+        setRoomIdUnchecked(room, 10L);
+        NoThanksRoomMember hostMembership = NoThanksRoomMember.builder()
+                .room(room).member(host).seatNo(1).ready(false).build();
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of(hostMembership));
+
+        NoThanksRoomDto.RoomSummary reopened = service.rematch(10L);
+        assertThat(reopened.getRoomStatus()).isEqualTo("WAITING");
+    }
+
+    @Test
+    void seatGapDoesNotSpawnExtraBotsAndSixPlayerAutoAdjustsChipsToNine() {
+        Member host = member(100L, "host");
+        Member guest = member(101L, "guest");
+        NoThanksRoom room = NoThanksRoom.builder()
+                .roomCode("ROOMCODE")
+                .title("No Thanks")
+                .hostMemberId(100L)
+                .chatRoomId(1L)
+                .minPlayers(3)
+                .maxPlayers(6)
+                .startChipCount(11)
+                .turnTimeSeconds(30)
+                .roomStatus(NoThanksRoom.RoomStatus.WAITING)
+                .build();
+        setRoomIdUnchecked(room, 10L);
+        NoThanksRoomMember hostMembership = NoThanksRoomMember.builder()
+                .room(room).member(host).seatNo(1).ready(false).build();
+        NoThanksRoomMember guestMembership = NoThanksRoomMember.builder()
+                .room(room).member(guest).seatNo(4).ready(true).build();
+        when(memberService.loginMemberFindByToken()).thenReturn(host);
+        when(roomRepository.findById(10L)).thenReturn(Optional.of(room));
+        when(roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(10L)).thenReturn(List.of(hostMembership, guestMembership));
+
+        service.startGame(10L, new NoThanksRoomDto.StartRequest(1));
+        NoThanksGameWsDto.StatePayload threePlayer = service.getSnapshot(10L);
+        assertThat(threePlayer.getPlayers()).hasSize(3);
+        assertThat(threePlayer.getPlayers()).filteredOn(p -> Boolean.TRUE.equals(p.getBot())).hasSize(1);
+
+        // Reset to WAITING and start 6-player with default 11 chips -> official 9 chips
+        room.reopenWaiting();
+        service.startGame(10L, new NoThanksRoomDto.StartRequest(4));
+        NoThanksGameWsDto.StatePayload sixPlayer = service.getSnapshot(10L);
+        assertThat(sixPlayer.getPlayers()).hasSize(6);
+        assertThat(sixPlayer.getPlayers()).allSatisfy(p -> assertThat(p.getChips()).isEqualTo(9));
+    }
+
+    @Test
+    void botMilksPotWhenHoldingSafeHighAdjacentCard() {
+        Object runtime = runtimeState(11, 3);
+        Object player = runtimePlayer(runtime, 101L);
+        setRuntimeField(runtime, "currentCard", 25);
+        setRuntimeField(runtime, "potChips", 0);
+        setPlayerCards(player, 24);
+
+        // Opponents have 11 chips and no adjacent cards -> bot passes to farm free chips!
+        assertThat(shouldBotTake(runtime, player)).isFalse();
+    }
+
+    @Test
+    void botSqueezesZeroChipOpponentWithToxicHighCard() {
+        Object runtime = runtimeState(11, 3);
+        Object player = runtimePlayer(runtime, 101L);
+        Object nextOpponent = runtimePlayer(runtime, 102L);
+        setRuntimeField(runtime, "currentCard", 31);
+        setRuntimeField(runtime, "potChips", 6);
+        setRuntimeField(nextOpponent, "chips", 0);
+        setPlayerCards(player);
+
+        // Next player has 0 chips and would be forced to eat 31 (+24 net) -> bot passes to squeeze!
+        assertThat(shouldBotTake(runtime, player)).isFalse();
+    }
+
     private void setRoomIdUnchecked(NoThanksRoom room, Long roomId) {
         try {
             Field field = NoThanksRoom.class.getDeclaredField("noThanksRoomId");

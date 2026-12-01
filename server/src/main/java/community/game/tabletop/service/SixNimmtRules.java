@@ -10,9 +10,13 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
@@ -121,6 +125,9 @@ public class SixNimmtRules {
         target.botProfiles = TabletopBotProfile.copySnapshots(source.botProfiles, "SIX_NIMMT", target.botSeatNos);
         target.selectedSeatNos = new ArrayList<>(source.selectedSeatNos);
         target.rows = source.rows.stream().map(this::copyRow).collect(Collectors.toList());
+        target.revealedCards = source.revealedCards.stream().map(this::copyRevealedCard).collect(Collectors.toList());
+        target.lastResolutionSteps = source.lastResolutionSteps.stream().map(this::copyResolutionStep).collect(Collectors.toList());
+        target.lastRoundSummary = copyRoundSummary(source.lastRoundSummary);
         target.events = source.events.stream().map(this::copyEvent).collect(Collectors.toList());
         for (PlayerState player : source.players) {
             PlayerState next = new PlayerState();
@@ -188,7 +195,9 @@ public class SixNimmtRules {
             throw new BusinessLogicException(ExceptionCode.ACCESS_DENIED);
         }
         int index = sanitizeRowIndex(rowIndex);
-        takeRowAndPlace(state, index, state.pendingCard);
+        Card chosenCard = state.pendingCard;
+        takeRowAndPlace(state, index, chosenCard, "FORCED_ROW_PICK", true);
+        markRevealedResolved(state, chosenCard);
         state.pendingCard = null;
         state.activeSeatNo = 0;
         emitResolutionStep(state, resolutionStepSink);
@@ -197,6 +206,8 @@ public class SixNimmtRules {
 
     private void revealSelectedCards(State state) {
         state.revealQueue.clear();
+        state.revealedCards.clear();
+        state.lastResolutionSteps.clear();
         for (PlayerState player : state.players) {
             if (player.selectedCard == null) {
                 throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
@@ -207,6 +218,13 @@ public class SixNimmtRules {
             state.revealQueue.add(played);
         }
         state.revealQueue.sort(Comparator.comparingInt(card -> card.card.value));
+        for (PlayedCard played : state.revealQueue) {
+            RevealedCard rc = new RevealedCard();
+            rc.seatNo = played.seatNo;
+            rc.card = copyCard(played.card);
+            rc.resolved = false;
+            state.revealedCards.add(rc);
+        }
         state.players.forEach(player -> player.selectedCard = null);
         state.selectedSeatNos.clear();
         addEvent(state, "REVEAL", 0, null, state.revealQueue.stream()
@@ -226,6 +244,7 @@ public class SixNimmtRules {
                 return;
             }
             placeOrTake(state, rowIndex, played);
+            markRevealedResolved(state, played.card);
             emitResolutionStep(state, resolutionStepSink);
         }
         endTurnOrRound(state);
@@ -240,23 +259,59 @@ public class SixNimmtRules {
     private void placeOrTake(State state, int rowIndex, PlayedCard played) {
         Row row = state.rows.get(rowIndex);
         if (row.cards.size() >= ROW_LIMIT) {
-            int penalty = rowPenalty(row.cards);
-            takeRowAndPlace(state, rowIndex, played.card);
-            addEvent(state, "TAKE_ROW", played.seatNo, played.card, List.of(rowIndex), penalty);
+            takeRowAndPlace(state, rowIndex, played.card, "SIXTH_CARD_BUST", false);
             return;
         }
         row.cards.add(played.card);
         addEvent(state, "PLACE_CARD", played.seatNo, played.card, List.of(rowIndex), 0);
+        recordResolutionStep(state, played.seatNo, played.card, rowIndex, "PLACE", 0, List.of(), row.cards.size());
     }
 
-    private void takeRowAndPlace(State state, int rowIndex, Card card) {
+    private void takeRowAndPlace(State state, int rowIndex, Card card, String outcome, boolean forcedChoice) {
         Row row = state.rows.get(rowIndex);
+        List<Card> swept = copyCards(row.cards);
         int penalty = rowPenalty(row.cards);
         PlayerState player = player(state, card.seatNo);
-        player.takenCards.addAll(copyCards(row.cards));
+        player.takenCards.addAll(swept);
         player.roundPenalty += penalty;
         row.cards = new ArrayList<>(List.of(card));
-        addEvent(state, "ROW_TAKEN", card.seatNo, card, List.of(rowIndex), penalty);
+        // 6번째 카드 버스트는 TAKE_ROW, 최저 카드 강제 회수는 ROW_TAKEN 단일 이벤트로 기록한다.
+        addEvent(state, forcedChoice ? "ROW_TAKEN" : "TAKE_ROW", card.seatNo, card, List.of(rowIndex), penalty);
+        recordResolutionStep(state, card.seatNo, card, rowIndex, outcome, penalty, swept, 1);
+    }
+
+    private void markRevealedResolved(State state, Card card) {
+        if (card == null || state.revealedCards == null) {
+            return;
+        }
+        for (RevealedCard rc : state.revealedCards) {
+            if (rc.card != null && rc.card.value == card.value) {
+                rc.resolved = true;
+                break;
+            }
+        }
+    }
+
+    private void recordResolutionStep(State state,
+                                      int seatNo,
+                                      Card card,
+                                      int rowIndex,
+                                      String outcome,
+                                      int bullsCollected,
+                                      List<Card> replacedCards,
+                                      int resultingRowSize) {
+        ResolutionStep step = new ResolutionStep();
+        step.stepIndex = state.lastResolutionSteps.size();
+        step.roundNo = state.roundNo;
+        step.turnNo = state.turnNo;
+        step.seatNo = seatNo;
+        step.card = copyCard(card);
+        step.targetRowIndex = rowIndex;
+        step.outcome = outcome;
+        step.bullsCollected = bullsCollected;
+        step.replacedCards = copyCards(replacedCards);
+        step.resultingRowSize = resultingRowSize;
+        state.lastResolutionSteps.add(step);
     }
 
     private void endTurnOrRound(State state) {
@@ -271,9 +326,14 @@ public class SixNimmtRules {
     }
 
     private void finishRound(State state) {
+        RoundSummary summary = new RoundSummary();
+        summary.roundNo = state.roundNo;
         for (PlayerState player : state.players) {
+            summary.roundPenaltiesBySeat.put(player.seatNo, player.roundPenalty);
             player.totalPenalty += player.roundPenalty;
+            summary.totalPenaltiesBySeat.put(player.seatNo, player.totalPenalty);
         }
+        state.lastRoundSummary = summary;
         addEvent(state, "ROUND_FINISHED", 0, null, null, 0);
         if (state.players.stream().anyMatch(player -> player.totalPenalty >= FINISH_PENALTY)) {
             finishGame(state);
@@ -358,11 +418,37 @@ public class SixNimmtRules {
 
     private Card chooseBotCard(State state, PlayerState player) {
         TabletopBotProfile profile = TabletopBotProfile.forSeat("SIX_NIMMT", player.seatNo);
+        Set<Integer> seenCards = collectSeenCardValues(state, player);
+        int unseenTotal = Math.max(1, (CARD_MAX - CARD_MIN + 1) - seenCards.size());
+        int opponents = Math.max(1, state.playerCount - 1);
+        int myLivePenalty = player.totalPenalty + player.roundPenalty;
+        int maxOpponentPenalty = state.players.stream()
+                .filter(p -> p.seatNo != player.seatNo)
+                .mapToInt(p -> p.totalPenalty + p.roundPenalty)
+                .max()
+                .orElse(0);
+        int minOpponentPenalty = state.players.stream()
+                .filter(p -> p.seatNo != player.seatNo)
+                .mapToInt(p -> p.totalPenalty + p.roundPenalty)
+                .min()
+                .orElse(myLivePenalty);
+
         Card bestCard = player.hand.get(0);
         double bestScore = Double.MAX_VALUE;
         for (Card card : player.hand) {
-            double score = projectedBotCardRisk(state, card, profile);
-            score += profile.noise("six-card", state.turnNo, card.value) * 0.35;
+            double score = projectedBotCardRisk(
+                    state,
+                    player,
+                    card,
+                    profile,
+                    seenCards,
+                    unseenTotal,
+                    opponents,
+                    myLivePenalty,
+                    maxOpponentPenalty,
+                    minOpponentPenalty
+            );
+            score += profile.noise("six-card", state.turnNo, card.value) * 0.25;
             if (score < bestScore) {
                 bestScore = score;
                 bestCard = card;
@@ -371,42 +457,145 @@ public class SixNimmtRules {
         return bestCard;
     }
 
-    private double projectedBotCardRisk(State state, Card card, TabletopBotProfile profile) {
+    private Set<Integer> collectSeenCardValues(State state, PlayerState self) {
+        Set<Integer> seen = new HashSet<>();
+        for (Row row : state.rows) {
+            for (Card card : row.cards) {
+                seen.add(card.value);
+            }
+        }
+        for (PlayerState p : state.players) {
+            for (Card taken : p.takenCards) {
+                seen.add(taken.value);
+            }
+        }
+        if (state.revealedCards != null) {
+            for (RevealedCard rc : state.revealedCards) {
+                if (rc.card != null) {
+                    seen.add(rc.card.value);
+                }
+            }
+        }
+        if (self != null) {
+            for (Card handCard : self.hand) {
+                seen.add(handCard.value);
+            }
+        }
+        return seen;
+    }
+
+    private int countUnseenBetween(int lowExclusive, int highExclusive, Set<Integer> seenCards) {
+        int count = 0;
+        for (int v = lowExclusive + 1; v < highExclusive; v++) {
+            if (!seenCards.contains(v)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private double binomialAtLeast(int trials, int neededSuccesses, double p) {
+        if (neededSuccesses <= 0) return 1.0;
+        if (neededSuccesses > trials || p <= 0.0) return 0.0;
+        if (p >= 1.0) return 1.0;
+        double sum = 0.0;
+        for (int k = neededSuccesses; k <= trials; k++) {
+            sum += combination(trials, k) * Math.pow(p, k) * Math.pow(1.0 - p, trials - k);
+        }
+        return Math.min(1.0, Math.max(0.0, sum));
+    }
+
+    private double combination(int n, int k) {
+        if (k < 0 || k > n) return 0.0;
+        int kk = Math.min(k, n - k);
+        double res = 1.0;
+        for (int i = 1; i <= kk; i++) {
+            res = res * (n - kk + i) / i;
+        }
+        return res;
+    }
+
+    private double projectedBotCardRisk(State state,
+                                        PlayerState player,
+                                        Card card,
+                                        TabletopBotProfile profile,
+                                        Set<Integer> seenCards,
+                                        int unseenTotal,
+                                        int opponents,
+                                        int myLivePenalty,
+                                        int maxOpponentPenalty,
+                                        int minOpponentPenalty) {
+        boolean dangerSurvival = myLivePenalty >= FINISH_PENALTY - 12;
+        boolean killerEndgame = maxOpponentPenalty >= FINISH_PENALTY - 8 && myLivePenalty < minOpponentPenalty;
+        double penaltyScale = dangerSurvival ? 1.45 : 1.0;
+
         int rowIndex = bestRowIndex(state, card);
         if (rowIndex < 0) {
             int lowestPenalty = state.rows.stream()
                     .mapToInt(row -> rowPenalty(row.cards))
                     .min()
                     .orElse(0);
-            return lowestPenalty * (8.0 + profile.patience * 2.0)
-                    + card.value * (0.16 + profile.patience * 0.04)
-                    + card.bulls * 1.4
-                    - profile.riskTolerance * 3.0;
+            // 최저 카드 회수(Bailout): 1~2 소머리 저비용 행이 있으면 의도적 리셋을 합리적으로 평가한다.
+            double cheapBailoutDiscount = lowestPenalty <= 2 ? (3.0 - lowestPenalty) * 1.6 : 0.0;
+            return lowestPenalty * (6.2 + profile.patience * 1.8) * penaltyScale
+                    + card.value * (0.12 + profile.patience * 0.03)
+                    + card.bulls * 1.1
+                    - cheapBailoutDiscount
+                    - profile.riskTolerance * 1.8;
         }
+
         Row row = state.rows.get(rowIndex);
         int rowSize = row.cards.size();
         int rowPenalty = rowPenalty(row.cards);
-        int immediatePenalty = rowSize >= ROW_LIMIT ? rowPenalty : 0;
-        int gap = card.value - tailValue(row);
-        int projectedSize = rowSize + 1;
-        double crowdingRisk = rowSize * (2.3 + profile.patience * 0.8);
-        double fifthCardRisk = projectedSize == ROW_LIMIT
-                ? (9.0 + rowPenalty * 1.7) * (1.0 + profile.patience * 0.35 - profile.riskTolerance * 0.2)
+        int tail = tailValue(row);
+        int unseenBetween = countUnseenBetween(tail, card.value, seenCards);
+        double singleOppBetweenProb = Math.min(0.85, (double) unseenBetween / Math.max(1, unseenTotal));
+
+        // 내가 6번째 이상 카드가 되어 행을 떠안게 될 확률 (정확한 인원수/미공개 카드 수 기반)
+        int slotsBeforeBust = Math.max(0, ROW_LIMIT - rowSize);
+        double bustProb = rowSize >= ROW_LIMIT
+                ? 1.0
+                : binomialAtLeast(opponents, slotsBeforeBust, singleOppBetweenProb);
+
+        double expectedBustPenalty = bustProb * (rowPenalty + 1.5) * (9.5 + profile.patience * 2.0) * penaltyScale;
+
+        // 4장 행에 5번째로 꽂을 때: unseenBetween == 0 이면 이번 턴은 100% 안전!
+        // 다만 5장 폭탄에 내 고벌점 카드(55 등)를 얹거나 내가 다음에 갇힐 리스크는 소머리 수에 비례해 반영한다.
+        double fifthCardSetupCost = 0.0;
+        if (rowSize == ROW_LIMIT - 1) {
+            if (unseenBetween == 0) {
+                double weaponBonus = killerEndgame ? 3.2 : (1.2 + profile.disruption * 1.6);
+                fifthCardSetupCost = Math.max(0.0, card.bulls * 1.15 - weaponBonus) + rowPenalty * 0.25;
+            } else {
+                fifthCardSetupCost = (3.5 + rowPenalty * 0.9) * Math.min(1.0, unseenBetween / 3.0)
+                        * (1.0 + profile.patience * 0.3 - profile.riskTolerance * 0.25);
+            }
+        }
+
+        // 2인전(opponents == 1)에서는 3장 행이 한 턴에 터질 수 없으므로 불필요한 공포를 제거한다.
+        double crowdingRisk = rowSize * (1.25 + profile.patience * 0.45);
+        if (opponents == 1 && rowSize <= 3) {
+            crowdingRisk *= 0.65;
+        }
+
+        // riskTolerance가 높을수록 간격(unseenBetween) 공포를 *줄이는* 정상 부호
+        double gapUncertainty = unseenBetween * (0.22 - profile.riskTolerance * 0.09 + profile.patience * 0.07)
+                * (1.0 + opponents * 0.12);
+        double tightFitBonus = unseenBetween == 0
+                ? (3.6 + profile.patience * 0.8)
+                : Math.max(0, 6 - unseenBetween) * (0.45 + profile.patience * 0.2);
+
+        // 안전한 짧은 행(1~3장)에 높은 소머리 카드(55, 11배수 등)를 털어내는 보너스 (후반 손패일수록 강화)
+        double endgameUnloadBoost = player.hand.size() <= 4 ? 1.4 : 1.0;
+        double highBullUnloadBonus = bustProb < 0.08 && rowSize <= 3
+                ? card.bulls * (0.42 + profile.disruption * 0.35) * endgameUnloadBoost
                 : 0.0;
-        double fourthCardRisk = projectedSize == ROW_LIMIT - 1
-                ? (2.2 + rowPenalty * 0.35) * (1.0 + profile.patience * 0.25)
-                : 0.0;
-        double gapRisk = Math.max(0, gap - 10) * (0.18 + profile.riskTolerance * 0.08);
-        double closeFitBonus = Math.max(0, 12 - gap) * (0.45 + profile.patience * 0.25);
-        double highBullUnloadBonus = immediatePenalty == 0 && projectedSize < ROW_LIMIT
-                ? card.bulls * (0.28 + profile.disruption * 0.35)
-                : 0.0;
-        return immediatePenalty * (12.0 + profile.patience * 2.0)
+
+        return expectedBustPenalty
+                + fifthCardSetupCost
                 + crowdingRisk
-                + fifthCardRisk
-                + fourthCardRisk
-                + gapRisk
-                - closeFitBonus
+                + gapUncertainty
+                - tightFitBonus
                 - highBullUnloadBonus;
     }
 
@@ -416,15 +605,65 @@ public class SixNimmtRules {
         double bestScore = Double.MAX_VALUE;
         for (int i = 0; i < state.rows.size(); i++) {
             Row row = state.rows.get(i);
-            double score = rowPenalty(row.cards) * (1.0 + profile.patience * 0.25)
-                    + row.cards.size() * 0.8
-                    + profile.noise("six-row", state.turnNo, i) * 0.5;
+            int penalty = rowPenalty(row.cards);
+            // 1순위: 무조건 소머리 벌점 최소화 (기존 row.cards.size() * 0.8 역전 버그 완전 제거)
+            // 동점/근소 차이일 때만 공개된 revealQueue를 시뮬레이션해 상대가 폭탄 행을 밟게 유도한다.
+            double oppDamageBonus = simulateOpponentPenaltyAfterChoice(state, i);
+            double score = penalty * 100.0
+                    - oppDamageBonus * (4.0 + profile.disruption * 4.0)
+                    - row.cards.size() * 0.15 // 동점 소머리라면 긴 행을 리셋해 보드 여유 확보
+                    + profile.noise("six-row", state.turnNo, i) * 0.05;
             if (score < bestScore) {
                 bestScore = score;
                 bestIndex = i;
             }
         }
         return bestIndex;
+    }
+
+    private double simulateOpponentPenaltyAfterChoice(State state, int chosenRowIndex) {
+        if (state.revealQueue == null || state.revealQueue.isEmpty() || state.pendingCard == null) {
+            return 0.0;
+        }
+        List<Row> simRows = state.rows.stream().map(this::copyRow).collect(Collectors.toList());
+        simRows.get(chosenRowIndex).cards = new ArrayList<>(List.of(copyCard(state.pendingCard)));
+        double opponentBulls = 0.0;
+        for (PlayedCard queued : state.revealQueue) {
+            if (queued == null || queued.card == null) {
+                continue;
+            }
+            int bestIdx = -1;
+            int bestTail = Integer.MIN_VALUE;
+            for (int r = 0; r < simRows.size(); r++) {
+                List<Card> cards = simRows.get(r).cards;
+                int tail = cards.get(cards.size() - 1).value;
+                if (tail < queued.card.value && tail > bestTail) {
+                    bestTail = tail;
+                    bestIdx = r;
+                }
+            }
+            if (bestIdx < 0) {
+                int minPen = simRows.stream().mapToInt(r -> rowPenalty(r.cards)).min().orElse(0);
+                opponentBulls += minPen;
+                int minIdx = 0;
+                for (int r = 0; r < simRows.size(); r++) {
+                    if (rowPenalty(simRows.get(r).cards) == minPen) {
+                        minIdx = r;
+                        break;
+                    }
+                }
+                simRows.get(minIdx).cards = new ArrayList<>(List.of(copyCard(queued.card)));
+            } else {
+                Row target = simRows.get(bestIdx);
+                if (target.cards.size() >= ROW_LIMIT) {
+                    opponentBulls += rowPenalty(target.cards);
+                    target.cards = new ArrayList<>(List.of(copyCard(queued.card)));
+                } else {
+                    target.cards.add(copyCard(queued.card));
+                }
+            }
+        }
+        return opponentBulls;
     }
 
     private boolean isBot(State state, int seatNo) {
@@ -526,6 +765,38 @@ public class SixNimmtRules {
         return target;
     }
 
+    private RevealedCard copyRevealedCard(RevealedCard source) {
+        RevealedCard target = new RevealedCard();
+        target.seatNo = source.seatNo;
+        target.card = copyCard(source.card);
+        target.resolved = source.resolved;
+        return target;
+    }
+
+    private ResolutionStep copyResolutionStep(ResolutionStep source) {
+        ResolutionStep target = new ResolutionStep();
+        target.stepIndex = source.stepIndex;
+        target.roundNo = source.roundNo;
+        target.turnNo = source.turnNo;
+        target.seatNo = source.seatNo;
+        target.card = copyCard(source.card);
+        target.targetRowIndex = source.targetRowIndex;
+        target.outcome = source.outcome;
+        target.bullsCollected = source.bullsCollected;
+        target.replacedCards = copyCards(source.replacedCards);
+        target.resultingRowSize = source.resultingRowSize;
+        return target;
+    }
+
+    private RoundSummary copyRoundSummary(RoundSummary source) {
+        if (source == null) return null;
+        RoundSummary target = new RoundSummary();
+        target.roundNo = source.roundNo;
+        target.roundPenaltiesBySeat = new LinkedHashMap<>(source.roundPenaltiesBySeat);
+        target.totalPenaltiesBySeat = new LinkedHashMap<>(source.totalPenaltiesBySeat);
+        return target;
+    }
+
     private Event copyEvent(Event source) {
         Event target = new Event();
         target.eventNo = source.eventNo;
@@ -556,7 +827,35 @@ public class SixNimmtRules {
         public List<PlayerState> players = new ArrayList<>();
         public List<Integer> selectedSeatNos = new ArrayList<>();
         public List<PlayedCard> revealQueue = new ArrayList<>();
+        public List<RevealedCard> revealedCards = new ArrayList<>();
+        public List<ResolutionStep> lastResolutionSteps = new ArrayList<>();
+        public RoundSummary lastRoundSummary;
         public List<Event> events = new ArrayList<>();
+    }
+
+    public static class RevealedCard {
+        public int seatNo;
+        public Card card;
+        public boolean resolved;
+    }
+
+    public static class ResolutionStep {
+        public int stepIndex;
+        public int roundNo;
+        public int turnNo;
+        public int seatNo;
+        public Card card;
+        public int targetRowIndex;
+        public String outcome;
+        public int bullsCollected;
+        public List<Card> replacedCards = new ArrayList<>();
+        public int resultingRowSize;
+    }
+
+    public static class RoundSummary {
+        public int roundNo;
+        public Map<Integer, Integer> roundPenaltiesBySeat = new LinkedHashMap<>();
+        public Map<Integer, Integer> totalPenaltiesBySeat = new LinkedHashMap<>();
     }
 
     public static class PlayerState {

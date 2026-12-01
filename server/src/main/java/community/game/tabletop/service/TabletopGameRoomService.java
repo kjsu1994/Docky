@@ -594,7 +594,9 @@ public class TabletopGameRoomService {
         Set<Integer> winnerSeatNos = tabletopWinnerSeatNos(room.getGameCode(), finishedState);
         String gameKey = "TABLETOP:" + room.getGameCode().getPath() + ":" + room.getTabletopGameRoomId();
         boolean noExplicitWinner = winnerSeatNos.isEmpty();
-        boolean allWinners = !noExplicitWinner && members.stream().allMatch(member -> winnerSeatNos.contains(member.getSeatNo()));
+        boolean allWinners = !noExplicitWinner
+                && members.size() > 1
+                && members.stream().allMatch(member -> winnerSeatNos.contains(member.getSeatNo()));
 
         for (TabletopGameRoomMember roomMember : members) {
             Member member = memberService.findVerifiedMemberForUpdate(roomMember.getMember().getMemberId());

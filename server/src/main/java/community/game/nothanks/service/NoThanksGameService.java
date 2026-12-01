@@ -293,9 +293,11 @@ public class NoThanksGameService {
         }
 
         room.markStarted();
+        int effectiveStartChips = resolveEffectiveStartChips(room.getStartChipCount(), playerCount);
         RuntimeState startedRuntime;
         synchronized (roomLock(roomId)) {
-            RuntimeState rt = RuntimeState.of(room.getStartChipCount(), room.getTurnTimeSeconds(), members, playerCount);
+            RuntimeState rt = RuntimeState.of(effectiveStartChips, room.getTurnTimeSeconds(), members, playerCount);
+            enrichHumanCosmetics(rt, members);
             runtimeByRoom.put(roomId, rt);
             startFreshGame(rt);
             scheduleTimeout(roomId, rt);
@@ -303,9 +305,40 @@ public class NoThanksGameService {
             roomRepository.save(room);
             startedRuntime = rt;
         }
-        broadcast(room, startedRuntime, "game_started", "노땡스 게임이 시작되었습니다.");
+        broadcast(room, startedRuntime, "game_started",
+                playerCount == 6 && room.getStartChipCount() == DEFAULT_START_CHIPS
+                        ? "노땡스 6인 게임이 시작되었습니다. (공식 규칙: 시작 칩 9개)"
+                        : "노땡스 게임이 시작되었습니다.");
     }
 
+    }
+
+    private int resolveEffectiveStartChips(int configuredStartChips, int playerCount) {
+        if (playerCount == 6 && configuredStartChips == DEFAULT_START_CHIPS) {
+            return 9;
+        }
+        return configuredStartChips;
+    }
+
+    private void enrichHumanCosmetics(RuntimeState rt, List<NoThanksRoomMember> members) {
+        if (rt == null || members == null) {
+            return;
+        }
+        for (NoThanksRoomMember roomMember : members) {
+            Member member = roomMember.getMember();
+            if (member == null) {
+                continue;
+            }
+            RuntimePlayer player = rt.players.get(member.getMemberId());
+            if (player == null) {
+                continue;
+            }
+            LevelDto level = levelSnapshot(member);
+            if (level != null) {
+                player.rewardTier = level.getRewardTier();
+                player.frameCode = level.getFrameCode();
+            }
+        }
     }
 
     private int resolveStartBotCount(NoThanksRoom room, int humanCount, Integer requestedBotCount) {
@@ -370,7 +403,7 @@ public class NoThanksGameService {
         }
         verifyHost(room, me.getMemberId());
         List<NoThanksRoomMember> members = roomMemberRepository.findByRoomNoThanksRoomIdOrderBySeatNoAsc(roomId);
-        if (members.size() < room.getMinPlayers()) {
+        if (members.isEmpty()) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
 
@@ -444,11 +477,16 @@ public class NoThanksGameService {
         if (player.chips <= 0) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
+        Integer activeCard = rt.currentCard;
         player.chips -= 1;
         rt.potChips += 1;
+        String actionType = player.bot ? "BOT_PASS" : (auto ? "AUTO_PASS" : "PASS");
+        recordAction(rt, player, actionType, activeCard, rt.potChips, 1, "NONE", 0);
         moveNextTurn(rt);
         if (auto) {
-            rt.lastMessage = player.bot ? "AI가 칩 1개를 냈습니다." : "제한 시간이 지나 칩 1개를 자동으로 냈습니다.";
+            rt.lastMessage = player.bot
+                    ? player.nickname + "님이 " + activeCard + "번 카드에 칩 1개를 올렸습니다. (팟 " + rt.potChips + "칩)"
+                    : "제한 시간이 지나 칩 1개를 자동으로 냈습니다.";
         }
     }
 
@@ -457,15 +495,32 @@ public class NoThanksGameService {
         if (rt.currentCard == null) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
-        player.cards.add(rt.currentCard);
-        player.chips += rt.potChips;
+        int takenCard = rt.currentCard;
+        int takenPot = rt.potChips;
+        int beforeScore = scoreCards(player.cards);
+        boolean leftHeld = player.cards.contains(takenCard - 1);
+        boolean rightHeld = player.cards.contains(takenCard + 1);
+        player.cards.add(takenCard);
+        int afterScore = scoreCards(player.cards);
+        int cardDelta = afterScore - beforeScore;
+        int netScoreDelta = cardDelta - takenPot;
+        String runEffect = leftHeld && rightHeld
+                ? "BRIDGE"
+                : (leftHeld ? "EXTEND_HIGH" : (rightHeld ? "EXTEND_LOW" : "NONE"));
+        int runSavedPoints = Math.max(0, takenCard - cardDelta);
+
+        player.chips += takenPot;
         rt.currentCard = drawNextCard(rt);
         rt.potChips = 0;
         rt.turnMemberId = memberId;
         rt.turnCursor = rt.turnOrder.indexOf(memberId);
-        if (auto) {
-            rt.lastMessage = player.bot ? "AI가 카드를 가져갔습니다." : "제한 시간이 지나 카드를 자동으로 가져갔습니다.";
-        }
+
+        String actionType = player.bot ? "BOT_TAKE" : (auto ? "AUTO_TAKE" : "TAKE");
+        recordAction(rt, player, actionType, takenCard, takenPot, netScoreDelta, runEffect, runSavedPoints);
+
+        String takeSummary = formatTakeMessage(player, takenCard, takenPot, runEffect, runSavedPoints, auto);
+        rt.lastMessage = takeSummary;
+
         boolean touchActivity = !auto;
         if (rt.currentCard == null) {
             finishGame(room, rt, room.getNoThanksRoomId(), touchActivity);
@@ -477,7 +532,66 @@ public class NoThanksGameService {
         scheduleTimeout(room.getNoThanksRoomId(), rt);
         persistRuntimeState(room, rt, touchActivity);
         roomRepository.save(room);
-        broadcast(room, rt, auto ? "turn_timeout_auto_take" : "player_took_card", auto ? rt.lastMessage : "현재 카드를 가져갔습니다.");
+        String eventType = player.bot
+                ? "bot_took_card"
+                : (auto ? "turn_timeout_auto_take" : "player_took_card");
+        broadcast(room, rt, eventType, takeSummary);
+    }
+
+    private String formatTakeMessage(RuntimePlayer player,
+                                     int card,
+                                     int potChips,
+                                     String runEffect,
+                                     int savedPoints,
+                                     boolean auto) {
+        String actor = player.nickname;
+        String potText = potChips > 0 ? " + 칩 " + potChips + "개" : "";
+        if ("BRIDGE".equals(runEffect)) {
+            return actor + "님이 " + card + "번 브릿지 연결(" + savedPoints + "점 절약)" + potText + "를 가져갔습니다!";
+        }
+        if ("EXTEND_HIGH".equals(runEffect) || "EXTEND_LOW".equals(runEffect)) {
+            return actor + "님이 " + card + "번 연속 연결(" + savedPoints + "점 절약)" + potText + "를 가져갔습니다.";
+        }
+        if (auto && !player.bot) {
+            return "제한 시간이 지나 " + actor + "님이 " + card + "번 카드" + potText + "를 자동으로 가져갔습니다.";
+        }
+        return actor + "님이 " + card + "번 카드" + potText + "를 가져갔습니다.";
+    }
+
+    private void recordAction(RuntimeState rt,
+                              RuntimePlayer actor,
+                              String actionType,
+                              Integer card,
+                              int potChips,
+                              int scoreDelta,
+                              String runEffect,
+                              int runSavedPoints) {
+        rt.actionSeq += 1L;
+        rt.lastActionType = actionType;
+        rt.lastActorMemberId = actor.memberId;
+        rt.lastActorNickname = actor.nickname;
+        rt.lastActorSeatNo = actor.seatNo;
+        rt.lastCard = card;
+        rt.lastPotChips = potChips;
+        rt.lastScoreDelta = scoreDelta;
+        rt.lastRunEffect = runEffect;
+        rt.lastRunSavedPoints = runSavedPoints;
+        ActionLogRecord entry = new ActionLogRecord();
+        entry.actionSeq = rt.actionSeq;
+        entry.actionType = actionType;
+        entry.actorMemberId = actor.memberId;
+        entry.actorNickname = actor.nickname;
+        entry.actorSeatNo = actor.seatNo;
+        entry.bot = actor.bot;
+        entry.card = card;
+        entry.potChips = potChips;
+        entry.scoreDelta = scoreDelta;
+        entry.runEffect = runEffect;
+        entry.runSavedPoints = runSavedPoints;
+        rt.recentActions.add(entry);
+        while (rt.recentActions.size() > 15) {
+            rt.recentActions.remove(0);
+        }
     }
 
     private void finishGame(NoThanksRoom room, RuntimeState rt, Long roomId) {
@@ -515,6 +629,17 @@ public class NoThanksGameService {
         rt.turnMemberId = rt.turnOrder.get(0);
         rt.turnDeadlineAt = null;
         rt.lastMessage = null;
+        rt.actionSeq = 0L;
+        rt.lastActionType = null;
+        rt.lastActorMemberId = null;
+        rt.lastActorNickname = null;
+        rt.lastActorSeatNo = null;
+        rt.lastCard = null;
+        rt.lastPotChips = null;
+        rt.lastScoreDelta = null;
+        rt.lastRunEffect = null;
+        rt.lastRunSavedPoints = null;
+        rt.recentActions.clear();
     }
 
     private Integer drawNextCard(RuntimeState rt) {
@@ -585,9 +710,21 @@ public class NoThanksGameService {
     }
 
     private void onTimeout(Long roomId, Long expectedTurnMemberId, OffsetDateTime expectedDeadlineAt) {
+        onTimeout(roomId, expectedTurnMemberId, expectedDeadlineAt, 0);
+    }
+
+    private void onTimeout(Long roomId, Long expectedTurnMemberId, OffsetDateTime expectedDeadlineAt, int retryAttempt) {
         Optional<DistributedGameRoomLock.LockHandle> acquired =
                 distributedGameRoomLock.tryAcquire("no-thanks", roomId, ROOM_MUTATION_LOCK_LEASE);
         if (acquired.isEmpty()) {
+            // 분산 락 충돌 시 타임아웃이 영구 소실되어 방이 멈추지 않도록 짧게 재시도한다.
+            if (retryAttempt < 8) {
+                timeoutByRoom.put(roomId, scheduler.schedule(
+                        () -> onTimeout(roomId, expectedTurnMemberId, expectedDeadlineAt, retryAttempt + 1),
+                        350L,
+                        TimeUnit.MILLISECONDS
+                ));
+            }
             return;
         }
         try (DistributedGameRoomLock.LockHandle ignored = acquired.get()) {
@@ -615,7 +752,7 @@ public class NoThanksGameService {
                         // 자동 타임아웃/AI 턴은 실제 유저 조작이 아니므로 마지막 활동 시각을 갱신하지 않는다.
                         persistRuntimeState(room, rt, false);
                         roomRepository.save(room);
-                        broadcast(room, rt, "turn_timeout_auto_pass", rt.lastMessage);
+                        broadcast(room, rt, player.bot ? "bot_passed" : "turn_timeout_auto_pass", rt.lastMessage);
                         return;
                     }
                     doTake(room, rt, rt.turnMemberId, true);
@@ -630,38 +767,86 @@ public class NoThanksGameService {
         }
         BoardGameBotProfile profile = BoardGameBotProfile.forSeat("NO_THANKS", player.seatNo);
         TakeEvaluation take = evaluateTake(rt, player, rt.potChips);
-        double takeLine = 4.5 + profile.riskTolerance * 3.0 - profile.patience * 2.0;
-        takeLine += Math.max(0, 4 - player.chips) * 1.35;
-        takeLine -= Math.max(0, player.chips - 12) * 0.25;
-        if (rt.deck.size() < 8) {
-            takeLine += 2.0;
+        OpponentOrbitAnalysis orbit = analyzeOpponentOrbit(rt, player);
+
+        // 1. 칩 파밍(Milking): 내 연속 연장 카드라도 상대들이 칩이 충분하고 아무도 가로챌 유인이 없다면
+        //    1칩을 내고 한 바퀴 돌려 +(N-1) 칩을 수확한다. (단, 저번호 브릿지/높은 가로채기 위험 시 즉시 수령)
+        boolean safeToMilk = player.chips >= 2
+                && !take.bridge
+                && take.adjacentCount > 0
+                && take.card >= 15
+                && rt.potChips < 4
+                && orbit.allOpponentsHaveChips
+                && !orbit.anyOpponentAdjacent
+                && orbit.minOpponentTakeDelta >= 8.0;
+        if (safeToMilk) {
+            return false;
         }
-        if (rt.deck.size() < 4) {
-            takeLine += 1.0;
+
+        // 2. 칩 고갈 상대 압박(Squeeze): 다음 순번 등 가까운 0칩 상대가 독카드(>=16, 비연속)를 강제 수령해야 한다면
+        //    내가 굳이 받아주지 않고 패스해 상대에게 떠넘긴다.
+        if (orbit.forcedOpponentSqueezeDamage >= 12.0 && take.adjacentCount == 0 && player.chips >= 2) {
+            return false;
+        }
+
+        // 3. 동적 칩 옵션 가치: 초중반 칩은 미래 위험 회피 옵션 가치(>1.0점), 종반에는 1.0점에 수렴
+        int deckRemaining = rt.deck == null ? 0 : rt.deck.size();
+        double chipOptionValue = deckRemaining >= 12 ? 1.55 : (deckRemaining >= 6 ? 1.32 : 1.06);
+        if (player.chips <= 2) {
+            chipOptionValue += (3 - player.chips) * 0.65;
+        } else if (player.chips >= 12) {
+            chipOptionValue -= Math.min(0.35, (player.chips - 11) * 0.05);
+        }
+
+        double effectiveTakeCost = take.cardDelta - rt.potChips * chipOptionValue;
+        double takeLine = 3.8 + profile.riskTolerance * 2.8 - profile.patience * 1.8;
+
+        if (player.chips <= 3) {
+            takeLine += (4 - player.chips) * 1.45;
         }
         if (take.card <= 9) {
-            takeLine += 2.5;
-        }
-        if (take.adjacentCount > 0) {
-            takeLine += 1.5 + profile.opportunism;
+            takeLine += 2.6;
         }
         if (take.bridge) {
-            takeLine += 2.5;
+            takeLine += 5.0;
+        } else if (take.adjacentCount > 0) {
+            takeLine += 2.2 + profile.opportunism * 1.2;
         }
-        if (take.adjacentCount == 0 && take.availableNeighborCount == 0 && take.card >= 18) {
-            takeLine -= 2.0;
+
+        // 공개 정보 기반 이웃 카드 잔존 확률 (절대 removedCards를 훔쳐보지 않는다)
+        if (take.adjacentCount == 0) {
+            if (take.expectedUnseenNeighbors < 0.35 && take.card >= 18) {
+                takeLine -= 2.2;
+            } else {
+                takeLine += take.expectedUnseenNeighbors * (0.9 + profile.opportunism * 0.8);
+            }
         }
-        if (take.adjacentCount == 0 && take.availableNeighborCount >= 2) {
-            takeLine += profile.opportunism * 0.8;
+
+        // 상대 가로채기 위협 방어 vs 칩 고갈 압박
+        if (orbit.anyOpponentAdjacent && orbit.minOpponentTakeDelta <= 2.0) {
+            takeLine += 2.0 + profile.disruption * 2.2;
+        } else if (orbit.minOpponentTakeDelta <= 1.0) {
+            takeLine += 1.4 + profile.disruption * 1.6;
         }
-        double opponentGift = bestOpponentTakeDeltaAfterPass(rt, player);
-        if (opponentGift <= 0.0) {
-            takeLine += 1.5 + profile.disruption * 2.0;
-        } else if (opponentGift <= 4.0) {
-            takeLine += profile.disruption;
+        if (orbit.forcedOpponentSqueezeDamage >= 8.0 && take.adjacentCount == 0) {
+            takeLine -= Math.min(6.0, orbit.forcedOpponentSqueezeDamage * 0.35);
         }
-        takeLine += profile.noise("take", rt.deck.size(), take.card) * 0.9 - 0.45;
-        return take.scoreDelta <= takeLine;
+
+        // 순위 인식: 선두 수성 중에는 무리한 고카드 흡수 억제, 추격 중에는 과감한 팟 흡수 허용
+        int myLiveScore = scoreCards(player.cards) - player.chips;
+        int bestOpponentLiveScore = rt.players.values().stream()
+                .filter(op -> !Objects.equals(op.memberId, player.memberId))
+                .mapToInt(op -> scoreCards(op.cards) - op.chips)
+                .min()
+                .orElse(myLiveScore);
+        if (myLiveScore < bestOpponentLiveScore - 6 && take.adjacentCount == 0 && take.card >= 20) {
+            takeLine -= 1.6;
+        } else if (myLiveScore > bestOpponentLiveScore + 10 && rt.potChips >= 4) {
+            takeLine += 1.2;
+        }
+
+        takeLine += profile.noise("take", deckRemaining, take.card) * 0.7 - 0.35;
+        return effectiveTakeCost <= takeLine;
     }
 
     private TakeEvaluation evaluateTake(RuntimeState rt, RuntimePlayer player, int potChips) {
@@ -670,22 +855,44 @@ public class NoThanksGameService {
         List<Integer> afterCards = new ArrayList<>(player.cards);
         afterCards.add(card);
         int afterScore = scoreCards(afterCards);
+        int cardDelta = afterScore - beforeScore;
         boolean leftHeld = player.cards.contains(card - 1);
         boolean rightHeld = player.cards.contains(card + 1);
         int adjacentCount = (leftHeld ? 1 : 0) + (rightHeld ? 1 : 0);
-        int availableNeighborCount = 0;
-        if (card > CARD_MIN && !leftHeld && !rt.removedCards.contains(card - 1)) {
-            availableNeighborCount += 1;
+
+        // 공개 정보만으로 이웃 카드가 아직 덱에 남아있을 기대 개수 계산 (상대 보유 카드 제외)
+        int revealedCardCount = 1; // currentCard 포함
+        boolean leftOwnedByAnyone = leftHeld;
+        boolean rightOwnedByAnyone = rightHeld;
+        for (RuntimePlayer p : rt.players.values()) {
+            revealedCardCount += p.cards.size();
+            if (!leftOwnedByAnyone && p.cards.contains(card - 1)) {
+                leftOwnedByAnyone = true;
+            }
+            if (!rightOwnedByAnyone && p.cards.contains(card + 1)) {
+                rightOwnedByAnyone = true;
+            }
         }
-        if (card < CARD_MAX && !rightHeld && !rt.removedCards.contains(card + 1)) {
-            availableNeighborCount += 1;
+        int totalCardPool = CARD_MAX - CARD_MIN + 1;
+        int unseenPool = Math.max(1, totalCardPool - revealedCardCount);
+        int deckRemaining = rt.deck == null ? 0 : rt.deck.size();
+        double probInDeck = Math.min(1.0, (double) deckRemaining / unseenPool);
+
+        double expectedUnseenNeighbors = 0.0;
+        if (card > CARD_MIN && !leftOwnedByAnyone) {
+            expectedUnseenNeighbors += probInDeck;
         }
+        if (card < CARD_MAX && !rightOwnedByAnyone) {
+            expectedUnseenNeighbors += probInDeck;
+        }
+
         return new TakeEvaluation(
                 card,
-                afterScore - beforeScore - potChips,
+                cardDelta,
+                cardDelta - potChips,
                 adjacentCount,
                 leftHeld && rightHeld,
-                availableNeighborCount
+                expectedUnseenNeighbors
         );
     }
 
@@ -703,38 +910,86 @@ public class NoThanksGameService {
         return score;
     }
 
-    private double bestOpponentTakeDeltaAfterPass(RuntimeState rt, RuntimePlayer player) {
-        double bestDelta = Double.POSITIVE_INFINITY;
-        for (RuntimePlayer opponent : rt.players.values()) {
-            if (Objects.equals(opponent.memberId, player.memberId)) {
+    private OpponentOrbitAnalysis analyzeOpponentOrbit(RuntimeState rt, RuntimePlayer player) {
+        int size = rt.turnOrder == null ? 0 : rt.turnOrder.size();
+        int myIdx = size == 0 ? -1 : rt.turnOrder.indexOf(player.memberId);
+        if (myIdx < 0 || size <= 1) {
+            return new OpponentOrbitAnalysis(99.0, false, true, 0.0);
+        }
+        double minTakeDelta = Double.POSITIVE_INFINITY;
+        boolean anyAdjacent = false;
+        boolean allHaveChips = true;
+        double forcedSqueezeDamage = 0.0;
+
+        for (int offset = 1; offset < size; offset++) {
+            Long oppId = rt.turnOrder.get((myIdx + offset) % size);
+            RuntimePlayer opponent = rt.players.get(oppId);
+            if (opponent == null) {
                 continue;
             }
-            TakeEvaluation opponentTake = evaluateTake(rt, opponent, rt.potChips + 1);
-            double delta = opponentTake.scoreDelta;
+            int potAtOpponent = rt.potChips + offset;
+            TakeEvaluation oppEval = evaluateTake(rt, opponent, potAtOpponent);
+            if (oppEval.adjacentCount > 0) {
+                anyAdjacent = true;
+            }
+            double delta = oppEval.scoreDelta - (oppEval.adjacentCount > 0 ? 1.5 : 0.0);
+            minTakeDelta = Math.min(minTakeDelta, delta);
+
             if (opponent.chips <= 0) {
-                delta -= 2.0;
+                allHaveChips = false;
+                // 가장 먼저 만나는 0칩 상대가 원치 않는 카드를 강제 수령하게 될 때의 타격량
+                if (forcedSqueezeDamage == 0.0 && oppEval.adjacentCount == 0 && oppEval.scoreDelta > 0) {
+                    forcedSqueezeDamage = oppEval.scoreDelta;
+                }
+                // 0칩 상대가 무조건 먹게 되므로 그 뒤 좌석까지는 팟이 도달하지 않는다.
+                break;
             }
-            if (opponentTake.adjacentCount > 0) {
-                delta -= 1.0;
-            }
-            bestDelta = Math.min(bestDelta, delta);
         }
-        return bestDelta == Double.POSITIVE_INFINITY ? 99.0 : bestDelta;
+        return new OpponentOrbitAnalysis(
+                minTakeDelta == Double.POSITIVE_INFINITY ? 99.0 : minTakeDelta,
+                anyAdjacent,
+                allHaveChips,
+                forcedSqueezeDamage
+        );
+    }
+
+    private static final class OpponentOrbitAnalysis {
+        private final double minOpponentTakeDelta;
+        private final boolean anyOpponentAdjacent;
+        private final boolean allOpponentsHaveChips;
+        private final double forcedOpponentSqueezeDamage;
+
+        private OpponentOrbitAnalysis(double minOpponentTakeDelta,
+                                      boolean anyOpponentAdjacent,
+                                      boolean allOpponentsHaveChips,
+                                      double forcedOpponentSqueezeDamage) {
+            this.minOpponentTakeDelta = minOpponentTakeDelta;
+            this.anyOpponentAdjacent = anyOpponentAdjacent;
+            this.allOpponentsHaveChips = allOpponentsHaveChips;
+            this.forcedOpponentSqueezeDamage = forcedOpponentSqueezeDamage;
+        }
     }
 
     private static final class TakeEvaluation {
         private final int card;
+        private final int cardDelta;
         private final int scoreDelta;
         private final int adjacentCount;
         private final boolean bridge;
-        private final int availableNeighborCount;
+        private final double expectedUnseenNeighbors;
 
-        private TakeEvaluation(int card, int scoreDelta, int adjacentCount, boolean bridge, int availableNeighborCount) {
+        private TakeEvaluation(int card,
+                               int cardDelta,
+                               int scoreDelta,
+                               int adjacentCount,
+                               boolean bridge,
+                               double expectedUnseenNeighbors) {
             this.card = card;
+            this.cardDelta = cardDelta;
             this.scoreDelta = scoreDelta;
             this.adjacentCount = adjacentCount;
             this.bridge = bridge;
-            this.availableNeighborCount = availableNeighborCount;
+            this.expectedUnseenNeighbors = expectedUnseenNeighbors;
         }
     }
 
@@ -1162,41 +1417,59 @@ public class NoThanksGameService {
                     .currentCard(null)
                     .potChips(0)
                     .deckRemainingCount(0)
+                    .removedCardCount(REMOVE_CARD_COUNT)
+                    .totalPlayableCards(CARD_MAX - CARD_MIN + 1 - REMOVE_CARD_COUNT)
                     .removedCards(List.of())
                     .winnerMemberId(null)
                     .message(message)
+                    .recentActions(List.of())
                     .players(waitingPlayers)
                     .build();
         }
 
+        boolean finished = room.getRoomStatus() == NoThanksRoom.RoomStatus.FINISHED;
         List<NoThanksGameWsDto.PlayerState> players = rt.turnOrder.stream()
                 .map(rt.players::get)
                 .filter(Objects::nonNull)
-                .map(player -> NoThanksGameWsDto.PlayerState.builder()
-                        .memberId(player.memberId)
-                        .nickname(player.nickname)
-                        .profileUrl(player.profileUrl)
-                        .level(player.level)
-                        .rewardTier(null)
-                        .frameCode(null)
-                        .seatNo(player.seatNo)
-                        .ready(false)
-                        .bot(player.bot)
-                        .chips(player.chips)
-                        .cards(new ArrayList<>(player.cards))
-                        .score(player.score)
-                        .build())
+                .map(player -> {
+                    BoardGameBotProfile botProfile = player.bot
+                            ? BoardGameBotProfile.forSeat("NO_THANKS", player.seatNo)
+                            : null;
+                    return NoThanksGameWsDto.PlayerState.builder()
+                            .memberId(player.memberId)
+                            .nickname(player.nickname)
+                            .profileUrl(player.profileUrl)
+                            .level(player.level)
+                            .rewardTier(player.rewardTier)
+                            .frameCode(player.frameCode)
+                            .seatNo(player.seatNo)
+                            .ready(false)
+                            .bot(player.bot)
+                            .botArchetype(botProfile == null ? null : botProfile.archetype)
+                            .botStyle(botProfile == null ? null : botProfile.styleSummary)
+                            .chips(player.chips)
+                            .cards(new ArrayList<>(player.cards))
+                            .score(player.score)
+                            .build();
+                })
                 .collect(Collectors.toList());
 
-        RuntimePlayer winner = null;
-        if (room.getRoomStatus() == NoThanksRoom.RoomStatus.FINISHED) {
-            winner = rt.players.values().stream()
-                    .min(Comparator
-                            .comparingInt((RuntimePlayer player) -> player.score)
-                            .thenComparing(Comparator.comparingInt((RuntimePlayer player) -> player.chips).reversed())
-                            .thenComparingInt(player -> player.seatNo))
-                    .orElse(null);
-        }
+        RuntimePlayer winner = finished ? findWinner(rt) : null;
+        List<NoThanksGameWsDto.ActionLogEntry> actionEntries = rt.recentActions.stream()
+                .map(entry -> NoThanksGameWsDto.ActionLogEntry.builder()
+                        .actionSeq(entry.actionSeq)
+                        .actionType(entry.actionType)
+                        .actorMemberId(entry.actorMemberId)
+                        .actorNickname(entry.actorNickname)
+                        .actorSeatNo(entry.actorSeatNo)
+                        .bot(entry.bot)
+                        .card(entry.card)
+                        .potChips(entry.potChips)
+                        .scoreDelta(entry.scoreDelta)
+                        .runEffect(entry.runEffect)
+                        .runSavedPoints(entry.runSavedPoints)
+                        .build())
+                .collect(Collectors.toList());
 
         return NoThanksGameWsDto.StatePayload.builder()
                 .eventType(eventType)
@@ -1212,9 +1485,22 @@ public class NoThanksGameService {
                 .currentCard(rt.currentCard)
                 .potChips(rt.potChips)
                 .deckRemainingCount(rt.deck.size())
-                .removedCards(new ArrayList<>(rt.removedCards))
+                .removedCardCount(rt.removedCards == null ? REMOVE_CARD_COUNT : rt.removedCards.size())
+                .totalPlayableCards(CARD_MAX - CARD_MIN + 1 - REMOVE_CARD_COUNT)
+                // 공식 규칙: 제외된 9장은 게임 진행 중 비공개, 종료 시에만 공개한다.
+                .removedCards(finished && rt.removedCards != null ? new ArrayList<>(rt.removedCards) : List.of())
                 .winnerMemberId(winner == null ? null : winner.memberId)
                 .message(message)
+                .lastActionType(rt.lastActionType)
+                .lastActorMemberId(rt.lastActorMemberId)
+                .lastActorNickname(rt.lastActorNickname)
+                .lastActorSeatNo(rt.lastActorSeatNo)
+                .lastCard(rt.lastCard)
+                .lastPotChips(rt.lastPotChips)
+                .lastScoreDelta(rt.lastScoreDelta)
+                .lastRunEffect(rt.lastRunEffect)
+                .lastRunSavedPoints(rt.lastRunSavedPoints)
+                .recentActions(actionEntries)
                 .players(players)
                 .build();
     }
@@ -1225,6 +1511,20 @@ public class NoThanksGameService {
 
     private String serverSentAt() {
         return OffsetDateTime.now(KST).format(TIME_FORMATTER);
+    }
+
+    private static final class ActionLogRecord {
+        public long actionSeq;
+        public String actionType;
+        public Long actorMemberId;
+        public String actorNickname;
+        public Integer actorSeatNo;
+        public boolean bot;
+        public Integer card;
+        public Integer potChips;
+        public Integer scoreDelta;
+        public String runEffect;
+        public Integer runSavedPoints;
     }
 
     private static final class RuntimeSnapshot {
@@ -1239,6 +1539,17 @@ public class NoThanksGameService {
         public Integer currentCard;
         public int potChips;
         public String lastMessage;
+        public long actionSeq;
+        public String lastActionType;
+        public Long lastActorMemberId;
+        public String lastActorNickname;
+        public Integer lastActorSeatNo;
+        public Integer lastCard;
+        public Integer lastPotChips;
+        public Integer lastScoreDelta;
+        public String lastRunEffect;
+        public Integer lastRunSavedPoints;
+        public List<ActionLogRecord> recentActions = new ArrayList<>();
 
         static RuntimeSnapshot from(RuntimeState runtime) {
             RuntimeSnapshot snapshot = new RuntimeSnapshot();
@@ -1253,6 +1564,17 @@ public class NoThanksGameService {
             snapshot.currentCard = runtime.currentCard;
             snapshot.potChips = runtime.potChips;
             snapshot.lastMessage = runtime.lastMessage;
+            snapshot.actionSeq = runtime.actionSeq;
+            snapshot.lastActionType = runtime.lastActionType;
+            snapshot.lastActorMemberId = runtime.lastActorMemberId;
+            snapshot.lastActorNickname = runtime.lastActorNickname;
+            snapshot.lastActorSeatNo = runtime.lastActorSeatNo;
+            snapshot.lastCard = runtime.lastCard;
+            snapshot.lastPotChips = runtime.lastPotChips;
+            snapshot.lastScoreDelta = runtime.lastScoreDelta;
+            snapshot.lastRunEffect = runtime.lastRunEffect;
+            snapshot.lastRunSavedPoints = runtime.lastRunSavedPoints;
+            snapshot.recentActions = new ArrayList<>(runtime.recentActions);
             return snapshot;
         }
 
@@ -1272,6 +1594,19 @@ public class NoThanksGameService {
             runtime.currentCard = currentCard;
             runtime.potChips = potChips;
             runtime.lastMessage = lastMessage;
+            runtime.actionSeq = actionSeq;
+            runtime.lastActionType = lastActionType;
+            runtime.lastActorMemberId = lastActorMemberId;
+            runtime.lastActorNickname = lastActorNickname;
+            runtime.lastActorSeatNo = lastActorSeatNo;
+            runtime.lastCard = lastCard;
+            runtime.lastPotChips = lastPotChips;
+            runtime.lastScoreDelta = lastScoreDelta;
+            runtime.lastRunEffect = lastRunEffect;
+            runtime.lastRunSavedPoints = lastRunSavedPoints;
+            if (recentActions != null) {
+                runtime.recentActions.addAll(recentActions);
+            }
             return runtime;
         }
     }
@@ -1281,6 +1616,8 @@ public class NoThanksGameService {
         public String nickname;
         public String profileUrl;
         public Integer level;
+        public String rewardTier;
+        public String frameCode;
         public int seatNo;
         public boolean bot;
         public int chips;
@@ -1293,6 +1630,8 @@ public class NoThanksGameService {
             snapshot.nickname = player.nickname;
             snapshot.profileUrl = player.profileUrl;
             snapshot.level = player.level;
+            snapshot.rewardTier = player.rewardTier;
+            snapshot.frameCode = player.frameCode;
             snapshot.seatNo = player.seatNo;
             snapshot.bot = player.bot;
             snapshot.chips = player.chips;
@@ -1303,6 +1642,8 @@ public class NoThanksGameService {
 
         RuntimePlayer toRuntimePlayer() {
             RuntimePlayer player = new RuntimePlayer(memberId, nickname, profileUrl, level, seatNo, chips, bot);
+            player.rewardTier = rewardTier;
+            player.frameCode = frameCode;
             player.cards.addAll(cards);
             player.score = score;
             return player;
@@ -1321,6 +1662,17 @@ public class NoThanksGameService {
         private Integer currentCard;
         private int potChips;
         private String lastMessage;
+        private long actionSeq;
+        private String lastActionType;
+        private Long lastActorMemberId;
+        private String lastActorNickname;
+        private Integer lastActorSeatNo;
+        private Integer lastCard;
+        private Integer lastPotChips;
+        private Integer lastScoreDelta;
+        private String lastRunEffect;
+        private Integer lastRunSavedPoints;
+        private final List<ActionLogRecord> recentActions = new ArrayList<>();
 
         private RuntimeState(int turnTimeSeconds, List<Long> turnOrder, Map<Long, RuntimePlayer> players) {
             this.turnTimeSeconds = turnTimeSeconds;
@@ -1348,18 +1700,22 @@ public class NoThanksGameService {
                 );
                 playersBySeat.put(member.getSeatNo(), player);
             }
-            if (playerCount > members.size()) {
-                for (int seatNo = 1; seatNo <= playerCount; seatNo++) {
-                    playersBySeat.putIfAbsent(seatNo, new RuntimePlayer(
-                            BOT_MEMBER_ID_BASE + seatNo,
-                            BoardGameBotProfile.forSeat("NO_THANKS", seatNo).name,
+            int neededBots = Math.max(0, playerCount - members.size());
+            int candidateSeat = 1;
+            while (neededBots > 0 && candidateSeat <= MAX_PLAYERS + 4) {
+                if (!playersBySeat.containsKey(candidateSeat)) {
+                    playersBySeat.put(candidateSeat, new RuntimePlayer(
+                            BOT_MEMBER_ID_BASE + candidateSeat,
+                            BoardGameBotProfile.forSeat("NO_THANKS", candidateSeat).name,
                             "",
                             null,
-                            seatNo,
+                            candidateSeat,
                             startChipCount,
                             true
                     ));
+                    neededBots--;
                 }
+                candidateSeat++;
             }
             playersBySeat.values().stream()
                     .sorted(Comparator.comparingInt(player -> player.seatNo))
@@ -1376,6 +1732,8 @@ public class NoThanksGameService {
         private final String nickname;
         private final String profileUrl;
         private final Integer level;
+        private String rewardTier;
+        private String frameCode;
         private final int seatNo;
         private final boolean bot;
         private int chips;
