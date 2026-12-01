@@ -248,6 +248,40 @@ export const playFoleySound = (kind = "action", options = {}) => {
       playTone(ctx, { start: now + 0.17, duration: 0.14, freqFrom: 150, freqTo: 62, type: "triangle", gainPeak: 0.16 });
       return;
     }
+    if (kind === "cardSlide") {
+      // 포커 펠트 위 카드 슬라이드·플립 딜링
+      playNoiseBurst(ctx, { start: now, duration: 0.09, filterFreq: 2100, q: 1.0, gainPeak: 0.12 });
+      playTone(ctx, { start: now + 0.02, duration: 0.055, freqFrom: 420, freqTo: 290, type: "sine", gainPeak: 0.05 });
+      return;
+    }
+    if (kind === "chipRiffle") {
+      // 포커 세라믹 칩 4연타 리플·레이즈 스택
+      [0, 0.032, 0.066, 0.102].forEach((offset, idx) => {
+        playTone(ctx, {
+          start: now + offset,
+          duration: 0.075,
+          freqFrom: 2280 + idx * 210,
+          freqTo: 2040 + idx * 170,
+          type: idx % 2 === 0 ? "sine" : "triangle",
+          gainPeak: 0.085 - idx * 0.01,
+        });
+      });
+      return;
+    }
+    if (kind === "allInBoom") {
+      // 포커 올인 선언: 묵직한 저음 임팩트 + 골드 Shimmer
+      playTone(ctx, { start: now, duration: 0.34, freqFrom: 98, freqTo: 42, type: "triangle", gainPeak: 0.22 });
+      playNoiseBurst(ctx, { start: now, duration: 0.09, filterFreq: 1100, q: 1.5, gainPeak: 0.14 });
+      playTone(ctx, { start: now + 0.05, duration: 0.28, freqFrom: 587.33, type: "sine", gainPeak: 0.09 });
+      playTone(ctx, { start: now + 0.11, duration: 0.32, freqFrom: 880.0, type: "sine", gainPeak: 0.08 });
+      return;
+    }
+    if (kind === "foldWhoosh") {
+      // 포커 폴드: 절제된 낮은 카드 묵(Muck) 스윕
+      playNoiseBurst(ctx, { start: now, duration: 0.11, filterFreq: 950, q: 0.9, gainPeak: 0.08 });
+      playTone(ctx, { start: now, duration: 0.12, freqFrom: 240, freqTo: 135, type: "sine", gainPeak: 0.06 });
+      return;
+    }
     if (kind === "turn") {
       // 부드러운 내 차례 알림 차임
       playTone(ctx, { start: now, duration: 0.14, freqFrom: 587.33, freqTo: 659.25, type: "sine", gainPeak: 0.11 });

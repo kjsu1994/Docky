@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot, CircleDollarSign, Crown } from "lucide-react";
+import { CircleDollarSign } from "lucide-react";
 import UserAvatar from "../../common/UserAvatar.jsx";
 import { GameResultSpotlight, PlayingCardArt, playingCardSuitLabel } from "./GameUxAssets.jsx";
-import { AnimatedNumber, GamePhaseBanner, TactilePlayingCard, useGameFx } from "../../game-motion/index.js";
+import { GamePhaseBanner, TactilePlayingCard, useGameFx } from "../../game-motion/index.js";
+import usePokerChoreography from "./poker/usePokerChoreography.js";
+import PokerTableStage from "./poker/PokerTableStage.jsx";
+import PokerHeroHandDock from "./poker/PokerHeroHandDock.jsx";
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -34,11 +37,11 @@ const pokerValueLabel = (value) => {
 };
 
 const pokerHandTone = (category) => {
-  if (category >= 6) return "bg-rose-50 text-rose-700";
-  if (category >= 4) return "bg-amber-50 text-amber-700";
-  if (category >= 2) return "bg-emerald-50 text-emerald-700";
-  if (category >= 1) return "bg-sky-50 text-sky-700";
-  return "bg-slate-100 text-slate-600";
+  if (category >= 6) return "border border-rose-200/80 bg-rose-50 text-rose-700 dark:border-rose-400/35 dark:bg-rose-950/40 dark:text-rose-200";
+  if (category >= 4) return "border border-amber-200/80 bg-amber-50 text-amber-700 dark:border-amber-400/35 dark:bg-amber-950/40 dark:text-amber-200";
+  if (category >= 2) return "border border-emerald-200/80 bg-emerald-50 text-emerald-700 dark:border-emerald-400/35 dark:bg-emerald-950/40 dark:text-emerald-200";
+  if (category >= 1) return "border border-sky-200/80 bg-sky-50 text-sky-700 dark:border-sky-400/35 dark:bg-sky-950/40 dark:text-sky-200";
+  return "border border-line bg-control text-ink-muted";
 };
 
 const comparePokerRanks = (left = [], right = []) => {
@@ -92,7 +95,7 @@ const evaluateFivePokerCards = (cards) => {
 const evaluatePokerHand = (cards) => {
   const validCards = cards.filter((card) => pokerCardValue(card));
   if (validCards.length < 5) {
-    return { ready: false, category: 0, ranks: [], label: "아직 5장 미만", summary: "공개 카드가 더 필요합니다." };
+    return { ready: false, category: 0, ranks: [], cardIds: [], label: "아직 5장 미만", summary: "공개 카드가 더 필요합니다." };
   }
   let best = null;
   for (let a = 0; a < validCards.length - 4; a += 1) {
@@ -100,9 +103,10 @@ const evaluatePokerHand = (cards) => {
       for (let c = b + 1; c < validCards.length - 2; c += 1) {
         for (let d = c + 1; d < validCards.length - 1; d += 1) {
           for (let e = d + 1; e < validCards.length; e += 1) {
-            const value = evaluateFivePokerCards([validCards[a], validCards[b], validCards[c], validCards[d], validCards[e]]);
+            const combo = [validCards[a], validCards[b], validCards[c], validCards[d], validCards[e]];
+            const value = evaluateFivePokerCards(combo);
             if (!best || value.category > best.category || (value.category === best.category && comparePokerRanks(value.ranks, best.ranks) > 0)) {
-              best = value;
+              best = { ...value, cardIds: combo.map(pokerCardId) };
             }
           }
         }
@@ -561,13 +565,23 @@ const PokerShowdownBreakdownPanel = ({ breakdown, isFiveCardDraw = false }) => {
   const communityCards = listOf(breakdown.communityCards);
   const visibleItems = breakdown.items.slice(0, 6);
   return (
-    <section data-smoke="poker-showdown-breakdown-panel" className="mt-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+    <section data-smoke="poker-showdown-breakdown-panel" className="mt-3 rounded-2xl border border-line bg-surface p-3 text-ink shadow-sm">
       <div className="space-y-3">
-        <div data-smoke="poker-showdown-trace-art" className="flex flex-wrap gap-1.5 text-[11px] font-black text-slate-600">
-          <span className="rounded-full bg-slate-100 px-2.5 py-1">비교 {breakdown.showdownCount || 0}명</span>
-          <span className="rounded-full bg-slate-100 px-2.5 py-1">폴드 {breakdown.foldedCount || 0}명</span>
+        <div data-smoke="poker-showdown-trace-art" className="flex flex-wrap gap-1.5 text-[11px] font-black text-ink-muted">
+          <span className="rounded-full bg-control px-2.5 py-1">비교 {breakdown.showdownCount || 0}명</span>
+          <span className="rounded-full bg-control px-2.5 py-1">폴드 {breakdown.foldedCount || 0}명</span>
           {breakdown.items.slice(0, 4).map((item) => (
-            <span key={`trace-${item.seatNo}`} data-smoke="poker-showdown-trace-node" className={`rounded-full px-2.5 py-1 ${item.state === "winner" ? "bg-amber-100 text-amber-800" : item.state === "folded" ? "bg-slate-100 text-slate-500" : "bg-sky-50 text-sky-700"}`}>
+            <span
+              key={`trace-${item.seatNo}`}
+              data-smoke="poker-showdown-trace-node"
+              className={`rounded-full px-2.5 py-1 ${
+                item.state === "winner"
+                  ? "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200"
+                  : item.state === "folded"
+                    ? "bg-control text-ink-muted"
+                    : "bg-sky-50 text-sky-700 dark:bg-sky-500/20 dark:text-sky-200"
+              }`}
+            >
               {item.seatNo}번 {item.stateLabel}
             </span>
           ))}
@@ -575,11 +589,11 @@ const PokerShowdownBreakdownPanel = ({ breakdown, isFiveCardDraw = false }) => {
         <div className="min-w-0">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <div className="text-xs font-black text-amber-700">쇼다운 해설</div>
-              <div className="mt-1 text-base font-black text-slate-950">{breakdown.title}</div>
-              <div className="mt-1 line-clamp-2 text-xs font-bold leading-relaxed text-slate-600">{breakdown.reason}</div>
+              <div className="text-xs font-black text-amber-600 dark:text-amber-300">쇼다운 해설</div>
+              <div className="mt-1 text-base font-black text-ink">{breakdown.title}</div>
+              <div className="mt-1 line-clamp-2 text-xs font-bold leading-relaxed text-ink-muted">{breakdown.reason}</div>
             </div>
-            <span className="rounded-full bg-amber-100 px-3 py-1 text-[11px] font-black text-amber-800">
+            <span className="rounded-full bg-amber-100 px-3 py-1 text-[11px] font-black text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">
               팟 {Number(breakdown.potValue || 0).toLocaleString("ko-KR")}칩
             </span>
           </div>
@@ -591,13 +605,29 @@ const PokerShowdownBreakdownPanel = ({ breakdown, isFiveCardDraw = false }) => {
           )}
           <div className="mt-3 grid gap-2 lg:grid-cols-2">
             {visibleItems.map((item) => (
-              <div key={item.seatNo} data-smoke="poker-showdown-breakdown-item" className={`rounded-xl border px-3 py-2 ${item.state === "winner" ? "border-amber-200 bg-amber-50" : item.state === "folded" ? "border-slate-200 bg-slate-50" : "border-sky-100 bg-sky-50"}`}>
+              <div
+                key={item.seatNo}
+                data-smoke="poker-showdown-breakdown-item"
+                className={`rounded-xl border px-3 py-2 ${
+                  item.state === "winner"
+                    ? "border-amber-300/80 bg-amber-50/80 dark:border-amber-400/40 dark:bg-amber-950/35"
+                    : item.state === "folded"
+                      ? "border-line bg-control"
+                      : "border-sky-200/80 bg-sky-50/70 dark:border-sky-400/30 dark:bg-sky-950/30"
+                }`}
+              >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="truncate text-sm font-black text-slate-950">{item.name}</div>
-                    <div className="mt-0.5 text-[10px] font-black text-slate-500">좌석 {item.seatNo} · {item.stateLabel}</div>
+                    <div className="truncate text-sm font-black text-ink">{item.name}</div>
+                    <div className="mt-0.5 text-[10px] font-black text-ink-muted">좌석 {item.seatNo} · {item.stateLabel}</div>
                   </div>
-                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${item.state === "winner" ? "bg-amber-200 text-amber-900" : item.state === "folded" ? "bg-slate-200 text-slate-600" : "bg-white text-sky-700"}`}>
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                    item.state === "winner"
+                      ? "bg-amber-200 text-amber-900 dark:bg-amber-400 dark:text-zinc-950"
+                      : item.state === "folded"
+                        ? "bg-surface text-ink-muted border border-line"
+                        : "bg-surface text-sky-700 dark:text-sky-200 border border-line"
+                  }`}>
                     {item.handText}
                   </span>
                 </div>
@@ -606,20 +636,20 @@ const PokerShowdownBreakdownPanel = ({ breakdown, isFiveCardDraw = false }) => {
                     <PokerCard key={`${item.seatNo}-${pokerCardId(card)}-${index}`} card={card} compact />
                   ))}
                   {!item.holeCards.length && (
-                    <div data-smoke="poker-hidden-cards-brief" data-hidden-state={item.state === "folded" ? "folded" : "hidden"} className="rounded-lg border border-dashed border-slate-200 bg-white px-2.5 py-1 text-[11px] font-black text-slate-500">
+                    <div data-smoke="poker-hidden-cards-brief" data-hidden-state={item.state === "folded" ? "folded" : "hidden"} className="rounded-lg border border-dashed border-line bg-surface px-2.5 py-1 text-[11px] font-black text-ink-muted">
                       {item.state === "folded" ? "폴드 · 비교 제외" : "비공개 카드"}
                     </div>
                   )}
-                  {item.rankText && <span className="rounded-full bg-white px-2 py-1 text-[10px] font-black text-slate-600">비교 카드 {item.rankText}</span>}
+                  {item.rankText && <span className="rounded-full border border-line bg-surface px-2 py-1 text-[10px] font-black text-ink-muted">비교 카드 {item.rankText}</span>}
                 </div>
-                <div className="mt-2 line-clamp-2 text-[11px] font-bold leading-relaxed text-slate-600">
+                <div className="mt-2 line-clamp-2 text-[11px] font-bold leading-relaxed text-ink-muted">
                   {item.detail}
                   {item.rankText ? ` 비교 카드: ${item.rankText}` : ""}
                 </div>
               </div>
             ))}
             {breakdown.items.length > visibleItems.length && (
-              <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs font-black text-slate-500">
+              <div className="rounded-xl border border-line bg-control px-3 py-2 text-xs font-black text-ink-muted">
                 나머지 {breakdown.items.length - visibleItems.length}명은 결과 목록에서 생략했습니다.
               </div>
             )}
@@ -975,6 +1005,10 @@ const PokerActionRoutePanel = ({
 
 export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction }) => {
   const [drawSelection, setDrawSelection] = useState([]);
+  const [cardsHidden, setCardsHidden] = useState(false);
+  const [showRankGuide, setShowRankGuide] = useState(false);
+  const fxCanvasRef = useRef(null);
+
   const phase = get(gameState, "phase", "phase", "");
   const variantCode = String(get(gameState, "variant_code", "variantCode", "") || "").toUpperCase();
   const mode = String(get(gameState, "mode", "mode", "") || "").toUpperCase();
@@ -991,6 +1025,8 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
   const maxHands = Number(get(gameState, "max_hands", "maxHands", 0));
   const pot = Number(get(gameState, "pot", "pot", 0));
   const lastPot = Number(get(gameState, "last_pot", "lastPot", 0));
+  const streetRaiseCount = Number(get(gameState, "street_raise_count", "streetRaiseCount", 0));
+  const winningCardIds = listOf(get(gameState, "winning_card_ids", "winningCardIds", []));
   const winnerSeatNo = Number(get(gameState, "winner_seat_no", "winnerSeatNo", 0));
   const callAmount = Number(get(gameState, "call_amount", "callAmount", 0));
   const fixedBet = Number(get(gameState, "fixed_bet", "fixedBet", bigBlind));
@@ -1000,11 +1036,10 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
   const myCards = listOf(get(myPlayer, "hole_cards", "holeCards", []));
   const myTurn = (isBettingPokerPhase(phase) || phase === "DRAW") && activeSeatNo === Number(mySeatNo);
   const phaseLabel = pokerPhaseLabels[phase] || phase || "-";
-  const activePokerPlayer = pokerPlayers.find((player) => Number(get(player, "seat_no", "seatNo", 0)) === activeSeatNo) || null;
-  const activePokerPlayerName = activePokerPlayer ? pokerPlayerName(roomPlayers, activePokerPlayer) : (activeSeatNo ? `${activeSeatNo}번` : "");
   const potOddsText = callAmount > 0 ? `${Math.round((callAmount / Math.max(1, pot + callAmount)) * 100)}%` : "0%";
   const handInfo = evaluatePokerHand(isFiveCardDraw ? myCards : [...myCards, ...communityCards]);
   const drawHelp = isFiveCardDraw ? drawPokerAdvice(myCards) : { message: "", suggestedIds: [] };
+  const adviceText = roughPokerAdvice(myCards, communityCards, callAmount, pot, { isFiveCardDraw });
   const myCardKey = myCards.map(pokerCardId).join("|");
   const winnerName = winnerSeatNo ? pokerPlayerName(roomPlayers, pokerPlayers.find((player) => Number(get(player, "seat_no", "seatNo", 0)) === winnerSeatNo) || {}) : "";
   const resultTitle = get(gameState, "result_title", "resultTitle", "");
@@ -1023,43 +1058,43 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
   const send = (actionType, extra = {}) => onAction({ actionType, ...extra });
   const holeCardSlots = isFiveCardDraw ? 5 : 2;
   const canSubmitDraw = myTurn && phase === "DRAW" && drawSelection.length <= maxDrawCards;
+  const isShowdown = phase === "HAND_FINISHED" || phase === "FINISHED";
+  const winningCardIdSet = new Set(isShowdown ? winningCardIds : []);
+  const bestHandCardIdSet = new Set(
+    isShowdown && winningCardIds.length
+      ? winningCardIds
+      : handInfo?.ready
+        ? listOf(handInfo.cardIds)
+        : [],
+  );
 
   const { playFoley, haptic, confetti } = useGameFx();
-  const prevCommunityCountRef = useRef(communityCards.length);
-  const prevPotRef = useRef(pot);
-  const prevPhaseRef = useRef(phase);
+
+  const {
+    speedMultiplier,
+    toggleSpeed,
+    cutInEvent,
+    allInShake,
+    potPulse,
+    skipChoreography,
+  } = usePokerChoreography({
+    phase,
+    handNo,
+    pot,
+    lastPot,
+    communityCount: communityCards.length,
+    events,
+    resultHeading,
+    resultMessage,
+    canvasRef: fxCanvasRef,
+    playFoley,
+    haptic,
+    confetti,
+  });
 
   useEffect(() => {
     setDrawSelection([]);
   }, [phase, myCardKey]);
-
-  // 카드 공개·베팅 팟 증가·쇼다운/종료 시 촉각 오디오 및 폭죽 FX 트리거
-  useEffect(() => {
-    if (communityCards.length > prevCommunityCountRef.current) {
-      playFoley("card");
-      haptic("card");
-    }
-    prevCommunityCountRef.current = communityCards.length;
-  }, [communityCards.length, haptic, playFoley]);
-
-  useEffect(() => {
-    if (pot > prevPotRef.current) {
-      playFoley("chip");
-      haptic("chip");
-    }
-    prevPotRef.current = pot;
-  }, [haptic, playFoley, pot]);
-
-  useEffect(() => {
-    if (phase !== prevPhaseRef.current) {
-      if (phase === "FINISHED" || phase === "HAND_FINISHED") {
-        playFoley("win");
-        haptic("win");
-        confetti({ count: phase === "FINISHED" ? 56 : 30 });
-      }
-      prevPhaseRef.current = phase;
-    }
-  }, [confetti, haptic, phase, playFoley]);
 
   const pokerBanner = phase === "FINISHED"
     ? { signal: `poker-fin-${handNo}`, title: resultHeading || "최종 승리", subtitle: resultMessage, tone: "gold" }
@@ -1090,137 +1125,94 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
         title={pokerBanner.title}
         subtitle={pokerBanner.subtitle}
         tone={pokerBanner.tone}
+        durationMs={Math.round(1750 / speedMultiplier)}
       />
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
       <main className="space-y-4">
+        <section id="poker-table-panel" className="scroll-mt-24">
+        <PokerTableStage
+          phase={phase}
+          phaseLabel={phaseLabel}
+          isFiveCardDraw={isFiveCardDraw}
+          ante={ante}
+          smallBlind={smallBlind}
+          bigBlind={bigBlind}
+          handNo={handNo}
+          maxHands={maxHands}
+          pot={pot}
+          lastPot={lastPot}
+          streetRaiseCount={streetRaiseCount}
+          activeSeatNo={activeSeatNo}
+          dealerSeatNo={dealerSeatNo}
+          mySeatNo={mySeatNo}
+          myTurn={myTurn}
+          communityCards={communityCards}
+          pokerPlayers={pokerPlayers}
+          roomPlayers={roomPlayers}
+          winningCardIdSet={isShowdown ? winningCardIdSet : bestHandCardIdSet}
+          holeCardSlots={holeCardSlots}
+          speedMultiplier={speedMultiplier}
+          toggleSpeed={toggleSpeed}
+          showRankGuide={showRankGuide}
+          toggleRankGuide={() => setShowRankGuide((prev) => !prev)}
+          cutInEvent={cutInEvent}
+          skipChoreography={skipChoreography}
+          allInShake={allInShake}
+          potPulse={potPulse}
+          canvasRef={fxCanvasRef}
+          pokerPlayerName={pokerPlayerName}
+          pokerPlayerProfileUrl={pokerPlayerProfileUrl}
+          pokerPlayerLevelMeta={pokerPlayerLevelMeta}
+          pokerCardId={pokerCardId}
+          renderCommunityStandby={() => (
+            <PokerCommunityStandbyPanel
+              isFiveCardDraw
+              maxDrawCards={maxDrawCards}
+              phaseLabel={phaseLabel}
+              myCards={myCards}
+              communityCards={communityCards}
+            />
+          )}
+          renderPokerCard={(props) => <PokerCard {...props} />}
+          heroHandDock={
+            myPlayer ? (
+              <PokerHeroHandDock
+                myCards={myCards}
+                holeCardSlots={holeCardSlots}
+                handInfo={handInfo}
+                adviceText={adviceText}
+                potOddsText={potOddsText}
+                callAmount={callAmount}
+                isFiveCardDraw={isFiveCardDraw}
+                isDrawTurn={phase === "DRAW" && myTurn}
+                drawSelection={drawSelection}
+                suggestedDrawIds={drawHelp.suggestedIds}
+                bestHandCardIdSet={bestHandCardIdSet}
+                cardsHidden={cardsHidden}
+                onToggleHidden={() => setCardsHidden((prev) => !prev)}
+                showRankGuide={showRankGuide}
+                onToggleDrawCard={toggleDrawCard}
+                pokerCardId={pokerCardId}
+                pokerCardRank={pokerCardRank}
+                pokerCardSuit={pokerCardSuit}
+                playingCardSuitLabel={playingCardSuitLabel}
+                renderPokerCard={(props) => <PokerCard {...props} />}
+              />
+            ) : null
+          }
+        />
+        </section>
+
         <section
-          id="poker-table-panel"
-          className={`scroll-mt-24 overflow-hidden rounded-[1.5rem] border border-emerald-900 bg-zinc-950 p-3 text-white shadow-2xl transition-shadow duration-300 sm:p-5 ${
-            myTurn ? "game-turn-spotlight" : ""
+          id="poker-action-panel"
+          className={`tabletop-mobile-action-strip scroll-mt-24 rounded-[1.5rem] border border-line bg-surface/95 p-4 text-ink shadow-xl backdrop-blur ${
+            myTurn ? "sticky bottom-3 z-20 xl:static" : ""
           }`}
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <div className="text-[11px] font-black uppercase tracking-[0.18em] text-emerald-300">{isFiveCardDraw ? "Five-card Draw" : "Texas Hold'em"}</div>
-              <h2 className="mt-1 text-xl font-black">포커 테이블</h2>
-              <div className="mt-1 text-xs font-bold text-emerald-100/80">
-                {phaseLabel} · {isFiveCardDraw ? `앤티 ${ante} · 베팅 단위 ${bigBlind}` : `블라인드 ${smallBlind}/${bigBlind}`}
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-2 text-right">
-              <div className="rounded-2xl bg-white/10 px-3 py-2">
-                <div className="text-[10px] font-black text-emerald-100/70">POT</div>
-                <div className="text-lg font-black"><AnimatedNumber value={pot || lastPot} /></div>
-              </div>
-              <div className="rounded-2xl bg-white/10 px-3 py-2">
-                <div className="text-[10px] font-black text-emerald-100/70">현재 순번</div>
-                <div className="text-lg font-black">{activeSeatNo ? `${activeSeatNo}번` : "-"}</div>
-              </div>
-            </div>
-          </div>
-
-          <div className="relative mt-4 rounded-[2rem] border border-amber-200/20 bg-gradient-to-br from-emerald-800 via-emerald-700 to-emerald-950 p-4 shadow-inner">
-            <div className="flex min-h-28 flex-wrap items-center justify-center gap-2">
-              {isFiveCardDraw ? (
-                <PokerCommunityStandbyPanel
-                  isFiveCardDraw
-                  maxDrawCards={maxDrawCards}
-                  phaseLabel={phaseLabel}
-                  myCards={myCards}
-                  communityCards={communityCards}
-                />
-              ) : (
-                Array.from({ length: 5 }, (_, index) => (
-                  <PokerCard
-                    key={`${handNo}-${index}-${pokerCardId(communityCards[index]) || "back"}`}
-                    card={communityCards[index]}
-                    hidden={!communityCards[index]}
-                    delay={index * 0.045}
-                  />
-                ))
-              )}
-            </div>
-            <div className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              {pokerPlayers.map((player) => {
-                const seatNo = Number(get(player, "seat_no", "seatNo", 0));
-                const isActive = activeSeatNo === seatNo;
-                const folded = Boolean(get(player, "folded", "folded", false));
-                const allIn = Boolean(get(player, "all_in", "allIn", false));
-                const bot = Boolean(get(player, "bot", "bot", false));
-                const holeCards = listOf(get(player, "hole_cards", "holeCards", []));
-                const levelMeta = bot ? {} : pokerPlayerLevelMeta(roomPlayers, player);
-                return (
-                  <div key={seatNo} className={`rounded-2xl border px-3 py-2 ${isActive ? "border-amber-300 bg-white text-slate-900" : "border-white/10 bg-zinc-950/45 text-white"} ${folded ? "opacity-55" : ""}`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <UserAvatar
-                          name={pokerPlayerName(roomPlayers, player)}
-                          profileUrl={bot ? "" : pokerPlayerProfileUrl(roomPlayers, player)}
-                          level={levelMeta.level}
-                          rewardTier={levelMeta.rewardTier}
-                          frameCode={levelMeta.frameCode}
-                          size="xs"
-                        />
-                        <div className="min-w-0">
-                        <div className="truncate text-sm font-black">{pokerPlayerName(roomPlayers, player)}</div>
-                        <div className="text-[11px] font-bold opacity-70">좌석 {seatNo}{seatNo === dealerSeatNo ? " · 딜러" : ""}</div>
-                        </div>
-                      </div>
-                      {bot ? <Bot className="h-4 w-4 shrink-0" /> : <Crown className="h-4 w-4 shrink-0 text-amber-400" />}
-                    </div>
-                    <div className="mt-2 flex items-center justify-between gap-2">
-                      <div className={`flex flex-wrap gap-1 ${isFiveCardDraw ? "max-w-[14.5rem]" : ""}`}>
-                        {Array.from({ length: holeCardSlots }, (_, index) => {
-                          const card = holeCards[index];
-                          const cardId = pokerCardId(card);
-                          const selectable = Boolean(card) && phase === "DRAW" && myTurn && seatNo === Number(mySeatNo);
-                          const selected = drawSelection.includes(cardId);
-                          const suggested = drawHelp.suggestedIds.includes(cardId);
-                          if (!selectable) {
-                            return <PokerCard key={index} card={card} hidden={!card} compact selected={selected} suggested={suggested} />;
-                          }
-                          return (
-                            <button
-                              key={cardId || index}
-                              type="button"
-                              className="rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-300"
-                              onClick={() => toggleDrawCard(card)}
-                              aria-label={`${pokerCardRank(card)} ${playingCardSuitLabel(pokerCardSuit(card))} ${selected ? "교체 선택 해제" : "교체 선택"}`}
-                            >
-                              <PokerCard
-                                card={card}
-                                compact
-                                selected={selected}
-                                suggested={suggested}
-                                swipeToPlay
-                                onSwipePlay={() => toggleDrawCard(card)}
-                              />
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div className="text-right text-xs font-black">
-                        <div>{Number(get(player, "chips", "chips", 0))}칩</div>
-                        {!!Number(get(player, "current_bet", "currentBet", 0)) && <div className="text-amber-300">베팅 {get(player, "current_bet", "currentBet", 0)}</div>}
-                        {folded && <div className="text-rose-300">폴드</div>}
-                        {allIn && <div className="text-sky-300">올인</div>}
-                      </div>
-                    </div>
-                    {get(player, "hand_rank_label", "handRankLabel", "") && (
-                      <div className="mt-2 rounded-full bg-white/10 px-2 py-1 text-center text-[11px] font-black">{get(player, "hand_rank_label", "handRankLabel", "")}</div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        <section id="poker-action-panel" className="tabletop-mobile-action-strip sticky bottom-3 z-20 scroll-mt-24 rounded-[1.5rem] border border-slate-200 bg-white/95 p-4 shadow-xl backdrop-blur xl:static xl:bg-white">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className="text-sm font-black text-slate-900">{phase === "FINISHED" ? "최종 결과" : phase === "HAND_FINISHED" ? "핸드 결과" : myTurn ? "내 차례" : "대기 중"}</div>
-              <div className="mt-1 text-xs font-bold leading-relaxed text-slate-500">
+              <div className="text-sm font-black text-ink">{phase === "FINISHED" ? "최종 결과" : phase === "HAND_FINISHED" ? "핸드 결과" : myTurn ? "내 차례" : "대기 중"}</div>
+              <div className="mt-1 text-xs font-bold leading-relaxed text-ink-muted">
                 {phase === "FINISHED" || phase === "HAND_FINISHED" ? (resultHeading || `팟 ${lastPot}칩 정산 완료`) : phase === "DRAW" && myTurn ? `교체 카드 ${drawSelection.length}/${maxDrawCards}장 선택` : myTurn ? `콜 ${callAmount}칩 · 팟오즈 ${potOddsText}` : `${activeSeatNo || "-"}번 차례를 기다리는 중`}
               </div>
             </div>
@@ -1229,8 +1221,8 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
                 <div className="text-[10px] opacity-70">내 족보</div>
                 <div>{handInfo.ready ? `${handInfo.label}${handInfo.summary ? ` · ${handInfo.summary}` : ""}` : handInfo.summary}</div>
               </div>
-              <div className="rounded-xl bg-slate-50 px-3 py-2 text-xs font-black leading-relaxed text-slate-700">
-                <div className="text-[10px] opacity-70">현재 비용</div>
+              <div className="rounded-xl border border-line bg-control px-3 py-2 text-xs font-black leading-relaxed text-ink">
+                <div className="text-[10px] text-ink-muted">현재 비용</div>
                 <div>{phase === "DRAW" ? `교체 ${drawSelection.length}/${maxDrawCards}장 선택` : callAmount > 0 ? `콜 ${callAmount}칩 · 팟오즈 ${potOddsText}` : `팟 ${pot || lastPot || 0}칩`}</div>
               </div>
             </div>
@@ -1252,31 +1244,33 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
           )}
 
           {phase === "HAND_FINISHED" ? (
-            <button type="button" onClick={() => send("NEXT_HAND")} className="mt-3 min-h-12 w-full rounded-xl bg-slate-900 px-4 text-sm font-black text-white">
+            <button type="button" onClick={() => send("NEXT_HAND")} className="mt-3 min-h-12 w-full rounded-xl bg-slate-900 px-4 text-sm font-black text-white shadow-lg dark:bg-amber-400 dark:text-zinc-950">
               다음 핸드
             </button>
           ) : phase === "FINISHED" ? (
-            <div className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm font-black text-amber-700">게임이 종료되었습니다. 다시 하기는 방장 메뉴에서 진행하세요.</div>
+            <div className="mt-3 rounded-xl border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm font-black text-amber-800 dark:border-amber-400/35 dark:bg-amber-950/35 dark:text-amber-200">
+              게임이 종료되었습니다. 다시 하기는 방장 메뉴에서 진행하세요.
+            </div>
           ) : phase === "DRAW" ? (
             <div className="mt-3 space-y-2">
               {myTurn ? (
                 <>
-                  <div className="rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold leading-relaxed text-slate-600">
-                    교체할 카드를 손패에서 누르세요. 최대 {maxDrawCards}장까지 바꿀 수 있고, 아무 카드도 고르지 않으면 현재 5장을 유지합니다.
+                  <div className="rounded-xl border border-line bg-control px-3 py-2 text-xs font-bold leading-relaxed text-ink-muted">
+                    교체할 카드를 위 내 핸드에서 누르거나 스와이프하세요. 최대 {maxDrawCards}장까지 바꿀 수 있고, 선택 없이 제출하면 현재 5장을 유지합니다.
                   </div>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                     <button
                       type="button"
                       disabled={!drawHelp.suggestedIds.length}
                       onClick={() => setDrawSelection(drawHelp.suggestedIds.slice(0, maxDrawCards))}
-                      className="min-h-11 rounded-xl bg-amber-50 px-3 text-sm font-black text-amber-700 disabled:opacity-40"
+                      className="min-h-11 rounded-xl border border-amber-300/70 bg-amber-50 px-3 text-sm font-black text-amber-800 disabled:opacity-40 dark:border-amber-400/35 dark:bg-amber-950/35 dark:text-amber-200"
                     >
                       추천 카드 선택
                     </button>
                     <button
                       type="button"
                       onClick={() => send("DRAW_CARDS", { cardIds: [] })}
-                      className="min-h-11 rounded-xl bg-slate-100 px-3 text-sm font-black text-slate-700"
+                      className="min-h-11 rounded-xl border border-line bg-control px-3 text-sm font-black text-ink"
                     >
                       교체 없이 유지
                     </button>
@@ -1284,39 +1278,45 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
                       type="button"
                       disabled={!canSubmitDraw}
                       onClick={() => send("DRAW_CARDS", { cardIds: drawSelection })}
-                      className="min-h-11 rounded-xl bg-slate-900 px-3 text-sm font-black text-white disabled:opacity-40"
+                      className="min-h-11 rounded-xl bg-slate-900 px-3 text-sm font-black text-white disabled:opacity-40 dark:bg-amber-400 dark:text-zinc-950"
                     >
                       선택 카드 교체
                     </button>
                   </div>
                 </>
               ) : (
-                <div className="rounded-xl bg-slate-50 px-3 py-2 text-sm font-black text-slate-600">
+                <div className="rounded-xl border border-line bg-control px-3 py-2 text-sm font-black text-ink-muted">
                   {activeSeatNo || "-"}번 플레이어가 교체할 카드를 고르는 중입니다.
                 </div>
               )}
             </div>
           ) : (
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <button type="button" disabled={!canUse("FOLD")} onClick={() => send("FOLD")} className="min-h-11 rounded-xl bg-rose-50 px-3 text-sm font-black text-rose-700 disabled:opacity-40">폴드</button>
-              <button type="button" disabled={!canUse(callAmount > 0 ? "CALL" : "CHECK")} onClick={() => send(callAmount > 0 ? "CALL" : "CHECK")} className="min-h-11 rounded-xl bg-slate-900 px-3 text-sm font-black text-white disabled:opacity-40">
+              <button type="button" disabled={!canUse("FOLD")} onClick={() => send("FOLD")} className="min-h-11 rounded-xl border border-rose-300/70 bg-rose-50 px-3 text-sm font-black text-rose-700 transition hover:bg-rose-100 disabled:opacity-40 dark:border-rose-400/35 dark:bg-rose-950/40 dark:text-rose-200">
+                폴드
+              </button>
+              <button type="button" disabled={!canUse(callAmount > 0 ? "CALL" : "CHECK")} onClick={() => send(callAmount > 0 ? "CALL" : "CHECK")} className="min-h-11 rounded-xl bg-emerald-700 px-3 text-sm font-black text-white shadow-sm transition hover:bg-emerald-600 disabled:opacity-40 dark:bg-emerald-500 dark:text-zinc-950">
                 {callAmount > 0 ? `콜 ${callAmount}` : "체크"}
               </button>
-              <button type="button" disabled={!canUse("RAISE")} onClick={() => send("RAISE")} className="min-h-11 rounded-xl bg-amber-500 px-3 text-sm font-black text-white disabled:opacity-40">레이즈 +{fixedBet}</button>
-              <button type="button" disabled={!canUse("ALL_IN")} onClick={() => send("ALL_IN")} className="min-h-11 rounded-xl bg-zinc-800 px-3 text-sm font-black text-white disabled:opacity-40">올인</button>
+              <button type="button" disabled={!canUse("RAISE")} onClick={() => send("RAISE")} className="min-h-11 rounded-xl bg-amber-500 px-3 text-sm font-black text-zinc-950 shadow-sm transition hover:bg-amber-400 disabled:opacity-40">
+                레이즈 +{fixedBet}
+              </button>
+              <button type="button" disabled={!canUse("ALL_IN")} onClick={() => send("ALL_IN")} className="min-h-11 rounded-xl bg-gradient-to-r from-rose-600 to-red-700 px-3 text-sm font-black text-white shadow-sm transition hover:brightness-110 disabled:opacity-40">
+                올인
+              </button>
             </div>
           )}
         </section>
       </main>
 
       <aside id="poker-players-panel" className="scroll-mt-24 space-y-4">
-        <div className="rounded-[1.5rem] border border-slate-200 bg-white p-4 shadow-lg">
+        <div className="rounded-[1.5rem] border border-line bg-surface p-4 text-ink shadow-lg">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-black text-slate-900">
-              <CircleDollarSign className="h-4 w-4 text-emerald-600" />
+            <div className="flex items-center gap-2 text-sm font-black text-ink">
+              <CircleDollarSign className="h-4 w-4 text-emerald-500" />
               칩 현황
             </div>
-            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-black text-slate-600">
+            <span className="rounded-full border border-line bg-control px-2.5 py-1 text-[11px] font-black text-ink-muted">
               핸드 {handNo || "-"} / {maxHands || "-"}
             </span>
           </div>
@@ -1324,9 +1324,17 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
             {pokerPlayers.map((player) => {
               const seatNo = Number(get(player, "seat_no", "seatNo", 0));
               const bot = Boolean(get(player, "bot", "bot", false));
+              const botStyle = String(get(player, "bot_style", "botStyle", "") || "");
               const levelMeta = bot ? {} : pokerPlayerLevelMeta(roomPlayers, player);
               return (
-                <div key={seatNo} className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-2 ${seatNo === activeSeatNo ? "border-amber-200 bg-amber-50" : "border-slate-100 bg-slate-50"}`}>
+                <div
+                  key={seatNo}
+                  className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-2 ${
+                    seatNo === activeSeatNo
+                      ? "border-amber-300/80 bg-amber-50/80 dark:border-amber-400/45 dark:bg-amber-950/35"
+                      : "border-line bg-control"
+                  }`}
+                >
                   <div className="flex min-w-0 items-center gap-2">
                     <UserAvatar
                       name={pokerPlayerName(roomPlayers, player)}
@@ -1337,21 +1345,23 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
                       size="xs"
                     />
                     <div className="min-w-0">
-                    <div className="truncate text-sm font-black text-slate-900">{pokerPlayerName(roomPlayers, player)}</div>
-                    <div className="text-[11px] font-bold text-slate-500">좌석 {seatNo}{bot ? " · AI" : ""}</div>
+                      <div className="truncate text-sm font-black text-ink">{pokerPlayerName(roomPlayers, player)}</div>
+                      <div className="text-[11px] font-bold text-ink-muted">
+                        좌석 {seatNo}{bot ? ` · AI${botStyle ? ` (${botStyle})` : ""}` : ""}
+                      </div>
                     </div>
                   </div>
-                  <div className="text-right text-sm font-black text-slate-900">{Number(get(player, "chips", "chips", 0))}칩</div>
+                  <div className="shrink-0 text-right text-sm font-black text-ink">{Number(get(player, "chips", "chips", 0))}칩</div>
                 </div>
               );
             })}
           </div>
         </div>
-        <div className="rounded-[1.5rem] border border-slate-200 bg-white p-4 shadow-lg">
-          <div className="mb-3 text-sm font-black text-slate-900">최근 진행</div>
+        <div className="rounded-[1.5rem] border border-line bg-surface p-4 text-ink shadow-lg">
+          <div className="mb-3 text-sm font-black text-ink">최근 진행</div>
           <div className="space-y-2">
             {events.slice(-6).reverse().map((event) => (
-              <div key={get(event, "event_no", "eventNo", 0)} className="rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold leading-relaxed text-slate-600">
+              <div key={get(event, "event_no", "eventNo", 0)} className="rounded-xl border border-line bg-control px-3 py-2 text-xs font-bold leading-relaxed text-ink-muted">
                 {get(event, "message", "message", get(event, "event_type", "eventType", ""))}
               </div>
             ))}

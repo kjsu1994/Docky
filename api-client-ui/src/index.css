@@ -1273,6 +1273,46 @@ html[data-theme="dark"] {
   animation: mafia-role-reveal 0.42s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* 포커(Poker) 몬테카를로 하이롤러 테이블 전용 경량 GPU 키프레임 */
+@keyframes poker-allin-shake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  18% { transform: translate3d(-6px, 2px, 0) rotate(-0.5deg); }
+  40% { transform: translate3d(6px, -2px, 0) rotate(0.5deg); }
+  62% { transform: translate3d(-3px, 1px, 0) rotate(-0.25deg); }
+  82% { transform: translate3d(2px, -1px, 0); }
+}
+
+@keyframes poker-card-flip-in {
+  0% { transform: perspective(700px) rotateY(-65deg) translateY(-10px) scale(0.92); opacity: 0.4; }
+  100% { transform: perspective(700px) rotateY(0deg) translateY(0) scale(1); opacity: 1; }
+}
+
+@keyframes poker-pot-pulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.4); }
+  50% { transform: scale(1.04); box-shadow: 0 0 0 8px rgba(251, 191, 36, 0); }
+}
+
+@keyframes poker-winner-glow {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.72), 0 0 18px rgba(251, 191, 36, 0.32); }
+  50% { box-shadow: 0 0 0 3px rgba(253, 224, 71, 0.95), 0 0 28px rgba(251, 191, 36, 0.52); }
+}
+
+.poker-allin-shake {
+  animation: poker-allin-shake 0.46s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+.poker-card-flip-in {
+  animation: poker-card-flip-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.poker-pot-pulse {
+  animation: poker-pot-pulse 0.55s ease-out;
+}
+
+.poker-winner-glow {
+  animation: poker-winner-glow 1.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
