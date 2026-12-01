@@ -179,12 +179,16 @@ public class BlokusRules {
         if (!colorState.remainingPieceCodes.contains(pieceCode)) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
+        int anchorX = request.getAnchorX();
+        int anchorY = request.getAnchorY();
+        int rotation = request.getRotation() == null ? 0 : ((request.getRotation() % 360) + 360) % 360;
+        boolean flipped = Boolean.TRUE.equals(request.getFlipped());
         List<Cell> cells = transformedCells(
                 piece,
-                request.getAnchorX(),
-                request.getAnchorY(),
-                request.getRotation() == null ? 0 : request.getRotation(),
-                Boolean.TRUE.equals(request.getFlipped())
+                anchorX,
+                anchorY,
+                rotation,
+                flipped
         );
         if (!isLegalPlacement(state, colorState, cells)) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
@@ -201,7 +205,7 @@ public class BlokusRules {
         colorState.remainingPieceCodes.remove(pieceCode);
         colorState.lastPieceCode = pieceCode;
         colorState.passed = colorState.remainingPieceCodes.isEmpty();
-        addHistory(state, seatNo, colorState.color, pieceCode, cells.size(), false);
+        addHistory(state, seatNo, colorState.color, pieceCode, cells.size(), false, anchorX, anchorY, rotation, flipped, cells);
         afterColorAction(state, colorState);
         advanceTurn(state);
     }
@@ -212,7 +216,7 @@ public class BlokusRules {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
         colorState.passed = true;
-        addHistory(state, seatNo, colorState.color, null, 0, true);
+        addHistory(state, seatNo, colorState.color, null, 0, true, 0, 0, 0, false, List.of());
         afterColorAction(state, colorState);
         advanceTurn(state);
     }
@@ -260,12 +264,22 @@ public class BlokusRules {
             return false;
         }
         BoardContext boardContext = boardContext(state);
+        Set<Cell> anchors = openCornerAnchors(boardContext, colorState);
+        if (anchors.isEmpty()) {
+            return false;
+        }
         for (String pieceCode : colorState.remainingPieceCodes) {
             PieceDef piece = piece(pieceCode);
             for (Orientation orientation : orientations(piece)) {
-                for (int y = 0; y < state.boardSize; y++) {
-                    for (int x = 0; x < state.boardSize; x++) {
-                        List<Cell> cells = placeOrientation(orientation.cells, x, y);
+                Set<String> triedAnchors = new HashSet<>();
+                for (Cell target : anchors) {
+                    for (Cell rel : orientation.cells) {
+                        int ax = target.x - rel.x;
+                        int ay = target.y - rel.y;
+                        if (!triedAnchors.add(key(ax, ay))) {
+                            continue;
+                        }
+                        List<Cell> cells = placeOrientation(orientation.cells, ax, ay);
                         if (isLegalPlacement(boardContext, colorState, cells)) {
                             return true;
                         }
@@ -281,6 +295,23 @@ public class BlokusRules {
             return null;
         }
         BoardContext boardContext = boardContext(state);
+        Set<Cell> ownAnchors = openCornerAnchors(boardContext, colorState);
+        if (ownAnchors.isEmpty()) {
+            return null;
+        }
+        Set<String> ownAnchorKeys = ownAnchors.stream()
+                .map(c -> key(c.x, c.y))
+                .collect(Collectors.toSet());
+        Set<String> opponentOpenCornerKeys = new HashSet<>();
+        for (ColorState other : state.colors) {
+            if (Objects.equals(other.color, colorState.color) || other.passed) {
+                continue;
+            }
+            for (Cell oppAnchor : openCornerAnchors(boardContext, other)) {
+                opponentOpenCornerKeys.add(key(oppAnchor.x, oppAnchor.y));
+            }
+        }
+
         TabletopBotProfile profile = TabletopBotProfile.forSeat("BLOKUS", state.currentSeatNo);
         BotMove best = null;
         double bestScore = Double.NEGATIVE_INFINITY;
@@ -290,19 +321,34 @@ public class BlokusRules {
         for (String pieceCode : pieceCodes) {
             PieceDef piece = piece(pieceCode);
             for (Orientation orientation : orientations(piece)) {
-                for (int y = 0; y < state.boardSize; y++) {
-                    for (int x = 0; x < state.boardSize; x++) {
-                        List<Cell> cells = placeOrientation(orientation.cells, x, y);
+                Set<String> triedAnchors = new HashSet<>();
+                for (Cell target : ownAnchors) {
+                    for (Cell rel : orientation.cells) {
+                        int ax = target.x - rel.x;
+                        int ay = target.y - rel.y;
+                        if (!triedAnchors.add(key(ax, ay))) {
+                            continue;
+                        }
+                        List<Cell> cells = placeOrientation(orientation.cells, ax, ay);
                         if (!isLegalPlacement(boardContext, colorState, cells)) {
                             continue;
                         }
-                        double score = botPlacementScore(state, boardContext, colorState, piece, cells, profile);
-                        score += profile.noise("blokus", state.turnNumber, pieceCode.hashCode() + x * 31 + y) * 3.0;
+                        double score = botPlacementScore(
+                                state,
+                                boardContext,
+                                colorState,
+                                piece,
+                                cells,
+                                profile,
+                                ownAnchorKeys,
+                                opponentOpenCornerKeys
+                        );
+                        score += profile.noise("blokus", state.turnNumber, pieceCode.hashCode() + ax * 31 + ay) * 2.2;
                         if (score > bestScore) {
                             BotMove move = new BotMove();
                             move.pieceCode = pieceCode;
-                            move.anchorX = x;
-                            move.anchorY = y;
+                            move.anchorX = ax;
+                            move.anchorY = ay;
                             move.rotation = orientation.rotation;
                             move.flipped = orientation.flipped;
                             best = move;
@@ -315,31 +361,131 @@ public class BlokusRules {
         return best;
     }
 
+    private Set<Cell> openCornerAnchors(BoardContext boardContext, ColorState colorState) {
+        Set<Cell> anchors = new LinkedHashSet<>();
+        boolean firstPiece = !boardContext.colorsOnBoard.contains(colorState.color);
+        if (firstPiece) {
+            if (boardContext.duoRule) {
+                for (String startKey : boardContext.startPointKeys) {
+                    if (!boardContext.occupied.contains(startKey)) {
+                        String[] parts = startKey.split(":");
+                        if (parts.length == 2) {
+                            anchors.add(new Cell(Integer.parseInt(parts[0]), Integer.parseInt(parts[1])));
+                        }
+                    }
+                }
+                return anchors;
+            }
+            Cell corner = START_CORNERS.get(colorState.color);
+            if (corner != null && !boardContext.occupied.contains(key(corner.x, corner.y))) {
+                anchors.add(corner);
+            }
+            return anchors;
+        }
+        int[][] diagonal = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+        int[][] orthogonal = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (Map.Entry<String, String> entry : boardContext.colorByCell.entrySet()) {
+            if (!Objects.equals(colorState.color, entry.getValue())) {
+                continue;
+            }
+            String[] parts = entry.getKey().split(":");
+            if (parts.length != 2) {
+                continue;
+            }
+            int ox = Integer.parseInt(parts[0]);
+            int oy = Integer.parseInt(parts[1]);
+            for (int[] delta : diagonal) {
+                int cx = ox + delta[0];
+                int cy = oy + delta[1];
+                String cKey = key(cx, cy);
+                if (cx < 0 || cy < 0 || cx >= boardContext.boardSize || cy >= boardContext.boardSize
+                        || boardContext.occupied.contains(cKey)) {
+                    continue;
+                }
+                boolean orthoBlocked = false;
+                for (int[] side : orthogonal) {
+                    if (colorState.color.equals(boardContext.colorByCell.get(key(cx + side[0], cy + side[1])))) {
+                        orthoBlocked = true;
+                        break;
+                    }
+                }
+                if (!orthoBlocked) {
+                    anchors.add(new Cell(cx, cy));
+                }
+            }
+        }
+        return anchors;
+    }
+
     private double botPlacementScore(State state,
                                      BoardContext boardContext,
                                      ColorState colorState,
                                      PieceDef piece,
                                      List<Cell> cells,
-                                     TabletopBotProfile profile) {
+                                     TabletopBotProfile profile,
+                                     Set<String> ownAnchorKeys,
+                                     Set<String> opponentOpenCornerKeys) {
         double center = (state.boardSize - 1) / 2.0;
         double averageDistance = cells.stream()
                 .mapToDouble(cell -> Math.abs(cell.x - center) + Math.abs(cell.y - center))
                 .average()
                 .orElse(0.0);
-        boolean firstPiece = state.board.stream().noneMatch(cell -> Objects.equals(cell.color, colorState.color));
+        boolean firstPiece = !boardContext.colorsOnBoard.contains(colorState.color);
         int diagonalContacts = diagonalContactCount(state, colorState.color, cells);
         int edgePressure = cells.stream()
                 .mapToInt(cell -> cell.x == 0 || cell.y == 0 || cell.x == state.boardSize - 1 || cell.y == state.boardSize - 1 ? 1 : 0)
                 .sum();
         int futureCorners = futureCornerCount(boardContext, colorState.color, cells);
+        int sealedOpponentCorners = sealedOpponentCornerCount(cells, opponentOpenCornerKeys);
+        int destroyedOwnCorners = destroyedOwnCornerCount(cells, ownAnchorKeys);
         int opponentPressure = opponentCornerPressure(boardContext, colorState.color, cells);
-        return piece.cells.size() * (12.0 + profile.opportunism * 4.0)
-                - averageDistance * (0.45 + profile.patience * 0.2)
-                + diagonalContacts * (4.0 + profile.disruption * 2.0)
-                + futureCorners * (3.2 + profile.patience)
-                + opponentPressure * (0.9 + profile.disruption)
+        // 마지막 1칸(I1) 보너스(+20점)를 위해 남은 조각이 3개 이상일 때는 I1 조기 소비를 강력히 억제한다.
+        double monominoPenalty = ("I1".equals(piece.code) && colorState.remainingPieceCodes.size() >= 3) ? -16.0 : 0.0;
+        // 초반 5칸 펜토미노 중앙 진출 가산
+        double earlyCenterPush = (state.turnNumber <= 16 && piece.cells.size() == 5)
+                ? (4.5 - averageDistance * 0.25)
+                : 0.0;
+        return piece.cells.size() * (13.5 + profile.opportunism * 4.0)
+                - averageDistance * (0.55 + profile.patience * 0.2)
+                + diagonalContacts * (3.5 + profile.disruption * 1.5)
+                + futureCorners * (3.8 + profile.patience)
+                - destroyedOwnCorners * 1.4
+                + sealedOpponentCorners * (7.5 + profile.disruption * 3.0)
+                + opponentPressure * (0.8 + profile.disruption * 0.8)
                 + edgePressure * (profile.riskTolerance - 0.4)
+                + earlyCenterPush
+                + monominoPenalty
                 + (firstPiece ? piece.cells.size() * 3.0 : 0.0);
+    }
+
+    private int sealedOpponentCornerCount(List<Cell> cells, Set<String> opponentOpenCornerKeys) {
+        if (opponentOpenCornerKeys == null || opponentOpenCornerKeys.isEmpty()) {
+            return 0;
+        }
+        int sealed = 0;
+        for (Cell cell : cells) {
+            if (opponentOpenCornerKeys.contains(key(cell.x, cell.y))) {
+                sealed++;
+            }
+        }
+        return sealed;
+    }
+
+    private int destroyedOwnCornerCount(List<Cell> cells, Set<String> ownAnchorKeys) {
+        if (ownAnchorKeys == null || ownAnchorKeys.isEmpty()) {
+            return 0;
+        }
+        Set<String> blocked = new HashSet<>();
+        int[][] orthogonal = {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (Cell cell : cells) {
+            for (int[] d : orthogonal) {
+                String k = key(cell.x + d[0], cell.y + d[1]);
+                if (ownAnchorKeys.contains(k)) {
+                    blocked.add(k);
+                }
+            }
+        }
+        return blocked.size();
     }
 
     private int futureCornerCount(BoardContext boardContext, String color, List<Cell> cells) {
@@ -691,7 +837,17 @@ public class BlokusRules {
                 .collect(Collectors.toList());
     }
 
-    private void addHistory(State state, int seatNo, String color, String pieceCode, int cellCount, boolean pass) {
+    private void addHistory(State state,
+                            int seatNo,
+                            String color,
+                            String pieceCode,
+                            int cellCount,
+                            boolean pass,
+                            int anchorX,
+                            int anchorY,
+                            int rotation,
+                            boolean flipped,
+                            List<Cell> placedCells) {
         MoveRecord record = new MoveRecord();
         record.turnNumber = state.moveHistory.size() + 1;
         record.seatNo = seatNo;
@@ -699,6 +855,13 @@ public class BlokusRules {
         record.pieceCode = pieceCode;
         record.cellCount = cellCount;
         record.pass = pass;
+        record.anchorX = anchorX;
+        record.anchorY = anchorY;
+        record.rotation = rotation;
+        record.flipped = flipped;
+        record.placedCells = placedCells == null
+                ? new ArrayList<>()
+                : placedCells.stream().map(cell -> new Cell(cell.x, cell.y)).collect(Collectors.toList());
         state.moveHistory.add(record);
     }
 
@@ -792,6 +955,11 @@ public class BlokusRules {
         public String pieceCode;
         public int cellCount;
         public boolean pass;
+        public int anchorX;
+        public int anchorY;
+        public int rotation;
+        public boolean flipped;
+        public List<Cell> placedCells = new ArrayList<>();
     }
 
     public static class ScoreSummary {

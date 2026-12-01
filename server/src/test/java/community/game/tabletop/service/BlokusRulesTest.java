@@ -315,6 +315,57 @@ class BlokusRulesTest {
         assertThat(futureCornerCount(state, "YELLOW", botCells)).isGreaterThanOrEqualTo(4);
     }
 
+    @Test
+    void moveHistoryRecordsPlacedCellsForReplayChoreography() {
+        BlokusRules.State state = rules.newGame(TabletopGameVariant.BLOKUS_DUO, 2);
+        rules.applyAction(state, 1, place("I2", 4, 4));
+
+        assertThat(state.moveHistory).hasSize(1);
+        BlokusRules.MoveRecord rec = state.moveHistory.get(0);
+        assertThat(rec.pieceCode).isEqualTo("I2");
+        assertThat(rec.anchorX).isEqualTo(4);
+        assertThat(rec.anchorY).isEqualTo(4);
+        assertThat(rec.placedCells).extracting(c -> c.x + ":" + c.y).containsExactlyInAnyOrder("4:4", "5:4");
+    }
+
+    @Test
+    void botPreservesMonominoI1WhenLargerLegalMovesExist() {
+        BlokusRules.State state = rules.newGame(TabletopGameVariant.BLOKUS_DUO, 2, List.of(2));
+        BlokusRules.ColorState yellow = color(state, "YELLOW");
+        yellow.remainingPieceCodes = new java.util.ArrayList<>(List.of("I1", "I2", "V3"));
+
+        rules.applyAction(state, 1, place("I1", 4, 4));
+
+        BlokusRules.MoveRecord botMove = state.moveHistory.stream()
+                .filter(move -> move.seatNo == 2)
+                .findFirst()
+                .orElseThrow();
+        assertThat(botMove.pieceCode).isNotEqualTo("I1");
+        assertThat(yellow.remainingPieceCodes).contains("I1");
+    }
+
+    @Test
+    void botPrioritizesSealingOpponentOpenCorner() {
+        BlokusRules.State state = rules.newGame(TabletopGameVariant.BLOKUS_DUO, 2, List.of(2));
+        // BLUE placed at (4,4) -> BLUE open corners include (5,5)
+        // Place YELLOW at (6,6) -> YELLOW open corners include (5,5) (sealing BLUE!) and (7,7), (5,7), (7,5)
+        BlokusRules.BoardCell blueCell = new BlokusRules.BoardCell();
+        blueCell.x = 4; blueCell.y = 4; blueCell.color = "BLUE"; blueCell.pieceCode = "I1"; blueCell.seatNo = 1;
+        BlokusRules.BoardCell yellowCell = new BlokusRules.BoardCell();
+        yellowCell.x = 6; yellowCell.y = 6; yellowCell.color = "YELLOW"; yellowCell.pieceCode = "I1"; yellowCell.seatNo = 2;
+        state.board.add(blueCell);
+        state.board.add(yellowCell);
+        color(state, "BLUE").remainingPieceCodes.remove("I1");
+        color(state, "YELLOW").remainingPieceCodes = new java.util.ArrayList<>(List.of("I1"));
+        state.currentColor = "YELLOW";
+        state.currentSeatNo = 2;
+
+        rules.playBots(state);
+
+        BlokusRules.MoveRecord botMove = state.moveHistory.get(state.moveHistory.size() - 1);
+        assertThat(botMove.placedCells).extracting(c -> c.x + ":" + c.y).contains("5:5");
+    }
+
     private BlokusRules.State startedFourPlayerGame() {
         BlokusRules.State state = rules.newGame(TabletopGameVariant.BLOKUS_BASE, 4);
         rules.applyAction(state, 1, place("I1", 0, 0));
