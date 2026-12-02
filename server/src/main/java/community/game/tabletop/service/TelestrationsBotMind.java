@@ -23,8 +23,9 @@ import java.util.concurrent.TimeUnit;
  * - 봇 성향별 자연스러운 변형(정확파/상상파/유머파) + 선택적 Ollama 1.5초 논블로킹 윤문 보강
  */
 final class TelestrationsBotMind {
-    private static final long OLLAMA_TIMEOUT_MS = 2_500L;
-    private static final ExecutorService OLLAMA_EXECUTOR = Executors.newFixedThreadPool(2, runnable -> {
+    private static final long OLLAMA_TIMEOUT_MS = 3_500L;
+    private static final long VISION_TIMEOUT_MS = 7_000L;
+    private static final ExecutorService OLLAMA_EXECUTOR = Executors.newFixedThreadPool(4, runnable -> {
         Thread thread = new Thread(runnable, "telestrations-ollama");
         thread.setDaemon(true);
         return thread;
@@ -147,9 +148,17 @@ final class TelestrationsBotMind {
         }
 
         if (hint.isBlank()) {
-            return guessFromVisualOnly(features, seatNo, stepNo);
+            String visionOnly = tryVisionGuess(ollamaChatService, previousImageData, style);
+            return visionOnly.isBlank() ? guessFromVisualOnly(features, seatNo, stepNo) : visionOnly;
         }
 
+        // 1순위: 실제 그려진 이미지를 AI 비전(gemini-3.5-flash-lite 등)에 직접 보여주고 텍스트 컨닝 없이 추측
+        String visionGuess = tryVisionGuess(ollamaChatService, previousImageData, style);
+        if (!visionGuess.isBlank()) {
+            return visionGuess;
+        }
+
+        // 2순위: 비전 미지원/무응답 시 기존 텍스트 맥락 윤문 또는 결정론적 폴백
         String deterministic = craftDeterministicGuess(hint, features, style, seatNo, stepNo);
         String toneHint = style == 0 ? "핵심을 살려 자연스럽게" : style == 1 ? "살짝 엉뚱하고 귀엽게 비틀어서" : "재치 있고 생생하게";
         String colorContext = features.moodPhrase.isBlank() ? "" : (" 그림 분위기: " + features.moodPhrase + ".");
@@ -308,8 +317,37 @@ final class TelestrationsBotMind {
         }
     }
 
+    private static String tryVisionGuess(OllamaChatService ollamaChatService, String imageData, int style) {
+        if (ollamaChatService == null || !ollamaChatService.isEnabled()) {
+            return "";
+        }
+        if (imageData == null || !imageData.startsWith("data:image/")) {
+            return "";
+        }
+        String toneHint = style == 0
+                ? "그림에 보이는 대상과 행동을 가장 정확하고 자연스럽게"
+                : style == 1
+                ? "그림을 보고 살짝 엉뚱하고 귀엽게 상상해서"
+                : "그림의 분위기를 살려 재치 있고 생생하게";
+        String prompt = "한국어 텔레스트레이션(그림 이어그리기) 게임이야. 첨부된 스케치북 그림만 보고 무엇을 그린 것인지 추측해줘. "
+                + toneHint + " 24자 이내의 짧은 한국어 문장 1개만 출력해. 따옴표·설명·부연 없이 문장만 출력해.";
+        try {
+            CompletableFuture<String> future = CompletableFuture.supplyAsync(() -> {
+                AiChatDto.ChatRequest req = new AiChatDto.ChatRequest();
+                req.setMessages(List.of(new AiChatDto.Message("user", prompt, List.of(imageData))));
+                req.setTemperature(0.65);
+                AiChatDto.ChatResponse res = ollamaChatService.chat(req);
+                return res == null ? "" : res.getReply();
+            }, OLLAMA_EXECUTOR);
+            String raw = future.get(VISION_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            return sanitizeOllamaOutput(raw);
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
     private static String tryOllamaLine(OllamaChatService ollamaChatService, String prompt, String fallback) {
-        if (ollamaChatService == null) {
+        if (ollamaChatService == null || !ollamaChatService.isEnabled()) {
             return fallback;
         }
         try {
@@ -317,7 +355,6 @@ final class TelestrationsBotMind {
                 AiChatDto.ChatRequest req = new AiChatDto.ChatRequest();
                 req.setMessages(List.of(new AiChatDto.Message("user", prompt, null)));
                 req.setTemperature(0.75);
-                req.setReasoningEffort("none");
                 AiChatDto.ChatResponse res = ollamaChatService.chat(req);
                 return res == null ? "" : res.getReply();
             }, OLLAMA_EXECUTOR);
@@ -333,8 +370,8 @@ final class TelestrationsBotMind {
         if (raw == null || raw.isBlank()) {
             return "";
         }
-        // Strip <think>...</think> blocks if qwen3.5 outputs reasoning tags
-        String stripped = raw.replaceAll("(?s)<think>.*?</think>", " ").trim();
+        // Strip <think>...</think> and Gemma 4 <thought>...</thought> blocks
+        String stripped = raw.replaceAll("(?is)<(?:think|thought)>.*?</(?:think|thought)>", " ").trim();
         String firstLine = stripped.split("\\r?\\n")[0]
                 .replaceAll("^[\"'`\\-•\\d.\\s]+", "")
                 .replaceAll("[\"'`]+$", "")

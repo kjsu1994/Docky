@@ -637,7 +637,7 @@ public class TelestrationsRules {
     private String botImageData(State state, int seatNo) {
         TabletopBotProfile profile = TabletopBotProfile.forSeat("TELESTRATIONS", seatNo);
         String subject = botDrawingSubject(state, seatNo);
-        return TelestrationsBotPainter.renderSketch(subject, seatNo, state.currentStep, profile);
+        return TelestrationsBotPainter.renderSketch(subject, seatNo, state.currentStep, profile, ollamaChatService);
     }
 
     private String botDrawingSubject(State state, int seatNo) {

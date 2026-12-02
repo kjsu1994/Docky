@@ -1,6 +1,13 @@
 package community.game.tabletop.service;
 
+import community.ai.dto.AiChatDto;
+import community.ai.service.OllamaChatService;
+
+import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.GradientPaint;
@@ -8,28 +15,207 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.Base64;
+import java.util.Iterator;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
- * 무치팅(Zero-Text) 3레이어 한국어 시맨틱 씬 페인터.
- * 정답 문장을 그림에 절대 적지 않고, 배경·주인공·소품 레이어를 손그림 스타일로 합성합니다.
+ * 무치팅(Zero-Text) 스케치북 페인터.
+ * 1순위: 로컬 GPU 이미지 생성 서버(SDXL-Turbo) 또는 원격 이미지 모델로 크레파스·그림판 화풍 직접 생성
+ *       (한국어 제시어는 LLM으로 짧은 영문 장면 묘사로 번역 후 전달)
+ * 2순위: AI API 미연동·무응답 시 기존 3레이어 한국어 시맨틱 씬 페인터로 자동 폴백
  */
 final class TelestrationsBotPainter {
     private static final int CANVAS_WIDTH = 480;
     private static final int CANVAS_HEIGHT = 315;
+    private static final int MAX_ENCODED_DATA_URL_LENGTH = 145_000;
+    private static final long AI_IMAGE_TIMEOUT_MS = 14_000L;
+    private static final long TRANSLATE_TIMEOUT_MS = 3_000L;
     private static final Color PAPER_IVORY = new Color(255, 253, 247);
     private static final Color PAPER_DOT = new Color(226, 220, 206);
     private static final Color INK_DARK = new Color(30, 41, 59);
     private static final String FALLBACK_PNG = "data:image/png;base64,"
             + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=";
+    private static final ExecutorService PAINTER_EXECUTOR = Executors.newFixedThreadPool(4, runnable -> {
+        Thread thread = new Thread(runnable, "telestrations-painter-ai");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     private TelestrationsBotPainter() {
     }
 
     static String renderSketch(String subject, int seatNo, int stepNo, TabletopBotProfile profile) {
+        return renderSketch(subject, seatNo, stepNo, profile, null);
+    }
+
+    static String renderSketch(
+            String subject,
+            int seatNo,
+            int stepNo,
+            TabletopBotProfile profile,
+            OllamaChatService ollamaChatService
+    ) {
+        int style = Math.floorMod(seatNo + (profile == null ? 0 : (int) Math.round(profile.riskTolerance * 10)), 3);
+
+        // 1순위: 로컬 GPU(SDXL-Turbo) 또는 원격 이미지 생성 모델로 크레파스·그림판 화풍 직접 생성
+        String aiRaster = tryAiGeneratedSketchbookImage(subject, style, ollamaChatService);
+        if (aiRaster != null) {
+            return aiRaster;
+        }
+
+        // 2순위 (안전 폴백): AI 서버 미실행·미연동·무응답 시 기존 3레이어 Java 2D 시맨틱 페인터
+        return renderDeterministicSketch(subject, seatNo, stepNo, profile);
+    }
+
+    private static String tryAiGeneratedSketchbookImage(String subject, int style, OllamaChatService ollamaChatService) {
+        if (ollamaChatService == null || !ollamaChatService.isImageGenerationEnabled()) {
+            return null;
+        }
+        String cleanSubject = subject == null ? "" : subject.trim();
+        if (cleanSubject.isBlank()) {
+            return null;
+        }
+        String englishScene = translateSubjectToEnglishScene(cleanSubject, ollamaChatService);
+        String stylePrompt = style == 0
+                ? "cute hand-drawn wax crayon doodle on white sketchbook paper, thick colorful crayon strokes, playful amateur party game drawing"
+                : style == 1
+                ? "charming MS Paint style digital marker doodle on white canvas, bold colorful brush lines, funny simple hand-drawn sketch"
+                : "playful colored pencil and oil pastel doodle on warm ivory sketchbook paper, cute simple hand-drawn illustration";
+        String prompt = stylePrompt + ", " + englishScene
+                + ", centered clear subject, clean white paper background, no text, no letters, no words, no numbers, no watermark";
+        try {
+            CompletableFuture<byte[]> future = CompletableFuture.supplyAsync(
+                    () -> ollamaChatService.generateImageBytes(prompt),
+                    PAINTER_EXECUTOR
+            );
+            byte[] rawBytes = future.get(AI_IMAGE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            if (rawBytes == null || rawBytes.length < 100) {
+                return null;
+            }
+            BufferedImage source = ImageIO.read(new ByteArrayInputStream(rawBytes));
+            if (source == null || source.getWidth() <= 0 || source.getHeight() <= 0) {
+                return null;
+            }
+            BufferedImage fitted = fitToSketchbookCanvas(source);
+            return encodeBoundedJpegDataUrl(fitted);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static String translateSubjectToEnglishScene(String koreanSubject, OllamaChatService ollamaChatService) {
+        if (ollamaChatService == null || !ollamaChatService.isEnabled()) {
+            return koreanSubject;
+        }
+        // 이미 영문/ASCII 위주면 번역 생략
+        boolean hasHangul = false;
+        for (int i = 0; i < koreanSubject.length(); i++) {
+            char c = koreanSubject.charAt(i);
+            if (c >= 0xAC00 && c <= 0xD7A3) {
+                hasHangul = true;
+                break;
+            }
+        }
+        if (!hasHangul) {
+            return koreanSubject;
+        }
+        try {
+            CompletableFuture<String> future = CompletableFuture.supplyAsync(() -> {
+                AiChatDto.ChatRequest req = new AiChatDto.ChatRequest();
+                req.setMessages(List.of(new AiChatDto.Message(
+                        "user",
+                        "Translate this Korean drawing game prompt into one concise, vivid English visual scene phrase (under 18 words, no quotes, no explanation): " + koreanSubject,
+                        null
+                )));
+                req.setTemperature(0.3);
+                AiChatDto.ChatResponse res = ollamaChatService.chat(req);
+                return res == null ? "" : res.getReply();
+            }, PAINTER_EXECUTOR);
+            String translated = future.get(TRANSLATE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            if (translated != null) {
+                String cleaned = translated.split("\\r?\\n")[0]
+                        .replaceAll("^[\"'`\\s]+|[\"'`\\s]+$", "")
+                        .trim();
+                if (cleaned.length() >= 3 && cleaned.length() <= 160) {
+                    return cleaned;
+                }
+            }
+        } catch (Exception ignored) {
+            // 번역 실패 시 원문으로 진행
+        }
+        return koreanSubject;
+    }
+
+    private static BufferedImage fitToSketchbookCanvas(BufferedImage source) {
+        BufferedImage canvas = new BufferedImage(CANVAS_WIDTH, CANVAS_HEIGHT, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = canvas.createGraphics();
+        try {
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(PAPER_IVORY);
+            g.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+            double srcRatio = (double) source.getWidth() / source.getHeight();
+            double dstRatio = (double) CANVAS_WIDTH / CANVAS_HEIGHT;
+            int sx = 0, sy = 0, sw = source.getWidth(), sh = source.getHeight();
+            if (srcRatio > dstRatio) {
+                sw = (int) Math.round(source.getHeight() * dstRatio);
+                sx = (source.getWidth() - sw) / 2;
+            } else if (srcRatio < dstRatio) {
+                sh = (int) Math.round(source.getWidth() / dstRatio);
+                sy = (source.getHeight() - sh) / 2;
+            }
+            g.drawImage(source, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT, sx, sy, sx + sw, sy + sh, null);
+        } finally {
+            g.dispose();
+        }
+        return canvas;
+    }
+
+    private static String encodeBoundedJpegDataUrl(BufferedImage image) {
+        float[] qualities = {0.82f, 0.68f, 0.52f};
+        for (float q : qualities) {
+            try {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpeg");
+                if (writers.hasNext()) {
+                    ImageWriter writer = writers.next();
+                    try (MemoryCacheImageOutputStream ios = new MemoryCacheImageOutputStream(out)) {
+                        writer.setOutput(ios);
+                        ImageWriteParam param = writer.getDefaultWriteParam();
+                        if (param.canWriteCompressed()) {
+                            param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+                            param.setCompressionQuality(q);
+                        }
+                        writer.write(null, new IIOImage(image, null, null), param);
+                    } finally {
+                        writer.dispose();
+                    }
+                } else {
+                    ImageIO.write(image, "jpg", out);
+                }
+                String dataUrl = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(out.toByteArray());
+                if (dataUrl.length() <= MAX_ENCODED_DATA_URL_LENGTH) {
+                    return dataUrl;
+                }
+            } catch (Exception ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static String renderDeterministicSketch(String subject, int seatNo, int stepNo, TabletopBotProfile profile) {
         try {
             BufferedImage image = new BufferedImage(CANVAS_WIDTH, CANVAS_HEIGHT, BufferedImage.TYPE_INT_RGB);
             Graphics2D g = image.createGraphics();

@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: docky
+resources:
+  - namespace.yml
+  - config/app-config.yml
+  - config/nginx-config.yml
+  - storage/pvc.yml
+  - workloads/oracle.yml
+  - workloads/redis.yml
+  - workloads/minio.yml
+  - workloads/backend.yml
+  - workloads/nginx.yml
+  - workloads/iot-external.yml
+  - network/ingress.yml
+images:
+  - name: docky/backend
+    newName: ghcr.io/kjsu1994/docky-backend
+    newTag: replace-me
+  - name: docky/frontend-nginx
+    newName: ghcr.io/kjsu1994/docky-frontend-nginx
+    newTag: replace-me

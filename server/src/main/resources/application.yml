@@ -295,10 +295,17 @@ streaming:
 ollama:
   enabled: ${OLLAMA_ENABLED:false}
   base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+  chat-completions-path: ${OLLAMA_CHAT_COMPLETIONS_PATH:/v1/chat/completions}
+  api-key: ${OLLAMA_API_KEY:${GEMINI_API_KEY:}}
   chat-model: ${OLLAMA_CHAT_MODEL:ornith:9b-q4_K_M}
   vision-model: ${OLLAMA_VISION_MODEL:ornith-1.5:9b}
-  reasoning-effort: ${OLLAMA_REASONING_EFFORT:none}
-  connect-timeout-ms: ${OLLAMA_CONNECT_TIMEOUT_MS:3000}
+  image-enabled: ${OLLAMA_IMAGE_ENABLED:true}
+  image-provider: ${OLLAMA_IMAGE_PROVIDER:openai}
+  image-base-url: ${OLLAMA_IMAGE_BASE_URL:http://host.docker.internal:7865}
+  image-model: ${OLLAMA_IMAGE_MODEL:sdxl-turbo}
+  reasoning-effort: ${OLLAMA_REASONING_EFFORT:}
+  max-retries: ${OLLAMA_MAX_RETRIES:2}
+  connect-timeout-ms: ${OLLAMA_CONNECT_TIMEOUT_MS:5000}
   read-timeout-ms: ${OLLAMA_READ_TIMEOUT_MS:120000}
   max-image-bytes: ${OLLAMA_MAX_IMAGE_BYTES:5242880}
   max-images-per-request: ${OLLAMA_MAX_IMAGES_PER_REQUEST:4}

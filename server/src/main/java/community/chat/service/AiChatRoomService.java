@@ -110,6 +110,9 @@ public class AiChatRoomService {
 
     private PreparedConversation loadConversationSnapshot(ChatRoom room) {
         Member aiMember = ensureAiMember();
+        if (aiMember.getLevel() != null) {
+            aiMember.getLevel().getLevel();
+        }
         List<ChatMessage> recentMessages = chatMessageRepository
                 .findTop20ByChatRoomChatRoomIdOrderByCreatedAtDescMessageIdDesc(room.getChatRoomId());
         List<ChatMessage> orderedMessages = new ArrayList<>(recentMessages);
@@ -134,7 +137,11 @@ public class AiChatRoomService {
 
     @Transactional
     public AiReply createFailureReply(String message) {
-        return new AiReply(ensureAiMember(), message);
+        Member aiMember = ensureAiMember();
+        if (aiMember.getLevel() != null) {
+            aiMember.getLevel().getLevel();
+        }
+        return new AiReply(aiMember, message);
     }
 
     private ChatRoom createAiRoom(Member loginMember) {

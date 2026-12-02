@@ -160,8 +160,11 @@ public class ChatService {
     private void sendAndSaveMessage(ChatRoom room, Member sender, ChatMessageDto messageDto) {
         verifyRoomMember(room.getChatRoomId(), sender.getMemberId());
 
+        // saveMessageEntity 내부의 @Modifying(clearAutomatically = true) 쿼리가 영속성 컨텍스트를 비우므로
+        // LAZY 연관관계인 sender.level은 저장 전에 미리 조회한다.
+        Integer senderLevel = resolveMemberLevel(sender);
         ChatMessage savedMessage = saveMessageEntity(room, sender, messageDto);
-        publishSavedMessage(room, sender, savedMessage, messageDto);
+        publishSavedMessage(room, sender, senderLevel, savedMessage, messageDto);
 
         if (shouldGenerateAiReply(room, sender, savedMessage)) {
             queueAiReply(room.getChatRoomId(), sender.getMemberId());
@@ -218,7 +221,7 @@ public class ChatService {
         } catch (BusinessLogicException ex) {
             log.error("AI reply generation failed. roomId={}, senderId={}", roomId, senderId, ex);
             aiReply = transactionOperations.execute(status -> aiChatRoomService.createFailureReply(
-                    "AI 응답 생성에 실패했습니다. 현재 로컬 Ollama 모델 메모리가 부족하거나 설정 문제가 있습니다."
+                    "AI 응답 생성에 실패했습니다. 잠시 후 다시 시도해주세요."
             ));
         } catch (Exception ex) {
             log.error("Unexpected AI reply generation failure. roomId={}, senderId={}", roomId, senderId, ex);
@@ -263,14 +266,16 @@ public class ChatService {
     }
 
     private void publishAiReply(ChatRoom room, AiChatRoomService.AiReply aiReply) {
+        Member aiMember = aiReply.getAiMember();
+        Integer aiSenderLevel = resolveMemberLevel(aiMember);
         ChatMessageDto assistantDto = ChatMessageDto.builder()
                 .roomId(room.getChatRoomId())
-                .senderId(aiReply.getAiMember().getMemberId())
+                .senderId(aiMember.getMemberId())
                 .message(aiReply.getMessage())
                 .type(ChatMessage.MessageType.TALK)
                 .build();
-        ChatMessage assistantMessage = saveMessageEntity(room, aiReply.getAiMember(), assistantDto);
-        publishSavedMessage(room, aiReply.getAiMember(), assistantMessage, assistantDto);
+        ChatMessage assistantMessage = saveMessageEntity(room, aiMember, assistantDto);
+        publishSavedMessage(room, aiMember, aiSenderLevel, assistantMessage, assistantDto);
     }
 
     private ChatMessage saveMessageEntity(ChatRoom room, Member sender, ChatMessageDto messageDto) {
@@ -429,12 +434,12 @@ public class ChatService {
                 && objectKey.chars().noneMatch(Character::isWhitespace);
     }
 
-    private void publishSavedMessage(ChatRoom room, Member sender, ChatMessage chatMessage, ChatMessageDto messageDto) {
+    private void publishSavedMessage(ChatRoom room, Member sender, Integer senderLevel, ChatMessage chatMessage, ChatMessageDto messageDto) {
         messageDto.setMessageId(chatMessage.getMessageId());
         messageDto.setCreatedAt(formatChatCreatedAt(chatMessage.getCreatedAt()));
         messageDto.setSenderName(sender.getName());
         messageDto.setSenderProfileUrl(ProfileUrlNormalizer.normalize(sender.getProfileUrl()));
-        messageDto.setSenderLevel(resolveMemberLevel(sender));
+        messageDto.setSenderLevel(senderLevel);
         messageDto.setMessage(chatMessage.getMessage());
         messageDto.setFileUrl(chatMessage.getAttachmentUrl());
         messageDto.setFileName(chatMessage.getAttachmentName());

@@ -44,6 +44,8 @@ lerna-debug.log*
 logs/
 *.log
 .codex_tmp/
+deploy/local-image-server/.venv/
+__pycache__/
 
 # IDE & OS
 .idea/
