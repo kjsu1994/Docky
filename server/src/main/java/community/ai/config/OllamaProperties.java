@@ -13,8 +13,9 @@ public class OllamaProperties {
 
     private boolean enabled;
     private String baseUrl = "http://localhost:11434";
-    private String chatModel = "qwen3.5:2b-q4_K_M";
-    private String visionModel = "qwen3.5:2b-q4_K_M";
+    private String chatModel = "ornith:9b-q4_K_M";
+    private String visionModel = "ornith-1.5:9b";
+    private String reasoningEffort = "";
     private int connectTimeoutMs = 3000;
     private int readTimeoutMs = 120000;
     private long maxImageBytes = 5242880L; // 5MB per image

@@ -295,8 +295,9 @@ streaming:
 ollama:
   enabled: ${OLLAMA_ENABLED:false}
   base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
-  chat-model: ${OLLAMA_CHAT_MODEL:qwen3.5:2b-q4_K_M}
-  vision-model: ${OLLAMA_VISION_MODEL:qwen3.5:2b-q4_K_M}
+  chat-model: ${OLLAMA_CHAT_MODEL:ornith:9b-q4_K_M}
+  vision-model: ${OLLAMA_VISION_MODEL:ornith-1.5:9b}
+  reasoning-effort: ${OLLAMA_REASONING_EFFORT:none}
   connect-timeout-ms: ${OLLAMA_CONNECT_TIMEOUT_MS:3000}
   read-timeout-ms: ${OLLAMA_READ_TIMEOUT_MS:120000}
   max-image-bytes: ${OLLAMA_MAX_IMAGE_BYTES:5242880}

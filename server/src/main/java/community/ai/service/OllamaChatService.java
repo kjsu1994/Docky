@@ -51,8 +51,12 @@ public class OllamaChatService {
         if (request.getTemperature() != null) {
             payload.put("temperature", request.getTemperature());
         }
-        if (request.getTemplate() != null) {
+        if (StringUtils.hasText(request.getTemplate())) {
             payload.put("template", request.getTemplate());
+        }
+        String reasoningEffort = resolveReasoningEffort(request);
+        if (StringUtils.hasText(reasoningEffort)) {
+            payload.put("reasoning_effort", reasoningEffort);
         }
 
         String baseUrl = trimTrailingSlash(ollamaProperties.getBaseUrl());
@@ -73,7 +77,11 @@ public class OllamaChatService {
 
             JsonNode root = objectMapper.readTree(responseBody);
             JsonNode choice = root.path("choices").path(0);
-            String reply = choice.path("message").path("content").asText("");
+            JsonNode assistantMessage = choice.path("message");
+            String reply = cleanAssistantReply(assistantMessage.path("content").asText(""));
+            if (!StringUtils.hasText(reply)) {
+                reply = cleanAssistantReply(assistantMessage.path("reasoning").asText(""));
+            }
             if (!StringUtils.hasText(reply)) {
                 throw new BusinessLogicException(ExceptionCode.UPSTREAM_API_ERROR,
                         "Ollama 응답에 답변 메시지가 포함되지 않았습니다.");
@@ -185,13 +193,26 @@ public class OllamaChatService {
         for (AiChatDto.Message message : messages) {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("role", message.getRole());
-            item.put("content", message.getContent() == null ? "" : message.getContent());
-            if (message.getImages() != null && !message.getImages().isEmpty()) {
-                List<String> normalizedImages = new ArrayList<>();
-                for (String image : message.getImages()) {
-                    normalizedImages.add(normalizeBase64Image(image));
+            boolean hasImages = message.getImages() != null && !message.getImages().isEmpty();
+            if (hasImages) {
+                List<Map<String, Object>> contentParts = new ArrayList<>();
+                if (StringUtils.hasText(message.getContent())) {
+                    Map<String, Object> textPart = new LinkedHashMap<>();
+                    textPart.put("type", "text");
+                    textPart.put("text", message.getContent());
+                    contentParts.add(textPart);
                 }
-                item.put("images", normalizedImages);
+                for (String image : message.getImages()) {
+                    Map<String, Object> imagePart = new LinkedHashMap<>();
+                    imagePart.put("type", "image_url");
+                    Map<String, Object> imageUrl = new LinkedHashMap<>();
+                    imageUrl.put("url", toImageDataUrl(image));
+                    imagePart.put("image_url", imageUrl);
+                    contentParts.add(imagePart);
+                }
+                item.put("content", contentParts);
+            } else {
+                item.put("content", message.getContent() == null ? "" : message.getContent());
             }
             items.add(item);
         }
@@ -199,9 +220,38 @@ public class OllamaChatService {
     }
 
     private String resolveModel(AiChatDto.ChatRequest request) {
+        if (StringUtils.hasText(request.getModel())) {
+            return request.getModel().trim();
+        }
         boolean hasImages = request.getMessages().stream()
                 .anyMatch(message -> message.getImages() != null && !message.getImages().isEmpty());
         return hasImages ? ollamaProperties.getVisionModel() : ollamaProperties.getChatModel();
+    }
+
+    private String resolveReasoningEffort(AiChatDto.ChatRequest request) {
+        if (request != null && StringUtils.hasText(request.getReasoningEffort())) {
+            return request.getReasoningEffort().trim().toLowerCase();
+        }
+        if (StringUtils.hasText(ollamaProperties.getReasoningEffort())) {
+            return ollamaProperties.getReasoningEffort().trim().toLowerCase();
+        }
+        return "";
+    }
+
+    private String cleanAssistantReply(String raw) {
+        if (!StringUtils.hasText(raw)) {
+            return "";
+        }
+        String stripped = raw.replaceAll("(?s)<think>.*?</think>", "").trim();
+        return StringUtils.hasText(stripped) ? stripped : raw.trim();
+    }
+
+    private String toImageDataUrl(String imageValue) {
+        String trimmed = imageValue.trim();
+        if (trimmed.startsWith("data:") && trimmed.contains("base64,")) {
+            return trimmed;
+        }
+        return "data:image/jpeg;base64," + normalizeBase64Image(trimmed);
     }
 
     private void validateBase64Image(String imageValue) {

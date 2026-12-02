@@ -103,6 +103,47 @@ class OllamaChatServiceTest {
                 .doesNotContain("ResponseEntity<String>");
     }
 
+    @Test
+    void sendsReasoningEffortAndStripsThinkTagsForOrnithModel() {
+        OllamaProperties properties = propertiesWithProviderEnabled();
+        properties.setReasoningEffort("none");
+        OllamaChatService service = new OllamaChatService(properties, new ObjectMapper());
+        RestTemplate restTemplate = ReflectionTestUtils.invokeMethod(service, "ollamaRestTemplate");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+
+        server.expect(requestTo("http://localhost:11434/v1/chat/completions"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("{\"model\":\"ornith:9b-q4_K_M\",\"reasoning_effort\":\"none\",\"stream\":false}"))
+                .andRespond(withSuccess("{\"model\":\"ornith:9b-q4_K_M\",\"choices\":[{\"message\":{\"content\":\"<think>짧게 생각</think>안녕하세요!\"},\"finish_reason\":\"stop\"}],\"created\":1}",
+                        MediaType.APPLICATION_JSON));
+
+        AiChatDto.ChatResponse response = service.chat(request(List.of(new AiChatDto.Message("user", "안녕", null))));
+
+        assertThat(response.getModel()).isEqualTo("ornith:9b-q4_K_M");
+        assertThat(response.getReply()).isEqualTo("안녕하세요!");
+        server.verify();
+    }
+
+    @Test
+    void routesImageMessagesToVisionModelWithOpenAiImageUrlParts() {
+        OllamaChatService service = serviceWithProviderEnabled();
+        RestTemplate restTemplate = ReflectionTestUtils.invokeMethod(service, "ollamaRestTemplate");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+
+        String tinyPngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=";
+        server.expect(requestTo("http://localhost:11434/v1/chat/completions"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("{\"model\":\"ornith-1.5:9b\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"이게 뭐야?\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jpeg;base64," + tinyPngBase64 + "\"}}]}]}"))
+                .andRespond(withSuccess("{\"model\":\"ornith-1.5:9b\",\"choices\":[{\"message\":{\"content\":\"흰색 점입니다.\"},\"finish_reason\":\"stop\"}]}",
+                        MediaType.APPLICATION_JSON));
+
+        AiChatDto.ChatResponse response = service.chat(request(List.of(new AiChatDto.Message("user", "이게 뭐야?", List.of(tinyPngBase64)))));
+
+        assertThat(response.getModel()).isEqualTo("ornith-1.5:9b");
+        assertThat(response.getReply()).isEqualTo("흰색 점입니다.");
+        server.verify();
+    }
+
     private OllamaChatService serviceWithProviderEnabled() {
         return new OllamaChatService(propertiesWithProviderEnabled(), new ObjectMapper());
     }

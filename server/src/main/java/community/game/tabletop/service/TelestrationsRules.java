@@ -1,36 +1,47 @@
 package community.game.tabletop.service;
 
+import community.ai.service.OllamaChatService;
 import community.exception.BusinessLogicException;
 import community.exception.ExceptionCode;
 import community.game.tabletop.dto.TabletopGameRoomDto;
 import community.game.tabletop.entity.TabletopGameCode;
 import community.game.tabletop.entity.TabletopGameVariant;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import javax.imageio.ImageIO;
-import java.awt.BasicStroke;
-import java.awt.Color;
-import java.awt.Font;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
-import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Component
 public class TelestrationsRules {
     private static final int MAX_TEXT_LENGTH = 120;
     private static final int MAX_IMAGE_DATA_LENGTH = 160_000;
-    private static final String FALLBACK_BOT_IMAGE_DATA = "data:image/png;base64,"
-            + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=";
+    private static final int DEFAULT_TURN_SECONDS = 45;
+    private static final Set<String> VALID_REACTIONS = Set.of("LAUGH", "ART", "TWIST", "CLAP");
+
+    @Autowired(required = false)
+    private OllamaChatService ollamaChatService;
 
     public State newGame(TabletopGameVariant variant, int playerCount) {
+        return newGame(variant, playerCount, DEFAULT_TURN_SECONDS, List.of());
+    }
+
+    public State newGame(TabletopGameVariant variant, int playerCount, List<Integer> botSeatNos) {
+        return newGame(variant, playerCount, DEFAULT_TURN_SECONDS, botSeatNos);
+    }
+
+    public State newGame(TabletopGameVariant variant, int playerCount, int turnTimeSeconds, List<Integer> botSeatNos) {
         TabletopGameVariant effectiveVariant = variant == null ? TabletopGameVariant.TELESTRATIONS_BASE : variant;
         if (effectiveVariant.getGameCode() != TabletopGameCode.TELESTRATIONS
                 || playerCount < effectiveVariant.getMinPlayers()
@@ -45,32 +56,40 @@ public class TelestrationsRules {
         state.totalSteps = playerCount;
         state.currentStep = 0;
         state.phase = "PROMPT";
+        state.turnTimeSeconds = Math.max(15, Math.min(180, turnTimeSeconds > 0 ? turnTimeSeconds : DEFAULT_TURN_SECONDS));
+        state.stepDeadlineAt = nextDeadlineMillis(state.phase, state.turnTimeSeconds);
         for (int seatNo = 1; seatNo <= playerCount; seatNo++) {
             Book book = new Book();
             book.ownerSeatNo = seatNo;
             state.books.add(book);
         }
-        addEvent(state, "GAME_STARTED", 0, "각자 시작 문장을 적습니다.");
-        return state;
-    }
-
-    public State newGame(TabletopGameVariant variant, int playerCount, List<Integer> botSeatNos) {
-        State state = newGame(variant, playerCount);
         state.botSeatNos = sanitizedBotSeatNos(playerCount, botSeatNos);
         state.botProfiles = TabletopBotProfile.snapshotsFor("TELESTRATIONS", state.botSeatNos);
+        addEvent(state, "GAME_STARTED", 0, "각자 비밀 시작 문장을 작성합니다.");
         playBots(state);
         return state;
     }
 
     public State applyAction(State state, int seatNo, TabletopGameRoomDto.ActionRequest request) {
+        return applyAction(state, seatNo, request, true);
+    }
+
+    public State applyAction(State state, int seatNo, TabletopGameRoomDto.ActionRequest request, boolean isHost) {
         if (state == null || "FINISHED".equals(state.phase)) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
         String actionType = request == null || request.getActionType() == null
                 ? ""
-                : request.getActionType().trim().toUpperCase();
+                : request.getActionType().trim().toUpperCase(Locale.ROOT);
         if ("END_GAME".equals(actionType)) {
+            if (!isHost) {
+                throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE, "방장만 게임을 종료할 수 있습니다.");
+            }
             endGame(state);
+            return state;
+        }
+        if ("REACT_ENTRY".equals(actionType)) {
+            reactEntry(state, seatNo, request);
             return state;
         }
         if ("SUBMIT_PROMPT".equals(actionType)) {
@@ -106,11 +125,11 @@ public class TelestrationsRules {
                 return;
             }
             if ("PROMPT".equals(state.phase)) {
-                submitPrompt(state, seatNo, botText(state, seatNo, "prompt"));
+                submitPrompt(state, seatNo, botPromptText(state, seatNo));
             } else if ("DRAW".equals(state.phase)) {
                 submitDrawing(state, seatNo, botImageData(state, seatNo));
             } else if ("GUESS".equals(state.phase)) {
-                submitGuess(state, seatNo, botText(state, seatNo, "guess"));
+                submitGuess(state, seatNo, botGuessText(state, seatNo));
             }
         }
     }
@@ -121,6 +140,9 @@ public class TelestrationsRules {
         target.books = source.books.stream()
                 .map(book -> reveal ? copyBook(book, true) : copyBookSummary(book))
                 .collect(Collectors.toList());
+        if (reveal) {
+            target.awards = copyAwards(source.awards);
+        }
         if (!reveal && viewerSeatNo != null && viewerSeatNo >= 1 && viewerSeatNo <= source.playerCount) {
             Book active = activeBook(source, viewerSeatNo);
             target.activeBook = copyActiveBook(source, active, viewerSeatNo);
@@ -163,7 +185,7 @@ public class TelestrationsRules {
         }
         book.entries.add(entry);
         state.completedSeatNos.add(entry.authorSeatNo);
-        addEvent(state, entry.type + "_SUBMITTED", entry.authorSeatNo, entry.type);
+        addEvent(state, entry.type + "_SUBMITTED", entry.authorSeatNo, koreanSubmitMessage(entry.type));
         if (state.completedSeatNos.size() >= state.playerCount) {
             advanceStep(state);
         }
@@ -174,12 +196,47 @@ public class TelestrationsRules {
         if (state.currentStep >= state.playerCount - 1) {
             state.phase = "REVEAL";
             state.activeSeatNo = 0;
-            addEvent(state, "REVEAL_STARTED", 0, "모든 릴레이가 끝났습니다.");
+            state.stepDeadlineAt = 0L;
+            state.awards = computeAwards(state);
+            addEvent(state, "REVEAL_STARTED", 0, "모든 릴레이가 완료되었습니다! 스케치북을 공개합니다.");
             return;
         }
         state.currentStep += 1;
         state.phase = state.currentStep % 2 == 1 ? "DRAW" : "GUESS";
-        addEvent(state, "STEP_STARTED", 0, state.phase);
+        state.stepDeadlineAt = nextDeadlineMillis(state.phase, state.turnTimeSeconds);
+        addEvent(state, "STEP_STARTED", 0, "DRAW".equals(state.phase) ? "그림 그리기 단계가 시작되었습니다." : "문장 추측 단계가 시작되었습니다.");
+    }
+
+    private void reactEntry(State state, int seatNo, TabletopGameRoomDto.ActionRequest request) {
+        if (!"REVEAL".equals(state.phase) || seatNo < 1 || seatNo > state.playerCount) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        Integer ownerSeatNo = request == null ? null : request.getTargetSeatNo();
+        Integer stepNo = request == null ? null : request.getAnchorX();
+        String code = request == null || request.getPieceCode() == null
+                ? ""
+                : request.getPieceCode().trim().toUpperCase(Locale.ROOT);
+        if (ownerSeatNo == null || stepNo == null || !VALID_REACTIONS.contains(code)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        Book book = bookByOwner(state, ownerSeatNo);
+        Entry targetEntry = book.entries.stream()
+                .filter(e -> e.stepNo == stepNo)
+                .findFirst()
+                .orElseThrow(() -> new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE));
+        if (targetEntry.reactions == null) {
+            targetEntry.reactions = new LinkedHashMap<>();
+        }
+        List<Integer> seats = targetEntry.reactions.computeIfAbsent(code, k -> new ArrayList<>());
+        if (seats.contains(seatNo)) {
+            seats.remove(Integer.valueOf(seatNo));
+            if (seats.isEmpty()) {
+                targetEntry.reactions.remove(code);
+            }
+        } else {
+            seats.add(seatNo);
+        }
+        state.awards = computeAwards(state);
     }
 
     private void endGame(State state) {
@@ -188,7 +245,99 @@ public class TelestrationsRules {
         }
         state.phase = "FINISHED";
         state.completedSeatNos.clear();
-        addEvent(state, "GAME_FINISHED", 0, "게임 데이터가 정리됩니다.");
+        addEvent(state, "GAME_FINISHED", 0, "공개 리플레이를 마치고 데이터를 정리합니다.");
+    }
+
+    private Awards computeAwards(State state) {
+        Awards awards = new Awards();
+        Map<Integer, Integer> artVotesByAuthor = new HashMap<>();
+        Map<Integer, Integer> laughVotesByAuthor = new HashMap<>();
+
+        int bestDriftScore = -1;
+        int bestFaithfulScore = -1;
+
+        for (Book book : state.books) {
+            String firstText = "";
+            String lastText = "";
+            for (Entry e : book.entries) {
+                if ("PROMPT".equals(e.type) && e.text != null && !e.text.isBlank()) {
+                    firstText = e.text.trim();
+                } else if ("GUESS".equals(e.type) && e.text != null && !e.text.isBlank()) {
+                    lastText = e.text.trim();
+                }
+                if (e.reactions != null) {
+                    int artCount = e.reactions.getOrDefault("ART", List.of()).size()
+                            + e.reactions.getOrDefault("CLAP", List.of()).size();
+                    int laughCount = e.reactions.getOrDefault("LAUGH", List.of()).size()
+                            + e.reactions.getOrDefault("TWIST", List.of()).size();
+                    if (artCount > 0 && "DRAW".equals(e.type)) {
+                        artVotesByAuthor.merge(e.authorSeatNo, artCount, Integer::sum);
+                    }
+                    if (laughCount > 0) {
+                        laughVotesByAuthor.merge(e.authorSeatNo, laughCount, Integer::sum);
+                    }
+                }
+            }
+            if (!firstText.isBlank() && !lastText.isBlank()) {
+                int similarity = overlapScore(firstText, lastText);
+                int drift = 100 - similarity;
+                if (drift > bestDriftScore) {
+                    bestDriftScore = drift;
+                    awards.wildestDriftOwnerSeatNo = book.ownerSeatNo;
+                }
+                if (similarity > bestFaithfulScore) {
+                    bestFaithfulScore = similarity;
+                    awards.mostFaithfulOwnerSeatNo = book.ownerSeatNo;
+                }
+            }
+        }
+
+        awards.bestArtistSeatNo = artVotesByAuthor.entrySet().stream()
+                .max(Map.Entry.comparingByValue())
+                .map(Map.Entry::getKey)
+                .orElse(0);
+        awards.funniestSeatNo = laughVotesByAuthor.entrySet().stream()
+                .max(Map.Entry.comparingByValue())
+                .map(Map.Entry::getKey)
+                .orElse(0);
+        return awards;
+    }
+
+    private static int overlapScore(String a, String b) {
+        String na = a.toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
+        String nb = b.toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
+        if (na.equals(nb)) {
+            return 100;
+        }
+        Set<Character> setA = new HashSet<>();
+        for (char c : na.toCharArray()) {
+            setA.add(c);
+        }
+        Set<Character> setB = new HashSet<>();
+        for (char c : nb.toCharArray()) {
+            setB.add(c);
+        }
+        int common = 0;
+        for (char c : setA) {
+            if (setB.contains(c)) {
+                common++;
+            }
+        }
+        int union = setA.size() + setB.size() - common;
+        return union == 0 ? 0 : (int) Math.round((common * 100.0) / union);
+    }
+
+    private long nextDeadlineMillis(String phase, int turnSeconds) {
+        int base = turnSeconds > 0 ? turnSeconds : DEFAULT_TURN_SECONDS;
+        int effective = "DRAW".equals(phase) ? Math.max(45, base) : Math.max(20, base);
+        return System.currentTimeMillis() + effective * 1000L;
+    }
+
+    private String koreanSubmitMessage(String type) {
+        if ("PROMPT".equals(type)) return "시작 문장을 제출했습니다.";
+        if ("DRAW".equals(type)) return "그림을 완성해 넘겼습니다.";
+        if ("GUESS".equals(type)) return "추측 문장을 제출했습니다.";
+        return "입력을 완료했습니다.";
     }
 
     private Entry entry(State state, String type, int authorSeatNo, String text, String imageData) {
@@ -342,10 +491,24 @@ public class TelestrationsRules {
         target.totalSteps = source.totalSteps;
         target.phase = source.phase;
         target.activeSeatNo = source.activeSeatNo;
+        target.turnTimeSeconds = source.turnTimeSeconds;
+        target.stepDeadlineAt = source.stepDeadlineAt;
         target.botSeatNos = new ArrayList<>(source.botSeatNos);
         target.botProfiles = TabletopBotProfile.copySnapshots(source.botProfiles, "TELESTRATIONS", target.botSeatNos);
         target.completedSeatNos = new ArrayList<>(source.completedSeatNos);
         target.events = source.events.stream().map(this::copyEvent).collect(Collectors.toList());
+        return target;
+    }
+
+    private Awards copyAwards(Awards source) {
+        if (source == null) {
+            return null;
+        }
+        Awards target = new Awards();
+        target.bestArtistSeatNo = source.bestArtistSeatNo;
+        target.funniestSeatNo = source.funniestSeatNo;
+        target.wildestDriftOwnerSeatNo = source.wildestDriftOwnerSeatNo;
+        target.mostFaithfulOwnerSeatNo = source.mostFaithfulOwnerSeatNo;
         return target;
     }
 
@@ -383,6 +546,10 @@ public class TelestrationsRules {
         Entry target = redactedEntry(source);
         target.text = source.text;
         target.imageData = source.imageData;
+        if (source.reactions != null && !source.reactions.isEmpty()) {
+            target.reactions = new LinkedHashMap<>();
+            source.reactions.forEach((k, v) -> target.reactions.put(k, new ArrayList<>(v)));
+        }
         return target;
     }
 
@@ -415,28 +582,21 @@ public class TelestrationsRules {
         }
     }
 
-    private String botText(State state, int seatNo, String kind) {
+    private String botPromptText(State state, int seatNo) {
         TabletopBotProfile profile = TabletopBotProfile.forSeat("TELESTRATIONS", seatNo);
-        if ("guess".equals(kind)) {
-            String hint = botGuessHint(state, seatNo);
-            if (!hint.isBlank()) {
-                return "Maybe " + conciseBotText(hint);
-            }
-        }
-        int bucket = (int) Math.floor(profile.noise(kind, state.currentStep, state.events.size()) * 6);
-        List<String> subjects = List.of(
-                "rocket bakery",
-                "sleepy wizard",
-                "rainy market",
-                "tiny robot",
-                "golden bridge",
-                "moon picnic"
-        );
-        String subject = subjects.get(Math.max(0, Math.min(subjects.size() - 1, bucket)));
-        if ("guess".equals(kind)) {
-            return "Maybe " + subject;
-        }
-        return subject + " at seat " + seatNo;
+        Set<String> usedPrompts = state.books.stream()
+                .flatMap(book -> book.entries.stream())
+                .filter(e -> "PROMPT".equals(e.type) && e.text != null)
+                .map(e -> e.text.trim())
+                .collect(Collectors.toSet());
+        return TelestrationsBotMind.pickPrompt(seatNo, state.playerCount + state.events.size(), usedPrompts, profile, ollamaChatService);
+    }
+
+    private String botGuessText(State state, int seatNo) {
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("TELESTRATIONS", seatNo);
+        String hint = botGuessHint(state, seatNo);
+        String previousDrawing = botPreviousDrawing(state, seatNo);
+        return TelestrationsBotMind.generateGuess(hint, previousDrawing, seatNo, state.currentStep, profile, ollamaChatService);
     }
 
     private String botGuessHint(State state, int seatNo) {
@@ -460,51 +620,24 @@ public class TelestrationsRules {
         return "";
     }
 
-    private String conciseBotText(String text) {
-        String normalized = text == null ? "" : text.replaceAll("\\s+", " ").trim();
-        if (normalized.length() <= 80) {
-            return normalized;
+    private String botPreviousDrawing(State state, int seatNo) {
+        try {
+            Book book = activeBook(state, seatNo);
+            return book.entries.stream()
+                    .filter(entry -> entry.stepNo == state.currentStep - 1)
+                    .map(entry -> entry.imageData)
+                    .filter(value -> value != null && !value.isBlank())
+                    .findFirst()
+                    .orElse("");
+        } catch (BusinessLogicException exception) {
+            return "";
         }
-        return normalized.substring(0, 80).trim();
     }
 
     private String botImageData(State state, int seatNo) {
+        TabletopBotProfile profile = TabletopBotProfile.forSeat("TELESTRATIONS", seatNo);
         String subject = botDrawingSubject(state, seatNo);
-        try {
-            BufferedImage image = new BufferedImage(480, 315, BufferedImage.TYPE_INT_RGB);
-            Graphics2D graphics = image.createGraphics();
-            try {
-                graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                graphics.setColor(new Color(255, 251, 235));
-                graphics.fillRect(0, 0, image.getWidth(), image.getHeight());
-                int seed = Math.abs(Objects.hash(subject, seatNo, state.currentStep));
-                Color primary = new Color(
-                        60 + seed % 130,
-                        70 + (seed / 7) % 120,
-                        90 + (seed / 13) % 130
-                );
-                Color accent = new Color(
-                        180 + (seed / 17) % 55,
-                        90 + (seed / 23) % 120,
-                        55 + (seed / 29) % 130
-                );
-                graphics.setStroke(new BasicStroke(8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                graphics.setColor(new Color(226, 232, 240));
-                graphics.drawRoundRect(22, 22, 436, 271, 28, 28);
-                drawSubjectSketch(graphics, subject, seed, primary, accent);
-                graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 22));
-                graphics.drawString("AI sketch", 42, 52);
-                graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 18));
-                drawWrappedText(graphics, subject, 48, 248, 384, 24);
-            } finally {
-                graphics.dispose();
-            }
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
-            ImageIO.write(image, "png", output);
-            return "data:image/png;base64," + Base64.getEncoder().encodeToString(output.toByteArray());
-        } catch (Exception exception) {
-            return FALLBACK_BOT_IMAGE_DATA;
-        }
+        return TelestrationsBotPainter.renderSketch(subject, seatNo, state.currentStep, profile);
     }
 
     private String botDrawingSubject(State state, int seatNo) {
@@ -515,217 +648,9 @@ public class TelestrationsRules {
                     .map(entry -> entry.text)
                     .filter(text -> text != null && !text.isBlank())
                     .findFirst()
-                    .orElseGet(() -> botText(state, seatNo, "drawing"));
+                    .orElseGet(() -> botPromptText(state, seatNo));
         } catch (BusinessLogicException exception) {
-            return botText(state, seatNo, "drawing");
-        }
-    }
-
-    private void drawSubjectSketch(Graphics2D graphics, String subject, int seed, Color primary, Color accent) {
-        String lower = subject == null ? "" : subject.toLowerCase(Locale.ROOT);
-        graphics.setStroke(new BasicStroke(5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        graphics.setColor(new Color(203, 213, 225));
-        graphics.drawLine(48, 222, 432, 222);
-        if (lower.contains("rain")) {
-            drawRain(graphics);
-        }
-        if (lower.contains("moon")) {
-            drawMoon(graphics, accent);
-        }
-        if (lower.contains("rocket")) {
-            drawRocket(graphics, primary, accent);
-        }
-        if (lower.contains("bakery")) {
-            drawBakery(graphics, primary, accent);
-        }
-        if (lower.contains("wizard")) {
-            drawWizard(graphics, primary, accent);
-        }
-        if (lower.contains("market")) {
-            drawMarket(graphics, primary, accent);
-        }
-        if (lower.contains("robot")) {
-            drawRobot(graphics, primary, accent);
-        }
-        if (lower.contains("bridge")) {
-            drawBridge(graphics, primary, accent);
-        }
-        if (lower.contains("picnic")) {
-            drawPicnic(graphics, primary, accent);
-        }
-        if (lower.contains("submarine")) {
-            drawSubmarine(graphics, primary, accent);
-        }
-        if (!lower.contains("rocket")
-                && !lower.contains("bakery")
-                && !lower.contains("wizard")
-                && !lower.contains("market")
-                && !lower.contains("robot")
-                && !lower.contains("bridge")
-                && !lower.contains("picnic")
-                && !lower.contains("submarine")) {
-            drawGenericSketch(graphics, seed, primary, accent);
-        }
-    }
-
-    private void drawRocket(Graphics2D graphics, Color primary, Color accent) {
-        graphics.setColor(primary);
-        graphics.fillPolygon(new int[] {120, 164, 208}, new int[] {178, 72, 178}, 3);
-        graphics.setColor(new Color(255, 255, 255));
-        graphics.fillOval(148, 116, 32, 32);
-        graphics.setColor(accent);
-        graphics.fillPolygon(new int[] {128, 104, 132}, new int[] {164, 202, 188}, 3);
-        graphics.fillPolygon(new int[] {200, 228, 196}, new int[] {164, 202, 188}, 3);
-        graphics.setColor(new Color(251, 146, 60));
-        graphics.fillPolygon(new int[] {146, 164, 182}, new int[] {180, 224, 180}, 3);
-    }
-
-    private void drawBakery(Graphics2D graphics, Color primary, Color accent) {
-        graphics.setColor(new Color(255, 255, 255));
-        graphics.fillRoundRect(244, 112, 128, 92, 16, 16);
-        graphics.setColor(primary);
-        graphics.fillRect(244, 112, 128, 24);
-        graphics.setColor(accent);
-        for (int x = 250; x < 366; x += 28) {
-            graphics.fillArc(x, 122, 28, 28, 0, 180);
-        }
-        graphics.setColor(new Color(120, 53, 15));
-        graphics.fillOval(266, 164, 36, 18);
-        graphics.fillOval(314, 164, 32, 18);
-        graphics.drawString("BAKE", 284, 104);
-    }
-
-    private void drawWizard(Graphics2D graphics, Color primary, Color accent) {
-        graphics.setColor(primary);
-        graphics.fillPolygon(new int[] {225, 264, 303}, new int[] {86, 28, 86}, 3);
-        graphics.setColor(accent);
-        graphics.fillOval(236, 86, 56, 56);
-        graphics.setColor(primary.darker());
-        graphics.fillRoundRect(224, 136, 80, 78, 30, 30);
-        drawStars(graphics, 76, 82);
-        drawStars(graphics, 360, 88);
-    }
-
-    private void drawMarket(Graphics2D graphics, Color primary, Color accent) {
-        graphics.setColor(primary);
-        graphics.fillRect(76, 118, 152, 28);
-        graphics.setColor(accent);
-        for (int x = 80; x < 220; x += 38) {
-            graphics.fillArc(x, 132, 38, 34, 0, 180);
-        }
-        graphics.setColor(new Color(255, 255, 255));
-        graphics.fillRect(92, 148, 118, 54);
-        graphics.setColor(new Color(22, 101, 52));
-        graphics.fillOval(104, 166, 22, 18);
-        graphics.setColor(new Color(220, 38, 38));
-        graphics.fillOval(138, 166, 22, 18);
-        graphics.setColor(new Color(234, 179, 8));
-        graphics.fillOval(172, 166, 22, 18);
-    }
-
-    private void drawRobot(Graphics2D graphics, Color primary, Color accent) {
-        graphics.setColor(primary);
-        graphics.fillRoundRect(176, 80, 128, 86, 18, 18);
-        graphics.fillRoundRect(194, 166, 92, 52, 18, 18);
-        graphics.setColor(Color.WHITE);
-        graphics.fillOval(206, 112, 20, 20);
-        graphics.fillOval(254, 112, 20, 20);
-        graphics.setColor(accent);
-        graphics.fillRect(234, 58, 12, 26);
-        graphics.fillOval(226, 44, 28, 18);
-        graphics.setColor(new Color(15, 23, 42));
-        graphics.drawLine(218, 148, 262, 148);
-    }
-
-    private void drawBridge(Graphics2D graphics, Color primary, Color accent) {
-        graphics.setColor(primary);
-        graphics.setStroke(new BasicStroke(12f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        graphics.drawArc(82, 116, 300, 130, 0, 180);
-        graphics.drawLine(76, 184, 394, 184);
-        graphics.setStroke(new BasicStroke(5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        graphics.setColor(accent);
-        for (int x = 118; x <= 354; x += 48) {
-            graphics.drawLine(x, 130, x, 184);
-        }
-    }
-
-    private void drawPicnic(Graphics2D graphics, Color primary, Color accent) {
-        graphics.setColor(accent);
-        graphics.fillRoundRect(112, 174, 156, 42, 14, 14);
-        graphics.setColor(primary);
-        graphics.drawLine(128, 184, 252, 206);
-        graphics.drawLine(128, 206, 252, 184);
-        graphics.setColor(new Color(120, 53, 15));
-        graphics.fillRoundRect(300, 160, 64, 48, 14, 14);
-        graphics.setColor(new Color(255, 255, 255));
-        graphics.drawArc(310, 142, 44, 36, 0, 180);
-    }
-
-    private void drawSubmarine(Graphics2D graphics, Color primary, Color accent) {
-        graphics.setColor(new Color(186, 230, 253));
-        graphics.fillRoundRect(62, 158, 356, 54, 24, 24);
-        graphics.setColor(primary);
-        graphics.fillRoundRect(126, 132, 220, 68, 34, 34);
-        graphics.setColor(accent);
-        graphics.fillRect(220, 106, 48, 32);
-        graphics.fillPolygon(new int[] {344, 416, 344}, new int[] {152, 166, 188}, 3);
-        graphics.setColor(new Color(255, 255, 255));
-        for (int x = 162; x <= 282; x += 42) {
-            graphics.fillOval(x, 154, 24, 24);
-        }
-    }
-
-    private void drawRain(Graphics2D graphics) {
-        graphics.setColor(new Color(56, 189, 248));
-        graphics.setStroke(new BasicStroke(4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        for (int x = 58; x <= 420; x += 38) {
-            graphics.drawLine(x, 70, x - 14, 102);
-        }
-    }
-
-    private void drawMoon(Graphics2D graphics, Color accent) {
-        graphics.setColor(accent);
-        graphics.fillOval(356, 52, 54, 54);
-        graphics.setColor(new Color(255, 251, 235));
-        graphics.fillOval(372, 46, 54, 62);
-    }
-
-    private void drawStars(Graphics2D graphics, int x, int y) {
-        graphics.setColor(new Color(234, 179, 8));
-        graphics.fillPolygon(new int[] {x, x + 6, x + 18, x + 8, x + 12, x, x - 12, x - 8, x - 18, x - 6},
-                new int[] {y - 18, y - 6, y - 6, y + 2, y + 16, y + 7, y + 16, y + 2, y - 6, y - 6},
-                10);
-    }
-
-    private void drawGenericSketch(Graphics2D graphics, int seed, Color primary, Color accent) {
-        graphics.setColor(primary);
-        graphics.fillOval(72 + seed % 38, 70, 118, 94);
-        graphics.setColor(accent);
-        graphics.fillRoundRect(244, 74 + (seed / 5) % 24, 118, 96, 26, 26);
-        graphics.setColor(new Color(15, 23, 42));
-        graphics.drawLine(86, 225, 390, 110 + (seed / 11) % 76);
-        graphics.drawLine(112, 104, 384, 230);
-    }
-
-    private void drawWrappedText(Graphics2D graphics, String text, int x, int y, int maxWidth, int lineHeight) {
-        String safeText = text == null || text.isBlank() ? "drawing clue" : text.trim();
-        StringBuilder line = new StringBuilder();
-        int currentY = y;
-        for (String word : safeText.split("\\s+")) {
-            String candidate = line.length() == 0 ? word : line + " " + word;
-            if (graphics.getFontMetrics().stringWidth(candidate) > maxWidth && line.length() > 0) {
-                graphics.drawString(line.toString(), x, currentY);
-                line = new StringBuilder(word);
-                currentY += lineHeight;
-            } else {
-                line = new StringBuilder(candidate);
-            }
-            if (currentY > y + lineHeight) {
-                break;
-            }
-        }
-        if (line.length() > 0) {
-            graphics.drawString(line.toString(), x, currentY);
+            return botPromptText(state, seatNo);
         }
     }
 
@@ -749,6 +674,8 @@ public class TelestrationsRules {
         public int totalSteps;
         public String phase;
         public int activeSeatNo;
+        public int turnTimeSeconds;
+        public long stepDeadlineAt;
         public List<Integer> botSeatNos = new ArrayList<>();
         public List<TabletopBotProfile.Snapshot> botProfiles = new ArrayList<>();
         public List<Integer> completedSeatNos = new ArrayList<>();
@@ -757,6 +684,14 @@ public class TelestrationsRules {
         public Book activeBook;
         public boolean mySubmitted;
         public String currentTask;
+        public Awards awards;
+    }
+
+    public static class Awards {
+        public int bestArtistSeatNo;
+        public int funniestSeatNo;
+        public int wildestDriftOwnerSeatNo;
+        public int mostFaithfulOwnerSeatNo;
     }
 
     public static class Book {
@@ -770,6 +705,7 @@ public class TelestrationsRules {
         public int authorSeatNo;
         public String text;
         public String imageData;
+        public Map<String, List<Integer>> reactions;
     }
 
     public static class Event {

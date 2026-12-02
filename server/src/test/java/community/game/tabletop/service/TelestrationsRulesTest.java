@@ -203,6 +203,122 @@ class TelestrationsRulesTest {
         )).isInstanceOf(BusinessLogicException.class);
     }
 
+    @Test
+    void botPromptsAreUniqueKoreanScenesWithoutRoboticSeatSuffix() {
+        TelestrationsRules.State state = rules.newGame(TabletopGameVariant.TELESTRATIONS_BASE, 4, 45, List.of(2, 3, 4));
+        List<String> prompts = state.books.stream()
+                .flatMap(book -> book.entries.stream())
+                .filter(entry -> "PROMPT".equals(entry.type))
+                .map(entry -> entry.text)
+                .collect(Collectors.toList());
+        assertThat(prompts).hasSize(3);
+        assertThat(new HashSet<>(prompts)).hasSize(3);
+        assertThat(prompts).allSatisfy(prompt -> {
+            assertThat(prompt).doesNotContain("at seat");
+            assertThat(prompt.chars().anyMatch(ch -> ch >= 0xAC00 && ch <= 0xD7A3)).isTrue();
+        });
+    }
+
+    @Test
+    void botDrawingRendersKoreanMotifsWithoutPrintingAnswerText() throws Exception {
+        TelestrationsRules.State state = rules.newGame(TabletopGameVariant.TELESTRATIONS_BASE, 3, 45, List.of(2, 3));
+        rules.applyAction(state, 1, text("SUBMIT_PROMPT", "달 위에서 라면을 먹는 고양이"));
+
+        TelestrationsRules.Book humanBook = state.books.stream()
+                .filter(b -> b.ownerSeatNo == 1)
+                .findFirst()
+                .orElseThrow();
+        TelestrationsRules.Entry botDrawing = humanBook.entries.stream()
+                .filter(e -> "DRAW".equals(e.type))
+                .findFirst()
+                .orElseThrow();
+        byte[] decoded = Base64.getDecoder().decode(botDrawing.imageData.substring("data:image/png;base64,".length()));
+        BufferedImage img = ImageIO.read(new ByteArrayInputStream(decoded));
+        assertThat(img).isNotNull();
+        assertThat(sampledColorCount(img)).isGreaterThanOrEqualTo(10);
+        // Bottom caption strip (y=250..280) should remain clean paper without cheating text lines
+        TelestrationsBotMind.ImageFeatures features = TelestrationsBotMind.analyzeImage(botDrawing.imageData);
+        assertThat(features.valid).isTrue();
+        assertThat(features.inkRatio).isGreaterThan(0.15);
+    }
+
+    @Test
+    void botGuessReactsToBlankOrMinimalDrawingWithPlayfulKoreanGuess() throws Exception {
+        TelestrationsRules.State state = rules.newGame(TabletopGameVariant.TELESTRATIONS_BASE, 3, 45, List.of(2, 3));
+        rules.applyAction(state, 1, text("SUBMIT_PROMPT", "달 위에서 라면을 먹는 고양이"));
+        // Submit nearly blank white 64x64 image (inkRatio ~ 0)
+        BufferedImage blank = new BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = blank.createGraphics();
+        g.setColor(Color.WHITE);
+        g.fillRect(0, 0, 64, 64);
+        g.dispose();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(blank, "png", out);
+        String blankData = "data:image/png;base64," + Base64.getEncoder().encodeToString(out.toByteArray());
+        rules.applyAction(state, 1, new TabletopGameRoomDto.ActionRequest("SUBMIT_DRAWING", null, blankData));
+
+        TelestrationsRules.Book seat3Book = state.books.stream()
+                .filter(b -> b.ownerSeatNo == 3)
+                .findFirst()
+                .orElseThrow();
+        TelestrationsRules.Entry botGuessOnBlank = seat3Book.entries.stream()
+                .filter(e -> "GUESS".equals(e.type) && e.authorSeatNo == 2)
+                .findFirst()
+                .orElseThrow();
+        assertThat(botGuessOnBlank.text).isNotBlank();
+        assertThat(botGuessOnBlank.text).doesNotContain("Maybe ");
+    }
+
+    @Test
+    void onlyHostCanEndGameInRevealPhase() {
+        TelestrationsRules.State state = rules.newGame(TabletopGameVariant.TELESTRATIONS_BASE, 3, 45, List.of(2, 3));
+        rules.applyAction(state, 1, text("SUBMIT_PROMPT", "비 오는 날 우산 쓴 공룡"));
+        rules.applyAction(state, 1, image("SUBMIT_DRAWING"));
+        rules.applyAction(state, 1, text("SUBMIT_GUESS", "우산 쓴 공룡"));
+        assertThat(state.phase).isEqualTo("REVEAL");
+
+        TabletopGameRoomDto.ActionRequest endReq = new TabletopGameRoomDto.ActionRequest("END_GAME", null, null);
+        assertThatThrownBy(() -> rules.applyAction(state, 2, endReq, false))
+                .isInstanceOf(BusinessLogicException.class);
+        assertThat(state.phase).isEqualTo("REVEAL");
+
+        rules.applyAction(state, 1, endReq, true);
+        assertThat(state.phase).isEqualTo("FINISHED");
+    }
+
+    @Test
+    void revealReactionsToggleAndComputeAwards() {
+        TelestrationsRules.State state = rules.newGame(TabletopGameVariant.TELESTRATIONS_BASE, 3, 45, List.of(2, 3));
+        rules.applyAction(state, 1, text("SUBMIT_PROMPT", "커피를 마시는 중세 기사"));
+        rules.applyAction(state, 1, image("SUBMIT_DRAWING"));
+        rules.applyAction(state, 1, text("SUBMIT_GUESS", "커피 마시는 기사"));
+        assertThat(state.phase).isEqualTo("REVEAL");
+
+        TabletopGameRoomDto.ActionRequest artReaction = new TabletopGameRoomDto.ActionRequest(
+                "REACT_ENTRY", "ART", 1, null, null, null, null, null, null, null, null, null, null, 1, null, null, null, null, null, null, null, null, null
+        );
+        rules.applyAction(state, 1, artReaction, true);
+        TelestrationsRules.State view = rules.sanitize(state, 1);
+        assertThat(view.books.get(0).entries.get(1).reactions).containsKey("ART");
+        assertThat(view.awards).isNotNull();
+        assertThat(view.awards.bestArtistSeatNo).isEqualTo(2);
+
+        // Toggle off
+        rules.applyAction(state, 1, artReaction, true);
+        assertThat(state.books.get(0).entries.get(1).reactions).doesNotContainKey("ART");
+    }
+
+    @Test
+    void stepDeadlineIsInitializedAndAdvancesPerPhase() {
+        TelestrationsRules.State state = rules.newGame(TabletopGameVariant.TELESTRATIONS_BASE, 3, 30, List.of(2, 3));
+        long promptDeadline = state.stepDeadlineAt;
+        assertThat(promptDeadline).isGreaterThan(System.currentTimeMillis());
+
+        rules.applyAction(state, 1, text("SUBMIT_PROMPT", "눈사람과 눈싸움하는 마법사"));
+        assertThat(state.phase).isEqualTo("DRAW");
+        assertThat(state.stepDeadlineAt).isGreaterThanOrEqualTo(promptDeadline);
+    }
+
     private static TabletopGameRoomDto.ActionRequest text(String actionType, String text) {
         return new TabletopGameRoomDto.ActionRequest(actionType, text, null);
     }

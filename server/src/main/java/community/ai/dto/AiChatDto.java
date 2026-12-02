@@ -44,6 +44,13 @@ public class AiChatDto {
         @DecimalMin(value = "0.0", message = "temperature는 0 이상이어야 합니다.")
         @DecimalMax(value = "2.0", message = "temperature는 2 이하여야 합니다.")
         private Double temperature;
+
+        @Size(max = 16, message = "reasoningEffort는 16자 이하여야 합니다.")
+        private String reasoningEffort;
+
+        public ChatRequest(String model, List<Message> messages, String template, Boolean stream, Double temperature) {
+            this(model, messages, template, stream, temperature, null);
+        }
     }
 
     @Getter

@@ -324,7 +324,12 @@ public class TabletopGameRoomService {
                 startedState = state;
                 room.updateGameStateJson(writeSixNimmtState(state));
             } else if (gameCode == TabletopGameCode.TELESTRATIONS) {
-                TelestrationsRules.State state = telestrationsRules.newGame(room.getVariantCode(), playerCount, botSeatNos);
+                TelestrationsRules.State state = telestrationsRules.newGame(
+                        room.getVariantCode(),
+                        playerCount,
+                        room.getTurnTimeSeconds(),
+                        botSeatNos
+                );
                 startedState = state;
                 room.updateGameStateJson(writeTelestrationsState(state));
             } else if (gameCode == TabletopGameCode.MAFIA) {
@@ -506,7 +511,12 @@ public class TabletopGameRoomService {
                 }
             } else if (gameCode == TabletopGameCode.TELESTRATIONS) {
                 TelestrationsRules.State telestrationsState = readTelestrationsState(room);
-                telestrationsRules.applyAction(telestrationsState, roomMember.getSeatNo(), request);
+                telestrationsRules.applyAction(
+                        telestrationsState,
+                        roomMember.getSeatNo(),
+                        request,
+                        Objects.equals(room.getHostMemberId(), me.getMemberId())
+                );
                 message = "FINISHED".equals(telestrationsState.phase) ? "텔레스트레이션 데이터가 삭제되었습니다." : "텔레스트레이션 입력이 반영되었습니다.";
                 if ("FINISHED".equals(telestrationsState.phase)) {
                     finishedState = telestrationsState;
