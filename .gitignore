@@ -1,0 +1,59 @@
+# ==============================================================================
+# Docky Monorepo .gitignore
+# ==============================================================================
+
+# Environment & Local Secrets (NEVER commit real secrets)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.jks
+*.p12
+server/src/main/resources/application-local.yml
+server/src/main/resources/application-secret.yml
+server/src/main/resources/application-*.local.yml
+docs/SECURITY_REVIEW*.md
+docs/security-private/
+
+# Java / Gradle (server/)
+.gradle/
+.gradle-home/
+.gradle-user-home/
+server/.gradle/
+server/.gradle-test-home/
+server/build/
+server/src/main/generated/
+*.jar
+!server/gradle/wrapper/gradle-wrapper.jar
+*.war
+*.ear
+
+# Node / Vite / React (client/)
+node_modules/
+dist/
+dist-ssr/
+*.local
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Logs & Temp / Runtime artifacts
+logs/
+*.log
+.codex_tmp/
+
+# IDE & OS
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
