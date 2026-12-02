@@ -392,6 +392,37 @@ export const playFoleySound = (kind = "action", options = {}) => {
       playTone(ctx, { start: now + 0.08, duration: 0.44, freqFrom: 987.77, type: "triangle", gainPeak: 0.085 });
       return;
     }
+    if (kind === "paperFlip") {
+      // 텔레스트레이션 스케치북 책장 넘김음
+      playNoiseBurst(ctx, { start: now, duration: 0.065, filterFreq: 2100, q: 1.1, gainPeak: 0.085 });
+      playTone(ctx, { start: now + 0.015, duration: 0.09, freqFrom: 420, freqTo: 290, type: "sine", gainPeak: 0.045 });
+      return;
+    }
+    if (kind === "brushDip") {
+      // 텔레스트레이션 브러시·도구 전환 톡 소리
+      playTone(ctx, { start: now, duration: 0.065, freqFrom: 760, freqTo: 980, type: "sine", gainPeak: 0.06 });
+      return;
+    }
+    if (kind === "stampSubmit") {
+      // 텔레스트레이션 제출 도장 스냅
+      playNoiseBurst(ctx, { start: now, duration: 0.038, filterFreq: 1400, q: 1.6, gainPeak: 0.12 });
+      playTone(ctx, { start: now, duration: 0.11, freqFrom: 260, freqTo: 148, type: "triangle", gainPeak: 0.12 });
+      playTone(ctx, { start: now + 0.045, duration: 0.14, freqFrom: 659.25, freqTo: 880, type: "sine", gainPeak: 0.085 });
+      return;
+    }
+    if (kind === "revealFanfare") {
+      // 텔레스트레이션 공개 극장 오픈 & 어워드 축하 차임벨
+      [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+        playTone(ctx, {
+          start: now + idx * 0.065,
+          duration: 0.28,
+          freqFrom: freq,
+          type: idx === 3 ? "triangle" : "sine",
+          gainPeak: 0.095 - idx * 0.008,
+        });
+      });
+      return;
+    }
     if (kind === "turn") {
       // 부드러운 내 차례 알림 차임
       playTone(ctx, { start: now, duration: 0.14, freqFrom: 587.33, freqTo: 659.25, type: "sine", gainPeak: 0.11 });
