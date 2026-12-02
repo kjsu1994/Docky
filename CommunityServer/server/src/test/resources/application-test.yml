@@ -1,0 +1,84 @@
+spring:
+  redis:
+    host: localhost
+    port: 6379
+  datasource:
+    url: jdbc:h2:mem:testdb;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    database-platform: org.hibernate.dialect.H2Dialect
+    hibernate:
+      ddl-auto: create-drop
+    show-sql: true
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+  security:
+    oauth2:
+      client:
+        registration:
+          google:
+            client-id: dummy
+            client-secret: dummy
+  flyway:
+    enabled: false
+  servlet:
+    multipart:
+      max-file-size: 3GB
+      max-request-size: 3GB
+
+app:
+  scheduling:
+    enabled: false
+
+# 필수 환경변수 더미값 설정
+jwt:
+  secret-key: jkdlsjvglkawljvajsdlkvgdjasigoweaisdnkjvnsadlkvnaskl=
+  access-token-expiration-minutes: 60
+  refresh-token-expiration-minutes: 120
+
+cloud:
+  aws:
+    region:
+      static: us-east-1
+    credentials:
+      access-key: dummy
+      secret-key: dummy
+    s3:
+      bucket: dummy
+    stack:
+      auto: false
+
+chat-gpt:
+  secret-key: dummy
+
+ollama:
+  enabled: false
+  base-url: http://localhost:11434
+  chat-model: qwen3.5:2b-q4_K_M
+  vision-model: qwen3.5:2b-q4_K_M
+
+jasypt:
+  encryptor:
+    password: dummy
+
+naver_open:
+  id: dummy
+  secret: dummy
+
+naver:
+  client:
+    id: dummy
+    secret: dummy
+
+streaming:
+  storage:
+    root: ${java.io.tmpdir}/community-streaming-test
+  upload:
+    max-bytes: 3221225472
+  ffmpeg:
+    binary: ffmpeg
+    ffprobe-binary: ffprobe
+  hls:
+    segment-duration: 10

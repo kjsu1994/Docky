@@ -1,0 +1,268 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '2.7.9'
+    id 'io.spring.dependency-management' version '1.0.15.RELEASE'
+}
+
+group = 'com.example'
+version = '0.0.1-SNAPSHOT'
+sourceCompatibility = '11'
+
+bootJar {
+    archiveFileName = 'app.jar'
+}
+
+def composeBackendJarDirProperty = 'composeBackendJarDir'
+def composeBackendJarDirEnv = 'COMPOSE_BACKEND_JAR_DIR'
+def composeBackendJarDirs = [
+    providers.gradleProperty(composeBackendJarDirProperty)
+        .orElse(providers.environmentVariable(composeBackendJarDirEnv))
+        .orElse('C:/compose/backend')
+        .get()
+]
+def composeJarCopyConfirmProperty = 'confirmComposeJarCopy'
+def composeJarCopyConfirmEnv = 'COMPOSE_JAR_COPY_CONFIRM'
+def composeJarCopyConfirmValue = 'jar-copy'
+def preDeployReadinessEvidencePathProperty = 'preDeployReadinessEvidencePath'
+def preDeployReadinessEvidencePathEnv = 'PRE_DEPLOY_READINESS_EVIDENCE_PATH'
+def preDeployReadinessEvidencePathProvider = providers.gradleProperty(preDeployReadinessEvidencePathProperty)
+    .orElse(providers.environmentVariable(preDeployReadinessEvidencePathEnv))
+    .orElse('C:/compose/logs/pre-complete-readiness.json')
+def preDeployAssertScriptProperty = 'preDeployAssertScript'
+def preDeployAssertScriptEnv = 'PRE_DEPLOY_ASSERT_SCRIPT'
+def preDeployAssertScriptProvider = providers.gradleProperty(preDeployAssertScriptProperty)
+    .orElse(providers.environmentVariable(preDeployAssertScriptEnv))
+    .orElse(file('../../compose-safe-repo/scripts/assert-pre-deploy-readiness.ps1').absolutePath)
+def finalDeployInputEvidencePathProperty = 'finalDeployInputEvidencePath'
+def finalDeployInputEvidencePathEnv = 'FINAL_DEPLOY_INPUT_EVIDENCE_PATH'
+def finalDeployInputEvidencePathProvider = providers.gradleProperty(finalDeployInputEvidencePathProperty)
+    .orElse(providers.environmentVariable(finalDeployInputEvidencePathEnv))
+    .orElse('C:/compose/logs/final-deploy-input-preflight.json')
+def finalDeployInputAssertScriptProperty = 'finalDeployInputAssertScript'
+def finalDeployInputAssertScriptEnv = 'FINAL_DEPLOY_INPUT_ASSERT_SCRIPT'
+def finalDeployInputAssertScriptProvider = providers.gradleProperty(finalDeployInputAssertScriptProperty)
+    .orElse(providers.environmentVariable(finalDeployInputAssertScriptEnv))
+    .orElse(file('../../compose-safe-repo/scripts/assert-final-deploy-inputs.ps1').absolutePath)
+def isComposeJarCopyConfirmed = {
+    def confirmProperty = providers.gradleProperty(composeJarCopyConfirmProperty).orNull
+    def confirmEnv = providers.environmentVariable(composeJarCopyConfirmEnv).orNull
+    return confirmProperty == composeJarCopyConfirmValue ||
+        confirmEnv == composeJarCopyConfirmValue
+}
+def assertPreDeployReadiness = {
+    def script = file(preDeployAssertScriptProvider.get())
+    if (!script.exists()) {
+        throw new GradleException("Pre-deploy readiness assertion script not found: ${script}")
+    }
+
+    exec {
+        executable 'powershell.exe'
+        args '-NoProfile',
+            '-ExecutionPolicy',
+            'Bypass',
+            '-File',
+            script.absolutePath,
+            '-ReadinessEvidencePath',
+            preDeployReadinessEvidencePathProvider.get()
+    }
+}
+def assertFinalDeployInputs = {
+    def script = file(finalDeployInputAssertScriptProvider.get())
+    if (!script.exists()) {
+        throw new GradleException("Final deploy input preflight script not found: ${script}")
+    }
+
+    exec {
+        executable 'powershell.exe'
+        args '-NoProfile',
+            '-ExecutionPolicy',
+            'Bypass',
+            '-File',
+            script.absolutePath,
+            '-ReadinessEvidencePath',
+            preDeployReadinessEvidencePathProvider.get(),
+            '-EvidencePath',
+            finalDeployInputEvidencePathProvider.get()
+    }
+}
+def normalizeFilePath = { File value ->
+    value.canonicalFile.absolutePath.replace('\\', '/').toLowerCase(java.util.Locale.ROOT)
+}
+def fileSha256 = { File value ->
+    def digest = java.security.MessageDigest.getInstance('SHA-256')
+    value.withInputStream { input ->
+        byte[] buffer = new byte[8192]
+        int read
+        while ((read = input.read(buffer)) != -1) {
+            digest.update(buffer, 0, read)
+        }
+    }
+    return digest.digest().collect { String.format('%02x', it & 0xff) }.join('')
+}
+def assertJarMatchesReadiness = { File jarFile ->
+    def evidenceFile = file(preDeployReadinessEvidencePathProvider.get())
+    if (!evidenceFile.exists()) {
+        throw new GradleException("Pre-deploy readiness evidence not found: ${evidenceFile}")
+    }
+
+    def evidence = new groovy.json.JsonSlurper().parse(evidenceFile)
+    def candidate = evidence?.candidate_backend_jar
+    if (!candidate?.path || !candidate?.sha256 || candidate?.length == null || !candidate?.last_write_time_utc) {
+        throw new GradleException("Pre-deploy readiness evidence missing candidate_backend_jar path, length, last_write_time_utc, or sha256.")
+    }
+
+    def expectedPath = normalizeFilePath(file(candidate.path))
+    def actualPath = normalizeFilePath(jarFile)
+    if (actualPath != expectedPath) {
+        throw new GradleException("copyBootJarToCompose source jar does not match readiness candidate_backend_jar.path: ${jarFile}")
+    }
+    if (jarFile.length() != (candidate.length as Long)) {
+        throw new GradleException("copyBootJarToCompose source jar length does not match readiness candidate_backend_jar.length: ${jarFile}")
+    }
+    def expectedLastWriteInstant
+    try {
+        expectedLastWriteInstant = java.time.Instant.parse(candidate.last_write_time_utc.toString())
+    } catch (Exception ignored) {
+        throw new GradleException("copyBootJarToCompose readiness candidate_backend_jar.last_write_time_utc is invalid: ${candidate.last_write_time_utc}")
+    }
+    def actualLastWriteInstant = java.nio.file.Files.getLastModifiedTime(jarFile.toPath()).toInstant()
+    if (!actualLastWriteInstant.equals(expectedLastWriteInstant)) {
+        throw new GradleException("copyBootJarToCompose source jar last_write_time_utc does not match readiness candidate_backend_jar.last_write_time_utc: ${jarFile}")
+    }
+
+    def expectedSha256 = candidate.sha256.toString().toLowerCase(java.util.Locale.ROOT)
+    def actualSha256 = fileSha256(jarFile)
+    if (actualSha256 != expectedSha256) {
+        throw new GradleException("copyBootJarToCompose source jar sha256 does not match readiness candidate_backend_jar.sha256: ${jarFile}")
+    }
+}
+
+// Keep routine bootJar builds away from live compose mounts. Final deployment
+// must call this task explicitly after pre-deploy readiness has built the candidate.
+tasks.register('copyBootJarToCompose') {
+    doFirst {
+        if (!isComposeJarCopyConfirmed()) {
+            throw new GradleException(
+                "Refusing to copy app.jar into the compose backend target. " +
+                "Run copyBootJarToCompose with -P${composeJarCopyConfirmProperty}=${composeJarCopyConfirmValue} " +
+                "or set ${composeJarCopyConfirmEnv}=${composeJarCopyConfirmValue}."
+            )
+        }
+        assertPreDeployReadiness()
+        assertFinalDeployInputs()
+        def jarFile = tasks.named('bootJar').get().archiveFile.get().asFile
+        if (!jarFile.exists()) {
+            throw new GradleException(
+                "Candidate app.jar not found: ${jarFile}. " +
+                "Run the pre-complete readiness build first; copyBootJarToCompose does not rebuild the candidate jar."
+            )
+        }
+        assertJarMatchesReadiness(jarFile)
+    }
+    doLast {
+        def jarFile = tasks.named('bootJar').get().archiveFile.get().asFile
+        composeBackendJarDirs.each { targetDir ->
+            copy {
+                from jarFile
+                into targetDir
+                rename { 'app.jar' }
+            }
+            def targetFile = new File(targetDir.toString(), 'app.jar')
+            def sourceLastWriteTime = java.nio.file.Files.getLastModifiedTime(jarFile.toPath())
+            java.nio.file.Files.setLastModifiedTime(targetFile.toPath(), sourceLastWriteTime)
+            def sourceLastWriteInstant = sourceLastWriteTime.toInstant()
+            def targetLastWriteInstant = java.nio.file.Files.getLastModifiedTime(targetFile.toPath()).toInstant()
+            if (!targetLastWriteInstant.equals(sourceLastWriteInstant)) {
+                throw new GradleException("copyBootJarToCompose target app.jar last_write_time_utc does not match readiness candidate: ${targetFile}")
+            }
+        }
+    }
+}
+
+// bootJar publishes only the candidate artifact. Use the guarded copy task only
+// during the explicit final deploy flow.
+
+configurations {
+    compileOnly {
+        extendsFrom annotationProcessor
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter-web'
+    implementation 'org.apache.httpcomponents:httpclient'
+    implementation 'org.springframework.boot:spring-boot-starter-security'//시큐리티
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'org.flywaydb:flyway-core'
+    implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    implementation 'org.springframework.cloud:spring-cloud-starter-aws:2.2.6.RELEASE' //aws cloud s3
+    implementation 'com.oracle.database.jdbc:ojdbc11:21.9.0.0' // docker oracle
+    runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
+    compileOnly 'org.projectlombok:lombok'
+    annotationProcessor 'org.projectlombok:lombok'
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.security:spring-security-test'//시큐리티
+    testRuntimeOnly 'com.h2database:h2' // 테스트용 인메모리 DB 추가
+    implementation 'org.mapstruct:mapstruct:1.5.3.Final'
+    annotationProcessor 'org.mapstruct:mapstruct-processor:1.5.3.Final'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-mail'
+    implementation 'org.springframework.boot:spring-boot-starter-websocket' // WebSocket 추가
+    implementation 'org.springframework.boot:spring-boot-starter-data-redis' //redis 관련
+    implementation 'com.github.ulisesbocchio:jasypt-spring-boot-starter:3.0.3' // yml Secret Key 암호화
+    implementation 'io.jsonwebtoken:jjwt-api:0.11.5' //jwt
+    implementation 'org.jsoup:jsoup:1.22.2'
+    runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.11.5'//jwt
+    runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.11.5'//jwt
+    implementation 'org.springdoc:springdoc-openapi-ui:1.6.9'
+    implementation 'org.springframework.boot:spring-boot-starter-oauth2-client' //oauth
+    implementation 'org.apache.commons:commons-csv:1.10.0'
+
+    // queryDSL 설정
+    // 엔티티 검색기능 사용 가능
+    implementation "com.querydsl:querydsl-jpa"
+    implementation "com.querydsl:querydsl-core"
+    implementation "com.querydsl:querydsl-collections"
+    annotationProcessor "com.querydsl:querydsl-apt:${dependencyManagement.importedProperties['querydsl.version']}:jpa" // querydsl JPAAnnotationProcessor 사용 지정
+    annotationProcessor "jakarta.annotation:jakarta.annotation-api" // java.lang.NoClassDefFoundError (javax.annotation.Generated) 대응 코드
+    annotationProcessor "jakarta.persistence:jakarta.persistence-api" // java.lang.NoClassDefFoundError (javax.annotation.Entity) 대응 코드
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}
+
+tasks.register('reactivationSmokeTest', Test) {
+    description = 'Runs member reactivation smoke tests (signup reactivation + oauth2 reactivation).'
+    group = 'verification'
+    useJUnitPlatform()
+    include '**/community/member/MemberReactivationIntegrationTest.class'
+    include '**/community/auth/oauth2/Oauth2MemberSuccessHandlerTest.class'
+    shouldRunAfter tasks.named('test')
+}
+
+    // Querydsl 설정부
+        def generated = 'src/main/generated'  //파일경로
+// build디렉터리 안에 있는걸 눈에 보이게 꺼내옴
+// ide같은 툴을 사용해서 발생할 수 있는 잠재적 문제를 해결하기위함
+
+// querydsl QClass 파일 생성 위치를 지정
+    tasks.withType(JavaCompile) {
+        options.encoding = 'UTF-8'
+        options.getGeneratedSourceOutputDirectory().set(file(generated))
+    }
+
+// java source set 에 querydsl QClass 위치 추가
+    sourceSets {
+        main.java.srcDirs += [generated]
+    }
+
+// gradle clean 시에 QClass 디렉토리 삭제
+    clean {
+        delete file(generated)  //build clean할때 해당 파일도 같이 삭제
+    }

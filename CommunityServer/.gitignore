@@ -1,0 +1,21 @@
+# 프로젝트 제외 경로
+/server/.gradle/
+/server/.gradle-test-home/
+/server/build/
+/server/build/classes/java/main/
+/server/src/main/generated/
+/.gradle/
+/.gradle-home/
+/.gradle-user-home/
+.env
+.env.*
+!.env.example
+
+# Local security / secret override files
+/server/src/main/resources/application-local.yml
+/server/src/main/resources/application-secret.yml
+/server/src/main/resources/application-*.local.yml
+
+# Private security notes and local audit artifacts
+/docs/SECURITY_REVIEW*.md
+/docs/security-private/
