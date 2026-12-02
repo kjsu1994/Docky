@@ -1,32 +1,42 @@
 # PR Summary
 
 - Goal:
-- Scope:
+- Scope (`server/` / `client/` / `deploy/`):
 
-# API Contract
+# Screen / UX Impact (`client/`)
 
-- [ ] No API change
-- [ ] API change exists
-- Changed endpoints:
+- [ ] No user-visible screen change
+- [ ] Screen behavior or design changed
+- Affected routes:
+- Mobile / desktop responsive check:
+- Loading/empty/error/forbidden states checked:
+
+# API & WebSocket Contract (`server/` <-> `client/`)
+
+- [ ] No API/STOMP contract change
+- [ ] API/STOMP contract changed
+- Changed endpoints or topics:
 - Request/response field changes:
 - Auth/role impact:
 - Backward compatibility impact:
 
 # Docs
 
-- [ ] OpenAPI/Swagger checked
-- [ ] `README.md` updated only if API groups, endpoints, auth/role contract, DB/migration policy, or execution commands changed
+- [ ] OpenAPI/Swagger checked when API contract is involved
+- [ ] Relevant `README.md` updated if commands, routes, or contracts changed
 - [ ] No date-based work log or verification history added to `README.md`
 
 # Validation
 
-- [ ] `cd server && .\gradlew.bat compileJava`
-- [ ] Relevant tests run
-- Test notes:
+- [ ] Backend: `cd server && ./gradlew compileJava compileTestJava`
+- [ ] Backend tests: relevant JUnit tests run
+- [ ] Frontend: `cd client && npm run build`
+- [ ] Frontend smokes: `cd client && npm run smoke:all`
+- Validation notes:
 
 # Release / Risk
 
-- DB impact: Yes / No
-- Config impact: Yes / No
-- Deploy impact: Yes / No
+- DB / Flyway impact: Yes / No
+- Config / Secret impact: Yes / No
+- Deploy impact (`backend` / `nginx` / both):
 - Rollback plan:

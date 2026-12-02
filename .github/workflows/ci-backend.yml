@@ -1,0 +1,53 @@
+name: CI Backend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'server/**'
+      - '.github/workflows/ci-backend.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'server/**'
+      - '.github/workflows/ci-backend.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-backend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-unit-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            server/build.gradle
+            server/settings.gradle
+            server/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Ensure gradlew is executable
+        run: chmod +x ./gradlew
+
+      - name: Compile main and test sources
+        run: ./gradlew compileJava compileTestJava --no-daemon
+
+      - name: Run standalone unit tests
+        run: >
+          ./gradlew test
+          --tests "community.game.tabletop.service.*"
+          --tests "community.ai.service.*"
+          --tests "community.config.SecuritySecretsValidatorTest"
+          --no-daemon

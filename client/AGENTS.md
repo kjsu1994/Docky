@@ -2,10 +2,10 @@
 
 ## 경로
 
-- 클라이언트 저장소: `C:\Users\honeybadger\Desktop\ctfmon_project\client`
-- 앱 루트: `client\api-client-ui`
-- 서버 저장소: `C:\Users\honeybadger\Desktop\ctfmon_project\CommunityServer`
-- 운영 compose: `C:\compose`
+- 모노레포 루트: `Docky`
+- 프론트엔드 루트: `client/`
+- 백엔드 루트: `server/`
+- 배포 가이드: `deploy/`
 - 운영 도메인: `https://docky.co.kr`
 
 ## 작업 원칙
