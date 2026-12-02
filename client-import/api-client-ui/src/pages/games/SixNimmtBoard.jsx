@@ -1,0 +1,645 @@
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { CheckCircle2, Crown, Shield } from "lucide-react";
+import { GamePhaseBanner, TactilePlayingCard, useGameFx } from "../../game-motion/index.js";
+import { playFoleySound } from "../../hooks/useGameSound.js";
+import { getSixNimmtCardTheme, sixNimmtBullsForValue } from "./sixnimmt/sixNimmtCardPalette.js";
+import { SixNimmtLodgeStage } from "./sixnimmt/SixNimmtLodgeStage.jsx";
+import { useSixNimmtChoreography } from "./sixnimmt/useSixNimmtChoreography.js";
+
+const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
+const listOf = (value) => (Array.isArray(value) ? value : []);
+const seatNoOf = (player) => Number(get(player, "seat_no", "seatNo", 0));
+
+const TabletopHistoryEmptyState = ({ title, detail, nextAction }) => (
+  <div className="rounded-2xl border border-dashed border-line bg-control/60 p-4 text-center">
+    <div className="text-xs font-black text-ink">{title}</div>
+    <div className="mt-1 text-[11px] font-bold leading-relaxed text-ink-muted">{detail}</div>
+    {nextAction && (
+      <span className="mt-2 inline-flex rounded-full border border-line bg-surface px-2.5 py-0.5 text-[10px] font-black text-ink-muted">
+        다음: {nextAction}
+      </span>
+    )}
+  </div>
+);
+
+const sixNimmtPhaseLabels = {
+  SELECTING: "카드 동시 선택",
+  RESOLVING: "낮은 숫자부터 배치",
+  ROW_CHOICE: "회수할 행 선택",
+  FINISHED: "게임 종료",
+};
+
+const sixNimmtEventLabels = {
+  ROUND_STARTED: "새 라운드 시작",
+  SELECT_CARD: "카드 선택 완료",
+  REVEAL: "카드 동시 공개",
+  PLACE_CARD: "행에 카드 배치",
+  TAKE_ROW: "6번째 카드 · 행 회수",
+  ROW_CHOICE_REQUIRED: "행 선택 필요",
+  ROW_TAKEN: "최저 카드 · 행 회수",
+  NEXT_TURN: "다음 턴",
+  ROUND_FINISHED: "라운드 정산",
+  GAME_FINISHED: "게임 종료",
+};
+
+const sixNimmtCardValue = (card) => Number(get(card, "value", "value", 0)) || 0;
+const sixNimmtCardBulls = (card) => Number(get(card, "bulls", "bulls", 0)) || sixNimmtBullsForValue(sixNimmtCardValue(card));
+const sixNimmtCardId = (card) => get(card, "id", "id", "") || `C${sixNimmtCardValue(card)}`;
+const sixNimmtRowCards = (row) => listOf(get(row, "cards", "cards", []));
+const sixNimmtRowPenalty = (row) => sixNimmtRowCards(row).reduce((sum, card) => sum + sixNimmtCardBulls(card), 0);
+
+const BullheadPip = ({ cx, cy, r = 4.6, fill }) => (
+  <g>
+    <path
+      d={`M${cx - r * 1.15} ${cy - r * 0.9} Q${cx - r * 0.7} ${cy - r * 0.1} ${cx - r * 0.35} ${cy - r * 0.25} L${cx + r * 0.35} ${cy - r * 0.25} Q${cx + r * 0.7} ${cy - r * 0.1} ${cx + r * 1.15} ${cy - r * 0.9} L${cx + r * 0.8} ${cy + r * 0.2} L${cx} ${cy + r * 0.95} L${cx - r * 0.8} ${cy + r * 0.2} Z`}
+      fill={fill}
+    />
+  </g>
+);
+
+const SixNimmtCardArt = ({ value, bulls, compact = false, isTail = false }) => {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const safeValue = Number(value) || 0;
+  const safeBulls = Math.max(1, Number(bulls) || sixNimmtBullsForValue(safeValue));
+  const theme = getSixNimmtCardTheme(safeBulls);
+  const bgId = `sn-card-bg-${uid}`;
+  const sheenId = `sn-card-sh-${uid}`;
+
+  // Arrange bullhead pips cleanly into 1 row (1..5) or 2 rows (7 = 4 + 3)
+  const topRowCount = safeBulls === 7 ? 4 : Math.min(5, safeBulls);
+  const bottomRowCount = safeBulls === 7 ? 3 : 0;
+
+  return (
+    <svg
+      viewBox="0 0 112 152"
+      className="h-full w-full"
+      data-smoke="six-nimmt-card-art"
+      data-bulls={safeBulls}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={bgId} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor={theme.top} />
+          <stop offset="100%" stopColor={theme.bottom} />
+        </linearGradient>
+        <linearGradient id={sheenId} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity={safeBulls >= 7 ? "0.24" : "0.78"} />
+          <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+
+      <rect x="4" y="4" width="104" height="144" rx="16" fill={`url(#${bgId})`} stroke={theme.rim} strokeWidth="3.5" />
+      <rect x="11" y="11" width="90" height="130" rx="11" fill={theme.innerFill} stroke={theme.rim} strokeOpacity="0.45" strokeWidth="1.5" />
+      <rect x="12" y="12" width="88" height="44" rx="10" fill={`url(#${sheenId})`} />
+
+      {/* Top Bullhead Pips */}
+      {Array.from({ length: topRowCount }).map((_, idx) => {
+        const spacing = topRowCount >= 5 ? 16 : 18;
+        const cx = 56 + (idx - (topRowCount - 1) / 2) * spacing;
+        return <BullheadPip key={`t-${idx}`} cx={cx} cy={26} r={4.6} fill={theme.pipColor} />;
+      })}
+      {Array.from({ length: bottomRowCount }).map((_, idx) => {
+        const cx = 56 + (idx - (bottomRowCount - 1) / 2) * 18;
+        return <BullheadPip key={`b-${idx}`} cx={cx} cy={38} r={4.4} fill={theme.pipColor} />;
+      })}
+
+      {/* Oversized High-Contrast Hero Number */}
+      <text
+        x="56"
+        y={safeBulls === 7 ? 97 : 94}
+        textAnchor="middle"
+        fontSize={safeValue >= 100 ? "40" : "46"}
+        fontWeight="900"
+        letterSpacing="-1.5"
+        fill={theme.numColor}
+      >
+        {safeValue || "-"}
+      </text>
+
+      {/* Bottom Bullhead Score Pill */}
+      <rect x="22" y="113" width="68" height="22" rx="11" fill={theme.badgeBg} />
+      <text x="56" y="128" textAnchor="middle" fontSize="11.5" fontWeight="900" fill={theme.badgeText}>
+        {compact && isTail ? `끝 · ${safeBulls}벌점` : `${safeBulls}벌점`}
+      </text>
+    </svg>
+  );
+};
+
+const SixNimmtCard = ({ card, selected = false, disabled = false, compact = false, isTail = false, onClick, note }) => {
+  const value = sixNimmtCardValue(card);
+  const bulls = sixNimmtCardBulls(card);
+  const content = (
+    <div className="flex flex-col">
+      <div className={`w-full overflow-hidden rounded-xl ${compact ? "aspect-[3/4]" : "aspect-[3/4]"}`}>
+        <SixNimmtCardArt value={value} bulls={bulls} compact={compact} isTail={isTail} />
+      </div>
+      {note && (
+        <div className="mt-1 truncate text-center text-[10px] font-black leading-tight text-ink-muted">
+          {note}
+        </div>
+      )}
+    </div>
+  );
+
+  if (!onClick) {
+    return (
+      <div
+        className={`w-full rounded-xl p-0.5 transition ${
+          selected ? "ring-2 ring-amber-400" : ""
+        }`}
+      >
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      aria-label={`${value}번 카드 · ${bulls}벌점`}
+      className={`w-full rounded-2xl border p-1.5 text-left transition active:scale-[0.97] ${
+        selected
+          ? "border-amber-400 bg-amber-50/90 shadow-md ring-2 ring-amber-400/50 dark:border-amber-400 dark:bg-amber-950/50"
+          : "border-line bg-surface hover:-translate-y-0.5 hover:border-amber-300 dark:hover:border-amber-500/60"
+      } ${disabled ? "cursor-not-allowed opacity-55" : ""}`}
+    >
+      {content}
+    </button>
+  );
+};
+
+const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction }) => {
+  const [selectedCardId, setSelectedCardId] = useState("");
+  const fxRef = useRef(null);
+  const prevPhaseRef = useRef("");
+  const { haptic, confetti } = useGameFx();
+
+  const phase = get(gameState, "phase", "phase", "");
+  const rows = listOf(get(gameState, "rows", "rows", []));
+  const statePlayers = listOf(get(gameState, "players", "players", []));
+  const selectedSeatNos = new Set(listOf(get(gameState, "selected_seat_nos", "selectedSeatNos", [])).map(Number));
+  const activeSeatNo = Number(get(gameState, "active_seat_no", "activeSeatNo", 0));
+  const pendingCard = get(gameState, "pending_card", "pendingCard", null);
+  const revealedCards = listOf(get(gameState, "revealed_cards", "revealedCards", []));
+  const events = listOf(get(gameState, "events", "events", []));
+  const roundNo = Number(get(gameState, "round_no", "roundNo", 0));
+  const turnNo = Number(get(gameState, "turn_no", "turnNo", 0));
+
+  const myPlayer = statePlayers.find((player) => Number(get(player, "seat_no", "seatNo", 0)) === Number(mySeatNo)) || null;
+  const myHand = listOf(get(myPlayer, "hand", "hand", [])).slice().sort((a, b) => sixNimmtCardValue(a) - sixNimmtCardValue(b));
+  const myHandKey = myHand.map(sixNimmtCardId).join("|");
+  const mySelectedCard = get(myPlayer, "selected_card", "selectedCard", null);
+  const mySelected = Boolean(get(myPlayer, "selected", "selected", false)) || selectedSeatNos.has(Number(mySeatNo));
+  const selectedCard = myHand.find((card) => sixNimmtCardId(card) === selectedCardId) || null;
+  const needsRowChoice = phase === "ROW_CHOICE" && activeSeatNo === Number(mySeatNo) && pendingCard;
+  const waitingSelection = phase === "SELECTING" && !mySelected;
+
+  const playerMetaBySeat = useMemo(() => {
+    const map = new Map();
+    roomPlayers.forEach((p) => {
+      const s = seatNoOf(p);
+      if (s) map.set(s, p);
+    });
+    return map;
+  }, [roomPlayers]);
+
+  const playerNameBySeat = (seatNo) =>
+    playerMetaBySeat.get(Number(seatNo))?.nickname || `${seatNo}번`;
+
+  const recommendedRowIndex = rows.reduce((best, row, index) => {
+    const penalty = sixNimmtRowPenalty(row);
+    return best.index < 0 || penalty < best.penalty ? { index, penalty } : best;
+  }, { index: -1, penalty: Number.MAX_SAFE_INTEGER }).index;
+
+  const reducedMotion = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+
+  const {
+    speed,
+    toggleSpeed,
+    displayRows: boardRows,
+    bustRowIndex,
+    activePlacedCardValue,
+    callout,
+    roundRecap,
+  } = useSixNimmtChoreography({
+    gameState,
+    rows,
+    events,
+    fxRef,
+    playerNameBySeat,
+    reducedMotion,
+  });
+
+  useEffect(() => {
+    if (!myHand.some((card) => sixNimmtCardId(card) === selectedCardId)) {
+      setSelectedCardId("");
+    }
+  }, [myHandKey, selectedCardId]);
+
+  useEffect(() => {
+    if (mySelected || phase !== "SELECTING") {
+      setSelectedCardId("");
+    }
+  }, [mySelected, phase]);
+
+  useEffect(() => {
+    if (phase !== prevPhaseRef.current) {
+      if (phase === "FINISHED") {
+        playFoleySound("win");
+        haptic("win");
+        confetti({ count: 54 });
+      }
+      prevPhaseRef.current = phase;
+    }
+  }, [confetti, haptic, phase]);
+
+  const rowTail = (row) => {
+    const cards = sixNimmtRowCards(row);
+    return cards[cards.length - 1] || null;
+  };
+
+  const possibleRowsForCard = (card) => {
+    const value = sixNimmtCardValue(card);
+    return rows
+      .map((row, index) => ({
+        index,
+        row,
+        tail: sixNimmtCardValue(rowTail(row)),
+        penalty: sixNimmtRowPenalty(row),
+        full: sixNimmtRowCards(row).length >= 5,
+      }))
+      .filter((item) => item.tail < value);
+  };
+
+  const previewForCard = (card) => {
+    const value = sixNimmtCardValue(card);
+    let bestIndex = -1;
+    let bestTail = -1;
+    rows.forEach((row, index) => {
+      const tailValue = sixNimmtCardValue(rowTail(row));
+      if (tailValue < value && tailValue > bestTail) {
+        bestTail = tailValue;
+        bestIndex = index;
+      }
+    });
+    const possibleRows = possibleRowsForCard(card);
+    if (bestIndex < 0) {
+      return {
+        label: "행 선택 필요",
+        shortNote: "행 선택",
+        tone: "text-amber-700 dark:text-amber-300",
+        rowIndex: -1,
+        penalty: 0,
+        possibleRows,
+      };
+    }
+    const officialRows = possibleRows.filter((item) => item.index === bestIndex);
+    const row = rows[bestIndex];
+    const rowLen = sixNimmtRowCards(row).length;
+    if (rowLen >= 5) {
+      return {
+        label: `${bestIndex + 1}행 회수`,
+        shortNote: `${bestIndex + 1}행 회수!`,
+        tone: "text-rose-700 dark:text-rose-300",
+        rowIndex: bestIndex,
+        penalty: sixNimmtRowPenalty(row),
+        possibleRows: officialRows,
+      };
+    }
+    return {
+      label: `${bestIndex + 1}행 배치`,
+      shortNote: rowLen === 4 ? `${bestIndex + 1}행 5번째` : `${bestIndex + 1}행`,
+      tone: rowLen === 4 ? "text-amber-700 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-300",
+      rowIndex: bestIndex,
+      penalty: 0,
+      possibleRows: officialRows,
+    };
+  };
+
+  const selectCard = async () => {
+    if (!selectedCardId || !waitingSelection) return;
+    playFoleySound("snCardLock");
+    haptic("card");
+    await onAction({ actionType: "SELECT_CARD", cardIds: [selectedCardId] });
+  };
+
+  const chooseRow = async (rowIndex) => {
+    if (!needsRowChoice) return;
+    playFoleySound("snBullBust");
+    haptic("bust");
+    await onAction({ actionType: "CHOOSE_ROW", anchorX: rowIndex });
+  };
+
+  const sixNimmtBanner = phase === "FINISHED"
+    ? { signal: `sn-fin-${roundNo}`, title: "6 nimmt! 게임 종료", subtitle: "최종 소머리 벌점이 집계되었습니다.", tone: "gold" }
+    : needsRowChoice
+      ? { signal: `sn-row-${roundNo}-${turnNo}`, title: "회수할 행을 선택하세요!", subtitle: `${sixNimmtCardValue(pendingCard)}번 카드 배치`, tone: "danger" }
+      : waitingSelection
+        ? { signal: `sn-pick-${roundNo}-${turnNo}`, title: `라운드 ${roundNo} · 턴 ${turnNo}`, subtitle: "손패에서 낼 카드를 선택하세요", tone: "turn" }
+        : { signal: "", title: "", subtitle: "", tone: "phase" };
+
+  const selectedPreview = selectedCard ? previewForCard(selectedCard) : null;
+  const phaseLabel = sixNimmtPhaseLabels[phase] || phase || "-";
+  const mostDangerousRow = rows.reduce((best, row, index) => {
+    const penalty = sixNimmtRowPenalty(row);
+    const cardCount = sixNimmtRowCards(row).length;
+    if (best.index < 0 || penalty > best.penalty || (penalty === best.penalty && cardCount > best.cardCount)) {
+      return { index, penalty, cardCount };
+    }
+    return best;
+  }, { index: -1, penalty: 0, cardCount: 0 });
+
+  const sixNimmtFlowItems = [
+    {
+      label: "라운드",
+      value: `${roundNo || 1}R · ${turnNo || 1}턴`,
+      detail: phaseLabel,
+    },
+    {
+      label: "제출 현황",
+      value: `${selectedSeatNos.size}/${statePlayers.length || "-"}명`,
+      detail: mySelected ? "내 카드 잠금 완료" : waitingSelection ? "카드 선택 필요" : "공개 대기",
+    },
+    {
+      label: "위험 행",
+      value: mostDangerousRow.index >= 0 ? `${mostDangerousRow.index + 1}행 · ${mostDangerousRow.penalty}벌점` : "-",
+      detail: mostDangerousRow.index >= 0 ? `${mostDangerousRow.cardCount}/5장` : "-",
+    },
+    {
+      label: "내 예측",
+      value: mySelected ? "제출 완료" : selectedPreview ? selectedPreview.label : needsRowChoice ? "행 선택 필요" : "카드 선택",
+      detail: selectedPreview?.penalty ? `${selectedPreview.penalty}벌점 위험` : "공식 규칙상 가장 가까운 행에 자동 배치",
+    },
+  ];
+
+  const sortedScoreboard = [...statePlayers].sort((a, b) => {
+    const aLive = Number(get(a, "total_penalty", "totalPenalty", 0)) + (phase === "FINISHED" ? 0 : Number(get(a, "round_penalty", "roundPenalty", 0)));
+    const bLive = Number(get(b, "total_penalty", "totalPenalty", 0)) + (phase === "FINISHED" ? 0 : Number(get(b, "round_penalty", "roundPenalty", 0)));
+    return aLive - bLive;
+  });
+
+  return (
+    <div className="space-y-3">
+      <GamePhaseBanner
+        signal={sixNimmtBanner.signal}
+        title={sixNimmtBanner.title}
+        subtitle={sixNimmtBanner.subtitle}
+        tone={sixNimmtBanner.tone}
+      />
+
+      <main className="grid gap-3 xl:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] xl:items-start">
+        <SixNimmtLodgeStage
+          roundNo={roundNo}
+          turnNo={turnNo}
+          phaseLabel={phaseLabel}
+          selectedCount={selectedSeatNos.size}
+          totalPlayers={statePlayers.length}
+          flowItems={sixNimmtFlowItems}
+          boardRows={boardRows}
+          revealedCards={revealedCards}
+          needsRowChoice={needsRowChoice}
+          activeSeatNo={activeSeatNo}
+          pendingCard={pendingCard}
+          recommendedRowIndex={recommendedRowIndex}
+          waitingSelection={waitingSelection}
+          selectedPreview={selectedPreview}
+          bustRowIndex={bustRowIndex}
+          activePlacedCardValue={activePlacedCardValue}
+          callout={callout}
+          roundRecap={roundRecap}
+          speed={speed}
+          onToggleSpeed={toggleSpeed}
+          onChooseRow={chooseRow}
+          playerNameBySeat={playerNameBySeat}
+          fxRef={fxRef}
+          reducedMotion={reducedMotion}
+          renderCard={(card, opts) => <SixNimmtCard card={card} compact={opts?.compact} isTail={opts?.isTail} />}
+        />
+
+        {/* Hand & Action Panel */}
+        <section
+          id="six-nimmt-hand-panel"
+          className="scroll-mt-24 rounded-[26px] border border-line bg-surface p-3 shadow-lg sm:p-4"
+          data-smoke="six-nimmt-hand-panel"
+        >
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-base font-black text-ink sm:text-lg">내 손패</div>
+              <div className="mt-0.5 text-[11px] font-bold text-ink-muted">
+                {mySelected
+                  ? "이번 턴 카드를 잠갔습니다. 다른 플레이어 선택을 기다립니다."
+                  : "공식 규칙상 가장 가까운 행에 자동 배치됩니다. 카드를 눌러 미리 확인하세요."}
+              </div>
+            </div>
+            {selectedPreview && (
+              <div className={`rounded-full border border-line bg-control px-2.5 py-1 text-xs font-black ${selectedPreview.tone}`}>
+                {selectedPreview.label}{selectedPreview.penalty ? ` · +${selectedPreview.penalty}벌점` : ""}
+              </div>
+            )}
+          </div>
+
+          {mySelected && mySelectedCard && (
+            <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/60 bg-emerald-50/90 px-3 py-2 text-xs font-black text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-950/55 dark:text-emerald-200">
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="h-4 w-4" />
+                제출 잠금 완료
+              </span>
+              <span className="tabular-nums">
+                {sixNimmtCardValue(mySelectedCard)}번 카드 ({sixNimmtCardBulls(mySelectedCard)}벌점)
+              </span>
+            </div>
+          )}
+
+          {/* Compact 3-col Mobile / 5-col Desktop Hand Grid */}
+          <div
+            className="grid grid-cols-3 gap-1.5 sm:grid-cols-5 sm:gap-2"
+            data-smoke="six-nimmt-hand-grid"
+          >
+            {myHand.map((card) => {
+              const preview = previewForCard(card);
+              const cardId = sixNimmtCardId(card);
+              return (
+                <TactilePlayingCard
+                  key={cardId}
+                  selected={cardId === selectedCardId}
+                  sheen={waitingSelection}
+                  interactive={waitingSelection}
+                  swipeToPlay={false}
+                >
+                  <SixNimmtCard
+                    card={card}
+                    selected={cardId === selectedCardId}
+                    disabled={!waitingSelection}
+                    onClick={() => {
+                      playFoleySound("tap");
+                      haptic("tap");
+                      setSelectedCardId(cardId);
+                    }}
+                    note={preview.shortNote}
+                  />
+                </TactilePlayingCard>
+              );
+            })}
+          </div>
+
+          <div
+            id="six-nimmt-action-strip"
+            className="tabletop-mobile-action-strip sticky bottom-3 z-20 mt-3 scroll-mt-24 rounded-2xl border border-line bg-surface/95 p-2 shadow-xl backdrop-blur xl:static xl:mt-3 xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none"
+          >
+            {waitingSelection ? (
+              <button
+                type="button"
+                disabled={!selectedCardId} onClick={selectCard}
+                className="min-h-12 w-full rounded-xl bg-gradient-to-b from-slate-900 to-slate-800 px-4 text-sm font-black text-white shadow-md transition hover:brightness-110 dark:from-amber-400 dark:to-amber-500 dark:text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                선택한 카드 제출
+              </button>
+            ) : needsRowChoice ? (
+              <div className="rounded-xl border border-rose-300/70 bg-rose-50 px-3 py-2.5 text-center text-xs font-black text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/60 dark:text-rose-200">
+                보드에서 가져갈 행을 선택하세요.
+              </div>
+            ) : (
+              <div className="rounded-xl border border-line bg-control px-3 py-2.5 text-center text-xs font-black text-ink-muted">
+                다른 플레이어의 선택을 기다리는 중입니다.
+              </div>
+            )}
+          </div>
+        </section>
+      </main>
+
+      {/* Bottom 66-Point Survival Scoreboard + Recent Log */}
+      <section className="grid gap-3 lg:grid-cols-2">
+        <section className="rounded-[24px] border border-line bg-surface p-4 shadow-sm">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-sm font-black text-ink">
+              <Shield className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+              벌점 현황 (66점 도달 시 종료)
+            </div>
+            <span className="text-[11px] font-bold text-ink-muted">낮을수록 유리</span>
+          </div>
+          <div className="grid gap-2">
+            {sortedScoreboard.map((player, rankIdx) => {
+              const seatNo = Number(get(player, "seat_no", "seatNo", 0));
+              const totalPenalty = Number(get(player, "total_penalty", "totalPenalty", 0));
+              const roundPenalty = Number(get(player, "round_penalty", "roundPenalty", 0));
+              const livePenalty = phase === "FINISHED" ? totalPenalty : totalPenalty + roundPenalty;
+              const pct = Math.min(100, Math.round((livePenalty / 66) * 100));
+              const winner = Boolean(get(player, "winner", "winner", false));
+              const isSelected = Boolean(get(player, "selected", "selected", false)) || selectedSeatNos.has(seatNo);
+              const meta = playerMetaBySeat.get(seatNo);
+              const botArchetype = meta?.__botProfile?.archetype || "";
+              const isMe = seatNo === Number(mySeatNo);
+
+              return (
+                <div
+                  key={seatNo}
+                  className={`rounded-2xl border px-3 py-2.5 transition ${
+                    winner
+                      ? "border-emerald-400/80 bg-emerald-50/80 dark:border-emerald-500/50 dark:bg-emerald-950/40"
+                      : isMe
+                        ? "border-amber-300/90 bg-amber-50/70 dark:border-amber-400/50 dark:bg-amber-950/35"
+                        : "border-line bg-control/65"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-black text-ink-muted">{rankIdx + 1}위</span>
+                      <span className="text-sm font-black text-ink">{playerNameBySeat(seatNo)}</span>
+                      {isMe && (
+                        <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-black text-slate-950">나</span>
+                      )}
+                      {botArchetype && (
+                        <span className="rounded-full border border-line bg-surface px-2 py-0.5 text-[10px] font-bold text-ink-muted">
+                          {botArchetype}
+                        </span>
+                      )}
+                      {phase === "SELECTING" && (
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                          isSelected
+                            ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                            : "bg-control text-ink-muted"
+                        }`}>
+                          {isSelected ? "선택 완료" : "고민 중"}
+                        </span>
+                      )}
+                      {winner && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-black text-white">
+                          <Crown className="h-3 w-3" />
+                          승리
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs font-black tabular-nums text-ink">
+                      실시간 {livePenalty}점
+                      <span className="ml-1.5 font-bold text-ink-muted">
+                        (누적 {totalPenalty} + 라운드 {roundPenalty})
+                      </span>
+                    </div>
+                  </div>
+                  {/* 66-point Danger Progress Bar */}
+                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-surface dark:bg-slate-900">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${
+                        livePenalty >= 52
+                          ? "bg-rose-500"
+                          : livePenalty >= 30
+                            ? "bg-amber-500"
+                            : "bg-emerald-500"
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="rounded-[24px] border border-line bg-surface p-4 shadow-sm">
+          <div className="mb-3 text-sm font-black text-ink">최근 기록</div>
+          <div className="max-h-[340px] space-y-2 overflow-auto pr-1">
+            {[...events].slice(-12).reverse().map((event) => {
+              const eventType = get(event, "event_type", "eventType", "");
+              const normalizedEventType = String(eventType || "").toUpperCase();
+              const seatNo = Number(get(event, "seat_no", "seatNo", 0));
+              const cardValue = get(event, "card_value", "cardValue", "");
+              const displayCardValue = normalizedEventType === "SELECT_CARD" ? "" : cardValue;
+              const value = get(event, "value", "value", "");
+              const isBust = normalizedEventType === "TAKE_ROW" || normalizedEventType === "ROW_TAKEN";
+              return (
+                <div
+                  key={get(event, "event_no", "eventNo", eventType)}
+                  className={`rounded-xl border px-3 py-2 text-xs font-bold ${
+                    isBust
+                      ? "border-rose-300/70 bg-rose-50/80 text-rose-900 dark:border-rose-500/40 dark:bg-rose-950/50 dark:text-rose-200"
+                      : "border-line bg-control/60 text-ink-muted"
+                  }`}
+                >
+                  <div className="font-black text-ink">{sixNimmtEventLabels[normalizedEventType] || eventType}</div>
+                  <div className="mt-0.5">
+                    {seatNo ? playerNameBySeat(seatNo) : "시스템"}
+                    {displayCardValue ? ` · 카드 ${displayCardValue}` : ""}
+                    {value ? ` · ${isBust ? `+${value}벌점` : value}` : ""}
+                  </div>
+                </div>
+              );
+            })}
+            {!events.length && (
+              <TabletopHistoryEmptyState
+                game="six-nimmt"
+                title="아직 카드 기록이 없습니다"
+                detail="카드 선택이나 행 회수가 처리되면 공개 순서와 벌점 근거가 이 기록 영역에 쌓입니다."
+                nextAction="첫 공개"
+              />
+            )}
+          </div>
+        </section>
+      </section>
+    </div>
+  );
+};
+
+export { SixNimmtBoard };
+export default SixNimmtBoard;

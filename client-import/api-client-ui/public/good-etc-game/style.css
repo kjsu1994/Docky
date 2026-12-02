@@ -1,0 +1,1775 @@
+:root {
+  color-scheme: dark;
+  --bg: #07111f;
+  --panel: rgba(13, 24, 42, 0.82);
+  --panel-strong: rgba(13, 24, 42, 0.94);
+  --line: rgba(255, 255, 255, 0.14);
+  --text: #eef6ff;
+  --muted: #9fb2c8;
+  --accent: #53e2a8;
+  --danger: #ff5f6d;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family:
+    Inter, "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+body.ctfmon-embedded .hud-left,
+body.ctfmon-embedded .hud-bottom,
+body.ctfmon-embedded .net-info,
+body.ctfmon-embedded .party-touch,
+body.ctfmon-embedded .fortress-help {
+  display: none !important;
+}
+
+body.ctfmon-embedded .hud-toggle,
+body.ctfmon-embedded .net-info-toggle,
+body.ctfmon-embedded .defense-help-toggle,
+body.ctfmon-embedded .defense-toolbar-toggle,
+body.ctfmon-embedded .party-help-toggle,
+body.ctfmon-embedded .rpg-panel-toggle {
+  display: none !important;
+}
+
+body.ctfmon-embedded .defense-help,
+body.ctfmon-embedded .party-help,
+body.ctfmon-embedded .rpg-bottom {
+  display: none !important;
+}
+
+body.ctfmon-embedded .defense-panel .connect-form,
+body.ctfmon-embedded .party-panel .connect-form {
+  display: none !important;
+}
+
+body.ctfmon-embedded .fortress-panel,
+body.ctfmon-embedded .defense-panel,
+body.ctfmon-embedded .party-panel {
+  top: 12px;
+  left: 12px;
+  max-height: calc(100vh - 24px);
+}
+
+body.ctfmon-embedded .fortress-panel.collapsed,
+body.ctfmon-embedded .defense-panel.collapsed,
+body.ctfmon-embedded .party-panel.collapsed {
+  width: min(330px, calc(100vw - 24px));
+  height: auto;
+  overflow: auto;
+  padding: 12px;
+}
+
+body.ctfmon-embedded .fortress-panel.collapsed .fortress-brand,
+body.ctfmon-embedded .defense-panel.collapsed .brand,
+body.ctfmon-embedded .party-panel.collapsed .brand {
+  justify-content: flex-start;
+}
+
+body.ctfmon-embedded .defense-panel.collapsed .brand > div,
+body.ctfmon-embedded .defense-panel.collapsed .brand-mark,
+body.ctfmon-embedded .party-panel.collapsed .brand > div,
+body.ctfmon-embedded .party-panel.collapsed .brand-mark {
+  display: revert !important;
+}
+
+body.ctfmon-embedded .fortress-panel.collapsed .fortress-brand > div,
+body.ctfmon-embedded .fortress-panel.collapsed .fortress-readout,
+body.ctfmon-embedded .fortress-panel.collapsed .fortress-buttons,
+body.ctfmon-embedded .fortress-panel.collapsed .fortress-items,
+body.ctfmon-embedded .fortress-panel.collapsed .fortress-weapons,
+body.ctfmon-embedded .defense-panel.collapsed .defense-config {
+  display: grid !important;
+}
+
+body.ctfmon-embedded .defense-toolbar.is-collapsed .defense-toolbar-body {
+  display: grid !important;
+}
+
+body.ctfmon-embedded .hud-right,
+body.ctfmon-embedded .fortress-message,
+body.ctfmon-embedded .defense-stats,
+body.ctfmon-embedded .party-score {
+  top: auto !important;
+  right: 12px !important;
+  bottom: 12px !important;
+  width: min(320px, calc(100vw - 24px)) !important;
+  max-height: min(20vh, 150px) !important;
+  overflow: auto !important;
+  padding: 10px !important;
+  opacity: 0.86;
+}
+
+body.ctfmon-embedded .hud-right:hover,
+body.ctfmon-embedded .fortress-message:hover,
+body.ctfmon-embedded .defense-stats:hover,
+body.ctfmon-embedded .party-score:hover,
+body.ctfmon-embedded .fortress-panel:hover,
+body.ctfmon-embedded .defense-panel:hover,
+body.ctfmon-embedded .party-panel:hover,
+body.ctfmon-embedded .defense-toolbar:hover,
+body.ctfmon-embedded .party-toolbar:hover {
+  opacity: 1;
+}
+
+body.ctfmon-embedded .hud-right h2,
+body.ctfmon-embedded .fortress-message h2,
+body.ctfmon-embedded .defense-stats h2,
+body.ctfmon-embedded .party-score h2 {
+  margin-bottom: 6px !important;
+  font-size: 0.82rem !important;
+}
+
+body.ctfmon-embedded .hud-right ol,
+body.ctfmon-embedded .defense-players,
+body.ctfmon-embedded .party-score ol {
+  max-height: 88px;
+  overflow: auto;
+}
+
+body.ctfmon-embedded .fortress-panel,
+body.ctfmon-embedded .defense-panel,
+body.ctfmon-embedded .party-panel {
+  top: auto !important;
+  left: 12px !important;
+  bottom: 12px !important;
+  width: min(330px, calc(100vw - 24px)) !important;
+  max-height: min(24vh, 190px) !important;
+  overflow: auto !important;
+  padding: 10px !important;
+  opacity: 0.86;
+}
+
+body.ctfmon-embedded .fortress-readout,
+body.ctfmon-embedded .defense-config,
+body.ctfmon-embedded .party-help {
+  margin-top: 6px !important;
+}
+
+body.ctfmon-embedded .fortress-buttons,
+body.ctfmon-embedded .fortress-items,
+body.ctfmon-embedded .fortress-weapons,
+body.ctfmon-embedded .defense-speed {
+  gap: 6px !important;
+}
+
+body.ctfmon-embedded .fortress-buttons button,
+body.ctfmon-embedded .fortress-items button,
+body.ctfmon-embedded .fortress-weapons button,
+body.ctfmon-embedded .defense-speed button {
+  min-height: 32px !important;
+  padding: 6px !important;
+  font-size: 0.72rem !important;
+}
+
+body.ctfmon-embedded .defense-toolbar,
+body.ctfmon-embedded .party-toolbar {
+  bottom: 12px !important;
+  max-height: min(22vh, 170px) !important;
+  opacity: 0.9;
+}
+
+body.ctfmon-embedded .defense-toolbar {
+  width: clamp(280px, calc(100vw - 420px), 620px) !important;
+}
+
+body.ctfmon-embedded .party-toolbar {
+  width: clamp(260px, calc(100vw - 420px), 560px) !important;
+}
+
+body.ctfmon-embedded .defense-toolbar-body {
+  max-height: calc(min(22vh, 170px) - 42px) !important;
+}
+
+.arena-shell {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      circle at 18% 20%,
+      rgba(83, 226, 168, 0.18),
+      transparent 28%
+    ),
+    radial-gradient(
+      circle at 84% 18%,
+      rgba(255, 188, 84, 0.12),
+      transparent 26%
+    ),
+    linear-gradient(135deg, #07111f 0%, #10182c 54%, #151128 100%);
+}
+
+#gameCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+body.ctfmon-embedded.ctfmon-game-arena .hud-right {
+  top: 12px !important;
+  right: 12px !important;
+  bottom: auto !important;
+  width: min(260px, calc(100vw - 24px)) !important;
+  max-height: min(22vh, 150px) !important;
+}
+
+.hud {
+  position: absolute;
+  z-index: 2;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(14px);
+}
+
+.hud-left {
+  top: 18px;
+  left: 18px;
+  width: min(330px, calc(100vw - 36px));
+  padding: 16px;
+  border-radius: 8px;
+  transition:
+    width 0.2s ease,
+    padding 0.2s ease;
+}
+
+.hud-left.collapsed {
+  width: 54px;
+  padding: 8px;
+}
+
+.hud-right {
+  top: 18px;
+  right: 18px;
+  width: min(260px, calc(100vw - 36px));
+  max-height: min(420px, calc(100vh - 150px));
+  overflow: auto;
+  padding: 14px;
+  border-radius: 8px;
+}
+
+.hud-bottom {
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: calc(100vw - 36px);
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.hud-left.collapsed .brand {
+  justify-content: center;
+  margin-bottom: 0;
+}
+
+.brand-mark {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #53e2a8, #48a5ff), #53e2a8;
+  box-shadow: 0 0 28px rgba(83, 226, 168, 0.42);
+}
+
+.hud-toggle {
+  width: 34px;
+  height: 34px;
+  margin-left: auto;
+  padding: 0;
+  display: inline-grid;
+  place-content: center;
+  gap: 4px;
+  border-color: var(--line);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  flex: 0 0 auto;
+}
+
+.hud-toggle span {
+  width: 15px;
+  height: 2px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.hud-left.collapsed .brand-mark,
+.hud-left.collapsed .brand > div,
+.hud-left.collapsed .connect-form {
+  display: none;
+}
+
+.hud-left.collapsed .hud-toggle {
+  margin-left: 0;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 1.2rem;
+  letter-spacing: 0;
+}
+
+h2 {
+  margin-bottom: 10px;
+  font-size: 0.96rem;
+  letter-spacing: 0;
+}
+
+#connectionState {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.connect-form {
+  display: grid;
+  gap: 10px;
+}
+
+.connect-form label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.connect-form input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  padding: 10px 11px;
+  outline: 0;
+}
+
+.connect-form input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(83, 226, 168, 0.14);
+}
+
+.button-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+button {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--accent);
+  color: #062016;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+button:hover {
+  filter: brightness(1.06);
+}
+
+#disconnectButton {
+  border-color: var(--line);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+
+#scoreboard {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 22px;
+}
+
+#scoreboard li {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.score-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.score-dot {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+
+.score-value {
+  float: right;
+  color: var(--accent);
+  font-weight: 900;
+}
+
+.center-message {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-width: min(420px, calc(100vw - 36px));
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-strong);
+  color: var(--text);
+  text-align: center;
+  font-weight: 900;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.36);
+}
+
+.center-message.hidden {
+  display: none;
+}
+
+.net-info {
+  right: 18px;
+  bottom: 72px;
+  width: min(340px, calc(100vw - 36px));
+  padding: 12px;
+  border-radius: 8px;
+  transition:
+    width 0.2s ease,
+    padding 0.2s ease;
+}
+
+.net-info.collapsed {
+  width: 44px;
+  padding: 5px;
+}
+
+.net-info-toggle {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border-color: var(--line);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+  font-weight: 900;
+}
+
+.net-info:not(.collapsed) .net-info-toggle {
+  margin-bottom: 10px;
+}
+
+.net-info.collapsed .net-info-body {
+  display: none;
+}
+
+.net-info dl {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  gap: 7px 10px;
+  margin: 0;
+  font-size: 0.76rem;
+}
+
+.net-info dt {
+  color: var(--muted);
+  font-weight: 900;
+}
+
+.net-info dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--text);
+  font-weight: 800;
+  word-break: break-all;
+}
+
+.net-info dd strong {
+  display: block;
+  font-size: 0.78rem;
+}
+
+.net-info dd small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.35;
+  word-break: keep-all;
+}
+
+.net-info dd code {
+  display: block;
+  margin-top: 4px;
+  padding: 3px 5px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.18);
+  color: var(--text);
+  font-size: 0.7rem;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+#netInfoWarning {
+  margin-top: 10px;
+  color: #ffd166;
+  font-size: 0.76rem;
+  font-weight: 800;
+  line-height: 1.45;
+}
+
+#netInfoWarning:empty {
+  display: none;
+}
+
+#netInfoCopy {
+  width: 100%;
+  margin-top: 10px;
+  border-color: var(--line);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+
+#netInfoCopy.error {
+  border-color: rgba(255, 95, 109, 0.8);
+  color: #ffb4bd;
+}
+
+.fortress-shell {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: #5cb8ff;
+}
+
+.fortress-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: crosshair;
+}
+
+.fortress-panel {
+  top: 18px;
+  left: 18px;
+  width: min(380px, calc(100vw - 36px));
+  max-height: calc(100vh - 36px);
+  overflow: auto;
+  padding: 14px;
+  border-radius: 8px;
+  border: 2px solid rgba(245, 251, 255, 0.72);
+  background:
+    linear-gradient(180deg, rgba(20, 44, 64, 0.94), rgba(9, 24, 39, 0.94)),
+    var(--panel);
+  box-shadow:
+    inset 0 0 0 2px rgba(0, 0, 0, 0.24),
+    0 18px 50px rgba(0, 0, 0, 0.34);
+  transition:
+    width 0.2s ease,
+    padding 0.2s ease;
+}
+
+.fortress-panel.collapsed {
+  width: 54px;
+  height: 54px;
+  overflow: hidden;
+  padding: 8px;
+}
+
+.fortress-panel h1 {
+  margin-bottom: 4px;
+  color: #fff4b8;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.42);
+}
+
+.fortress-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.fortress-brand > div {
+  min-width: 0;
+}
+
+.fortress-panel.collapsed .fortress-brand {
+  justify-content: center;
+  margin-bottom: 0;
+}
+
+.fortress-panel.collapsed .fortress-brand > div,
+.fortress-panel.collapsed .fortress-readout,
+.fortress-panel.collapsed .fortress-buttons,
+.fortress-panel.collapsed .fortress-items,
+.fortress-panel.collapsed .fortress-weapons {
+  display: none;
+}
+
+.fortress-panel.collapsed .hud-toggle {
+  margin-left: 0;
+}
+
+.fortress-readout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.fortress-readout span {
+  display: block;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #afcbe0;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.fortress-readout strong {
+  display: block;
+  margin-top: 2px;
+  color: #fff4b8;
+  font-size: 1rem;
+}
+
+.fortress-buttons {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.fortress-buttons button {
+  min-height: 40px;
+  padding: 8px 10px;
+  border-color: rgba(255, 255, 255, 0.2);
+  background: linear-gradient(180deg, #ffe08a, #ffb347);
+  color: #3b2308;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.54),
+    0 3px 0 rgba(91, 47, 22, 0.72);
+}
+
+.fortress-buttons button:disabled {
+  cursor: not-allowed;
+  filter: grayscale(0.45);
+  opacity: 0.5;
+  box-shadow: none;
+}
+
+.fortress-items {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.fortress-weapons {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.fortress-items button,
+.fortress-weapons button {
+  min-height: 42px;
+  padding: 8px 7px;
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(105, 220, 255, 0.12);
+  color: var(--text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.fortress-weapons button {
+  min-height: 38px;
+  padding: 7px 5px;
+  font-size: 0.75rem;
+}
+
+.fortress-items button.active,
+.fortress-weapons button.active {
+  border-color: #ffe066;
+  background: rgba(255, 224, 102, 0.22);
+  color: #fff4b8;
+}
+
+.fortress-items button:disabled,
+.fortress-weapons button:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.fortress-message {
+  right: 18px;
+  top: 18px;
+  width: min(300px, calc(100vw - 36px));
+  padding: 14px;
+  border-radius: 8px;
+  border: 2px solid rgba(245, 251, 255, 0.72);
+  background:
+    linear-gradient(180deg, rgba(20, 44, 64, 0.92), rgba(9, 24, 39, 0.92)),
+    var(--panel);
+  box-shadow:
+    inset 0 0 0 2px rgba(0, 0, 0, 0.24),
+    0 18px 50px rgba(0, 0, 0, 0.28);
+}
+
+.fortress-message h2 {
+  margin-bottom: 8px;
+  color: #fff4b8;
+}
+
+.fortress-message p {
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  font-weight: 800;
+}
+
+.fortress-message p + p {
+  margin-top: 8px;
+}
+
+.fortress-help {
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 36px);
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 2px solid rgba(245, 251, 255, 0.58);
+  background: rgba(9, 24, 39, 0.82);
+  color: #d8e9f5;
+  font-size: 0.8rem;
+  font-weight: 800;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.24);
+}
+
+.defense-shell {
+  min-height: 100vh;
+  overflow: hidden;
+  background: #121a2a;
+  color: #f5fbff;
+  font-family: "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+}
+
+.defense-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  image-rendering: pixelated;
+}
+
+.defense-panel {
+  left: 18px;
+  top: 18px;
+  width: min(360px, calc(100vw - 36px));
+  max-height: calc(100vh - 36px);
+  overflow: auto;
+}
+
+.defense-panel.collapsed {
+  width: 58px;
+  height: 58px;
+  overflow: hidden;
+  padding: 8px;
+}
+
+.defense-panel.collapsed .brand {
+  justify-content: center;
+  margin-bottom: 0;
+}
+
+.defense-panel.collapsed .brand > div,
+.defense-panel.collapsed .brand-mark,
+.defense-panel.collapsed .connect-form,
+.defense-panel.collapsed .defense-config,
+.defense-panel.collapsed .defense-help,
+.defense-panel.collapsed .defense-help-toggle {
+  display: none;
+}
+
+.defense-panel.collapsed .hud-toggle {
+  margin-left: 0;
+}
+
+.defense-mark {
+  border-radius: 4px;
+  background:
+    linear-gradient(90deg, #62e6ff 50%, transparent 0) 0 0 / 8px 8px,
+    linear-gradient(#8be66f 50%, #ffba5a 0);
+  box-shadow: 0 0 18px rgba(98, 230, 255, 0.45);
+}
+
+.defense-help-toggle {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  font-weight: 900;
+}
+
+.defense-config {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.defense-config label {
+  display: grid;
+  gap: 5px;
+  color: rgba(245, 251, 255, 0.74);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.defense-config select {
+  min-height: 36px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  background: rgba(10, 18, 31, 0.92);
+  color: #f5fbff;
+  padding: 0 10px;
+}
+
+.defense-config select:disabled {
+  opacity: 0.7;
+}
+
+.defense-speed {
+  display: grid;
+  grid-template-columns: auto repeat(3, minmax(44px, 1fr));
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.defense-speed span {
+  color: rgba(245, 251, 255, 0.76);
+  font-size: 0.76rem;
+  font-weight: 900;
+}
+
+.defense-speed button {
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f5fbff;
+  font-size: 0.78rem;
+}
+
+.defense-speed button.active {
+  border-color: #62e6ff;
+  background: #62e6ff;
+  color: #07111f;
+}
+
+.defense-speed button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.defense-config p,
+.defense-wave-preview {
+  margin: 0;
+  color: rgba(245, 251, 255, 0.68);
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+
+.defense-help {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07);
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
+.defense-help p {
+  margin: 0 0 8px;
+}
+
+.defense-help p:last-child {
+  margin-bottom: 0;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.defense-stats {
+  top: 18px;
+  right: 18px;
+  width: min(320px, calc(100vw - 36px));
+}
+
+.defense-stats h2 {
+  margin: 0 0 10px;
+  font-size: 1rem;
+}
+
+.defense-readout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.defense-readout span {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 0.72rem;
+  color: rgba(245, 251, 255, 0.72);
+}
+
+.defense-readout strong {
+  color: #fff;
+  font-size: 0.95rem;
+}
+
+.defense-wave-preview {
+  margin-top: 10px;
+  padding: 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.defense-players {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.82rem;
+}
+
+.defense-players li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.defense-players span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.defense-players i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex: 0 0 auto;
+}
+
+.defense-toolbar {
+  left: 50%;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  width: min(820px, calc(100vw - 36px));
+  max-height: min(34vh, 280px);
+  overflow: hidden;
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  transform: translateX(-50%);
+}
+
+.defense-toolbar-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.defense-toolbar-head strong {
+  color: #f5fbff;
+  font-size: 0.84rem;
+  white-space: nowrap;
+}
+
+.defense-toolbar-head span {
+  min-width: 0;
+  overflow: hidden;
+  color: rgba(245, 251, 255, 0.72);
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.defense-toolbar-toggle {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f5fbff;
+  font-size: 0.76rem;
+}
+
+.defense-toolbar-body {
+  max-height: calc(min(34vh, 280px) - 44px);
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.defense-toolbar.is-collapsed {
+  width: min(430px, calc(100vw - 36px));
+}
+
+.defense-toolbar.is-collapsed .defense-toolbar-body {
+  display: none;
+}
+
+.defense-towers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(138px, 1fr));
+  gap: 8px;
+}
+
+.defense-towers button {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 2px 8px;
+  align-items: center;
+  min-height: 58px;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f5fbff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.defense-towers button.active {
+  border-color: #62e6ff;
+  box-shadow: 0 0 0 2px rgba(98, 230, 255, 0.16);
+}
+
+.defense-towers span {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.2);
+  grid-row: 1 / span 2;
+}
+
+.defense-towers strong {
+  font-size: 0.84rem;
+}
+
+.defense-towers small {
+  color: rgba(245, 251, 255, 0.68);
+  font-size: 0.72rem;
+}
+
+.defense-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.defense-actions button {
+  flex: 1;
+  min-height: 38px;
+  border: 0;
+  border-radius: 8px;
+  background: #62e6ff;
+  color: #07111f;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.defense-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.defense-skills {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.defense-skills button {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 1px 7px;
+  align-items: center;
+  min-height: 46px;
+  padding: 7px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.09);
+  color: #f5fbff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.defense-skills button:disabled {
+  cursor: not-allowed;
+  opacity: 0.44;
+}
+
+.defense-skills span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  grid-row: 1 / span 2;
+}
+
+.defense-skills strong {
+  font-size: 0.77rem;
+}
+
+.defense-skills small {
+  color: rgba(245, 251, 255, 0.68);
+  font-size: 0.66rem;
+}
+
+#defenseSelection {
+  margin: 8px 0 0;
+  color: rgba(245, 251, 255, 0.78);
+  font-size: 0.82rem;
+}
+
+.party-shell {
+  min-height: 100vh;
+  overflow: hidden;
+  background: #111827;
+  color: #f5fbff;
+  font-family: "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+}
+
+.party-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  image-rendering: pixelated;
+}
+
+.party-panel {
+  left: 18px;
+  top: 18px;
+  width: min(360px, calc(100vw - 36px));
+  max-height: calc(100vh - 36px);
+  overflow: auto;
+}
+
+.party-panel.collapsed {
+  width: 58px;
+  height: 58px;
+  overflow: hidden;
+  padding: 8px;
+}
+
+.party-panel.collapsed .brand {
+  justify-content: center;
+  margin-bottom: 0;
+}
+
+.party-panel.collapsed .brand > div,
+.party-panel.collapsed .brand-mark,
+.party-panel.collapsed .connect-form,
+.party-panel.collapsed .party-help,
+.party-panel.collapsed .party-help-toggle {
+  display: none;
+}
+
+.party-panel.collapsed .hud-toggle {
+  margin-left: 0;
+}
+
+.party-mark {
+  border-radius: 4px;
+  background:
+    linear-gradient(90deg, #42d7ff 50%, transparent 0) 0 0 / 8px 8px,
+    linear-gradient(#ffba5a 50%, #8be66f 0);
+  box-shadow: 0 0 18px rgba(66, 215, 255, 0.45);
+}
+
+.party-help-toggle {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  font-weight: 900;
+}
+
+.party-help {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07);
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
+.party-help p {
+  margin: 0 0 8px;
+}
+
+.party-help p:last-child {
+  margin-bottom: 0;
+}
+
+.party-score {
+  top: 18px;
+  right: 18px;
+  width: min(330px, calc(100vw - 36px));
+}
+
+.party-score h2 {
+  margin: 0 0 10px;
+  font-size: 1rem;
+}
+
+.party-readout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.party-readout span {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(245, 251, 255, 0.72);
+  font-size: 0.72rem;
+}
+
+.party-readout strong {
+  color: #fff;
+  font-size: 0.95rem;
+}
+
+.party-score ol {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.82rem;
+}
+
+.party-score li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0;
+}
+
+.party-score li.me {
+  color: #f8f871;
+}
+
+.party-score span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.party-score i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex: 0 0 auto;
+}
+
+.party-toolbar {
+  left: 50%;
+  bottom: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: min(760px, calc(100vw - 36px));
+  transform: translateX(-50%);
+}
+
+.party-toolbar button {
+  min-height: 38px;
+  min-width: 64px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 8px;
+  background: #42d7ff;
+  color: #07111f;
+  font-weight: 900;
+  line-height: 1.15;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.party-toolbar button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.party-toolbar .party-action-button {
+  background: #ffba5a;
+}
+
+.party-toolbar span {
+  color: rgba(245, 251, 255, 0.78);
+  font-size: 0.84rem;
+  min-width: 0;
+}
+
+.party-touch {
+  position: fixed;
+  left: 18px;
+  right: 18px;
+  bottom: 18px;
+  z-index: 18;
+  display: none;
+  pointer-events: none;
+}
+
+.party-touch button {
+  pointer-events: auto;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 8px;
+  background: rgba(13, 24, 42, 0.78);
+  color: #f5fbff;
+  font-weight: 900;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.party-touch button.active {
+  background: #42d7ff;
+  color: #07111f;
+}
+
+.party-touch-pad {
+  display: grid;
+  grid-template-areas:
+    ". up ."
+    "left down right";
+  grid-template-columns: repeat(3, 48px);
+  grid-template-rows: repeat(2, 48px);
+  gap: 8px;
+}
+
+.party-touch-pad [data-control="up"] {
+  grid-area: up;
+}
+
+.party-touch-pad [data-control="left"] {
+  grid-area: left;
+}
+
+.party-touch-pad [data-control="down"] {
+  grid-area: down;
+}
+
+.party-touch-pad [data-control="right"] {
+  grid-area: right;
+}
+
+@media (max-width: 760px) {
+  .hud-right {
+    top: auto;
+    right: 18px;
+    bottom: 78px;
+    width: min(260px, calc(100vw - 36px));
+  }
+
+  .hud-bottom {
+    font-size: 0.76rem;
+  }
+
+  .net-info {
+    right: 12px;
+    bottom: 72px;
+    width: min(320px, calc(100vw - 24px));
+  }
+
+  .fortress-panel,
+  .fortress-message {
+    left: 12px;
+    right: 12px;
+    width: auto;
+  }
+
+  .fortress-panel {
+    max-height: min(46vh, 360px);
+  }
+
+  .fortress-panel.collapsed {
+    right: auto;
+    width: 54px;
+    height: 54px;
+  }
+
+  .fortress-message {
+    top: auto;
+    bottom: 84px;
+    max-height: 120px;
+    overflow: auto;
+  }
+
+  .fortress-weapons {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .defense-stats {
+    top: auto;
+    right: 12px;
+    bottom: 248px;
+    max-height: 150px;
+    overflow: auto;
+  }
+
+  .defense-toolbar {
+    bottom: 12px;
+    width: min(560px, calc(100vw - 24px));
+    max-height: min(32vh, 224px);
+  }
+
+  .defense-toolbar-body {
+    max-height: calc(min(32vh, 224px) - 44px);
+  }
+
+  .defense-panel {
+    max-height: min(42vh, 340px);
+  }
+
+  .defense-towers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .defense-skills {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .defense-towers button,
+  .defense-skills button {
+    min-height: 44px;
+  }
+
+  .party-score {
+    top: auto;
+    right: 12px;
+    bottom: 178px;
+    max-height: 132px;
+    overflow: auto;
+  }
+
+  .party-panel {
+    max-height: min(42vh, 340px);
+  }
+
+  .party-toolbar {
+    bottom: 126px;
+    z-index: 20;
+    max-height: 80px;
+    overflow: auto;
+  }
+
+  .party-toolbar span {
+    display: none;
+  }
+
+  .party-touch {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+  }
+
+  .party-touch-pad {
+    grid-template-columns: repeat(3, 44px);
+    grid-template-rows: repeat(2, 44px);
+  }
+
+  .party-shell .net-info {
+    right: 12px;
+    bottom: 150px;
+  }
+}
+
+@media (max-width: 560px) {
+  .hud-left,
+  .hud-right {
+    left: 12px;
+    right: 12px;
+    width: auto;
+  }
+
+  .hud-left {
+    top: 12px;
+  }
+
+  .hud-right {
+    bottom: 88px;
+  }
+
+  .hud-left.collapsed {
+    right: auto;
+    width: 54px;
+  }
+
+  .defense-panel,
+  .defense-stats {
+    left: 12px;
+    right: 12px;
+    width: auto;
+  }
+
+  .defense-panel.collapsed {
+    right: auto;
+    width: 58px;
+    height: 58px;
+  }
+
+  .defense-stats {
+    max-height: 170px;
+    overflow: auto;
+  }
+
+  .defense-toolbar {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-height: min(30vh, 190px);
+    transform: none;
+  }
+
+  .defense-toolbar-body {
+    max-height: calc(min(30vh, 190px) - 42px);
+  }
+
+  .defense-toolbar-head {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .defense-toolbar-head strong {
+    display: none;
+  }
+
+  .defense-towers button {
+    min-height: 40px;
+    padding: 6px;
+  }
+
+  .defense-towers small,
+  .defense-skills small {
+    display: none;
+  }
+
+  .party-panel,
+  .party-score {
+    left: 12px;
+    right: 12px;
+    width: auto;
+  }
+
+  .party-panel.collapsed {
+    right: auto;
+    width: 58px;
+    height: 58px;
+  }
+
+  .party-score {
+    max-height: 126px;
+    overflow: auto;
+  }
+}
+
+@media (max-height: 620px) and (min-width: 760px) {
+  .defense-toolbar {
+    left: auto;
+    right: 12px;
+    bottom: 12px;
+    width: min(360px, calc(100vw - 24px));
+    max-height: calc(100vh - 148px);
+    transform: none;
+  }
+
+  .defense-toolbar-body {
+    max-height: calc(100vh - 194px);
+  }
+
+  .defense-towers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .defense-towers small,
+  .defense-skills small {
+    display: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .party-toolbar {
+    width: min(260px, calc(100vw - 24px));
+  }
+}
+
+@media (max-width: 760px) {
+  body.ctfmon-embedded {
+    --embedded-mobile-panel-height: 154px;
+  }
+
+  body.ctfmon-embedded .arena-shell {
+    padding-top: var(--embedded-mobile-panel-height);
+  }
+
+  body.ctfmon-embedded #gameCanvas {
+    top: var(--embedded-mobile-panel-height) !important;
+    bottom: 0 !important;
+    height: calc(100% - var(--embedded-mobile-panel-height)) !important;
+  }
+
+  body.ctfmon-embedded .fortress-panel,
+  body.ctfmon-embedded .defense-panel,
+  body.ctfmon-embedded .party-panel {
+    top: 6px !important;
+    right: 8px !important;
+    bottom: auto !important;
+    left: 8px !important;
+    width: auto !important;
+    max-height: 52px !important;
+    overflow: auto !important;
+    padding: 8px !important;
+    opacity: 0.98;
+  }
+
+  body.ctfmon-embedded .hud-right,
+  body.ctfmon-embedded .fortress-message,
+  body.ctfmon-embedded .defense-stats,
+  body.ctfmon-embedded .party-score {
+    top: 64px !important;
+    right: 8px !important;
+    bottom: auto !important;
+    left: 8px !important;
+    width: auto !important;
+    max-height: 46px !important;
+    overflow: auto !important;
+    padding: 8px !important;
+    opacity: 0.98;
+  }
+
+  body.ctfmon-embedded .defense-toolbar,
+  body.ctfmon-embedded .party-toolbar {
+    top: 116px !important;
+    right: 8px !important;
+    bottom: auto !important;
+    left: 8px !important;
+    width: auto !important;
+    max-height: 32px !important;
+    overflow: auto !important;
+    transform: none !important;
+    opacity: 0.98;
+  }
+
+  body.ctfmon-embedded .defense-toolbar-body {
+    max-height: 32px !important;
+  }
+
+  body.ctfmon-embedded .fortress-readout,
+  body.ctfmon-embedded .defense-config,
+  body.ctfmon-embedded .party-help {
+    margin-top: 4px !important;
+  }
+}
+
+@media (max-width: 420px) {
+  body.ctfmon-embedded {
+    --embedded-mobile-panel-height: 168px;
+  }
+
+  body.ctfmon-embedded .fortress-panel,
+  body.ctfmon-embedded .defense-panel,
+  body.ctfmon-embedded .party-panel {
+    max-height: 58px !important;
+  }
+
+  body.ctfmon-embedded .hud-right,
+  body.ctfmon-embedded .fortress-message,
+  body.ctfmon-embedded .defense-stats,
+  body.ctfmon-embedded .party-score {
+    top: 72px !important;
+  }
+
+  body.ctfmon-embedded .defense-toolbar,
+  body.ctfmon-embedded .party-toolbar {
+    top: 130px !important;
+  }
+}
