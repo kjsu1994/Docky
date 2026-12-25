@@ -1490,14 +1490,59 @@ export const NoThanksGame = () => {
     }
   };
 
-  const leaveRoom = async () => {
+  const finishAndLeaveRoom = async () => {
     if (!selectedRoom) return;
+    const confirmed = await confirmAction({
+      title: "진행 중인 게임을 종료하고 나갈까요?",
+      description: "현재 판을 즉시 종료하고 방에서 바로 퇴장합니다.",
+      confirmText: "종료 후 퇴장",
+    });
+    if (!confirmed) return;
+    const targetRoomId = roomIdOf(selectedRoom);
     try {
-      await noThanksGameAdapter.leaveRoom(roomIdOf(selectedRoom));
+      await noThanksGameAdapter.forceFinish(targetRoomId);
+      await noThanksGameAdapter.leaveRoom(targetRoomId);
       setSelectedRoom(null);
       setGameState(null);
       setChatMessages([]);
-      clearResumeRoom(roomIdOf(selectedRoom));
+      clearResumeRoom(targetRoomId);
+      realtimeRoomRef.current = null;
+      if (gameSubRef.current) gameSubRef.current.unsubscribe();
+      if (chatSubRef.current) chatSubRef.current.unsubscribe();
+      await fetchRooms();
+      notifySuccess("게임을 종료하고 방에서 나갔습니다.");
+    } catch (error) {
+      notifyError(noThanksGameErrorMessage(error, "게임 종료 후 퇴장 실패"));
+    }
+  };
+
+  const leaveRoom = async () => {
+    if (!selectedRoom) return;
+    if (roomStatusNormalized === "PLAYING") {
+      if (isHost) return finishAndLeaveRoom();
+      const confirmed = await confirmAction({
+        title: "게임 로비로 잠시 돌아갈까요?",
+        description: "진행 중인 게임은 방장이 종료할 때까지 유지되며, 언제든 다시 복귀할 수 있습니다.",
+        confirmText: "로비로 이동",
+      });
+      if (!confirmed) return;
+      setSelectedRoom(null);
+      setGameState(null);
+      setChatMessages([]);
+      realtimeRoomRef.current = null;
+      if (gameSubRef.current) gameSubRef.current.unsubscribe();
+      if (chatSubRef.current) chatSubRef.current.unsubscribe();
+      await fetchRooms();
+      notifySuccess("게임 로비로 이동했습니다. 언제든 다시 복귀할 수 있습니다.");
+      return;
+    }
+    const targetRoomId = roomIdOf(selectedRoom);
+    try {
+      await noThanksGameAdapter.leaveRoom(targetRoomId);
+      setSelectedRoom(null);
+      setGameState(null);
+      setChatMessages([]);
+      clearResumeRoom(targetRoomId);
       realtimeRoomRef.current = null;
       if (gameSubRef.current) gameSubRef.current.unsubscribe();
       if (chatSubRef.current) chatSubRef.current.unsubscribe();
@@ -1963,9 +2008,27 @@ export const NoThanksGame = () => {
             ]}
             canForceFinish={Boolean(isHost && roomStatusNormalized === "PLAYING")}
             onForceFinish={forceFinishGame}
+            canFinishAndLeave={Boolean(isHost && roomStatusNormalized === "PLAYING")}
+            onFinishAndLeave={finishAndLeaveRoom}
+            onLeave={leaveRoom}
+            leaveLabel={roomStatusNormalized === "PLAYING" ? "로비로 나가기" : "방 나가기"}
             canRematch={Boolean(isHost && roomStatusNormalized === "FINISHED")}
             rematchLabel="한 판 더 하기"
             onRematch={rematchGame}
+            playersSlot={
+              <GameRoomPlayersPanel
+                players={players}
+                selectedRoom={selectedRoom}
+                roomStatus={roomStatus}
+                myMemberId={myMemberId}
+                hostMemberId={hostMemberId}
+                maxPlayers={parseIntSafe(selectedRoom.maxPlayers, 6)}
+                getMemberId={playerIdOf}
+                getReady={(player) => readyMemberIds.has(playerIdOf(player)) || isReadyPlayer(player)}
+                compact
+                dataSmoke="no-thanks-info-player-roster"
+              />
+            }
           />
         </section>
       )}

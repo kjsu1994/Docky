@@ -1577,6 +1577,7 @@ const LasVegasPlayerRosterPanel = ({
     turnMemberId = null,
     highlightedMemberId = null,
     onHighlightMember = null,
+    compact = false,
 }) => {
     const safePlayers = Array.isArray(players) ? players : [];
     const normalizedStatus = String(roomStatus || selectedRoom?.roomStatus || "WAITING").toUpperCase();
@@ -1606,8 +1607,8 @@ const LasVegasPlayerRosterPanel = ({
     };
 
     return (
-        <section className="surface-panel p-4" data-smoke="las-vegas-player-roster" data-room-status={normalizedStatus}>
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <section className={compact ? "space-y-2" : "surface-panel p-4"} data-smoke="las-vegas-player-roster" data-room-status={normalizedStatus}>
+            <div className={`${compact ? "mb-1.5" : "mb-3"} flex flex-wrap items-center justify-between gap-2`}>
                 <div className="flex items-center gap-2 text-sm font-black text-ink">
                     <Crown className="h-4 w-4 text-amber-500" />
                     플레이어 {!waiting && <span className="text-[11px] font-bold text-ink-muted">(눌러서 카지노 강조)</span>}
@@ -4095,8 +4096,55 @@ export const LasVegasGame = () => {
         }
     };
 
+    const finishAndLeaveRoom = async () => {
+        if (!selectedRoom) return;
+        const confirmed = await confirmAction({
+            title: "진행 중인 게임을 종료하고 나갈까요?",
+            description: "현재 판을 즉시 종료하고 방에서 바로 퇴장합니다.",
+            confirmText: "종료 후 퇴장",
+        });
+        if (!confirmed) return;
+        const roomId = normalizeRoomId(selectedRoom);
+        try {
+            setForceFinishing(true);
+            await lasVegasGameAdapter.forceFinish(roomId);
+            await lasVegasGameAdapter.leaveRoom(roomId);
+            setSelectedRoom(null);
+            setState(null);
+            setChatMessages([]);
+            clearResumeRoom(roomId);
+            realtimeRoomRef.current = null;
+            if (gameSubRef.current) gameSubRef.current.unsubscribe();
+            if (chatSubRef.current) chatSubRef.current.unsubscribe();
+            await fetchRooms();
+            notifySuccess("게임을 종료하고 방에서 나갔습니다.");
+        } catch {
+            notifyError("게임 종료 후 퇴장에 실패했습니다.");
+        } finally {
+            setForceFinishing(false);
+        }
+    };
+
     const leaveRoom = async () => {
         if (!selectedRoom) return;
+        if (isPlaying) {
+            if (isHost) return finishAndLeaveRoom();
+            const confirmed = await confirmAction({
+                title: "게임 로비로 잠시 돌아갈까요?",
+                description: "진행 중인 게임은 방장이 종료할 때까지 유지되며, 언제든 다시 복귀할 수 있습니다.",
+                confirmText: "로비로 이동",
+            });
+            if (!confirmed) return;
+            setSelectedRoom(null);
+            setState(null);
+            setChatMessages([]);
+            realtimeRoomRef.current = null;
+            if (gameSubRef.current) gameSubRef.current.unsubscribe();
+            if (chatSubRef.current) chatSubRef.current.unsubscribe();
+            await fetchRooms();
+            notifySuccess("게임 로비로 이동했습니다. 언제든 다시 복귀할 수 있습니다.");
+            return;
+        }
         const roomId = normalizeRoomId(selectedRoom);
         try {
             await lasVegasGameAdapter.leaveRoom(roomId);
@@ -4477,6 +4525,10 @@ export const LasVegasGame = () => {
                         ]}
                         canForceFinish={Boolean(isHost && isPlaying)}
                         onForceFinish={forceFinishGame}
+                        canFinishAndLeave={Boolean(isHost && isPlaying)}
+                        onFinishAndLeave={finishAndLeaveRoom}
+                        onLeave={leaveRoom}
+                        leaveLabel={isPlaying ? "로비로 나가기" : "방 나가기"}
                         canRematch={Boolean(isHost && isFinished)}
                         rematchLabel={rematching ? "준비 중..." : "한 판 더 하기"}
                         onRematch={rematchGame}
@@ -4490,6 +4542,7 @@ export const LasVegasGame = () => {
                                 turnMemberId={state?.turnMemberId ?? null}
                                 highlightedMemberId={highlightedMemberId}
                                 onHighlightMember={setHighlightedMemberId}
+                                compact
                             />
                         }
                     />

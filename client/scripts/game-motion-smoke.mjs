@@ -101,15 +101,8 @@ for (const snippet of [
     "six-row",
     "sketch-pass",
     "mafia-night",
+    "splendor-gem",
     "citadels-build",
-    "arena-target",
-    "fortress-siege",
-    "tower-defense",
-    "kart-lap",
-    "bomb-fuse",
-    "snake-trail",
-    "coin-stack",
-    "rpg-tree",
 ]) {
     assert(gamesHub.includes(snippet), `GamesHub missing unique card motion kind ${snippet}`);
 }

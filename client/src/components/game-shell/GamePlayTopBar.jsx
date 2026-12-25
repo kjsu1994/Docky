@@ -30,14 +30,14 @@ export const GamePlayTopBar = ({
         <ChevronLeft className="h-4 w-4" />
       </Link>
       <div className="flex min-w-0 items-center gap-2">
-        <span className="hidden shrink-0 rounded-lg bg-primary-500/15 px-2 py-0.5 text-[11px] font-black text-primary-700 dark:text-primary-300 md:inline-flex">
+        <span className="hidden shrink-0 whitespace-nowrap rounded-lg bg-primary-500/15 px-2 py-0.5 text-[11px] font-black text-primary-700 dark:text-primary-300 md:inline-flex">
           {gameTitle}
         </span>
         <span className="truncate text-sm font-black text-ink">
           {roomTitle || gameTitle}
         </span>
         {statusBadge && (
-          <span className="hidden shrink-0 rounded-full border border-line bg-control px-2 py-0.5 text-[10px] font-bold text-ink-muted sm:inline-flex">
+          <span className="hidden shrink-0 whitespace-nowrap rounded-full border border-line bg-control px-2 py-0.5 text-[10px] font-bold text-ink-muted sm:inline-flex">
             {statusBadge}
           </span>
         )}
@@ -119,10 +119,11 @@ export const GamePlayTopBar = ({
           type="button"
           onClick={onLeave}
           aria-label="방 퇴장"
-          className="inline-flex min-h-9 min-w-9 items-center justify-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 px-2 text-xs font-black text-rose-700 transition hover:bg-rose-500/20 dark:text-rose-300 touch-manipulation sm:px-2.5"
+          title="방 나가기"
+          className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-rose-500/30 bg-rose-500/10 px-2 text-xs font-black text-rose-700 transition hover:bg-rose-500/20 dark:text-rose-300 touch-manipulation sm:px-2.5"
         >
-          <LogOut className="h-4 w-4" />
-          <span className="hidden sm:inline">퇴장</span>
+          <LogOut className="h-4 w-4 shrink-0" />
+          <span className="hidden sm:inline">나가기</span>
         </button>
       )}
     </div>

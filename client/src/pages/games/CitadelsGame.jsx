@@ -4912,16 +4912,58 @@ export const CitadelsGame = () => {
     notifySuccess("다시 하기 대기방으로 전환했습니다.");
   }, "다시 하기에 실패했습니다.");
 
-  const leaveRoom = () => withBusy(async () => {
-    await tabletopGameAdapter.leaveRoom(GAME_CODE, roomIdOf(selectedRoom));
-    setSelectedRoom(null);
-    setGameState(null);
-    realtimeRoomRef.current = null;
-    clearResumeRoom(roomIdOf(selectedRoom));
-    if (gameSubRef.current) gameSubRef.current.unsubscribe();
-    await fetchRooms();
-    notifySuccess("방에서 나갔습니다.");
-  }, "방 나가기에 실패했습니다.");
+  const finishAndLeaveRoom = async () => {
+    if (!selectedRoom) return;
+    const confirmed = await confirmAction({
+      title: "진행 중인 게임을 종료하고 나갈까요?",
+      description: "현재 판을 즉시 종료하고 방에서 바로 퇴장합니다.",
+      confirmText: "종료 후 퇴장",
+    });
+    if (!confirmed) return;
+    const targetRoomId = roomIdOf(selectedRoom);
+    return withBusy(async () => {
+      await tabletopGameAdapter.forceFinish(GAME_CODE, targetRoomId);
+      await tabletopGameAdapter.leaveRoom(GAME_CODE, targetRoomId);
+      setSelectedRoom(null);
+      setGameState(null);
+      realtimeRoomRef.current = null;
+      clearResumeRoom(targetRoomId);
+      if (gameSubRef.current) gameSubRef.current.unsubscribe();
+      await fetchRooms();
+      notifySuccess("게임을 종료하고 방에서 나갔습니다.");
+    }, "게임 종료 후 퇴장에 실패했습니다.");
+  };
+
+  const leaveRoom = async () => {
+    if (!selectedRoom) return;
+    if (status === "PLAYING") {
+      if (isHost) return finishAndLeaveRoom();
+      const confirmed = await confirmAction({
+        title: "게임 로비로 잠시 돌아갈까요?",
+        description: "진행 중인 게임은 방장이 종료할 때까지 유지되며, 언제든 다시 복귀할 수 있습니다.",
+        confirmText: "로비로 이동",
+      });
+      if (!confirmed) return;
+      setSelectedRoom(null);
+      setGameState(null);
+      realtimeRoomRef.current = null;
+      if (gameSubRef.current) gameSubRef.current.unsubscribe();
+      await fetchRooms();
+      notifySuccess("게임 로비로 이동했습니다. 언제든 다시 복귀할 수 있습니다.");
+      return;
+    }
+    const targetRoomId = roomIdOf(selectedRoom);
+    return withBusy(async () => {
+      await tabletopGameAdapter.leaveRoom(GAME_CODE, targetRoomId);
+      setSelectedRoom(null);
+      setGameState(null);
+      realtimeRoomRef.current = null;
+      clearResumeRoom(targetRoomId);
+      if (gameSubRef.current) gameSubRef.current.unsubscribe();
+      await fetchRooms();
+      notifySuccess("방에서 나갔습니다.");
+    }, "방 나가기에 실패했습니다.");
+  };
 
   const sendAction = async (payload, fallbackMessage = "액션 처리에 실패했습니다.") => {
     if (!selectedRoom || actionBusy) return;
@@ -5773,9 +5815,29 @@ export const CitadelsGame = () => {
             ]}
             canForceFinish={Boolean(isHost && status === "PLAYING")}
             onForceFinish={forceFinishGame}
+            canFinishAndLeave={Boolean(isHost && status === "PLAYING")}
+            onFinishAndLeave={finishAndLeaveRoom}
+            onLeave={leaveRoom}
+            leaveLabel={status === "PLAYING" ? "로비로 나가기" : "방 나가기"}
             canRematch={Boolean(isHost && status === "FINISHED")}
             rematchLabel="다시 하기"
             onRematch={rematchRoom}
+            playersSlot={
+              <GameRoomPlayersPanel
+                players={players}
+                selectedRoom={selectedRoom}
+                roomStatus={status}
+                myMemberId={myMemberId}
+                hostMemberId={hostMemberId}
+                maxPlayers={maxPlayers}
+                getMemberId={memberIdOf}
+                getSeatNo={seatNoOf}
+                getReady={isReady}
+                getDetail={(player, { seatNo, isHost: hostFlag }) => `좌석 ${seatNo || "-"}${hostFlag ? " · 방장" : ""}`}
+                compact
+                dataSmoke="citadels-info-player-roster"
+              />
+            }
           />
         </section>
       )}

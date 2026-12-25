@@ -17,13 +17,6 @@ export const ROOM_RESUME_STORAGE_KEYS = [
     "mafia_last_room_id",
     "splendor_last_room_id",
     "citadels_last_room_id",
-    "good_etc_video_arena_last_room_id",
-    "good_etc_video_fortress_last_room_id",
-    "good_etc_video_defense_last_room_id",
-    "good_etc_video_kart_last_room_id",
-    "good_etc_video_bomb_last_room_id",
-    "good_etc_video_snake_last_room_id",
-    "good_etc_video_coin_last_room_id",
 ];
 
 export const resumeTitleStorageKey = (storageKey) => {

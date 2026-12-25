@@ -95,13 +95,13 @@ const HOME_RESUME_SOURCES = [
     { key: "six_nimmt_last_room_id", titleKey: "six_nimmt_last_room_title", title: "6 nimmt!", to: "/app/games/six-nimmt", type: "room" },
     { key: "telestrations_last_room_id", titleKey: "telestrations_last_room_title", title: "텔레스트레이션", to: "/app/games/telestrations", type: "room" },
     { key: "mafia_last_room_id", titleKey: "mafia_last_room_title", title: "마피아", to: "/app/games/mafia", type: "room" },
+    { key: "splendor_last_room_id", titleKey: "splendor_last_room_title", title: "스플렌더", to: "/app/games/splendor", type: "room" },
     { key: "citadels_last_room_id", titleKey: "citadels_last_room_title", title: "시티델", to: "/app/games/citadels", type: "room" },
-    { key: "good_etc_rpg_save_v1", title: "Good_ETC RPG", to: "/app/games/video/rpg", type: "progress" },
 ];
 
 const HOME_QUICK_COMMANDS = [
     { title: "사용자게시판", hint: "새 글과 커뮤니티", to: "/app/boards/FREE_BOARD", prefetch: "boards" },
-    { title: "게임 허브", hint: "보드게임과 비디오게임", to: "/app/games", prefetch: "games" },
+    { title: "게임 허브", hint: "프리미엄 보드게임 12종", to: "/app/games", prefetch: "games" },
     { title: "포커", hint: "방 입장형 카드 게임", to: "/app/poker", prefetch: "games" },
     { title: "주변 찾기", hint: "시설 검색", to: "/app/facility", prefetch: "facility" },
     { title: "실시간 채팅", hint: "채팅방과 AI 도우미", to: "/app/chat", prefetch: "chat" },
@@ -209,7 +209,7 @@ export const Home = () => {
         const items = [
             { to: "/app/boards/FREE_BOARD", icon: MessageSquare, tag: "커뮤니티", title: "사용자게시판", description: "새 글, 공지, 댓글 흐름을 한눈에 따라갑니다.", color: "red", prefetch: "boards" },
             { to: "/app/facility", icon: Car, tag: "생활 탐색", title: "주변 찾기", description: "주차장, 병원, 도서관 등 오늘 필요한 장소를 찾습니다.", color: "sky", prefetch: "facility" },
-            { to: "/app/games", icon: Dices, tag: "멀티플레이", title: "게임 허브", description: "보드게임과 비디오게임 진행 상태를 이어갑니다.", color: "amber", prefetch: "games" },
+            { to: "/app/games", icon: Dices, tag: "멀티플레이", title: "게임 허브", description: "12종 프리미엄 보드게임 방과 진행 상태를 이어갑니다.", color: "amber", prefetch: "games" },
             { to: "/app/chat", icon: Bot, tag: "실시간 · AI", title: "실시간 채팅", description: "일반 채팅방과 AI 도우미 대화를 바로 이어갑니다.", color: "blue", prefetch: "chat" },
         ];
         if (!resumeEntries.length) return items;

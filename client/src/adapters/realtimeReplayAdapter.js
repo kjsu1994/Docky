@@ -69,14 +69,4 @@ export const realtimeReplayAdapter = {
         const response = await api.get(`/realtime/replay/game/${gameCode}/rooms/${roomId}/chat`, paramsFor(options));
         return normalizeRealtimeReplayResponse(response);
     },
-
-    async fetchVideoGameRoom(gameCode, roomId, options = {}) {
-        const response = await api.get(`/realtime/replay/game/video/${gameCode}/rooms/${roomId}`, paramsFor(options));
-        return normalizeRealtimeReplayResponse(response);
-    },
-
-    async fetchVideoGameSignal(gameCode, roomId, options = {}) {
-        const response = await api.get(`/realtime/replay/game/video/${gameCode}/rooms/${roomId}/signal`, paramsFor(options));
-        return normalizeRealtimeReplayResponse(response);
-    },
 };

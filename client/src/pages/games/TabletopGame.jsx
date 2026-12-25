@@ -41,6 +41,7 @@ import { GameActionCueBar, GameFlowMeter, GameResultSpotlight, GameUxGlyph, Play
 import { canUseTabletopSoloAiStart, supportsTabletopAiBotStart } from "./tabletopStartPolicy.js";
 import { GameMotionControls, GameMotionProvider } from "../../game-motion/index.js";
 import { clearGameResumeRoom, rememberGameResumeRoom } from "../../utils/gameResumeStorage.js";
+import { localizeBotProfile } from "../../utils/botProfileLabels.js";
 import { useImmersiveGameChrome } from "../../contexts/GameChromeContext.jsx";
 import {
   GameChatDrawer,
@@ -7235,8 +7236,59 @@ export const TabletopGame = ({ game }) => {
     }
   };
 
+  const finishAndLeaveRoom = async () => {
+    if (!selectedRoom) return;
+    if (busyRef.current) {
+      notify("이전 방 요청을 처리하는 중입니다.");
+      return;
+    }
+    const confirmed = await confirmAction({
+      title: "진행 중인 게임을 종료하고 나갈까요?",
+      description: "현재 판을 즉시 종료하고 방에서 바로 퇴장합니다.",
+      confirmText: "종료 후 퇴장",
+    });
+    if (!confirmed) return;
+    busyRef.current = true;
+    try {
+      setBusy(true);
+      const roomId = idOf(selectedRoom);
+      await tabletopGameAdapter.forceFinish(game, roomId);
+      await tabletopGameAdapter.leaveRoom(game, roomId);
+      clearRoomSelection(roomId);
+      await fetchRooms();
+      notifySuccess("게임을 종료하고 방에서 나갔습니다.");
+    } catch {
+      notifyError("게임 종료 후 퇴장에 실패했습니다.");
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
   const leaveRoom = async () => {
     if (!selectedRoom) return;
+    if (status === "PLAYING") {
+      if (isHost) {
+        return finishAndLeaveRoom();
+      }
+      const confirmed = await confirmAction({
+        title: "게임 로비로 잠시 돌아갈까요?",
+        description: "진행 중인 게임은 방장이 종료할 때까지 유지되며, 언제든 다시 복귀할 수 있습니다.",
+        confirmText: "로비로 이동",
+      });
+      if (!confirmed) return;
+      if (gameSubRef.current) {
+        gameSubRef.current.unsubscribe();
+        gameSubRef.current = null;
+      }
+      realtimeRoomRef.current = null;
+      setSelectedRoom(null);
+      gameStateRef.current = null;
+      setGameState(null);
+      await fetchRooms();
+      notifySuccess("게임 로비로 이동했습니다. 언제든 다시 복귀할 수 있습니다.");
+      return;
+    }
     if (busyRef.current) {
       notify("이전 방 요청을 처리하는 중입니다.");
       return;
@@ -7730,6 +7782,10 @@ export const TabletopGame = ({ game }) => {
             ]}
             canForceFinish={Boolean(isHost && status === "PLAYING")}
             onForceFinish={forceFinish}
+            canFinishAndLeave={Boolean(isHost && status === "PLAYING")}
+            onFinishAndLeave={finishAndLeaveRoom}
+            onLeave={leaveRoom}
+            leaveLabel={status === "PLAYING" ? "로비로 나가기" : "방 나가기"}
             canRematch={Boolean(isHost && status === "FINISHED")}
             rematchLabel="다시 하기"
             onRematch={rematch}
@@ -7814,40 +7870,50 @@ const tabletopPlayerPanelWinners = (gameState) => {
 const PlayersPanel = ({ game, gameState, players, selectedRoom, status, mySeatNo }) => {
   const activeSeatNo = tabletopTurnSeatForSound(game, gameState);
   const winnerSeatNos = tabletopPlayerPanelWinners(gameState);
+  const phase = String(get(gameState, "phase", "phase", "") || "").toUpperCase();
+  const isMatchFinished = status === "FINISHED" || phase === "FINISHED";
 
   return (
-    <div className="surface-panel p-4" data-smoke="tabletop-players-panel">
-      <div className="mb-3 flex items-center gap-2 text-sm font-black text-ink">
-        <GameUxGlyph type="player" className="h-4 w-4 text-primary-600 dark:text-primary-400" />
-        플레이어
+    <div className="space-y-2" data-smoke="tabletop-players-panel">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-xs font-black text-ink-muted">
+          <GameUxGlyph type="player" className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+          <span>플레이어</span>
+        </div>
+        <span className="rounded-full bg-control px-2 py-0.5 text-[10px] font-black text-ink-muted">
+          {players.length}명
+        </span>
       </div>
-      <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-1">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {players.map((player) => {
           const pid = memberIdOf(player);
           const seatNo = seatNoOf(player);
           const host = pid === hostMemberIdOf(selectedRoom);
           const active = activeSeatNo === seatNo;
           const mine = Number(mySeatNo) === seatNo;
-          const winner = winnerSeatNos.has(seatNo);
+          const winner = isMatchFinished && winnerSeatNos.has(seatNo);
+          const recentHandWinner = !isMatchFinished && winnerSeatNos.has(seatNo);
           const scoreText = tabletopPlayerPanelScore(game, gameState, seatNo);
           const botProfile = player.__botProfile || null;
+          const localizedBot = botProfile ? localizeBotProfile(botProfile) : null;
           const bot = Boolean(player.__bot || botProfile);
           const cardTone = winner
-            ? "border-emerald-500/30 bg-emerald-500/10"
+            ? "border-emerald-500/35 bg-emerald-500/10"
             : active
-              ? "border-amber-500/30 bg-amber-500/10"
+              ? "border-amber-500/35 bg-amber-500/10"
               : mine
-                ? "border-sky-500/30 bg-sky-500/10"
+                ? "border-sky-500/35 bg-sky-500/10"
                 : "border-line/70 bg-control/60";
           const tags = [
             winner ? { key: "winner", label: "승리", className: "bg-emerald-600 text-white" } : null,
-            active && !winner ? { key: "active", label: "현재 차례", className: "bg-amber-500/20 text-amber-800 dark:text-amber-200" } : null,
-            mine && !winner ? { key: "mine", label: "내 좌석", className: "bg-sky-500/20 text-sky-700 dark:text-sky-300" } : null,
+            recentHandWinner ? { key: "hand-win", label: "직전 승", className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" } : null,
+            active && !winner ? { key: "active", label: "차례", className: "bg-amber-500/20 text-amber-800 dark:text-amber-200" } : null,
+            mine && !winner ? { key: "mine", label: "나", className: "bg-sky-500/20 text-sky-700 dark:text-sky-300" } : null,
             bot && !winner ? { key: "bot", label: "AI", className: "bg-violet-500/20 text-violet-700 dark:text-violet-300" } : null,
           ].filter(Boolean);
           return (
-            <div key={pid || seatNo} className={`rounded-card border px-3 py-2 ${cardTone}`} data-smoke="tabletop-player-card">
-              <div className="flex items-center justify-between gap-3">
+            <div key={pid || seatNo} className={`rounded-xl border px-2.5 py-2 ${cardTone}`} data-smoke="tabletop-player-card">
+              <div className="flex items-start justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <UserAvatar
                     name={player.nickname}
@@ -7858,27 +7924,27 @@ const PlayersPanel = ({ game, gameState, players, selectedRoom, status, mySeatNo
                     size="sm"
                   />
                   <div className="min-w-0">
-                    <div className="truncate text-sm font-black text-ink">{player.nickname}</div>
-                    <div className="truncate text-[11px] font-bold text-ink-muted">
+                    <div className="truncate text-xs font-black text-ink sm:text-[13px]">{player.nickname}</div>
+                    <div className="truncate text-[10px] font-bold text-ink-muted">
                       좌석 {seatNo || "-"}{host ? " · 방장" : ""}{scoreText ? ` · ${scoreText}` : ""}
                     </div>
-                    {botProfile && (
-                      <div className="mt-0.5 truncate text-[10px] font-bold text-violet-600 dark:text-violet-300" data-smoke="tabletop-bot-profile">
-                        {botProfile.archetype || "AI"}{botProfile.styleSummary ? ` - ${botProfile.styleSummary}` : ""}
-                      </div>
-                    )}
                   </div>
                 </div>
                 {!!tags.length && (
                   <div className="flex shrink-0 flex-wrap justify-end gap-1">
                     {tags.map((tag) => (
-                      <span key={tag.key} className={`inline-flex rounded-full px-2 py-1 text-[10px] font-black ${tag.className}`} data-smoke={`tabletop-player-${tag.key}`}>
+                      <span key={tag.key} className={`inline-flex whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] font-black ${tag.className}`} data-smoke={`tabletop-player-${tag.key}`}>
                         {tag.label}
                       </span>
                     ))}
                   </div>
                 )}
               </div>
+              {localizedBot && (
+                <div className="mt-1.5 truncate rounded-lg bg-surface/75 px-2 py-0.5 text-[10px] font-bold text-violet-700 dark:text-violet-300" data-smoke="tabletop-bot-profile">
+                  {localizedBot.line}
+                </div>
+              )}
             </div>
           );
         })}

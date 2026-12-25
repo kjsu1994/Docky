@@ -5,9 +5,9 @@ import {
     LogOut,
     Menu,
     Moon,
-    Play,
     Search,
     Settings,
+    ShieldCheck,
     Sun,
 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext.jsx";
@@ -43,13 +43,6 @@ const ACTIVE_GAME_ROUTES = {
     mafia_last_room_id: { label: "마피아", to: "/app/games/mafia" },
     splendor_last_room_id: { label: "스플렌더", to: "/app/games/splendor" },
     citadels_last_room_id: { label: "시티델", to: "/app/games/citadels" },
-    good_etc_video_arena_last_room_id: { label: "LAN Arena", to: "/app/games/video/arena" },
-    good_etc_video_fortress_last_room_id: { label: "Fortress", to: "/app/games/video/fortress" },
-    good_etc_video_defense_last_room_id: { label: "Defense", to: "/app/games/video/defense" },
-    good_etc_video_kart_last_room_id: { label: "Kart Dash", to: "/app/games/video/kart" },
-    good_etc_video_bomb_last_room_id: { label: "Bomb Battle", to: "/app/games/video/bomb" },
-    good_etc_video_snake_last_room_id: { label: "Snake Rush", to: "/app/games/video/snake" },
-    good_etc_video_coin_last_room_id: { label: "Coin Collector", to: "/app/games/video/coin" },
 };
 
 const readPrimaryActiveGame = () => {
@@ -131,33 +124,44 @@ export const Header = () => {
         setPreference(resolvedTheme === "dark" ? "light" : "dark");
     };
 
+    const isGamesPath =
+        location.pathname === "/app" ||
+        location.pathname === "/app/games" ||
+        location.pathname.startsWith("/app/games/") ||
+        location.pathname === "/app/poker";
+
     return (
-        <header className="sticky top-0 z-50 border-b border-line/70 bg-surface/82 backdrop-blur-2xl transition-all duration-300">
-            <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-                <div className="flex h-16 items-center justify-between gap-4 sm:h-[68px]">
-                    <div className="relative flex items-center gap-2.5">
+        <header className="sticky top-0 z-50 border-b border-line/65 bg-surface/85 backdrop-blur-2xl transition-colors duration-200">
+            <div className="mx-auto max-w-7xl px-3 sm:px-5 lg:px-6">
+                <div className="flex h-14 items-center justify-between gap-2 sm:h-16 sm:gap-3">
+                    {/* Left: Menu Drawer Trigger + Brand */}
+                    <div className="relative flex shrink-0 items-center gap-2">
                         <button
                             ref={menuButtonRef}
                             type="button"
                             onClick={() => setMenuOpen((prev) => !prev)}
-                            className={`hidden h-9 w-9 items-center justify-center rounded-xl border transition-all lg:inline-flex ${
+                            className={`hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-all lg:inline-flex ${
                                 menuOpen
-                                    ? "border-primary-300 bg-primary-500/10 text-primary-600"
-                                    : "border-line/80 bg-surface text-ink-muted hover:border-line-strong hover:bg-control hover:text-ink"
+                                    ? "border-primary-400/60 bg-primary-500/12 text-primary-600 dark:text-primary-300"
+                                    : "border-line/75 bg-control/60 text-ink-muted hover:border-line-strong hover:bg-control hover:text-ink"
                             }`}
-                            title="전체 메뉴 펼치기"
+                            title="전체 메뉴"
                             aria-label="전체 메뉴 펼치기"
                             aria-haspopup="dialog"
                             aria-controls={menuOpen ? menuPanelId : undefined}
                             aria-expanded={menuOpen}
                         >
-                            <Menu className={`h-4 w-4 transition-transform duration-300 ${menuOpen ? "rotate-90 scale-105" : ""}`} />
+                            <Menu className={`h-4 w-4 transition-transform duration-200 ${menuOpen ? "rotate-90" : ""}`} />
                         </button>
 
-                        <Link to="/app" className="group flex items-center gap-2.5" aria-label="게임 허브로 이동">
+                        <Link
+                            to="/app"
+                            className="group flex shrink-0 items-center gap-2 whitespace-nowrap"
+                            aria-label="보드게임 라운지로 이동"
+                        >
                             <BrandLogo
-                                className="transition-transform duration-300 group-hover:scale-[1.03]"
-                                markClassName="h-10 max-w-[8.5rem] sm:h-11"
+                                className="transition-transform duration-200 group-hover:scale-[1.02]"
+                                markClassName="h-9 max-w-[7.5rem] sm:h-10"
                             />
                         </Link>
 
@@ -175,27 +179,26 @@ export const Header = () => {
                         </Suspense>
                     </div>
 
-                    {/* 데스크톱 에디토리얼 중앙 내비게이션 필 */}
-                    <nav className="hidden items-center gap-1 rounded-full border border-line/75 bg-control/75 p-1 lg:flex" aria-label="주요 메뉴">
+                    {/* Center: Sleek Single-Line Floating Pill Navigation */}
+                    <nav
+                        className="hidden shrink-0 items-center gap-0.5 rounded-full border border-line/70 bg-control/75 p-1 backdrop-blur-md lg:flex"
+                        aria-label="주요 메뉴"
+                    >
                         {DESKTOP_NAV_ITEMS.map((item) => {
                             const isGamesNav = item.to === "/app";
-                            const isGamesPath =
-                                location.pathname === "/app" ||
-                                location.pathname === "/app/games" ||
-                                location.pathname.startsWith("/app/games/") ||
-                                location.pathname === "/app/poker";
                             return (
                                 <NavLink
                                     key={item.to}
                                     to={item.to}
                                     end={item.end}
-                                    className={({ isActive }) =>
-                                        `rounded-full px-4 py-1.5 text-[13px] font-bold transition-all ${
-                                            (isGamesNav ? isGamesPath : isActive)
-                                                ? "bg-surface text-ink shadow-sm"
-                                                : "text-ink-muted hover:text-ink"
-                                        }`
-                                    }
+                                    className={({ isActive }) => {
+                                        const active = isGamesNav ? isGamesPath : isActive;
+                                        return `inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-bold tracking-tight transition-all duration-150 ${
+                                            active
+                                                ? "bg-surface text-ink shadow-sm ring-1 ring-line/60"
+                                                : "text-ink-muted hover:bg-surface/50 hover:text-ink"
+                                        }`;
+                                    }}
                                 >
                                     {item.label}
                                 </NavLink>
@@ -203,63 +206,69 @@ export const Header = () => {
                         })}
                     </nav>
 
-                    <div className="flex items-center gap-1.5 sm:gap-2">
+                    {/* Right: Compact Action Cluster + Account Pill */}
+                    <div className="flex shrink-0 items-center gap-1.5">
                         {activeGame && !isOnActiveGameRoute && (
                             <button
                                 type="button"
                                 onClick={() => navigate(activeGame.to)}
-                                className="hidden items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/12 px-3 py-1.5 text-xs font-black text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300 xl:inline-flex"
+                                className="hidden h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-emerald-500/35 bg-emerald-500/12 px-3 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300 xl:inline-flex"
                                 title={`${activeGame.label} 방으로 바로 복귀`}
                             >
-                                <Play className="h-3 w-3 fill-current" />
-                                <span className="max-w-[7rem] truncate">{activeGame.label}</span>
+                                <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.75)]" />
+                                <span className="max-w-[6.5rem] truncate">{activeGame.label}</span>
                             </button>
                         )}
+
                         <button
                             type="button"
                             onClick={() => setPaletteOpen(true)}
-                            className="inline-flex h-10 items-center justify-center gap-2 rounded-control border border-line bg-surface/80 px-2.5 text-xs font-bold text-ink-subtle shadow-card transition-all hover:border-primary-200 hover:bg-control hover:text-ink sm:px-3"
+                            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-line/80 bg-control/70 px-2.5 text-xs font-bold text-ink-muted transition-all hover:border-primary-400/50 hover:bg-surface hover:text-ink xl:px-3"
                             title="빠른 이동 (Ctrl+K)"
                             aria-label="빠른 이동 열기"
                             data-smoke="header-command-palette-btn"
                         >
-                            <Search className="h-[17px] w-[17px]" />
-                            <span className="hidden xl:inline">바로가기</span>
-                            <kbd className="hidden rounded border border-line bg-control px-1.5 py-0.5 font-sans text-[10px] font-black text-ink-subtle xl:inline">
+                            <Search className="h-4 w-4 shrink-0" />
+                            <span className="hidden 2xl:inline">검색</span>
+                            <kbd className="hidden whitespace-nowrap rounded-md border border-line bg-surface px-1.5 py-0.5 font-sans text-[10px] font-extrabold text-ink-subtle xl:inline-flex">
                                 Ctrl K
                             </kbd>
                         </button>
-                        <button
-                            type="button"
-                            onClick={toggleQuickTheme}
-                            className="icon-button"
-                            title={resolvedTheme === "dark" ? "라이트 모드로 전환" : "다크 모드로 전환"}
-                            aria-label={resolvedTheme === "dark" ? "라이트 모드로 전환" : "다크 모드로 전환"}
-                            data-smoke="header-theme-toggle"
-                        >
-                            {resolvedTheme === "dark" ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
-                        </button>
-                        <NavLink
-                            to="/app/mypage?tab=settings"
-                            className="icon-button hidden sm:inline-flex"
-                            title="설정"
-                            aria-label="설정으로 이동"
-                        >
-                            <Settings className="h-[18px] w-[18px]" />
-                        </NavLink>
-                        <NotificationCenterEntry />
-                        <Link
-                            to="/app/todos"
-                            className="icon-button"
-                            title="할 일"
-                            aria-label="할 일로 이동"
-                            data-smoke="header-todos-link"
-                        >
-                            <CalendarDays className="h-[18px] w-[18px]" />
-                        </Link>
+
+                        <div className="flex shrink-0 items-center gap-0.5 rounded-full border border-line/65 bg-control/55 p-0.5">
+                            <button
+                                type="button"
+                                onClick={toggleQuickTheme}
+                                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted transition hover:bg-surface hover:text-ink"
+                                title={resolvedTheme === "dark" ? "라이트 모드로 전환" : "다크 모드로 전환"}
+                                aria-label={resolvedTheme === "dark" ? "라이트 모드로 전환" : "다크 모드로 전환"}
+                                data-smoke="header-theme-toggle"
+                            >
+                                {resolvedTheme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                            </button>
+                            <NavLink
+                                to="/app/mypage?tab=settings"
+                                className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted transition hover:bg-surface hover:text-ink 2xl:inline-flex"
+                                title="설정"
+                                aria-label="설정으로 이동"
+                            >
+                                <Settings className="h-4 w-4" />
+                            </NavLink>
+                            <NotificationCenterEntry />
+                            <Link
+                                to="/app/todos"
+                                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted transition hover:bg-surface hover:text-ink"
+                                title="할 일"
+                                aria-label="할 일로 이동"
+                                data-smoke="header-todos-link"
+                            >
+                                <CalendarDays className="h-4 w-4" />
+                            </Link>
+                        </div>
+
                         <NavLink
                             to="/app/mypage"
-                            className="flex items-center gap-2 rounded-full border border-transparent p-1 text-[13px] font-bold text-ink-muted transition-all hover:border-line/80 hover:bg-control hover:text-ink sm:px-2.5 sm:py-1.5"
+                            className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-line/75 bg-control/60 p-1 text-xs font-extrabold text-ink transition-all hover:border-line-strong hover:bg-surface md:pl-1 md:pr-3"
                             aria-label="마이페이지로 이동"
                         >
                             <UserAvatar
@@ -270,21 +279,25 @@ export const Header = () => {
                                 frameCode={userLevel.frameCode || userLevel.frame_code}
                                 size="sm"
                             />
-                            <span className="hidden md:inline">{user?.name || user?.email || "내 정보"}</span>
+                            <span className="hidden max-w-[6.5rem] truncate md:inline">
+                                {user?.name || user?.email || "내 정보"}
+                            </span>
                             {isAdmin && (
-                                <span className="hidden rounded-full bg-primary-500/12 px-2 py-0.5 text-[10px] font-extrabold text-primary-600 dark:text-primary-300 md:inline-block">
+                                <span className="hidden shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full bg-primary-500/15 px-2 py-0.5 text-[10px] font-extrabold text-primary-700 dark:text-primary-300 xl:inline-flex">
+                                    <ShieldCheck className="h-3 w-3 shrink-0" />
                                     관리자
                                 </span>
                             )}
                         </NavLink>
+
                         <button
                             type="button"
                             onClick={logout}
-                            className="hidden h-9 w-9 items-center justify-center rounded-full text-ink-subtle transition-all hover:bg-rose-500/10 hover:text-rose-500 sm:inline-flex"
+                            className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-transparent text-ink-subtle transition-all hover:border-rose-500/25 hover:bg-rose-500/10 hover:text-rose-500 sm:inline-flex"
                             title="로그아웃"
                             aria-label="로그아웃"
                         >
-                            <LogOut className="h-[18px] w-[18px]" />
+                            <LogOut className="h-4 w-4" />
                         </button>
                     </div>
                 </div>

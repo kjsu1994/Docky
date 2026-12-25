@@ -68,6 +68,7 @@ const GameRoomPlayersPanel = ({
   winnerMemberId = 0,
   winnerSeatNos = [],
   previewBotCount = 0,
+  compact = false,
   dataSmoke = "game-room-players-panel",
   className = "",
 }) => {
@@ -122,17 +123,17 @@ const GameRoomPlayersPanel = ({
     : statusLabel(normalizedStatus);
 
   return (
-    <section className={`surface-panel bg-surface/90 p-3.5 sm:p-4 ${className}`} data-smoke={dataSmoke} data-room-status={normalizedStatus}>
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-sm font-black text-ink">
+    <section className={`${compact ? "space-y-2" : "surface-panel bg-surface/90 p-3.5 sm:p-4"} ${className}`} data-smoke={dataSmoke} data-room-status={normalizedStatus}>
+      <div className={`${compact ? "mb-1.5" : "mb-2.5"} flex flex-wrap items-center justify-between gap-2`}>
+        <div className="flex items-center gap-1.5 text-xs font-black text-ink-muted sm:text-sm sm:text-ink">
           <UserRound className="h-4 w-4 text-primary-600 dark:text-primary-400" />
           {title}
         </div>
         <div className="flex flex-wrap gap-1.5 text-[11px] font-black">
-          <span className="rounded-full bg-control px-2.5 py-0.5 text-ink-muted">
+          <span className="whitespace-nowrap rounded-full bg-control px-2 py-0.5 text-ink-muted">
             {rows.length + botPreviewSlots.length}/{resolvedMaxPlayers || "-"}명
           </span>
-          <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-emerald-700 dark:text-emerald-300">
+          <span className="whitespace-nowrap rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-700 dark:text-emerald-300">
             {rosterSummary}
           </span>
         </div>

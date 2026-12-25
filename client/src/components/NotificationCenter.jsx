@@ -181,15 +181,15 @@ export const NotificationCenter = ({ initialOpen = false }) => {
                 ref={buttonRef}
                 type="button"
                 onClick={() => setOpen((prev) => !prev)}
-                className="icon-button relative"
+                className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted transition hover:bg-surface hover:text-ink"
                 title="알림"
                 aria-label="알림"
                 aria-haspopup="dialog"
                 aria-expanded={open}
             >
-                <Bell className="h-5 w-5" />
+                <Bell className="h-4 w-4" />
                 {unreadCount > 0 ? (
-                    <span className="absolute -right-1 -top-1 flex min-w-5 items-center justify-center rounded-full bg-rose-500 px-1 text-xs font-black text-white">
+                    <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-black leading-none text-white shadow-sm">
                         {visibleCount}
                     </span>
                 ) : null}

@@ -61,7 +61,6 @@ const TOAST_GAME_NAME_TRANSLATIONS = new Map([
     ["Dalmuti", "달무티"],
     ["Las Vegas", "라스베가스"],
     ["No Thanks", "노땡스"],
-    ["Good ETC", "비디오게임"],
 ]);
 
 const translateToastGameName = (gameName) => {

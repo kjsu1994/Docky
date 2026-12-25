@@ -5,6 +5,7 @@ import { playFoleySound } from "../../hooks/useGameSound.js";
 import { getSixNimmtCardTheme, sixNimmtBullsForValue } from "./sixnimmt/sixNimmtCardPalette.js";
 import { SixNimmtLodgeStage } from "./sixnimmt/SixNimmtLodgeStage.jsx";
 import { useSixNimmtChoreography } from "./sixnimmt/useSixNimmtChoreography.js";
+import { localizeBotArchetype } from "../../utils/botProfileLabels.js";
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -532,7 +533,7 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
               const winner = Boolean(get(player, "winner", "winner", false));
               const isSelected = Boolean(get(player, "selected", "selected", false)) || selectedSeatNos.has(seatNo);
               const meta = playerMetaBySeat.get(seatNo);
-              const botArchetype = meta?.__botProfile?.archetype || "";
+              const botArchetype = meta?.__botProfile?.archetype ? localizeBotArchetype(meta.__botProfile.archetype) : "";
               const isMe = seatNo === Number(mySeatNo);
 
               return (

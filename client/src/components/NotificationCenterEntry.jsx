@@ -6,7 +6,7 @@ const NotificationCenter = lazy(() =>
 );
 
 const launcherClass =
-    "relative inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-line bg-surface text-ink-subtle shadow-sm transition-all hover:border-primary-200 hover:bg-control hover:text-primary-700";
+    "relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted transition hover:bg-surface hover:text-ink";
 
 const PlaceholderButton = ({ onClick }) => (
     <button
@@ -16,7 +16,7 @@ const PlaceholderButton = ({ onClick }) => (
         title="알림"
         aria-label="알림"
     >
-        <Bell className="h-5 w-5" />
+        <Bell className="h-4 w-4" />
     </button>
 );
 

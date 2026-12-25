@@ -48,17 +48,10 @@ const RESUME_KEY_META = {
     mafia_last_room_id: { title: "마피아", to: "/app/games/mafia" },
     splendor_last_room_id: { title: "스플렌더", to: "/app/games/splendor" },
     citadels_last_room_id: { title: "시티델", to: "/app/games/citadels" },
-    good_etc_video_arena_last_room_id: { title: "LAN Arena", to: "/app/games/video/arena" },
-    good_etc_video_fortress_last_room_id: { title: "Fortress", to: "/app/games/video/fortress" },
-    good_etc_video_defense_last_room_id: { title: "Defense", to: "/app/games/video/defense" },
-    good_etc_video_kart_last_room_id: { title: "Kart Dash", to: "/app/games/video/kart" },
-    good_etc_video_bomb_last_room_id: { title: "Bomb Battle", to: "/app/games/video/bomb" },
-    good_etc_video_snake_last_room_id: { title: "Snake Rush", to: "/app/games/video/snake" },
-    good_etc_video_coin_last_room_id: { title: "Coin Collector", to: "/app/games/video/coin" },
 };
 
 const CORE_ITEMS = [
-    { id: "nav-hub", group: "이동", label: "게임 허브", keywords: "games hub 보드게임 비디오게임", to: "/app", icon: Dices },
+    { id: "nav-hub", group: "이동", label: "게임 허브", keywords: "games hub 보드게임", to: "/app", icon: Dices },
     { id: "nav-home", group: "이동", label: "홈 대시보드", keywords: "home dashboard 최신글 요약", to: "/app/home", icon: Home },
     { id: "nav-board", group: "이동", label: "자유게시판", keywords: "community board free 커뮤니티 게시글", to: "/app/boards/FREE_BOARD", icon: MessageSquare },
     { id: "nav-board-new", group: "빠른 작업", label: "새 게시글 작성", keywords: "write post new 글쓰기 작성", to: "/app/boards/FREE_BOARD/new", icon: PenSquare },
@@ -90,14 +83,6 @@ const GAME_ITEMS = [
     { id: "game-six-nimmt", label: "6 nimmt! (젝스님트)", keywords: "six nimmt 소머리 카드", to: "/app/games/six-nimmt" },
     { id: "game-mafia", label: "마피아 (Mafia)", keywords: "mafia 추리 투표 파티", to: "/app/games/mafia" },
     { id: "game-citadels", label: "시티델 (Citadels)", keywords: "citadels 도시 건설 캐릭터", to: "/app/games/citadels" },
-    { id: "game-arena", label: "LAN Arena", keywords: "arena 슈터 비디오 액션", to: "/app/games/video/arena" },
-    { id: "game-fortress", label: "Fortress", keywords: "fortress 포트리스 포격", to: "/app/games/video/fortress" },
-    { id: "game-defense", label: "Defense", keywords: "defense 타워 디펜스 협동", to: "/app/games/video/defense" },
-    { id: "game-kart", label: "Kart Dash", keywords: "kart 카트 레이싱", to: "/app/games/video/kart" },
-    { id: "game-bomb", label: "Bomb Battle", keywords: "bomb 폭탄 배틀", to: "/app/games/video/bomb" },
-    { id: "game-snake", label: "Snake Rush", keywords: "snake 스네이크", to: "/app/games/video/snake" },
-    { id: "game-coin", label: "Coin Collector", keywords: "coin 코인 수집", to: "/app/games/video/coin" },
-    { id: "game-rpg", label: "Good_ETC RPG", keywords: "rpg 솔로 탐험", to: "/app/games/video/rpg" },
 ];
 
 const ADMIN_ITEMS = [
