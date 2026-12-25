@@ -1,4 +1,5 @@
 import { Eye, EyeOff, Sparkles } from "lucide-react";
+import { GameActionSheet } from "../shared/GameActionSheet.jsx";
 
 const HAND_RANK_LADDER = [
   { rank: 8, name: "스트레이트 플러시", sample: "A♠ K♠ Q♠ J♠ 10♠" },
@@ -27,6 +28,7 @@ const PokerHeroHandDock = ({
   cardsHidden = false,
   onToggleHidden = () => {},
   showRankGuide = false,
+  onCloseRankGuide = () => {},
   onToggleDrawCard = () => {},
   pokerCardId = () => "",
   pokerCardRank = () => "",
@@ -145,31 +147,32 @@ const PokerHeroHandDock = ({
         </div>
       </div>
 
-      {showRankGuide && (
-        <div className="mt-3 rounded-2xl border border-amber-300/30 bg-black/50 p-3">
-          <div className="mb-2 text-[11px] font-black uppercase tracking-[0.14em] text-amber-300">
-            포커 족보 순위 (위일수록 강함)
-          </div>
-          <div className="grid gap-1.5 sm:grid-cols-3">
-            {HAND_RANK_LADDER.map((item) => {
-              const isMine = !cardsHidden && category === item.rank;
-              return (
-                <div
-                  key={item.rank}
-                  className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] ${
-                    isMine
-                      ? "border-amber-300 bg-amber-400/20 font-black text-amber-100"
-                      : "border-white/10 bg-white/10 font-bold text-white/80"
-                  }`}
-                >
-                  <span>{item.name}</span>
-                  <span className="text-[10px] opacity-75">{item.sample}</span>
-                </div>
-              );
-            })}
-          </div>
+      <GameActionSheet
+        open={Boolean(showRankGuide)}
+        onClose={onCloseRankGuide}
+        title="포커 족보 순위표"
+        subtitle="위일수록 강한 족보입니다. 현재 내 완성 족보가 금색으로 표시됩니다."
+        maxWidthClass="sm:max-w-lg"
+      >
+        <div className="grid gap-2 sm:grid-cols-2">
+          {HAND_RANK_LADDER.map((item) => {
+            const isMine = !cardsHidden && category === item.rank;
+            return (
+              <div
+                key={item.rank}
+                className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                  isMine
+                    ? "border-amber-400 bg-amber-400/20 font-black text-ink ring-1 ring-amber-400/60"
+                    : "border-line bg-control font-bold text-ink"
+                }`}
+              >
+                <span>{item.name}</span>
+                <span className="text-[11px] text-ink-muted">{item.sample}</span>
+              </div>
+            );
+          })}
         </div>
-      )}
+      </GameActionSheet>
     </div>
   );
 };

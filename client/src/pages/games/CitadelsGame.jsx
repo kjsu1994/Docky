@@ -35,6 +35,16 @@ import {
   GameWaitingRoomShell,
   useGameShellUi,
 } from "../../components/game-shell/index.js";
+import {
+  CitadelsCardInspectSheet,
+  CitadelsCharacterCard3D,
+  CitadelsCityTileMini,
+  CitadelsDistrictCard3D,
+  CitadelsGlassPanel,
+  CitadelsGoldCoins3D,
+  CitadelsStageShell,
+} from "./citadels/CitadelsCard3D.jsx";
+import { GameBoardSkeleton } from "./shared/GameBoardSkeleton.jsx";
 
 const GAME_CODE = "citadels";
 const ROOM_STORAGE_KEY = "citadels_last_room_id";
@@ -4291,7 +4301,12 @@ const CitadelsFxBridge = ({ status, phase, activeCharacter, myTurn, roundNo, eve
   const banner = status === "FINISHED"
     ? { signal: "cit-fin", title: "시티델 게임 종료!", subtitle: "도시 최종 점수가 집계되었습니다.", tone: "gold" }
     : myTurn && status === "PLAYING"
-      ? { signal: `cit-turn-${roundNo}-${phase}-${activeCharacter || ""}`, title: `내 차례 · ${characterLabels[activeCharacter] || phase || "행동"}`, subtitle: `라운드 ${roundNo || 1}`, tone: "turn" }
+      ? {
+          signal: `cit-turn-${roundNo}-${phase}-${activeCharacter || ""}`,
+          title: `내 차례 · ${phase === "TURN_ACTION" ? (characterLabels[activeCharacter] || "차례 행동") : (phaseLabels[phase] || "행동")}`,
+          subtitle: `라운드 ${roundNo || 1}`,
+          tone: "turn",
+        }
       : { signal: "", title: "", subtitle: "", tone: "phase" };
 
   return (
@@ -4319,8 +4334,11 @@ export const CitadelsGame = () => {
   const [redrawIds, setRedrawIds] = useState([]);
   const [laboratoryCardId, setLaboratoryCardId] = useState("");
   const [startBotCount, setStartBotCount] = useState(0);
+  const [inspectedCard, setInspectedCard] = useState(null);
 
   const mountedRef = useRef(false);
+  const stageRef = useRef(null);
+  const vfxRef = useRef(null);
   const stompRef = useRef(null);
   const stompInitRef = useRef(null);
   const gameSubRef = useRef(null);
@@ -4919,6 +4937,29 @@ export const CitadelsGame = () => {
       const result = await tabletopGameAdapter.sendAction(GAME_CODE, roomIdOf(selectedRoom), payload);
       if (result?.room) setSelectedRoom(result.room);
       setGameState(result?.gameState || null);
+      const vfx = vfxRef.current;
+      if (vfx && payload?.actionType) {
+        if (payload.actionType === "TAKE_GOLD") {
+          vfx.flyOrb({ fromAnchor: "cit-action-gold", toAnchor: "cit-my-gold", fxKey: "gold", count: 3 });
+          vfx.burst({ anchor: "cit-my-gold", fxKey: "gold", count: 16, floatText: "+2 금화", textColor: "#fde047" });
+        } else if (payload.actionType === "DRAW_DISTRICTS") {
+          vfx.flyOrb({ fromAnchor: "cit-action-draw", toAnchor: "cit-my-hand", fxKey: "sapphire", count: 2 });
+        } else if (payload.actionType === "BUILD_DISTRICT") {
+          const builtId = payload.cardIds?.[0];
+          vfx.burst({ anchor: builtId ? `cit-card-${builtId}` : "cit-my-hand", fxKey: "emerald", count: 26, floatText: "구역 건설!", textColor: "#6ee7b7" });
+        } else if (payload.actionType === "COLLECT_COLOR_INCOME") {
+          vfx.flyOrb({ fromAnchor: "cit-action-income", toAnchor: "cit-my-gold", fxKey: "gold", count: 3 });
+          vfx.burst({ anchor: "cit-my-gold", fxKey: "gold", count: 20, floatText: "+세금 수입!", textColor: "#fde047" });
+        } else if (payload.actionType === "CHOOSE_CHARACTER") {
+          vfx.burst({ anchor: `cit-char-${payload.pieceCode}`, fxKey: "gold", count: 22, floatText: characterName(payload.pieceCode), textColor: "#fde047" });
+        } else if (payload.actionType === "ASSASSIN_TARGET") {
+          vfx.burst({ anchor: "cit-stage-hud", fxKey: "ruby", count: 22, floatText: "암살 지목!", textColor: "#fda4af" });
+        } else if (payload.actionType === "THIEF_TARGET") {
+          vfx.burst({ anchor: "cit-stage-hud", fxKey: "gold", count: 20, floatText: "도둑 지목!", textColor: "#fde047" });
+        } else if (payload.actionType === "WARLORD_DESTROY") {
+          vfx.burst({ anchor: `cit-city-${payload.targetSeatNo}`, fxKey: "ruby", count: 28, floatText: "구역 파괴!", textColor: "#fda4af" });
+        }
+      }
       setActionFeedback({
         status: "done",
         label: actionLabel,
@@ -4973,25 +5014,42 @@ export const CitadelsGame = () => {
   };
 
   const renderActionPanel = () => (
-    <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-lg">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <div className="text-lg font-black text-slate-900">내 손패</div>
-          <div className="rounded-full bg-slate-100 px-3 py-1 text-xs font-black text-slate-600">금화 {myGold}</div>
-        </div>
-        <div className="mb-3 rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold leading-relaxed text-slate-600">
-          건설 가능 {buildableCards}/{myHand.length}장 · 색상 보너스 {colorProgress.completed ? "가능" : `부족: ${colorProgress.missingText}`}
+    <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_350px]">
+      <CitadelsGlassPanel>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2" data-fx-anchor="cit-my-hand">
+          <div>
+            <div className="text-lg font-black text-ink">내 손패 · 구역 카드</div>
+            <div className="mt-0.5 text-xs font-bold text-ink-muted">
+              건설 가능 {buildableCards}/{myHand.length}장 · 색상 보너스 {colorProgress.completed ? "달성 가능" : `부족: ${colorProgress.missingText}`}
+            </div>
+          </div>
+          <CitadelsGoldCoins3D count={myGold} anchor="cit-my-gold" />
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          {myHand.map((card) => (
-            <CitadelsCard
-              key={cardIdOf(card)}
-              card={card}
-              selected={redrawIds.includes(cardIdOf(card)) || laboratoryCardId === cardIdOf(card)}
-              onClick={activeCharacter === "MAGICIAN" && isMyTurn && !characterAbilityUsed ? () => toggleRedrawCard(cardIdOf(card)) : undefined}
-              actionLabel={buildHintForCard(card)}
-            />
-          ))}
+          {myHand.map((card) => {
+            const cid = cardIdOf(card);
+            const cardBuildable = canBuild && myGold >= cardCostOf(card) && canBuildDuplicate(myCitadelsPlayer, card);
+            const isMagicianPick = activeCharacter === "MAGICIAN" && isMyTurn && !characterAbilityUsed;
+            return (
+              <CitadelsDistrictCard3D
+                key={cid}
+                cardId={cid}
+                name={cardNameOf(card)}
+                color={cardColorOf(card)}
+                cost={cardCostOf(card)}
+                selected={redrawIds.includes(cid) || laboratoryCardId === cid}
+                buildable={cardBuildable}
+                actionLabel={buildHintForCard(card)}
+                onClick={() => (isMagicianPick ? toggleRedrawCard(cid) : setInspectedCard(card))}
+                onQuickBuild={
+                  canBuild
+                    ? () => sendAction({ actionType: "BUILD_DISTRICT", cardIds: [cid] }, "구역을 건설할 수 없습니다.")
+                    : undefined
+                }
+                quickBuildBusy={actionBusy}
+              />
+            );
+          })}
           {!myHand.length && (
             <CitadelsEmptyHandPanel
               currentPhaseLabel={currentPhaseLabel}
@@ -5005,70 +5063,80 @@ export const CitadelsGame = () => {
             />
           )}
         </div>
-        {canBuild && (
-          <div className="mt-4 grid gap-2 sm:grid-cols-2">
-            {myHand.map((card) => (
-              <button
-                key={cardIdOf(card)}
-                type="button"
-                disabled={actionBusy || myGold < cardCostOf(card) || !canBuildDuplicate(myCitadelsPlayer, card)}
-                onClick={() => sendAction({ actionType: "BUILD_DISTRICT", cardIds: [cardIdOf(card)] }, "구역을 건설할 수 없습니다.")}
-                className="min-h-10 rounded-xl bg-slate-900 px-3 text-xs font-black text-white disabled:opacity-40"
-              >
-                <span className="inline-flex items-center justify-center gap-1"><Hammer className="h-3.5 w-3.5" />{cardNameOf(card)} · {cardCostOf(card)}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      </CitadelsGlassPanel>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-lg">
-        <div className="mb-3 text-lg font-black text-slate-900">액션</div>
-        <div className="grid gap-2">
-          <button type="button" disabled={!isMyTurn || actionTaken || actionBusy} onClick={() => sendAction({ actionType: "TAKE_GOLD" })} className="min-h-12 rounded-xl bg-amber-500 px-4 py-2 text-left text-sm font-black text-white disabled:opacity-40">
+      <CitadelsGlassPanel highlight={isMyTurn}>
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="text-lg font-black text-ink">궁정 액션</div>
+          {isMyTurn && (
+            <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-black text-amber-600 dark:text-amber-300">
+              내 차례
+            </span>
+          )}
+        </div>
+        <div className="grid gap-2.5">
+          <button
+            type="button"
+            data-fx-anchor="cit-action-gold"
+            disabled={!isMyTurn || actionTaken || actionBusy}
+            onClick={() => sendAction({ actionType: "TAKE_GOLD" })}
+            className="min-h-12 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-4 py-2 text-left text-sm font-black text-slate-950 shadow-md transition hover:brightness-110 active:scale-[0.99] disabled:opacity-40"
+          >
             <span className="inline-flex items-center gap-2"><Coins className="h-4 w-4" />금화 2개 받기</span>
           </button>
-          <button type="button" disabled={!isMyTurn || actionTaken || actionBusy} onClick={() => sendAction({ actionType: "DRAW_DISTRICTS" })} className="min-h-12 rounded-xl bg-slate-900 px-4 py-2 text-left text-sm font-black text-white disabled:opacity-40">
+          <button
+            type="button"
+            data-fx-anchor="cit-action-draw"
+            disabled={!isMyTurn || actionTaken || actionBusy}
+            onClick={() => sendAction({ actionType: "DRAW_DISTRICTS" })}
+            className="min-h-12 rounded-xl bg-gradient-to-r from-indigo-600 to-slate-800 px-4 py-2 text-left text-sm font-black text-white shadow-md transition hover:brightness-110 active:scale-[0.99] disabled:opacity-40"
+          >
             <span className="inline-flex items-center gap-2"><BookOpen className="h-4 w-4" />구역 카드 뽑기</span>
-            <span className="mt-0.5 block text-[11px] font-bold text-white/75">{hasDistrict(myCitadelsPlayer, "OBSERVATORY") ? "천문대로 3장 중 선택" : "2장 중 1장 선택"}{hasDistrict(myCitadelsPlayer, "LIBRARY") ? " · 도서관으로 더 많이 보관" : ""}</span>
+            <span className="mt-0.5 block text-[11px] font-bold text-white/80">{hasDistrict(myCitadelsPlayer, "OBSERVATORY") ? "천문대로 3장 중 선택" : "2장 중 1장 선택"}{hasDistrict(myCitadelsPlayer, "LIBRARY") ? " · 도서관으로 더 많이 보관" : ""}</span>
           </button>
           {incomeColor && (
-            <button type="button" disabled={!isMyTurn || incomeTaken || afterWarlordDestruction || actionBusy} onClick={() => sendAction({ actionType: "COLLECT_COLOR_INCOME" })} className="min-h-12 rounded-xl bg-emerald-600 px-4 py-2 text-left text-sm font-black text-white disabled:opacity-40">
+            <button
+              type="button"
+              data-fx-anchor="cit-action-income"
+              disabled={!isMyTurn || incomeTaken || afterWarlordDestruction || actionBusy}
+              onClick={() => sendAction({ actionType: "COLLECT_COLOR_INCOME" })}
+              className="min-h-12 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-4 py-2 text-left text-sm font-black text-white shadow-md transition hover:brightness-110 disabled:opacity-40"
+            >
               <span>{colorLabels[incomeColor]} 수입 받기 · +{incomePreview} 금화</span>
             </button>
           )}
           {activeCharacter === "MAGICIAN" && (
-            <button type="button" disabled={!isMyTurn || characterAbilityUsed || actionBusy} onClick={() => sendAction({ actionType: "MAGICIAN_REDRAW", cardIds: redrawIds })} className="min-h-11 rounded-xl bg-violet-600 px-4 text-sm font-black text-white disabled:opacity-40">
+            <button type="button" disabled={!isMyTurn || characterAbilityUsed || actionBusy} onClick={() => sendAction({ actionType: "MAGICIAN_REDRAW", cardIds: redrawIds })} className="min-h-11 rounded-xl bg-violet-600 px-4 text-sm font-black text-white shadow transition hover:bg-violet-500 disabled:opacity-40">
               선택 손패 교체 · {redrawIds.length}장
             </button>
           )}
           {hasDistrict(myCitadelsPlayer, "LABORATORY") && (
-            <div className="grid gap-2 sm:grid-cols-[1fr_112px]">
-              <select aria-label="실험실로 버릴 카드" value={laboratoryCardId} disabled={!canUseLaboratory || actionBusy} onChange={(event) => setLaboratoryCardId(event.target.value)} className="min-h-10 rounded-xl border border-slate-200 px-3 text-xs font-bold text-slate-700">
+            <div className="grid gap-2 sm:grid-cols-[1fr_104px]">
+              <select aria-label="실험실로 버릴 카드" value={laboratoryCardId} disabled={!canUseLaboratory || actionBusy} onChange={(event) => setLaboratoryCardId(event.target.value)} className="min-h-10 rounded-xl border border-line bg-control px-3 text-xs font-bold text-ink">
                 <option value="">실험실 카드 선택</option>
                 {myHand.map((card) => <option key={cardIdOf(card)} value={cardIdOf(card)}>{cardNameOf(card)} · +2 금화</option>)}
               </select>
-              <button type="button" disabled={!canUseLaboratory || !laboratoryCardId || actionBusy} onClick={() => sendAction({ actionType: "LABORATORY_DISCARD", cardIds: [laboratoryCardId] })} className="min-h-10 rounded-xl bg-amber-100 px-3 text-xs font-black text-amber-800 disabled:opacity-40">사용</button>
+              <button type="button" disabled={!canUseLaboratory || !laboratoryCardId || actionBusy} onClick={() => sendAction({ actionType: "LABORATORY_DISCARD", cardIds: [laboratoryCardId] })} className="min-h-10 rounded-xl bg-amber-500/20 px-3 text-xs font-black text-amber-700 dark:text-amber-200 disabled:opacity-40">사용</button>
             </div>
           )}
           {hasDistrict(myCitadelsPlayer, "SMITHY") && (
-            <button type="button" disabled={!canUseSmithy || actionBusy} onClick={() => sendAction({ actionType: "SMITHY_DRAW" })} className="min-h-10 rounded-xl bg-slate-800 px-3 text-xs font-black text-white disabled:opacity-40">
+            <button type="button" disabled={!canUseSmithy || actionBusy} onClick={() => sendAction({ actionType: "SMITHY_DRAW" })} className="min-h-10 rounded-xl bg-ink px-3 text-xs font-black text-ink-inverse disabled:opacity-40">
               대장간 · 금화 2개로 카드 3장
             </button>
           )}
-          <button type="button" disabled={!canEndTurn} onClick={() => sendAction({ actionType: "END_TURN" })} className="min-h-11 rounded-xl bg-slate-100 px-4 text-sm font-black text-slate-700 disabled:opacity-40">
+          <button type="button" disabled={!canEndTurn} onClick={() => sendAction({ actionType: "END_TURN" })} className="min-h-11 rounded-xl border border-line bg-control px-4 text-sm font-black text-ink transition hover:bg-surface disabled:opacity-40">
             턴 종료
           </button>
         </div>
 
         {(activeCharacter === "ASSASSIN" || activeCharacter === "THIEF") && (
-          <div className="mt-4 rounded-2xl bg-slate-50 p-3">
-            <div className="mb-2 text-xs font-black text-slate-500">{activeCharacter === "ASSASSIN" ? "암살 대상" : "도둑 대상"}</div>
+          <div className="mt-4 rounded-2xl border border-line bg-control/75 p-3">
+            <div className="mb-2 text-xs font-black text-ink-muted">{activeCharacter === "ASSASSIN" ? "암살 대상 지목" : "도둑 대상 지목"}</div>
             <div className="grid grid-cols-2 gap-2">
               {Object.keys(characterLabels)
                 .filter((code) => code !== activeCharacter && (activeCharacter !== "THIEF" || (code !== "ASSASSIN" && code !== murderedCharacter)))
                 .map((code) => (
-                  <button key={code} type="button" disabled={!isMyTurn || characterAbilityUsed || actionBusy} onClick={() => sendAction({ actionType: activeCharacter === "ASSASSIN" ? "ASSASSIN_TARGET" : "THIEF_TARGET", pieceCode: code })} className="min-h-9 rounded-xl bg-white px-3 text-xs font-black text-slate-700 disabled:opacity-40">
+                  <button key={code} type="button" disabled={!isMyTurn || characterAbilityUsed || actionBusy} onClick={() => sendAction({ actionType: activeCharacter === "ASSASSIN" ? "ASSASSIN_TARGET" : "THIEF_TARGET", pieceCode: code })} className="min-h-9 rounded-xl border border-line bg-surface px-3 text-xs font-black text-ink transition hover:border-amber-400 disabled:opacity-40">
                     {characterName(code)}
                   </button>
                 ))}
@@ -5077,13 +5145,13 @@ export const CitadelsGame = () => {
         )}
 
         {activeCharacter === "MAGICIAN" && (
-          <div className="mt-4 rounded-2xl bg-slate-50 p-3">
-            <div className="mb-2 text-xs font-black text-slate-500">손패 교환</div>
+          <div className="mt-4 rounded-2xl border border-line bg-control/75 p-3">
+            <div className="mb-2 text-xs font-black text-ink-muted">손패 교환</div>
             <div className="grid gap-2">
               {citadelsPlayers.filter((player) => Number(get(player, "seat_no", "seatNo", 0)) !== mySeatNo).map((player) => {
                 const targetSeatNo = Number(get(player, "seat_no", "seatNo", 0));
                 return (
-                  <button key={targetSeatNo} type="button" disabled={!isMyTurn || characterAbilityUsed || actionBusy} onClick={() => sendAction({ actionType: "MAGICIAN_EXCHANGE", targetSeatNo })} className="min-h-9 rounded-xl bg-white px-3 text-xs font-black text-slate-700 disabled:opacity-40">
+                  <button key={targetSeatNo} type="button" disabled={!isMyTurn || characterAbilityUsed || actionBusy} onClick={() => sendAction({ actionType: "MAGICIAN_EXCHANGE", targetSeatNo })} className="min-h-9 rounded-xl border border-line bg-surface px-3 text-xs font-black text-ink transition hover:border-violet-400 disabled:opacity-40">
                     {playerName(players, targetSeatNo)}와 교환
                   </button>
                 );
@@ -5091,8 +5159,7 @@ export const CitadelsGame = () => {
             </div>
           </div>
         )}
-
-      </div>
+      </CitadelsGlassPanel>
     </section>
   );
 
@@ -5317,295 +5384,370 @@ export const CitadelsGame = () => {
             onLeave={leaveRoom}
           />
 
+          {!gameState && <GameBoardSkeleton variant="cards" />}
+
           {gameState && (
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
-              <main className="space-y-4">
-                <section
-                  className={`rounded-2xl border p-4 shadow-panel sm:p-5 ${
-                    isMyTurn || isMySelection || isMyDistrictChoice || isMyGraveyardChoice
-                      ? "border-amber-500/40 bg-amber-500/10"
-                      : "border-line bg-surface"
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2 text-xs font-black text-ink-muted">
-                        현재 흐름
-                      </div>
-                      <div className="mt-1 text-xl font-black text-ink sm:text-2xl">
-                        {phase === "CHARACTER_SELECTION"
-                          ? `${playerName(players, chooserSeatNo)} 캐릭터 ${selectionStep === "DISCARD" ? "버림" : "선택"}`
-                          : phase === "DISTRICT_CHOICE"
-                            ? `${playerName(players, pendingChoiceSeatNo)} 구역 카드 선택`
-                            : phase === "GRAVEYARD_CHOICE"
-                              ? `${playerName(players, pendingGraveyardSeatNo)} 묘지 선택`
-                              : phase === "FINISHED"
-                                ? "게임 종료"
-                                : `${characterName(activeCharacter)} · ${playerName(players, activeSeatNo)} 차례`}
-                      </div>
-                    </div>
-                    {winnerSeatNo > 0 && (
-                      <div className="rounded-full bg-emerald-500/15 px-4 py-2 text-sm font-black text-emerald-700 dark:text-emerald-300">
-                        승자 {playerName(players, winnerSeatNo)}
-                      </div>
-                    )}
-                  </div>
-                  <div
-                    className="mt-3 rounded-2xl border border-line bg-surface/90 p-3 shadow-sm"
-                    role="status"
-                    aria-live="polite"
-                    aria-atomic="true"
+            <CitadelsStageShell stageRef={stageRef} vfxRef={vfxRef}>
+              <header
+                className="sticky top-0 z-20 -mx-3 -mt-3 mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-amber-300/20 bg-surface/95 px-4 py-2.5 shadow-sm sm:-mx-5 sm:-mt-5 sm:px-5"
+                data-fx-anchor="cit-stage-hud"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-black ${
+                      isMyTurn || isMySelection || isMyDistrictChoice || isMyGraveyardChoice
+                        ? "bg-amber-400 text-slate-950"
+                        : "bg-control text-ink"
+                    }`}
                   >
-                    <div className="flex items-start gap-3">
-                      <div className="mt-0.5 rounded-xl bg-amber-500 p-2 text-white">
-                        <Target className="h-4 w-4" />
+                    <Crown className="h-3.5 w-3.5" />
+                    라운드 {Number(get(gameState, "round_no", "roundNo", 1))} · {currentPhaseLabel}
+                  </span>
+                  <span className="text-xs font-black text-ink">
+                    {phase === "CHARACTER_SELECTION"
+                      ? `${playerName(players, chooserSeatNo)} 캐릭터 ${selectionStep === "DISCARD" ? "버림" : "선택"}`
+                      : phase === "DISTRICT_CHOICE"
+                        ? `${playerName(players, pendingChoiceSeatNo)} 구역 선택`
+                        : phase === "GRAVEYARD_CHOICE"
+                          ? `${playerName(players, pendingGraveyardSeatNo)} 묘지 선택`
+                          : phase === "FINISHED"
+                            ? "게임 종료"
+                            : `${characterName(activeCharacter)} · ${playerName(players, activeSeatNo)}`}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <CitadelsGoldCoins3D count={myGold} anchor="cit-hud-gold" />
+                  <span className="rounded-full border border-line bg-control px-2.5 py-1 text-[11px] font-black text-ink">
+                    손패 {myHand.length} · 건설 {builtThisTurn}/{buildLimit}
+                  </span>
+                </div>
+              </header>
+
+              <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_316px]">
+                <main className="space-y-4">
+                  <CitadelsGlassPanel
+                    highlight={isMyTurn || isMySelection || isMyDistrictChoice || isMyGraveyardChoice}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 text-xs font-black text-amber-600 dark:text-amber-300">
+                          라운드 {Number(get(gameState, "round_no", "roundNo", 1))} · {currentPhaseLabel}
+                        </div>
+                        <div className="mt-1 text-lg font-black text-ink sm:text-2xl">
+                          {phase === "CHARACTER_SELECTION"
+                            ? `${playerName(players, chooserSeatNo)} 캐릭터 ${selectionStep === "DISCARD" ? "버림" : "선택"}`
+                            : phase === "DISTRICT_CHOICE"
+                              ? `${playerName(players, pendingChoiceSeatNo)} 구역 카드 선택`
+                              : phase === "GRAVEYARD_CHOICE"
+                                ? `${playerName(players, pendingGraveyardSeatNo)} 묘지 선택`
+                                : phase === "FINISHED"
+                                  ? "게임 종료"
+                                  : `${characterName(activeCharacter)} · ${playerName(players, activeSeatNo)} 차례`}
+                        </div>
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[11px] font-black text-amber-700 dark:text-amber-300">지금 할 일</div>
-                        <div className="mt-0.5 text-sm font-black leading-relaxed text-ink">{turnGuidance}</div>
-                        <div className="mt-2 grid grid-cols-4 gap-1.5">
-                          {[
-                            { label: "금화", value: myGold },
-                            { label: "손패", value: myHand.length },
-                            { label: "건설", value: `${builtThisTurn}/${buildLimit}` },
-                            { label: "색상", value: colorProgress.completed ? "보너스" : `${5 - colorProgress.missing.length}/5` },
-                          ].map((item) => (
-                            <div key={item.label} className="min-w-0 rounded-xl border border-line/70 bg-control px-2 py-1.5">
-                              <div className="truncate text-[10px] font-bold text-ink-muted">{item.label}</div>
-                              <div className="truncate text-[11px] font-black text-ink">{item.value}</div>
-                            </div>
-                          ))}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {winnerSeatNo > 0 && (
+                          <div className="rounded-full bg-emerald-500/20 px-4 py-1.5 text-sm font-black text-emerald-700 dark:text-emerald-300">
+                            승자 {playerName(players, winnerSeatNo)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div
+                      className="mt-3 rounded-2xl border border-line/80 bg-surface/85 p-3 shadow-sm"
+                      role="status"
+                      aria-live="polite"
+                      aria-atomic="true"
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="mt-0.5 rounded-xl bg-amber-500 p-2 text-slate-950 shadow">
+                          <Target className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[11px] font-black text-amber-600 dark:text-amber-300">지금 할 일</div>
+                          <div className="mt-0.5 text-sm font-black leading-relaxed text-ink">{turnGuidance}</div>
+                          <div className="mt-2 grid grid-cols-4 gap-1.5">
+                            {[
+                              { label: "금화", value: myGold },
+                              { label: "손패", value: `${myHand.length}장` },
+                              { label: "건설", value: `${builtThisTurn}/${buildLimit}` },
+                              { label: "색상", value: colorProgress.completed ? "보너스" : `${5 - colorProgress.missing.length}/5` },
+                            ].map((item) => (
+                              <div key={item.label} className="min-w-0 rounded-xl border border-line/70 bg-control px-2 py-1.5">
+                                <div className="truncate text-[10px] font-bold text-ink-muted">{item.label}</div>
+                                <div className="truncate text-[11px] font-black text-ink">{item.value}</div>
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                </section>
+                  </CitadelsGlassPanel>
 
-                {phase === "CHARACTER_SELECTION" && (
-                  <section className="surface-panel p-4 sm:p-5">
-                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-lg font-black text-ink">캐릭터 선택</div>
-                      <div className="text-xs font-bold text-ink-muted">
-                        {isMySelection ? "내가 처리할 차례입니다." : "선택 차례를 기다리는 중입니다."}
-                      </div>
-                    </div>
-                    {!!faceUpRemovedCharacters.length && (
-                      <div className="mb-4 rounded-2xl border border-line bg-control/70 p-3">
-                        <div className="mb-2 text-xs font-black text-ink-muted">공개로 제외된 캐릭터</div>
-                        <div className="flex flex-wrap gap-2">
-                          {faceUpRemovedCharacters.map((card) => (
-                            <span
-                              key={card.code}
-                              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-xs font-black text-ink"
-                            >
-                              <CitadelsCharacterSigil code={card.code} className="h-5 w-5" />
-                              {characterName(card.code)}
-                            </span>
-                          ))}
+                  {phase === "CHARACTER_SELECTION" && (
+                    <CitadelsGlassPanel highlight={isMySelection}>
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-lg font-black text-ink">비밀 캐릭터 선택</div>
+                        <div className="text-xs font-bold text-ink-muted">
+                          {isMySelection ? "원하는 캐릭터 초상화를 눌러 선택하세요." : "선택 차례를 기다리는 중입니다."}
                         </div>
                       </div>
-                    )}
-                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                      {availableCharacters.map((card) => (
-                        <CharacterButton
-                          key={card.code}
-                          code={card.code}
-                          mode={selectionStep === "DISCARD" ? "버릴 캐릭터" : "선택할 캐릭터"}
-                          disabled={!isMySelection || actionBusy}
-                          onClick={() =>
-                            sendAction({
-                              actionType: selectionStep === "DISCARD" ? "DISCARD_CHARACTER" : "CHOOSE_CHARACTER",
-                              pieceCode: card.code,
-                            })
-                          }
-                        />
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {phase === "DISTRICT_CHOICE" && (
-                  <section className="surface-panel p-4 sm:p-5">
-                    <div className="mb-3 text-lg font-black text-ink">구역 카드 보관</div>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {pendingChoices.map((card) => {
-                        const cardId = cardIdOf(card);
-                        return (
-                          <CitadelsCard
-                            key={cardId}
-                            card={card}
-                            selected={pendingKeepIds.includes(cardId)}
-                            onClick={isMyDistrictChoice ? () => toggleKeepCard(cardId) : undefined}
-                            actionLabel={pendingKeepIds.includes(cardId) ? "보관 선택됨" : "클릭해서 선택"}
+                      {!!faceUpRemovedCharacters.length && (
+                        <div className="mb-4 rounded-2xl border border-line bg-control/75 p-3">
+                          <div className="mb-2 text-xs font-black text-ink-muted">공개로 제외된 캐릭터</div>
+                          <div className="flex flex-wrap gap-2">
+                            {faceUpRemovedCharacters.map((card) => (
+                              <span
+                                key={card.code}
+                                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-xs font-black text-ink"
+                              >
+                                <CitadelsCharacterSigil code={card.code} className="h-5 w-5" />
+                                {characterName(card.code)}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                        {availableCharacters.map((card) => (
+                          <CitadelsCharacterCard3D
+                            key={card.code}
+                            code={card.code}
+                            name={characterName(card.code)}
+                            help={characterHelp[card.code]}
+                            mode={selectionStep === "DISCARD" ? "버릴 캐릭터" : "선택 가능"}
+                            disabled={!isMySelection || actionBusy}
+                            onClick={() =>
+                              sendAction({
+                                actionType: selectionStep === "DISCARD" ? "DISCARD_CHARACTER" : "CHOOSE_CHARACTER",
+                                pieceCode: card.code,
+                              })
+                            }
                           />
+                        ))}
+                      </div>
+                    </CitadelsGlassPanel>
+                  )}
+
+                  {phase === "DISTRICT_CHOICE" && (
+                    <CitadelsGlassPanel highlight={isMyDistrictChoice}>
+                      <div className="mb-3 flex items-center justify-between gap-2">
+                        <div className="text-lg font-black text-ink">구역 카드 보관 ({pendingKeepIds.length}/{pendingKeepCount})</div>
+                        <span className="text-xs font-bold text-ink-muted">카드를 탭해 보관할 구역을 고르세요</span>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {pendingChoices.map((card) => {
+                          const cardId = cardIdOf(card);
+                          const isPicked = pendingKeepIds.includes(cardId);
+                          return (
+                            <CitadelsDistrictCard3D
+                              key={cardId}
+                              cardId={cardId}
+                              name={cardNameOf(card)}
+                              color={cardColorOf(card)}
+                              cost={cardCostOf(card)}
+                              selected={isPicked}
+                              buildable={isMyDistrictChoice && !isPicked}
+                              onClick={isMyDistrictChoice ? () => toggleKeepCard(cardId) : undefined}
+                              actionLabel={isPicked ? "보관 선택됨" : "탭해서 선택"}
+                            />
+                          );
+                        })}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!isMyDistrictChoice || pendingKeepIds.length !== pendingKeepCount || actionBusy}
+                        onClick={() => sendAction({ actionType: "KEEP_DISTRICT_CARDS", cardIds: pendingKeepIds })}
+                        className="mt-4 min-h-12 w-full rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 px-4 text-sm font-black text-slate-950 shadow-lg transition hover:brightness-110 disabled:opacity-45"
+                      >
+                        {pendingKeepCount}장 보관 확정
+                      </button>
+                    </CitadelsGlassPanel>
+                  )}
+
+                  {phase === "GRAVEYARD_CHOICE" && (
+                    <CitadelsGlassPanel highlight={isMyGraveyardChoice} className="border-violet-500/40">
+                      <div className="text-lg font-black text-ink">묘지 회수 선택</div>
+                      <div className="mt-1 text-xs font-bold leading-relaxed text-ink-muted">
+                        {cardNameOf(pendingGraveyardCard)}을 금화 1개로 손패에 되돌릴 수 있습니다.
+                      </div>
+                      <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                        <button
+                          type="button"
+                          disabled={!isMyGraveyardChoice || actionBusy || myGold < 1}
+                          onClick={() => sendAction({ actionType: "GRAVEYARD_KEEP" })}
+                          className="min-h-11 rounded-xl bg-violet-600 px-4 text-sm font-black text-white shadow disabled:opacity-40"
+                        >
+                          금화 1개 내고 회수
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!isMyGraveyardChoice || actionBusy}
+                          onClick={() => sendAction({ actionType: "GRAVEYARD_DECLINE" })}
+                          className="min-h-11 rounded-xl border border-line bg-control px-4 text-sm font-black text-ink disabled:opacity-40"
+                        >
+                          버린 카드로 두기
+                        </button>
+                      </div>
+                    </CitadelsGlassPanel>
+                  )}
+
+                  {phase === "TURN_ACTION" && renderActionPanel()}
+
+                  <CitadelsGlassPanel>
+                    <div className="mb-3 flex items-center gap-2 text-base font-black text-ink">
+                      <Users className="h-4 w-4 text-amber-500" />
+                      도시 현황
+                    </div>
+                    <div className="grid gap-3 md:grid-cols-2">
+                      {citadelsPlayers.map((player) => {
+                        const seatNo = Number(get(player, "seat_no", "seatNo", 0));
+                        const city = cityOf(player);
+                        const characterCodes = charactersOf(player);
+                        const isActiveSeat = seatNo === activeSeatNo;
+                        return (
+                          <div
+                            key={seatNo}
+                            data-fx-anchor={`cit-city-${seatNo}`}
+                            className={`rounded-2xl border p-3.5 transition ${
+                              isActiveSeat
+                                ? "border-amber-400/65 bg-amber-500/12 shadow-md"
+                                : "border-line bg-control/70"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="font-black text-ink">
+                                {playerName(players, seatNo)}
+                                {seatNo === mySeatNo ? " (나)" : ""}
+                              </div>
+                              {seatNo === Number(get(gameState, "crown_seat_no", "crownSeatNo", 0)) && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-black text-amber-600 dark:text-amber-300">
+                                  <Crown className="h-3.5 w-3.5" />왕관
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs font-bold text-ink-muted">
+                              <span className="rounded-lg bg-surface/80 px-2 py-0.5">금화 {get(player, "gold", "gold", 0)}</span>
+                              <span className="rounded-lg bg-surface/80 px-2 py-0.5">손패 {get(player, "hand_count", "handCount", 0)}</span>
+                              <span className="rounded-lg bg-surface/80 px-2 py-0.5">구역 {city.length}/8</span>
+                            </div>
+                            {!!characterCodes.length && (
+                              <div className="mt-2 flex flex-wrap gap-1">
+                                {characterCodes.map((code) => (
+                                  <span
+                                    key={code}
+                                    className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-black text-amber-700 dark:text-amber-200"
+                                  >
+                                    {characterName(code)}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            <div className="mt-3 grid gap-2">
+                              {city.map((card) => {
+                                const blockedReason = destroyBlockedReason(player, card);
+                                const showWarlord = activeCharacter === "WARLORD" && isMyTurn && actionTaken && !warlordDestroyed;
+                                const canDestroy = showWarlord && !blockedReason;
+                                return (
+                                  <CitadelsCityTileMini
+                                    key={cardIdOf(card)}
+                                    name={cardNameOf(card)}
+                                    color={cardColorOf(card)}
+                                    cost={cardCostOf(card)}
+                                    showWarlordAction={showWarlord}
+                                    canDestroy={canDestroy}
+                                    destroyBusy={actionBusy}
+                                    destroyLabel={blockedReason || `파괴 비용 금화 ${warlordDestroyCost(player, card)}개`}
+                                    onDestroy={() =>
+                                      sendAction({
+                                        actionType: "WARLORD_DESTROY",
+                                        targetSeatNo: seatNo,
+                                        cardIds: [cardIdOf(card)],
+                                      })
+                                    }
+                                  />
+                                );
+                              })}
+                              {!city.length && (
+                                <div className="rounded-xl border border-dashed border-line/80 px-3 py-3 text-center text-[11px] font-bold text-ink-muted">
+                                  아직 건설된 구역이 없습니다
+                                </div>
+                              )}
+                            </div>
+                            {phase === "FINISHED" && (
+                              <div className="mt-3 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-2 text-xs font-black text-ink">
+                                최종 점수 {citadelsScoreOf(player)}점 · 보너스 {citadelsBonusScoreOf(player)}점
+                              </div>
+                            )}
+                          </div>
                         );
                       })}
                     </div>
-                    <button
-                      type="button"
-                      disabled={!isMyDistrictChoice || pendingKeepIds.length !== pendingKeepCount || actionBusy}
-                      onClick={() => sendAction({ actionType: "KEEP_DISTRICT_CARDS", cardIds: pendingKeepIds })}
-                      className="mt-4 min-h-11 w-full rounded-xl bg-ink px-4 text-sm font-black text-ink-inverse disabled:opacity-50"
-                    >
-                      {pendingKeepCount}장 보관
-                    </button>
-                  </section>
-                )}
+                  </CitadelsGlassPanel>
+                </main>
 
-                {phase === "GRAVEYARD_CHOICE" && (
-                  <section className="surface-panel border-violet-500/30 p-4 sm:p-5">
-                    <div className="text-lg font-black text-ink">묘지 선택</div>
-                    <div className="mt-1 text-xs font-bold leading-relaxed text-ink-muted">
-                      {cardNameOf(pendingGraveyardCard)}을 금화 1개로 손패에 되돌릴 수 있습니다.
-                    </div>
-                    <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                      <button
-                        type="button"
-                        disabled={!isMyGraveyardChoice || actionBusy || myGold < 1}
-                        onClick={() => sendAction({ actionType: "GRAVEYARD_KEEP" })}
-                        className="min-h-11 rounded-xl bg-violet-600 px-4 text-sm font-black text-white disabled:opacity-40"
-                      >
-                        금화 1개 내고 회수
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!isMyGraveyardChoice || actionBusy}
-                        onClick={() => sendAction({ actionType: "GRAVEYARD_DECLINE" })}
-                        className="min-h-11 rounded-xl border border-line bg-control px-4 text-sm font-black text-ink disabled:opacity-40"
-                      >
-                        버린 카드로 두기
-                      </button>
-                    </div>
-                  </section>
-                )}
-
-                {phase === "TURN_ACTION" && renderActionPanel()}
-
-                <section className="surface-panel p-4 sm:p-5">
-                  <div className="mb-3 flex items-center gap-2 text-base font-black text-ink">
-                    <Users className="h-4 w-4" />
-                    도시 현황
-                  </div>
-                  <div className="grid gap-3 md:grid-cols-2">
-                    {citadelsPlayers.map((player) => {
-                      const seatNo = Number(get(player, "seat_no", "seatNo", 0));
-                      const city = cityOf(player);
-                      const characterCodes = charactersOf(player);
-                      return (
-                        <div
-                          key={seatNo}
-                          className={`rounded-2xl border p-3 ${
-                            seatNo === activeSeatNo
-                              ? "border-amber-500/40 bg-amber-500/10"
-                              : "border-line bg-control/60"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="font-black text-ink">{playerName(players, seatNo)}</div>
-                            {seatNo === Number(get(gameState, "crown_seat_no", "crownSeatNo", 0)) && (
-                              <Crown className="h-4 w-4 text-amber-500" />
-                            )}
-                          </div>
-                          <div className="mt-1 text-xs font-bold text-ink-muted">
-                            금화 {get(player, "gold", "gold", 0)} · 손패 {get(player, "hand_count", "handCount", 0)} · 구역 {city.length}
-                          </div>
-                          {!!characterCodes.length && (
-                            <div className="mt-2 flex flex-wrap gap-1">
-                              {characterCodes.map((code) => (
-                                <span
-                                  key={code}
-                                  className="rounded-full border border-line bg-surface px-2 py-0.5 text-[10px] font-black text-ink-muted"
-                                >
-                                  {characterName(code)}
-                                </span>
-                              ))}
+                <aside className="space-y-4">
+                  <CitadelsGlassPanel>
+                    <div className="mb-3 text-sm font-black text-ink">궁정 연대기 · 최근 기록</div>
+                    <div className="max-h-[440px] space-y-2 overflow-auto pr-1">
+                      {[...events].slice(-12).reverse().map((event) => {
+                        const eventType = get(event, "event_type", "eventType", "");
+                        const seatNo = Number(get(event, "seat_no", "seatNo", 0));
+                        return (
+                          <div
+                            key={get(event, "event_no", "eventNo", eventType)}
+                            className="rounded-xl border border-line/70 bg-control/80 px-3 py-2 text-xs font-bold text-ink-muted"
+                          >
+                            <div className="font-black text-ink">{actionLabels[eventType] || eventType}</div>
+                            <div className="mt-1">
+                              {seatNo ? playerName(players, seatNo) : "시스템"} ·{" "}
+                              {characterName(get(event, "character_code", "characterCode", ""))}
                             </div>
-                          )}
-                          <div className="mt-3 grid gap-2">
-                            {city.map((card) => {
-                              const blockedReason = destroyBlockedReason(player, card);
-                              const canDestroy =
-                                activeCharacter === "WARLORD" && isMyTurn && actionTaken && !warlordDestroyed && !blockedReason;
-                              return (
-                                <div
-                                  key={cardIdOf(card)}
-                                  className={`rounded-xl border px-3 py-2 text-xs font-bold ${
-                                    colorClasses[cardColorOf(card)] || "border-line bg-surface text-ink"
-                                  }`}
-                                >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="inline-flex min-w-0 items-center gap-2">
-                                      <CitadelsDistrictArt color={cardColorOf(card)} cost={cardCostOf(card)} compact className="h-10 w-14 shrink-0" />
-                                      <span className="min-w-0 truncate">{cardNameOf(card)}</span>
-                                    </span>
-                                    <span className="shrink-0">{cardCostOf(card)}</span>
-                                  </div>
-                                  {activeCharacter === "WARLORD" && isMyTurn && actionTaken && !warlordDestroyed && (
-                                    <button
-                                      type="button"
-                                      disabled={!canDestroy || actionBusy}
-                                      className="mt-2 min-h-8 w-full rounded-lg bg-white/80 px-2 text-[10px] font-black text-rose-700 disabled:text-slate-400 disabled:opacity-70"
-                                      onClick={() =>
-                                        sendAction({
-                                          actionType: "WARLORD_DESTROY",
-                                          targetSeatNo: seatNo,
-                                          cardIds: [cardIdOf(card)],
-                                        })
-                                      }
-                                    >
-                                      {blockedReason || `파괴 비용 ${warlordDestroyCost(player, card)}`}
-                                    </button>
-                                  )}
-                                </div>
-                              );
-                            })}
                           </div>
-                          {phase === "FINISHED" && (
-                            <div className="mt-3 rounded-xl border border-line bg-surface px-3 py-2 text-xs font-black text-ink">
-                              점수 {citadelsScoreOf(player)} · 보너스 {citadelsBonusScoreOf(player)}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              </main>
+                        );
+                      })}
+                      {!events.length && (
+                        <CitadelsHistoryEmptyState
+                          status={status}
+                          phase={phase}
+                          activeCharacter={activeCharacter}
+                          activeSeatNo={activeSeatNo}
+                          players={players}
+                          turnGuidance={turnGuidance}
+                        />
+                      )}
+                    </div>
+                  </CitadelsGlassPanel>
+                </aside>
+              </div>
 
-              <aside className="space-y-4">
-                <section className="surface-panel p-4">
-                  <div className="mb-3 text-sm font-black text-ink">최근 기록</div>
-                  <div className="max-h-[420px] space-y-2 overflow-auto pr-1">
-                    {[...events].slice(-12).reverse().map((event) => {
-                      const eventType = get(event, "event_type", "eventType", "");
-                      const seatNo = Number(get(event, "seat_no", "seatNo", 0));
-                      return (
-                        <div
-                          key={get(event, "event_no", "eventNo", eventType)}
-                          className="rounded-xl border border-line/70 bg-control px-3 py-2 text-xs font-bold text-ink-muted"
-                        >
-                          <div className="font-black text-ink">{actionLabels[eventType] || eventType}</div>
-                          <div className="mt-1">
-                            {seatNo ? playerName(players, seatNo) : "시스템"} ·{" "}
-                            {characterName(get(event, "character_code", "characterCode", ""))}
-                          </div>
-                        </div>
-                      );
-                    })}
-                    {!events.length && (
-                      <CitadelsHistoryEmptyState
-                        status={status}
-                        phase={phase}
-                        activeCharacter={activeCharacter}
-                        activeSeatNo={activeSeatNo}
-                        players={players}
-                        turnGuidance={turnGuidance}
-                      />
-                    )}
-                  </div>
-                </section>
-              </aside>
-            </div>
+              <CitadelsCardInspectSheet
+                card={inspectedCard}
+                name={inspectedCard ? cardNameOf(inspectedCard) : ""}
+                color={inspectedCard ? cardColorOf(inspectedCard) : "YELLOW"}
+                cost={inspectedCard ? cardCostOf(inspectedCard) : 0}
+                hint={inspectedCard ? buildHintForCard(inspectedCard) : ""}
+                canBuild={canBuild}
+                buildable={
+                  Boolean(
+                    inspectedCard
+                    && canBuild
+                    && myGold >= cardCostOf(inspectedCard)
+                    && canBuildDuplicate(myCitadelsPlayer, inspectedCard)
+                  )
+                }
+                myGold={myGold}
+                busy={actionBusy}
+                onClose={() => setInspectedCard(null)}
+                onBuild={() => {
+                  if (!inspectedCard) return;
+                  sendAction(
+                    { actionType: "BUILD_DISTRICT", cardIds: [cardIdOf(inspectedCard)] },
+                    "구역을 건설할 수 없습니다."
+                  );
+                }}
+              />
+            </CitadelsStageShell>
           )}
 
           <GameChatDrawer

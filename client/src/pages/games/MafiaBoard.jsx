@@ -9,6 +9,14 @@ import MafiaAtmosphereCanvas from "./mafia/MafiaAtmosphereCanvas.jsx";
 import useMafiaChoreography from "./mafia/useMafiaChoreography.js";
 import MafiaVillageGrid from "./mafia/MafiaVillageGrid.jsx";
 import MafiaDiscussionFeed from "./mafia/MafiaDiscussionFeed.jsx";
+import { useReactiveTheme } from "./shared/useReactiveTheme.js";
+
+const MAFIA_ROLE_ART = {
+  MAFIA: "/images/mafia/art/role-mafia.jpg",
+  POLICE: "/images/mafia/art/role-police.jpg",
+  DOCTOR: "/images/mafia/art/role-doctor.jpg",
+  CITIZEN: "/images/mafia/art/role-citizen.jpg",
+};
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -1411,8 +1419,20 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
           id="mafia-stage-panel"
           data-smoke="mafia-stage"
           className={`relative scroll-mt-24 overflow-hidden rounded-[1.5rem] border border-zinc-800 bg-zinc-950 text-white shadow-2xl transition-all duration-500 ${isNightPhase ? "game-mood-night" : isDayPhase ? "game-mood-day" : ""} ${gavelShake ? "mafia-gavel-slam" : ""}`}
+          style={{
+            backgroundImage: `url(${isDayPhase ? "/images/mafia/village-day.jpg" : "/images/mafia/village-night.jpg"})`,
+            backgroundSize: "cover",
+            backgroundPosition: "center",
+          }}
         >
-          <div className={`relative bg-gradient-to-br ${stageGradient} p-4 sm:p-5`}>
+          <div
+            className="relative p-4 sm:p-5"
+            style={{
+              background: isDayPhase
+                ? "linear-gradient(160deg, rgba(15,23,42,0.72), rgba(30,41,59,0.68), rgba(120,53,15,0.45))"
+                : "linear-gradient(160deg, rgba(9,9,18,0.76), rgba(24,18,43,0.72), rgba(69,10,20,0.48))",
+            }}
+          >
             <MafiaAtmosphereCanvas ref={atmosphereCanvasRef} phase={phase} winnerTeam={winnerTeam} />
 
             {cutInEvent && (
@@ -1512,14 +1532,36 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
               </div>
             )}
             <div className="relative z-10 mt-5 grid gap-3 md:grid-cols-[270px_minmax(0,1fr)]">
-              <div className={`mafia-role-reveal rounded-2xl bg-gradient-to-br ${mafiaRoleTone[myRole] || mafiaRoleTone.CITIZEN} p-4 shadow-xl ring-1 ring-white/15`}>
-                <div className="flex items-start justify-between gap-2">
+              <div className="docky-card-3d mafia-role-reveal relative overflow-hidden rounded-2xl border border-amber-300/35 p-4 shadow-xl">
+                {!roleHidden && (
+                  <img
+                    src={MAFIA_ROLE_ART[myRole] || MAFIA_ROLE_ART.CITIZEN}
+                    alt={mafiaRoleLabels[myRole] || "역할"}
+                    className="docky-card-art absolute inset-0 h-full w-full object-cover object-top"
+                  />
+                )}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0"
+                  style={{
+                    background: roleHidden
+                      ? "linear-gradient(135deg, rgba(15,23,42,0.96), rgba(30,41,59,0.94))"
+                      : "linear-gradient(180deg, rgba(9,13,24,0.62) 0%, rgba(9,13,24,0.34) 45%, rgba(9,13,24,0.92) 100%)",
+                  }}
+                />
+                {!roleHidden && (
+                  <span
+                    className={myRole === "MAFIA" ? "docky-aura-ring-rose" : myRole === "DOCTOR" ? "docky-aura-ring-emerald" : "docky-aura-ring-gold"}
+                    aria-hidden="true"
+                  />
+                )}
+                <div className="relative z-10 flex items-start justify-between gap-2">
                   <div>
-                    <div className="text-[10px] font-black uppercase tracking-[0.18em] text-white/65">내 역할</div>
-                    <div className="mt-1 text-2xl font-black">
+                    <div className="text-[10px] font-black uppercase tracking-[0.18em] text-amber-200/85">내 비밀 역할</div>
+                    <div className="mt-1 text-2xl font-black text-white drop-shadow">
                       {roleHidden ? "비밀 보호 중" : mafiaRoleLabels[myRole] || "미확인"}
                     </div>
-                    <div className="mt-1 text-xs font-bold text-white/75">
+                    <div className="mt-1 text-xs font-bold text-slate-200/90">
                       {roleHidden ? "주변 시선 차단됨" : myTeam === "MAFIA" ? "마피아팀" : "시민팀"}
                     </div>
                   </div>
@@ -1527,23 +1569,23 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
                     <button
                       type="button"
                       onClick={() => setRoleHidden((prev) => !prev)}
-                      className="inline-flex items-center gap-1 rounded-full bg-black/35 px-2 py-1 text-[10px] font-black text-white/90 hover:bg-black/50"
+                      className="inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[10px] font-black text-white hover:bg-black/75 backdrop-blur-sm"
                     >
                       {roleHidden ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
                       {roleHidden ? "보기" : "숨기기"}
                     </button>
                     <div className={roleHidden ? "opacity-15 blur-sm transition" : "transition"}>
-                      <MafiaRoleSigil role={myRole} className="h-14 w-14 shrink-0" />
+                      <MafiaRoleSigil role={myRole} className="h-12 w-12 shrink-0" />
                     </div>
                   </div>
                 </div>
                 {!roleHidden && mafiaSeatNos.size > 0 && (
-                  <div className="mt-3 rounded-xl bg-white/10 px-3 py-2 text-xs font-black">
+                  <div className="relative z-10 mt-3 rounded-xl bg-black/45 px-3 py-2 text-xs font-black backdrop-blur-sm">
                     마피아 동료: {[...mafiaSeatNos].map(playerNameBySeat).join(" · ")}
                   </div>
                 )}
                 {!roleHidden && investigationHistory.length > 0 && (
-                  <div className="mt-3 rounded-xl bg-black/30 px-3 py-2">
+                  <div className="relative z-10 mt-3 rounded-xl bg-black/50 px-3 py-2 backdrop-blur-sm">
                     <div className="flex items-center gap-1 text-[10px] font-black text-sky-200">
                       <FileSearch className="h-3 w-3" />
                       경찰 누적 조사 수첩

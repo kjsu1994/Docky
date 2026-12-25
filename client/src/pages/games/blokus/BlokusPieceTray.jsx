@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Ban, CheckCircle2, FlipHorizontal, RotateCw, Wand2 } from "lucide-react";
+import { Ban, CheckCircle2, FlipHorizontal, LayoutGrid, RotateCw, Wand2 } from "lucide-react";
 import { m } from "motion/react";
 import { SPRING_PIECE_SNAP } from "../../../game-motion/index.js";
+import { GameActionSheet } from "../shared/GameActionSheet.jsx";
 
 const FILTER_TABS = [
   { key: "ALL", label: "전체" },
@@ -42,6 +43,7 @@ const BlokusPieceTray = ({
   renderEmptyRemainingPanel = () => null,
 }) => {
   const [filterKey, setFilterKey] = useState("ALL");
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   const filteredPieceCodes = remainingPieceCodes.filter((code) => {
     const piece = pieceByCode.get(code);
@@ -172,23 +174,33 @@ const BlokusPieceTray = ({
         {placeButtonHint}
       </div>
 
-      {/* 크기/상태 필터 탭 */}
+      {/* 크기/상태 필터 탭 + 전체 조각 시트 버튼 */}
       {remainingPieceCodes.length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-1">
-          {FILTER_TABS.map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setFilterKey(tab.key)}
-              className={`rounded-full px-2.5 py-1 text-[10px] font-black transition ${
-                filterKey === tab.key
-                  ? "bg-slate-900 text-white dark:bg-amber-400 dark:text-zinc-950"
-                  : "border border-line bg-control text-ink-muted hover:text-ink"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex flex-wrap gap-1">
+            {FILTER_TABS.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setFilterKey(tab.key)}
+                className={`rounded-full px-2.5 py-1 text-[10px] font-black transition ${
+                  filterKey === tab.key
+                    ? "bg-slate-900 text-white dark:bg-amber-400 dark:text-zinc-950"
+                    : "border border-line bg-control text-ink-muted hover:text-ink"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setSheetOpen(true)}
+            className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/15 px-2.5 py-1 text-[10px] font-black text-amber-800 transition hover:bg-amber-500/25 dark:text-amber-200"
+          >
+            <LayoutGrid className="h-3 w-3" />
+            전체 시트
+          </button>
         </div>
       )}
 
@@ -202,7 +214,7 @@ const BlokusPieceTray = ({
             <button
               key={pieceCode}
               type="button"
-              className={`flex min-h-[82px] flex-col justify-between rounded-xl border p-2 text-left transition ${
+              className={`docky-card-3d relative flex min-h-[82px] flex-col justify-between overflow-hidden rounded-xl border p-2 text-left transition ${
                 selected
                   ? "border-slate-900 bg-slate-900 text-white shadow-md dark:border-amber-400 dark:bg-amber-400/20 dark:text-amber-100"
                   : legalCount > 0
@@ -215,6 +227,7 @@ const BlokusPieceTray = ({
               aria-pressed={selected}
               title={`${piece?.name || pieceCode} · 가능 위치 ${legalCount.toLocaleString("ko-KR")}곳`}
             >
+              {selected && <span className="docky-aura-ring-gold" aria-hidden="true" />}
               <span className="flex items-center justify-between gap-1 text-[11px] font-black">
                 <span className="min-w-0 truncate">{piece?.name || pieceCode}</span>
                 <span
@@ -266,6 +279,48 @@ const BlokusPieceTray = ({
           ? "남은 모든 조각이 막혔습니다. 서버 규칙상 패스가 승인됩니다."
           : "패스는 남은 모든 조각이 막혔을 때만 가능합니다. 선택 조각이 막혔다면 다른 조각도 확인하세요."}
       </div>
+
+      <GameActionSheet
+        open={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        title={`아크릴 조각 전체 보기 (${remainingPieceCodes.length}개)`}
+        subtitle="조각을 탭하면 즉시 선택되고 시트가 닫힙니다."
+        maxWidthClass="sm:max-w-lg"
+      >
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+          {remainingPieceCodes.map((pieceCode) => {
+            const piece = pieceByCode.get(pieceCode);
+            const selected = pieceCode === selectedPieceCode;
+            const legalCount = Number(legalPlacementCountsByPieceCode.get(pieceCode) || 0);
+            return (
+              <button
+                key={`sheet-${pieceCode}`}
+                type="button"
+                disabled={!myTurn}
+                onClick={() => {
+                  onSelectPieceCode(pieceCode);
+                  setSheetOpen(false);
+                }}
+                className={`flex min-h-[88px] flex-col items-center justify-between rounded-xl border p-2 transition ${
+                  selected
+                    ? "border-amber-400 bg-amber-500/20 ring-2 ring-amber-400/60"
+                    : legalCount > 0
+                      ? "border-emerald-400/50 bg-emerald-500/10 hover:border-emerald-400"
+                      : "border-line bg-control opacity-55"
+                }`}
+              >
+                <span className="w-full truncate text-center text-[10px] font-black text-ink">
+                  {piece?.name || pieceCode}
+                </span>
+                {renderPieceArt(piece, currentColor || "BLUE", "h-9 max-w-full")}
+                <span className="text-[9px] font-bold text-ink-muted">
+                  {legalCount > 0 ? `${legalCount}곳` : "막힘"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </GameActionSheet>
     </div>
   );
 };

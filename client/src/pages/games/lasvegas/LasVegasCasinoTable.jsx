@@ -90,10 +90,20 @@ export const LasVegasCasinoTable = ({
                     ? `${casinoNo}번 카지노 ${theme.name}에 주사위 ${betDiceCount}개 바로 배팅 (${betImpact?.label || ""})`
                     : `${casinoNo}번 카지노 ${theme.name} 총 상금 ${formatWon(standings.totalMoney)}`
             }
-            className={`relative flex flex-col justify-between overflow-hidden rounded-2xl border bg-gradient-to-br ${theme.felt} p-2.5 text-white shadow-xl transition-all duration-300 sm:rounded-[1.5rem] sm:p-3.5 ${cardRingClass} ${
+            className={`docky-card-3d relative flex flex-col justify-between overflow-hidden rounded-2xl border bg-gradient-to-br ${theme.felt} p-2.5 text-white shadow-xl transition-all duration-300 sm:rounded-[1.5rem] sm:p-3.5 ${cardRingClass} ${
                 isSlamming ? "lv-dice-slam" : ""
             } ${isTieShaking ? "lv-tie-shake" : ""} ${isDimmedByHighlight ? "opacity-55" : "opacity-100"}`}
         >
+            {/* 네온 스트립 카지노 건축 배너 일러스트 */}
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-24 overflow-hidden">
+                <img
+                    src={`/images/las-vegas/art/casino-${Math.max(1, Math.min(6, casinoNo || 1))}.jpg`}
+                    alt=""
+                    className="h-full w-full object-cover opacity-38"
+                />
+                <div className="absolute inset-0 bg-gradient-to-b from-slate-950/35 via-slate-950/65 to-transparent" />
+            </div>
+            {canBetThisCasino && <span className="docky-aura-ring-gold" aria-hidden="true" />}
             {/* 펠트 상단 은은한 하이라이트 라인 */}
             <div
                 className="pointer-events-none absolute inset-x-0 top-0 h-[2px] opacity-80"
@@ -101,7 +111,7 @@ export const LasVegasCasinoTable = ({
                 aria-hidden="true"
             />
 
-            <div>
+            <div className="relative z-10">
                 {/* 카지노 마퀴 헤더 (모바일 360px 2열에서도 텍스트 세로 눌림 ZERO) */}
                 <header className="mb-2 flex flex-col gap-1.5 sm:mb-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
                     <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">

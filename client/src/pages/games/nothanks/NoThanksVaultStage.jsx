@@ -1,6 +1,7 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Crown, Coins, ShieldAlert, Sparkles, Layers, EyeOff } from "lucide-react";
 import { NoThanksCardFace, NoThanksChipToken } from "../../../common/NoThanksVisuals.jsx";
+import { GameActionSheet } from "../shared/GameActionSheet.jsx";
 import { NoThanksFxCanvas } from "./NoThanksFxCanvas.jsx";
 import {
   findOpponentAdjacency,
@@ -76,6 +77,12 @@ export const NoThanksVaultStage = ({
 
   const mustTake = isMyTurn && Number(mePlayer?.chips || 0) <= 0;
   const recentLogs = Array.isArray(gameState?.recentActions) ? [...gameState.recentActions].reverse().slice(0, 4) : [];
+  const [impactOpen, setImpactOpen] = useState(false);
+  const cardTierArt = Number(currentCard || 0) <= 13
+    ? "/images/no-thanks/art/tier-low.jpg"
+    : Number(currentCard || 0) <= 24
+      ? "/images/no-thanks/art/tier-mid.jpg"
+      : "/images/no-thanks/art/tier-high.jpg";
 
   return (
     <div
@@ -251,25 +258,80 @@ export const NoThanksVaultStage = ({
         ) : (
           /* ACTIVE GAMEPLAY STAGE */
           <div className="mt-3.5 grid items-center gap-3.5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
-            {/* Left: Hero 3D Card Pedestal */}
+            {/* Left: Hero 3D Vault Card Pedestal */}
             <div className="flex flex-col items-center">
-              <div
-                key={`card-${currentCard}-${cardAnimKey}`}
-                className={`nt-card-flip-in relative rounded-3xl p-1.5 ${
-                  takePreview.connected ? "nt-run-glow" : ""
-                }`}
-              >
-                <NoThanksCardFace
-                  value={currentCard}
-                  highlightRun={takePreview.connected}
-                  className="h-44 w-32 drop-shadow-xl sm:h-56 sm:w-40"
-                />
+              <div className="relative">
+                {/* 3D 물리 카드 덱 두께 레이어 */}
+                {deckRemaining > 1 && (
+                  <>
+                    <div aria-hidden="true" className="absolute inset-0 translate-x-2 translate-y-2 rounded-3xl border border-amber-300/35 bg-slate-900/80 shadow-md" />
+                    <div aria-hidden="true" className="absolute inset-0 translate-x-1 translate-y-1 rounded-3xl border border-amber-300/50 bg-slate-800/85 shadow-md" />
+                  </>
+                )}
+                <div
+                  key={`card-${currentCard}-${cardAnimKey}`}
+                  className={`docky-card-3d nt-card-flip-in relative flex h-52 w-36 flex-col justify-between overflow-hidden rounded-3xl border-2 p-3 text-white shadow-2xl sm:h-60 sm:w-44 ${
+                    takePreview.runEffect === "BRIDGE"
+                      ? "border-amber-300 ring-2 ring-amber-400/80"
+                      : takePreview.connected
+                        ? "border-emerald-300 ring-2 ring-emerald-400/80"
+                        : "border-amber-300/70"
+                  }`}
+                >
+                  <img
+                    src={cardTierArt}
+                    alt={`${currentCard ?? "-"}번 금고 카드`}
+                    className="docky-card-art absolute inset-0 h-full w-full object-cover"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                      background:
+                        "radial-gradient(circle at 50% 44%, rgba(10,14,26,0.22), rgba(10,14,26,0.86) 82%)",
+                    }}
+                  />
+                  {takePreview.runEffect === "BRIDGE" ? (
+                    <span className="docky-aura-ring-gold" aria-hidden="true" />
+                  ) : takePreview.connected ? (
+                    <span className="docky-aura-ring-emerald" aria-hidden="true" />
+                  ) : null}
+
+                  <div className="relative z-10 flex items-center justify-between">
+                    <span className="rounded-lg border border-amber-200/50 bg-slate-950/75 px-2 py-0.5 text-xs font-black text-amber-200">
+                      #{currentCard ?? "-"}
+                    </span>
+                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-300/90">
+                      VAULT
+                    </span>
+                  </div>
+
+                  <div className="relative z-10 flex flex-col items-center justify-center">
+                    <span className="font-serif text-5xl font-black tracking-tight text-amber-50 drop-shadow-[0_4px_14px_rgba(0,0,0,0.9)] sm:text-6xl">
+                      {currentCard ?? "?"}
+                    </span>
+                    <span className="mt-1 rounded-full bg-slate-950/75 px-2.5 py-0.5 text-[10px] font-black text-amber-200">
+                      {takePreview.runEffect === "BRIDGE"
+                        ? "브릿지 찬스!"
+                        : takePreview.connected
+                          ? "연속 연결 가능"
+                          : `벌점 ${currentCard ?? 0}점`}
+                    </span>
+                  </div>
+
+                  <div className="relative z-10 flex items-center justify-between text-[10px] font-black text-amber-200/85">
+                    <span>NO THANKS</span>
+                    <span>#{currentCard ?? "-"}</span>
+                  </div>
+                </div>
               </div>
 
-              {/* Tactical Live Take Simulator Pill */}
+              {/* Tactical Live Take Simulator Pill (탭 시 상세 분석 시트 오픈) */}
               {takePreview.valid && (
-                <div
-                  className={`mt-2.5 flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-2xl border px-3 py-1.5 text-center text-xs font-black shadow-sm ${
+                <button
+                  type="button"
+                  onClick={() => setImpactOpen(true)}
+                  className={`mt-3 flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-2xl border px-3 py-1.5 text-center text-xs font-black shadow-sm transition hover:brightness-105 ${
                     takePreview.runEffect === "BRIDGE"
                       ? "border-amber-400 bg-amber-100/95 text-amber-950 dark:border-amber-400/70 dark:bg-amber-950/90 dark:text-amber-200"
                       : takePreview.connected
@@ -281,7 +343,8 @@ export const NoThanksVaultStage = ({
                 >
                   <span>내 기준 수령 시:</span>
                   <span>{takePreview.label}</span>
-                </div>
+                  <span className="rounded-full bg-black/15 px-1.5 py-0.5 text-[10px]">상세</span>
+                </button>
               )}
             </div>
 
@@ -359,6 +422,7 @@ export const NoThanksVaultStage = ({
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
+                  data-smoke="no-thanks-pass-action"
                   disabled={!canPass || submittingAction}
                   onClick={onPass}
                   className={`flex min-h-14 flex-col items-center justify-center rounded-2xl border px-3 py-2 text-center transition active:scale-[0.98] ${
@@ -374,6 +438,7 @@ export const NoThanksVaultStage = ({
                 </button>
                 <button
                   type="button"
+                  data-smoke="no-thanks-take-action"
                   disabled={!canTake || submittingAction}
                   onClick={onTake}
                   className={`flex min-h-14 flex-col items-center justify-center rounded-2xl border px-3 py-2 text-center transition active:scale-[0.98] ${
@@ -427,6 +492,32 @@ export const NoThanksVaultStage = ({
           </div>
         )}
       </div>
+
+      <GameActionSheet
+        open={impactOpen}
+        onClose={() => setImpactOpen(false)}
+        title={`#${currentCard ?? "-"}번 카드 수령 시뮬레이션`}
+        subtitle="연속 구간 연결과 황동 칩 차감을 합산한 순 점수 변화입니다."
+        maxWidthClass="sm:max-w-md"
+      >
+        <div className="space-y-3 text-xs font-bold">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-xl border border-line bg-control p-3">
+              <div className="text-[10px] text-ink-muted">카드 벌점 / 연속 효과</div>
+              <div className="mt-1 text-base font-black text-ink">
+                {takePreview.runEffect === "BRIDGE" ? "브릿지 연결!" : takePreview.connected ? "연속 구간 확장" : `+${currentCard ?? 0}점`}
+              </div>
+            </div>
+            <div className="rounded-xl border border-line bg-control p-3">
+              <div className="text-[10px] text-ink-muted">획득 황동 칩</div>
+              <div className="mt-1 text-base font-black text-amber-600 dark:text-amber-300">+{potChips}칩 (-{potChips}점)</div>
+            </div>
+          </div>
+          <div className="rounded-xl border border-emerald-400/40 bg-emerald-500/10 p-3 text-center text-sm font-black text-ink">
+            순 점수 변화: {takePreview.netDelta > 0 ? `+${takePreview.netDelta}` : takePreview.netDelta}점 ({takePreview.label})
+          </div>
+        </div>
+      </GameActionSheet>
     </div>
   );
 };

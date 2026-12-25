@@ -6,6 +6,16 @@ import { GamePhaseBanner, TactilePlayingCard, useGameFx } from "../../game-motio
 import usePokerChoreography from "./poker/usePokerChoreography.js";
 import PokerTableStage from "./poker/PokerTableStage.jsx";
 import PokerHeroHandDock from "./poker/PokerHeroHandDock.jsx";
+import { GameBoardSkeleton } from "./shared/GameBoardSkeleton.jsx";
+
+const POKER_COURT_ART = {
+  J: "/images/poker/art/court-J.jpg",
+  Q: "/images/poker/art/court-Q.jpg",
+  K: "/images/poker/art/court-K.jpg",
+  A: "/images/poker/art/court-A.jpg",
+};
+
+const POKER_SUIT_GLYPH = { SPADES: "♠", HEARTS: "♥", DIAMONDS: "♦", CLUBS: "♣" };
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -170,6 +180,69 @@ const PokerCard = ({
   onSwipePlay,
 }) => {
   const isRevealed = !hidden && Boolean(card);
+  const rank = String(pokerCardRank(card) || "").toUpperCase();
+  const suit = String(pokerCardSuit(card) || "").toUpperCase();
+  const courtArt = isRevealed ? POKER_COURT_ART[rank] : "";
+  const isRed = suit === "HEARTS" || suit === "DIAMONDS";
+  const suitGlyph = POKER_SUIT_GLYPH[suit] || "♠";
+
+  if (courtArt) {
+    const sizeCls = compact ? "h-[74px] w-[52px]" : "h-[104px] w-[74px]";
+    return (
+      <TactilePlayingCard
+        selected={selected}
+        sheen={isRevealed}
+        interactive={swipeToPlay}
+        swipeToPlay={swipeToPlay}
+        onSwipePlay={onSwipePlay}
+        delay={delay}
+        className="inline-block"
+      >
+        <div
+          data-smoke="poker-card-art"
+          className={`docky-card-3d relative ${sizeCls} overflow-hidden rounded-xl border shadow-lg ${
+            selected
+              ? "border-amber-300 ring-2 ring-amber-400"
+              : suggested
+                ? "border-sky-300 ring-2 ring-sky-400"
+                : "border-amber-200/70"
+          }`}
+        >
+          <img
+            src={courtArt}
+            alt={`${rank}${suitGlyph}`}
+            className="docky-card-art absolute inset-0 h-full w-full object-cover object-top"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                "linear-gradient(180deg, rgba(15,23,42,0.72) 0%, rgba(15,23,42,0.06) 34%, rgba(15,23,42,0.06) 66%, rgba(15,23,42,0.82) 100%)",
+            }}
+          />
+          {selected && <span className="docky-aura-ring-gold" aria-hidden="true" />}
+          <div
+            className={`absolute left-1 top-0.5 flex flex-col items-center leading-none font-black drop-shadow ${
+              isRed ? "text-rose-400" : "text-amber-100"
+            } ${compact ? "text-[11px]" : "text-xs"}`}
+          >
+            <span>{rank}</span>
+            <span>{suitGlyph}</span>
+          </div>
+          <div
+            className={`absolute bottom-0.5 right-1 flex flex-col items-center rotate-180 leading-none font-black drop-shadow ${
+              isRed ? "text-rose-400" : "text-amber-100"
+            } ${compact ? "text-[11px]" : "text-xs"}`}
+          >
+            <span>{rank}</span>
+            <span>{suitGlyph}</span>
+          </div>
+        </div>
+      </TactilePlayingCard>
+    );
+  }
+
   return (
     <TactilePlayingCard
       selected={selected}
@@ -181,8 +254,8 @@ const PokerCard = ({
       className="inline-block"
     >
       <PlayingCardArt
-        rank={pokerCardRank(card)}
-        suit={pokerCardSuit(card)}
+        rank={rank}
+        suit={suit}
         hidden={!isRevealed}
         compact={compact}
         selected={selected}
@@ -1191,6 +1264,7 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
                 cardsHidden={cardsHidden}
                 onToggleHidden={() => setCardsHidden((prev) => !prev)}
                 showRankGuide={showRankGuide}
+                onCloseRankGuide={() => setShowRankGuide(false)}
                 onToggleDrawCard={toggleDrawCard}
                 pokerCardId={pokerCardId}
                 pokerCardRank={pokerCardRank}

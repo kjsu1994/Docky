@@ -1,242 +1,183 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 
-const PHASE_PALETTES = {
-  ROLE_REVEAL: { accent: [129, 140, 248], secondary: [244, 114, 182], mode: "moon" },
-  NIGHT_MAFIA: { accent: [244, 63, 94], secondary: [251, 146, 60], mode: "blood" },
-  NIGHT_POLICE: { accent: [56, 189, 248], secondary: [129, 140, 248], mode: "searchlight" },
-  NIGHT_DOCTOR: { accent: [52, 211, 153], secondary: [45, 212, 191], mode: "heal" },
-  DAWN: { accent: [251, 191, 36], secondary: [251, 146, 60], mode: "sunrise" },
-  DISCUSSION: { accent: [253, 224, 71], secondary: [148, 163, 184], mode: "sunrise" },
-  VOTING: { accent: [245, 158, 11], secondary: [244, 63, 94], mode: "spotlight" },
-  TRIAL_RESULT: { accent: [239, 68, 68], secondary: [251, 191, 36], mode: "spotlight" },
-  FINISHED: { accent: [250, 204, 21], secondary: [52, 211, 153], mode: "sunrise" },
-};
+const rgba = (rgb, a) => `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${Math.max(0, Math.min(1, a))})`;
 
-const rgba = (rgb, a) => `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${a})`;
-
+/**
+ * 마피아(Mafia) 시네마틱 2D Canvas VFX 오버레이.
+ * - 유휴 시 rAF 완전 정지 (CPU 0%)
+ * - 의사 구출 방패 파동, 밤의 비극 레드 펄스, 재판 처형 가벨 충격파 + 플로팅 텍스트
+ */
 const MafiaAtmosphereCanvas = forwardRef(({ phase = "ROLE_REVEAL", winnerTeam = "" }, ref) => {
   const canvasRef = useRef(null);
   const burstsRef = useRef([]);
-  const phaseRef = useRef(phase);
-  const winnerRef = useRef(winnerTeam);
+  const textsRef = useRef([]);
+  const rafRef = useRef(0);
 
-  useEffect(() => {
-    phaseRef.current = phase;
-    winnerRef.current = winnerTeam;
-  }, [phase, winnerTeam]);
+  const reducedMotion = () =>
+    typeof window !== "undefined"
+    && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+
+  const ensureLoop = () => {
+    if (rafRef.current) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const render = () => {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const width = Math.max(1, Math.floor(rect.width));
+      const height = Math.max(1, Math.floor(rect.height));
+      if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      if (burstsRef.current.length > 0) {
+        const remaining = [];
+        for (const b of burstsRef.current) {
+          b.ring += 4.2;
+          const cx = width * 0.5;
+          const cy = height * 0.45;
+          const ringAlpha = Math.max(0, 1 - b.ring / 140);
+          if (ringAlpha > 0.02) {
+            ctx.save();
+            ctx.strokeStyle = rgba(b.ringColor, ringAlpha * 0.8);
+            ctx.lineWidth = Math.max(1.5, 4 * ringAlpha);
+            ctx.shadowColor = rgba(b.ringColor, 0.75);
+            ctx.shadowBlur = 12;
+            ctx.beginPath();
+            ctx.arc(cx, cy, Math.max(1, b.ring), 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          const alive = [];
+          for (const p of b.particles) {
+            p.x += p.vx / Math.max(1, width);
+            p.y += p.vy / Math.max(1, height);
+            p.life -= p.decay;
+            if (p.life <= 0) continue;
+            ctx.save();
+            ctx.fillStyle = rgba(p.rgb, p.life);
+            ctx.shadowColor = rgba(p.rgb, 0.7);
+            ctx.shadowBlur = 8;
+            ctx.beginPath();
+            ctx.arc(p.x * width, p.y * height, Math.max(0.8, p.r * p.life), 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+            alive.push(p);
+          }
+          b.particles = alive;
+          if (ringAlpha > 0.02 || alive.length > 0) remaining.push(b);
+        }
+        burstsRef.current = remaining;
+      }
+
+      if (textsRef.current.length > 0) {
+        const remaining = [];
+        for (const ft of textsRef.current) {
+          ft.progress += 0.022;
+          if (ft.progress >= 1) continue;
+          const alpha = ft.progress < 0.18 ? ft.progress / 0.18 : 1 - (ft.progress - 0.18) / 0.82;
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, alpha);
+          ctx.font = "900 24px Georgia, serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.lineWidth = 4.5;
+          ctx.strokeStyle = "rgba(9, 13, 24, 0.92)";
+          ctx.strokeText(ft.text, width * 0.5, height * 0.4 - ft.progress * 44);
+          ctx.fillStyle = ft.color;
+          ctx.fillText(ft.text, width * 0.5, height * 0.4 - ft.progress * 44);
+          ctx.restore();
+          remaining.push(ft);
+        }
+        textsRef.current = remaining;
+      }
+
+      if (burstsRef.current.length || textsRef.current.length) {
+        rafRef.current = requestAnimationFrame(render);
+      } else {
+        ctx.clearRect(0, 0, width, height);
+        rafRef.current = 0;
+      }
+    };
+
+    rafRef.current = requestAnimationFrame(render);
+  };
 
   useImperativeHandle(ref, () => ({
     emitShieldBurst() {
+      if (reducedMotion()) return;
       const particles = Array.from({ length: 26 }, (_, i) => {
         const angle = (Math.PI * 2 * i) / 26 + Math.random() * 0.2;
-        const speed = 1.6 + Math.random() * 2.6;
+        const speed = 1.8 + Math.random() * 2.8;
         return {
-          x: 0.5,
-          y: 0.48,
+          x: 0.5, y: 0.48,
           vx: Math.cos(angle) * speed,
           vy: Math.sin(angle) * speed,
-          r: 2.5 + Math.random() * 3.5,
+          r: 2.8 + Math.random() * 3.5,
           life: 1,
           decay: 0.018 + Math.random() * 0.012,
           rgb: i % 2 === 0 ? [52, 211, 153] : [167, 243, 208],
         };
       });
-      burstsRef.current.push({ ring: 0, ringColor: [52, 211, 153], particles });
+      burstsRef.current.push({ ring: 4, ringColor: [52, 211, 153], particles });
+      textsRef.current.push({ text: "구출 성공!", color: "#6ee7b7", progress: 0 });
+      ensureLoop();
     },
     emitTragedyPulse() {
-      const particles = Array.from({ length: 22 }, () => ({
+      if (reducedMotion()) return;
+      const particles = Array.from({ length: 24 }, () => ({
         x: 0.25 + Math.random() * 0.5,
         y: 0.2 + Math.random() * 0.5,
-        vx: (Math.random() - 0.5) * 1.4,
-        vy: -0.6 - Math.random() * 1.8,
-        r: 2 + Math.random() * 3.2,
+        vx: (Math.random() - 0.5) * 1.6,
+        vy: -0.8 - Math.random() * 2.0,
+        r: 2.4 + Math.random() * 3.2,
         life: 1,
         decay: 0.015 + Math.random() * 0.01,
         rgb: [244, 63, 94],
       }));
-      burstsRef.current.push({ ring: 0, ringColor: [244, 63, 94], particles });
+      burstsRef.current.push({ ring: 4, ringColor: [244, 63, 94], particles });
+      textsRef.current.push({ text: "비극 발생...", color: "#fda4af", progress: 0 });
+      ensureLoop();
     },
     emitGavelSlam() {
+      if (reducedMotion()) return;
       const particles = Array.from({ length: 28 }, (_, i) => {
         const angle = (Math.PI * 2 * i) / 28;
-        const speed = 2.0 + Math.random() * 3.2;
+        const speed = 2.2 + Math.random() * 3.2;
         return {
-          x: 0.5,
-          y: 0.52,
+          x: 0.5, y: 0.52,
           vx: Math.cos(angle) * speed,
           vy: Math.sin(angle) * speed,
-          r: 2.2 + Math.random() * 3.0,
+          r: 2.5 + Math.random() * 3.0,
           life: 1,
           decay: 0.022 + Math.random() * 0.014,
           rgb: i % 2 === 0 ? [251, 191, 36] : [248, 113, 113],
         };
       });
-      burstsRef.current.push({ ring: 0, ringColor: [251, 191, 36], particles });
+      burstsRef.current.push({ ring: 4, ringColor: [251, 191, 36], particles });
+      textsRef.current.push({ text: "재판 판결!", color: "#fde047", progress: 0 });
+      ensureLoop();
     },
   }));
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return undefined;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return undefined;
-
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-
-    let width = 0;
-    let height = 0;
-    const resize = () => {
-      const rect = canvas.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      width = Math.max(1, Math.floor(rect.width));
-      height = Math.max(1, Math.floor(rect.height));
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
-    resize();
-
-    const motes = Array.from({ length: 28 }, () => ({
-      x: Math.random(),
-      y: Math.random(),
-      vx: (Math.random() - 0.5) * 0.00035,
-      vy: -0.00025 - Math.random() * 0.0005,
-      size: 1.4 + Math.random() * 2.6,
-      alpha: 0.16 + Math.random() * 0.42,
-      phaseOffset: Math.random() * Math.PI * 2,
-    }));
-
-    let rafId = 0;
-    let tick = 0;
-
-    const render = () => {
-      tick += 0.016;
-      ctx.clearRect(0, 0, width, height);
-
-      const curPhase = phaseRef.current;
-      const palette =
-        curPhase === "FINISHED" && winnerRef.current === "MAFIA"
-          ? { accent: [244, 63, 94], secondary: [251, 191, 36], mode: "blood" }
-          : PHASE_PALETTES[curPhase] || PHASE_PALETTES.ROLE_REVEAL;
-
-      // 1) Phase-specific atmospheric lighting
-      if (palette.mode === "blood" || palette.mode === "moon" || palette.mode === "heal") {
-        const moonX = width * 0.86;
-        const moonY = height * 0.22;
-        const grad = ctx.createRadialGradient(moonX, moonY, 6, moonX, moonY, Math.max(width, height) * 0.45);
-        grad.addColorStop(0, rgba(palette.accent, 0.24));
-        grad.addColorStop(0.45, rgba(palette.secondary, 0.08));
-        grad.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, width, height);
-      } else if (palette.mode === "searchlight") {
-        const sweep = Math.sin(tick * 0.85) * width * 0.26;
-        const cx = width * 0.5 + sweep;
-        const grad = ctx.createRadialGradient(cx, height * 0.15, 8, cx, height * 0.55, width * 0.48);
-        grad.addColorStop(0, rgba(palette.accent, 0.22));
-        grad.addColorStop(0.55, rgba(palette.secondary, 0.07));
-        grad.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, width, height);
-      } else if (palette.mode === "sunrise") {
-        const grad = ctx.createRadialGradient(width * 0.16, 0, 10, width * 0.22, height * 0.2, width * 0.72);
-        grad.addColorStop(0, rgba(palette.accent, 0.22));
-        grad.addColorStop(0.5, rgba(palette.secondary, 0.08));
-        grad.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, width, height);
-      } else if (palette.mode === "spotlight") {
-        ctx.save();
-        const beamGrad = ctx.createLinearGradient(width * 0.5, 0, width * 0.5, height);
-        beamGrad.addColorStop(0, rgba(palette.accent, 0.22));
-        beamGrad.addColorStop(0.65, rgba(palette.secondary, 0.06));
-        beamGrad.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.fillStyle = beamGrad;
-        ctx.beginPath();
-        ctx.moveTo(width * 0.36, 0);
-        ctx.lineTo(width * 0.64, 0);
-        ctx.lineTo(width * 0.84, height);
-        ctx.lineTo(width * 0.16, height);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-      }
-
-      // 2) Floating ambient motes / embers
-      for (const m of motes) {
-        if (!reducedMotion) {
-          m.x += m.vx + Math.sin(tick + m.phaseOffset) * 0.00018;
-          m.y += m.vy;
-          if (m.y < -0.05) {
-            m.y = 1.05;
-            m.x = Math.random();
-          }
-          if (m.x < -0.05) m.x = 1.05;
-          if (m.x > 1.05) m.x = -0.05;
-        }
-        const twinkle = 0.65 + 0.35 * Math.sin(tick * 2.1 + m.phaseOffset);
-        ctx.fillStyle = rgba(palette.accent, m.alpha * twinkle);
-        ctx.beginPath();
-        ctx.arc(m.x * width, m.y * height, m.size, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // 3) Imperative cinematic bursts (Doctor save shield / Gavel shockwave / Night tragedy)
-      if (burstsRef.current.length > 0) {
-        const nextBursts = [];
-        for (const burst of burstsRef.current) {
-          burst.ring += 4.2;
-          const ringAlpha = Math.max(0, 0.42 - burst.ring / 260);
-          if (ringAlpha > 0.01) {
-            ctx.strokeStyle = rgba(burst.ringColor, ringAlpha);
-            ctx.lineWidth = 3;
-            ctx.beginPath();
-            ctx.arc(width * 0.5, height * 0.5, burst.ring, 0, Math.PI * 2);
-            ctx.stroke();
-          }
-          let aliveCount = 0;
-          for (const p of burst.particles) {
-            if (p.life <= 0) continue;
-            p.x += p.vx / Math.max(width, 280);
-            p.y += p.vy / Math.max(height, 180);
-            p.life -= p.decay;
-            if (p.life > 0) {
-              aliveCount += 1;
-              ctx.fillStyle = rgba(p.rgb, p.life * 0.85);
-              ctx.beginPath();
-              ctx.arc(p.x * width, p.y * height, p.r * p.life, 0, Math.PI * 2);
-              ctx.fill();
-            }
-          }
-          if (aliveCount > 0 || ringAlpha > 0.01) {
-            nextBursts.push(burst);
-          }
-        }
-        burstsRef.current = nextBursts;
-      }
-
-      if (!reducedMotion) {
-        rafId = window.requestAnimationFrame(render);
-      }
-    };
-
-    render();
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
-    ro?.observe(canvas);
-
-    return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
-      ro?.disconnect();
-    };
+  useEffect(() => () => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
   }, []);
 
   return (
     <canvas
       ref={canvasRef}
+      data-phase={phase}
+      data-winner={winnerTeam}
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 h-full w-full opacity-90"
+      className="pointer-events-none absolute inset-0 z-20 h-full w-full"
     />
   );
 });

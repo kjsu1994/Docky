@@ -1,6 +1,7 @@
 import { BookOpen, Bot, Crown, FastForward, Flame, Sparkles } from "lucide-react";
 import UserAvatar from "../../../common/UserAvatar.jsx";
 import { AnimatedNumber } from "../../../game-motion/index.js";
+import { useReactiveTheme } from "../shared/useReactiveTheme.js";
 import PokerFxCanvas from "./PokerFxCanvas.jsx";
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
@@ -106,24 +107,28 @@ const PokerTableStage = ({
   renderPokerCard = () => null,
   heroHandDock = null,
 }) => {
+  const dark = useReactiveTheme();
   const isShowdown = phase === "HAND_FINISHED" || phase === "FINISHED";
   const displayPot = pot || lastPot || 0;
+  const feltMatUrl = dark ? "/images/poker/felt-dark.jpg" : "/images/poker/felt-light.jpg";
 
   return (
     <div
       data-smoke="poker-table-stage"
-      className={`relative overflow-hidden rounded-[1.5rem] border border-emerald-800/80 bg-zinc-950 p-3 text-white shadow-2xl transition-shadow duration-300 sm:p-5 ${
-        myTurn ? "game-turn-spotlight" : ""
-      } ${allInShake ? "poker-allin-shake" : ""}`}
+      className={`relative overflow-hidden rounded-[1.5rem] border p-3 shadow-2xl transition-colors duration-300 sm:p-5 ${
+        dark
+          ? "border-emerald-700/70 bg-zinc-950 text-white"
+          : "border-emerald-700/35 bg-stone-100 text-slate-900"
+      } ${myTurn ? "game-turn-spotlight" : ""} ${allInShake ? "poker-allin-shake" : ""}`}
     >
       {/* 상단 카지노 테이블 헤더 (모바일 360px 100% 폭 안전) */}
       <div className="relative z-10 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-black uppercase tracking-[0.18em] text-emerald-300">
+            <span className={`text-[11px] font-black uppercase tracking-[0.18em] ${dark ? "text-emerald-300" : "text-emerald-700"}`}>
               {isFiveCardDraw ? "Five-card Draw" : "Texas Hold'em"}
             </span>
-            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-black text-amber-200">
+            <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${dark ? "bg-white/10 text-amber-200" : "bg-amber-100 text-amber-900"}`}>
               H{handNo || 1}/{maxHands || "-"}
             </span>
             {streetRaiseCount >= 3 && (
@@ -134,15 +139,15 @@ const PokerTableStage = ({
             )}
           </div>
           <h2 className="mt-1 text-xl font-black tracking-tight sm:text-2xl">포커 테이블</h2>
-          <div className="mt-1 text-xs font-bold text-emerald-100/80">
+          <div className={`mt-1 text-xs font-bold ${dark ? "text-emerald-100/80" : "text-slate-600"}`}>
             {phaseLabel} · {isFiveCardDraw ? `앤티 ${ante} · 베팅 단위 ${bigBlind}` : `블라인드 ${smallBlind}/${bigBlind}`}
           </div>
         </div>
 
         <div className="grid grid-cols-3 gap-2 text-center sm:flex sm:shrink-0 sm:items-stretch sm:text-right">
-          <div className="rounded-2xl bg-white/10 px-3 py-2 backdrop-blur-sm">
-            <div className="text-[10px] font-black text-emerald-100/70">POT</div>
-            <div className="text-lg font-black text-amber-300">
+          <div className={`rounded-2xl px-3 py-2 backdrop-blur-sm ${dark ? "bg-white/10" : "border border-amber-300/70 bg-amber-50/90"}`}>
+            <div className={`text-[10px] font-black ${dark ? "text-emerald-100/70" : "text-amber-800"}`}>POT</div>
+            <div className={`text-lg font-black ${dark ? "text-amber-300" : "text-amber-700"}`}>
               <AnimatedNumber value={displayPot} />
             </div>
           </div>
@@ -150,9 +155,11 @@ const PokerTableStage = ({
             type="button"
             onClick={toggleSpeed}
             title="연출 속도 전환 (1x / 2x)"
-            className="flex flex-col items-center justify-center rounded-2xl bg-white/10 px-3 py-2 text-xs font-black text-white transition hover:bg-white/20"
+            className={`flex flex-col items-center justify-center rounded-2xl px-3 py-2 text-xs font-black transition ${
+              dark ? "bg-white/10 text-white hover:bg-white/20" : "border border-stone-300 bg-white text-slate-800 hover:bg-stone-50"
+            }`}
           >
-            <FastForward className="mb-0.5 h-3.5 w-3.5 text-amber-300" />
+            <FastForward className="mb-0.5 h-3.5 w-3.5 text-amber-500" />
             {speedMultiplier}x
           </button>
           <button
@@ -162,7 +169,9 @@ const PokerTableStage = ({
             className={`flex flex-col items-center justify-center rounded-2xl px-3 py-2 text-xs font-black transition ${
               showRankGuide
                 ? "bg-amber-400 text-zinc-950"
-                : "bg-white/10 text-white hover:bg-white/20"
+                : dark
+                  ? "bg-white/10 text-white hover:bg-white/20"
+                  : "border border-stone-300 bg-white text-slate-800 hover:bg-stone-50"
             }`}
           >
             <BookOpen className="mb-0.5 h-3.5 w-3.5" />
@@ -172,7 +181,25 @@ const PokerTableStage = ({
       </div>
 
       {/* 몬테카를로 에메랄드 오벌 펠트 스테이지 */}
-      <div className="relative mt-4 overflow-hidden rounded-[2rem] border-2 border-amber-300/30 bg-gradient-to-br from-emerald-900 via-emerald-800 to-teal-950 p-3.5 shadow-[inset_0_0_60px_rgba(0,0,0,0.65)] sm:p-5">
+      <div
+        className={`relative mt-4 overflow-hidden rounded-[2rem] border-2 p-3.5 text-white shadow-[inset_0_0_60px_rgba(0,0,0,0.55)] sm:p-5 ${
+          dark ? "border-amber-300/35" : "border-amber-600/45"
+        }`}
+        style={{
+          backgroundImage: `url(${feltMatUrl})`,
+          backgroundSize: "cover",
+          backgroundPosition: "center",
+        }}
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background: dark
+              ? "radial-gradient(ellipse at 50% 30%, rgba(16,185,129,0.16), rgba(4,20,14,0.58))"
+              : "radial-gradient(ellipse at 50% 30%, rgba(6,78,59,0.52), rgba(4,47,46,0.72))",
+          }}
+        />
         {/* 브라스 이너 레일 장식선 */}
         <div
           aria-hidden="true"

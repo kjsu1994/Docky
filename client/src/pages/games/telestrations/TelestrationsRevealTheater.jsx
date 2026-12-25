@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { Award, ChevronLeft, ChevronRight, FastForward, Pause, Play, Sparkles, Trash2 } from "lucide-react";
+import { Award, ChevronLeft, ChevronRight, FastForward, Maximize2, Pause, Play, Sparkles, Trash2 } from "lucide-react";
 import UserAvatar from "../../../common/UserAvatar.jsx";
+import { GameActionSheet } from "../shared/GameActionSheet.jsx";
 import { TELESTRATIONS_REACTIONS } from "./telestrationsPromptBank.js";
 import { playFoleySound } from "../../../hooks/useGameSound.js";
 
@@ -95,6 +96,7 @@ export const TelestrationsRevealTheater = ({
   const [entryIdx, setEntryIdx] = useState(0);
   const [autoPlay, setAutoPlay] = useState(false);
   const [fastSpeed, setFastSpeed] = useState(false);
+  const [zoomOpen, setZoomOpen] = useState(false);
 
   const safeBookIdx = books.length ? Math.min(bookIdx, books.length - 1) : 0;
   const activeBook = books[safeBookIdx] || null;
@@ -290,17 +292,23 @@ export const TelestrationsRevealTheater = ({
 
               {/* Page Artwork or Typography Card */}
               {activeImageData ? (
-                <div
-                  className="tele-paper-surface flex h-[44vh] max-h-[460px] min-h-[220px] w-full items-center justify-center overflow-hidden rounded-2xl border border-amber-900/15 shadow-inner"
+                <button
+                  type="button"
+                  onClick={() => setZoomOpen(true)}
+                  className="tele-paper-surface group relative flex h-[44vh] max-h-[460px] min-h-[220px] w-full cursor-zoom-in items-center justify-center overflow-hidden rounded-2xl border border-amber-900/15 shadow-inner"
                   data-smoke="telestrations-entry-image-frame"
                 >
                   <img
                     src={activeImageData}
                     alt={`${playerNameBySeat(activeAuthorSeat)} 그림`}
-                    className="block h-full w-full object-contain"
+                    className="block h-full w-full object-contain transition-transform duration-200 group-hover:scale-[1.02]"
                     data-smoke="telestrations-entry-image"
                   />
-                </div>
+                  <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 rounded-full bg-slate-950/75 px-2.5 py-1 text-[11px] font-black text-white shadow backdrop-blur-sm">
+                    <Maximize2 className="h-3 w-3" />
+                    크게 보기
+                  </span>
+                </button>
               ) : (
                 <div className="tele-paper-surface flex min-h-[180px] flex-col items-center justify-center rounded-2xl border border-amber-900/15 px-5 py-8 text-center shadow-inner sm:min-h-[220px]">
                   <span className="mb-2 text-[11px] font-black uppercase tracking-[0.2em] text-amber-700">
@@ -456,6 +464,24 @@ export const TelestrationsRevealTheater = ({
           </span>
         </div>
       </section>
+
+      <GameActionSheet
+        open={Boolean(zoomOpen && activeImageData)}
+        onClose={() => setZoomOpen(false)}
+        title={`${playerNameBySeat(activeAuthorSeat)}님의 그림`}
+        subtitle={`${bookLabel} · #${safeEntryIdx + 1}`}
+        maxWidthClass="sm:max-w-3xl"
+      >
+        {activeImageData && (
+          <div className="flex items-center justify-center rounded-2xl border border-amber-900/15 bg-[#fffdf7] p-2">
+            <img
+              src={activeImageData}
+              alt={`${playerNameBySeat(activeAuthorSeat)} 확대 그림`}
+              className="max-h-[70vh] w-auto rounded-xl object-contain"
+            />
+          </div>
+        )}
+      </GameActionSheet>
     </section>
   );
 };

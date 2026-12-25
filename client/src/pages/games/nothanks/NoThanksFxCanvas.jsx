@@ -5,6 +5,7 @@ export const NoThanksFxCanvas = forwardRef(function NoThanksFxCanvas({ reducedMo
   const particlesRef = useRef([]);
   const ringsRef = useRef([]);
   const chipsRef = useRef([]);
+  const textsRef = useRef([]);
   const rafRef = useRef(0);
 
   const ensureLoop = () => {
@@ -31,7 +32,7 @@ export const NoThanksFxCanvas = forwardRef(function NoThanksFxCanvas({ reducedMo
         ring.progress += 0.036;
         if (ring.progress >= 1) return false;
         const ease = 1 - (1 - ring.progress) ** 3;
-        const r = ring.r0 + (ring.r1 - ring.r0) * ease;
+        const r = Math.max(1, ring.r0 + (ring.r1 - ring.r0) * ease);
         ctx.save();
         ctx.strokeStyle = ring.color;
         ctx.globalAlpha = (1 - ring.progress) * 0.72;
@@ -88,7 +89,26 @@ export const NoThanksFxCanvas = forwardRef(function NoThanksFxCanvas({ reducedMo
         return true;
       });
 
-      if (ringsRef.current.length || chipsRef.current.length || particlesRef.current.length) {
+      // Floating texts
+      textsRef.current = textsRef.current.filter((ft) => {
+        ft.progress += 0.022;
+        if (ft.progress >= 1) return false;
+        const alpha = ft.progress < 0.18 ? ft.progress / 0.18 : 1 - (ft.progress - 0.18) / 0.82;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, alpha);
+        ctx.font = "900 22px Georgia, serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = "rgba(15, 23, 42, 0.92)";
+        ctx.strokeText(ft.text, ft.x * w, ft.y * h - ft.progress * 44);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x * w, ft.y * h - ft.progress * 44);
+        ctx.restore();
+        return true;
+      });
+
+      if (ringsRef.current.length || chipsRef.current.length || particlesRef.current.length || textsRef.current.length) {
         rafRef.current = requestAnimationFrame(step);
       } else {
         rafRef.current = 0;
@@ -111,6 +131,7 @@ export const NoThanksFxCanvas = forwardRef(function NoThanksFxCanvas({ reducedMo
         size: 10,
       });
       ringsRef.current.push({ x: 0.56, y: 0.52, r0: 10, r1: 64, progress: 0, color: "#f59e0b" });
+      textsRef.current.push({ x: 0.56, y: 0.44, text: "PASS -1칩", color: "#fde047", progress: 0 });
       ensureLoop();
     },
     emitPotSweep(count = 4, runEffect = "NONE") {
@@ -132,6 +153,13 @@ export const NoThanksFxCanvas = forwardRef(function NoThanksFxCanvas({ reducedMo
         });
       }
       const isSpecial = runEffect === "BRIDGE" || runEffect === "EXTEND_HIGH" || runEffect === "EXTEND_LOW";
+      textsRef.current.push({
+        x: 0.45,
+        y: 0.42,
+        text: runEffect === "BRIDGE" ? "BRIDGE!" : isSpecial ? "연속 연결!" : `+${chipTotal} 칩`,
+        color: runEffect === "BRIDGE" ? "#fde047" : isSpecial ? "#6ee7b7" : "#fbbf24",
+        progress: 0,
+      });
       ringsRef.current.push({
         x: 0.42,
         y: 0.48,

@@ -4,6 +4,7 @@ export const SixNimmtFxCanvas = forwardRef(function SixNimmtFxCanvas({ reducedMo
   const canvasRef = useRef(null);
   const particlesRef = useRef([]);
   const ringsRef = useRef([]);
+  const textsRef = useRef([]);
   const rafRef = useRef(0);
 
   const ensureLoop = () => {
@@ -29,7 +30,7 @@ export const SixNimmtFxCanvas = forwardRef(function SixNimmtFxCanvas({ reducedMo
         ring.progress += 0.04;
         if (ring.progress >= 1) return false;
         const ease = 1 - (1 - ring.progress) ** 3;
-        const r = ring.r0 + (ring.r1 - ring.r0) * ease;
+        const r = Math.max(1, ring.r0 + (ring.r1 - ring.r0) * ease);
         ctx.save();
         ctx.strokeStyle = ring.color;
         ctx.globalAlpha = (1 - ring.progress) * 0.78;
@@ -58,7 +59,25 @@ export const SixNimmtFxCanvas = forwardRef(function SixNimmtFxCanvas({ reducedMo
         return true;
       });
 
-      if (ringsRef.current.length || particlesRef.current.length) {
+      textsRef.current = textsRef.current.filter((ft) => {
+        ft.progress += 0.022;
+        if (ft.progress >= 1) return false;
+        const alpha = ft.progress < 0.18 ? ft.progress / 0.18 : 1 - (ft.progress - 0.18) / 0.82;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, alpha);
+        ctx.font = "900 22px Georgia, serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = "rgba(15, 23, 42, 0.92)";
+        ctx.strokeText(ft.text, ft.x * w, ft.y * h - ft.progress * 44);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x * w, ft.y * h - ft.progress * 44);
+        ctx.restore();
+        return true;
+      });
+
+      if (ringsRef.current.length || particlesRef.current.length || textsRef.current.length) {
         rafRef.current = requestAnimationFrame(step);
       } else {
         rafRef.current = 0;
@@ -83,6 +102,7 @@ export const SixNimmtFxCanvas = forwardRef(function SixNimmtFxCanvas({ reducedMo
       const yNorm = 0.28 + Math.max(0, Math.min(3, rowIndex)) * 0.19;
       ringsRef.current.push({ x: 0.5, y: yNorm, r0: 14, r1: 150, progress: 0, color: "#ef4444" });
       ringsRef.current.push({ x: 0.5, y: yNorm, r0: 8, r1: 105, progress: 0, color: "#f59e0b" });
+      textsRef.current.push({ x: 0.5, y: yNorm, text: `+${bullsCollected} 벌점!`, color: "#fda4af", progress: 0 });
       const count = Math.min(36, 16 + Math.max(0, Number(bullsCollected) || 0) * 2);
       const colors = ["#ef4444", "#f97316", "#fbbf24", "#fde047"];
       for (let i = 0; i < count; i += 1) {

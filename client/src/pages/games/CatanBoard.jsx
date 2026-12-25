@@ -3,6 +3,12 @@ import { ArrowUp, Dices, Shield } from "lucide-react";
 import { notifyError, notifySuccess } from "../../utils/toast.js";
 import { GameResultSpotlight } from "./GameUxAssets.jsx";
 import { GamePhaseBanner, TactileDice3D, useGameFx } from "../../game-motion/index.js";
+import { GameBoardSkeleton } from "./shared/GameBoardSkeleton.jsx";
+import {
+  CatanMapZoomControls,
+  CatanResourceHandGrid,
+  CatanStageShell,
+} from "./catan/CatanAaaPrimitives.jsx";
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -4108,14 +4114,34 @@ const CatanBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) => 
   );
 
   const { playFoley, haptic, confetti } = useGameFx();
+  const stageRef = useRef(null);
+  const vfxRef = useRef(null);
+  const [mapZoom, setMapZoom] = useState(1);
   const prevRollKeyRef = useRef("");
   const prevPhaseRef = useRef(phase);
   const catanRollKey = `${turnNo}-${lastRoll}-${catanDiceFaces.join("-")}`;
 
   useEffect(() => {
     if (lastRoll && catanRollKey !== prevRollKeyRef.current) {
-      playFoley(Number(lastRoll) === 7 ? "bust" : "dice");
-      haptic(Number(lastRoll) === 7 ? "bust" : "dice");
+      const isSeven = Number(lastRoll) === 7;
+      playFoley(isSeven ? "bust" : "dice");
+      haptic(isSeven ? "bust" : "dice");
+      vfxRef.current?.burst({
+        anchor: "catan-map",
+        fxKey: isSeven ? "ruby" : "gold",
+        count: isSeven ? 28 : 22,
+        ring: true,
+        floatText: isSeven ? "7 · 도적 출현!" : `주사위 ${lastRoll}!`,
+        textColor: isSeven ? "#fda4af" : "#fde047",
+      });
+      if (!isSeven) {
+        vfxRef.current?.flyOrb({
+          fromAnchor: "catan-map",
+          toAnchor: "catan-hand",
+          fxKey: "emerald",
+          count: 3,
+        });
+      }
       prevRollKeyRef.current = catanRollKey;
     }
   }, [catanRollKey, haptic, lastRoll, playFoley]);
@@ -4126,10 +4152,21 @@ const CatanBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) => 
         playFoley("win");
         haptic("win");
         confetti({ count: 56 });
+        vfxRef.current?.burst({
+          anchor: "catan-map",
+          fxKey: "celebration",
+          count: 38,
+          ring: true,
+          floatText: "카탄 승리!",
+        });
       }
       prevPhaseRef.current = phase;
     }
   }, [confetti, haptic, phase, playFoley]);
+
+  if (!gameState) {
+    return <GameBoardSkeleton label="카탄 항해 보드를 불러오는 중입니다" variant="board" />;
+  }
 
   const catanBanner = phase === "FINISHED"
     ? { signal: "catan-fin", title: `카탄 승리 · ${playerName(winnerSeatNo)}`, subtitle: `목표 ${winningPoints}점 달성`, tone: "gold" }
@@ -4140,7 +4177,16 @@ const CatanBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) => 
         : { signal: "", title: "", subtitle: "", tone: "phase" };
 
   return (
-    <>
+    <CatanStageShell
+      stageRef={stageRef}
+      vfxRef={vfxRef}
+      phaseLabel={catanPhaseLabel}
+      activeName={phase === "FINISHED" ? playerName(winnerSeatNo) : playerName(activeSeatNo)}
+      myTurn={myTurn}
+      winningPoints={winningPoints}
+      lastRoll={lastRoll}
+      resources={resources}
+    >
     <GamePhaseBanner
       signal={catanBanner.signal}
       title={catanBanner.title}
@@ -4314,7 +4360,17 @@ const CatanBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) => 
               </div>
             </div>
           )}
-          <div className="relative aspect-[1.08/1] w-full overflow-hidden rounded-2xl bg-gradient-to-br from-sky-200 via-cyan-100 to-blue-200 p-2">
+          <CatanMapZoomControls zoom={mapZoom} onZoomChange={setMapZoom} />
+          <div
+            data-fx-anchor="catan-map"
+            className={`relative aspect-[1.08/1] w-full rounded-2xl bg-gradient-to-br from-sky-200 via-cyan-100 to-blue-200 p-2 ${
+              mapZoom > 1 ? "overflow-auto" : "overflow-hidden"
+            }`}
+          >
+            <div
+              className="h-full w-full origin-top-left transition-transform duration-200"
+              style={mapZoom > 1 ? { width: `${Math.round(mapZoom * 100)}%`, height: `${Math.round(mapZoom * 100)}%` } : undefined}
+            >
             <svg viewBox="-4 -4 108 108" className="h-full w-full drop-shadow-sm">
               <defs>
                 <pattern id="catan-terrain-forest" width="8" height="8" patternUnits="userSpaceOnUse">
@@ -4785,6 +4841,7 @@ const CatanBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) => 
                 );
               })}
             </svg>
+            </div>
           </div>
           {renderSelectedTargetSummary({
             className: "tabletop-mobile-action-strip sticky z-20 mt-3 shadow-xl backdrop-blur xl:hidden",
@@ -5997,16 +6054,11 @@ const CatanBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) => 
         </details>
 
         <div className="rounded-[1.5rem] border border-slate-200 bg-white p-4 shadow-lg">
-          <div className="mb-3 text-sm font-black text-slate-900">내 자원</div>
-          <div className="grid grid-cols-2 gap-2">
-            {catanResourceEntries.map(([key, label]) => (
-              <div key={key} className="rounded-xl bg-slate-50 px-3 py-2">
-                <div className="text-[11px] font-bold text-slate-500">{label}</div>
-                <div className="text-lg font-black text-slate-900">{resources?.[key] ?? 0}</div>
-                <div className="text-[10px] font-bold text-slate-400">은행 {resourceBank?.[key] ?? "-"}장</div>
-              </div>
-            ))}
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="text-sm font-black text-slate-900">내 자원 카드</div>
+            <span className="text-[11px] font-bold text-slate-500">총 {myCardCount}장</span>
           </div>
+          <CatanResourceHandGrid resources={resources} resourceBank={resourceBank} myTurn={myTurn} />
           {citiesKnightsRule && (
             <>
               <div className="mt-3 grid grid-cols-3 gap-2">
@@ -6173,7 +6225,7 @@ const CatanBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) => 
         </div>
       </aside>
     </div>
-    </>
+    </CatanStageShell>
   );
 };
 

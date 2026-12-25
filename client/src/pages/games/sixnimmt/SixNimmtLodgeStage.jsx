@@ -203,7 +203,7 @@ export const SixNimmtLodgeStage = ({
             return (
               <div
                 key={index}
-                className={`rounded-2xl border p-2 transition sm:p-2.5 ${
+                className={`relative overflow-hidden rounded-2xl border p-2 transition sm:p-2.5 ${
                   isBusting
                     ? "game-row-bust-shake border-rose-500 bg-rose-100/95 dark:bg-rose-950/85"
                     : isFull
@@ -213,6 +213,7 @@ export const SixNimmtLodgeStage = ({
                         : "border-line/90 bg-white/85 dark:border-white/10 dark:bg-slate-950/75"
                 }`}
               >
+                {isFull && <span className="docky-aura-ring-rose" aria-hidden="true" />}
                 <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
                   <div className="flex items-center gap-1.5">
                     <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-slate-900 text-[10px] font-black text-white dark:bg-amber-400 dark:text-slate-950">

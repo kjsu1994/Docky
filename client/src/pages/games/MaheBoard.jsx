@@ -111,7 +111,7 @@ const maheRiskToneClasses = {
   ready: "border-line bg-control/70 text-ink-muted",
   safe: "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
   caution: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-  danger: "border-rose-500/35 bg--500/15 text-rose-700 dark:text-rose-300",
+  danger: "border-rose-500/35 bg-rose-500/15 text-rose-700 dark:text-rose-300",
   bust: "border-rose-500/45 bg-rose-500/20 text-rose-800 dark:text-rose-200",
 };
 
@@ -615,7 +615,7 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
             const outcomeTone = outcome.bust
               ? "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300"
               : outcome.scores
-                ? "border-amber-500/30 bg--500/15 text-amber-800 dark:text-amber-200"
+                ? "border-amber-500/30 bg-amber-500/15 text-amber-800 dark:text-amber-200"
                 : "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
             return (
               <div
@@ -653,11 +653,23 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
       <div ref={maheBoardRef} className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div
           id="mahe-board-panel"
-          className={`scroll-mt-24 rounded-[1.5rem] border border-line/80 bg-surface p-3 shadow-panel transition-shadow duration-300 sm:p-4 ${
+          className={`relative scroll-mt-24 overflow-hidden rounded-[1.5rem] border border-line/80 bg-surface p-3 shadow-panel transition-shadow duration-300 sm:p-4 ${
             isMyTurn ? "game-turn-spotlight" : ""
           }`}
         >
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <img
+            src="/images/mahe/lagoon-light.jpg"
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-25 dark:hidden"
+          />
+          <img
+            src="/images/mahe/lagoon-dark.jpg"
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 hidden h-full w-full object-cover opacity-35 dark:block"
+          />
+          <div className="relative z-10 mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-black text-ink">
               <Shield className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
               마헤 열대 섬 트랙
@@ -785,11 +797,11 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
                       onClick={() => setHighlightedSeatNo((prev) => (prev === row.seatNo ? null : row.seatNo))}
                       className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-black transition ${
                         isSpot
-                          ? "border-amber-400 bg--500/20 text-ink ring-2 ring-amber-400/50"
+                          ? "border-amber-400 bg-amber-500/20 text-ink ring-2 ring-amber-400/50"
                           : row.isActive
-                            ? "border-emerald-500/40 bg--500/15 text-ink"
+                            ? "border-emerald-500/40 bg-emerald-500/15 text-ink"
                             : row.isMe
-                              ? "border-sky-500/40 bg--500/15 text-ink"
+                              ? "border-sky-500/40 bg-sky-500/15 text-ink"
                               : "border-line/70 bg-surface text-ink"
                       }`}
                     >
@@ -946,15 +958,17 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
               </div>
             )}
             <div className="mt-2 grid grid-cols-2 gap-2 text-xs font-bold">
-              <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-amber-800 dark:text-amber-200">
-                {finalEggRound ? "마지막 보상" : "공개 알"} {currentEgg ?? "-"}점
+              <div className="docky-card-3d relative flex items-center gap-2 overflow-hidden rounded-xl border border-amber-400/55 px-2.5 py-2 text-white shadow">
+                <img src="/images/mahe/art/egg-gold.jpg" alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover opacity-80" />
+                <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/60 to-slate-950/75" />
+                <span className="relative z-10 font-black text-amber-200">{finalEggRound ? "마지막 보상" : "공개 알"} {currentEgg ?? "-"}점</span>
               </div>
-              <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-emerald-800 dark:text-emerald-200">
+              <div className="flex items-center rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-emerald-800 dark:text-emerald-200">
                 남은 알 {eggDeck.length}장
               </div>
             </div>
             {finalEggText && (
-              <div className="mt-2 rounded-xl border border-amber-500/30 bg--500/15 px-3 py-2 text-xs font-bold leading-relaxed text-amber-800 dark:text-amber-200">
+              <div className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/15 px-3 py-2 text-xs font-bold leading-relaxed text-amber-800 dark:text-amber-200">
                 {finalEggText}
               </div>
             )}
@@ -984,13 +998,13 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
             )}
           </div>
 
-          <div id="dalmuti-status-panel" className="scroll-mt-24 rounded-[1.5rem] border border-line/80 bg-surface p-4 shadow-panel">
+          <div id="mahe-status-panel" className="scroll-mt-24 rounded-[1.5rem] border border-line/80 bg-surface p-4 shadow-panel">
             <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
               <div className="text-sm font-black text-ink">점수</div>
               <div className="text-[11px] font-bold text-ink-muted">동점이면 알 카드 수가 많은 플레이어가 앞섭니다.</div>
             </div>
             {phase === "FINISHED" && winners.length > 0 && (
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg--500/15 px-3 py-2">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/15 px-3 py-2">
                 <div className="flex items-center gap-2 text-sm font-black text-amber-800 dark:text-amber-200">
                   <Crown className="h-4 w-4 text-amber-500" />
                   최종 승자 · {winnerText}

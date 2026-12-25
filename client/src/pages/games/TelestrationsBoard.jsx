@@ -9,6 +9,8 @@ import { TelestrationsEntryEmptyCard, TelestrationsRevealTheater } from "./teles
 import { TelestrationsFxCanvas } from "./telestrations/TelestrationsFxCanvas.jsx";
 import { useTelestrationsChoreography } from "./telestrations/useTelestrationsChoreography.js";
 import { pickRandomIdeas } from "./telestrations/telestrationsPromptBank.js";
+import { useReactiveTheme } from "./shared/useReactiveTheme.js";
+import { GameBoardSkeleton } from "./shared/GameBoardSkeleton.jsx";
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -129,9 +131,36 @@ const TelestrationsBoard = ({ gameState, players: roomPlayers = [], mySeatNo, is
         ? { signal: `tele-${phase}-${currentStep}`, title: `${phaseLabel} · Step ${Math.min(currentStep + 1, totalSteps)}/${totalSteps}`, subtitle: currentTask || "입력을 완료해 다음 사람에게 넘기세요", tone: "phase" }
         : { signal: "", title: "", subtitle: "", tone: "phase" };
 
+  const dark = useReactiveTheme();
+  const atelierMatUrl = dark
+    ? "/images/telestrations/atelier-dark.jpg"
+    : "/images/telestrations/atelier-light.jpg";
+
+  if (!gameState) {
+    return <GameBoardSkeleton label="텔레스트레이션 아틀리에를 준비하는 중입니다" variant="cards" />;
+  }
+
   return (
-    <div className="relative space-y-3" data-smoke="telestrations-atelier-stage">
+    <div
+      className="relative space-y-3 overflow-hidden rounded-[26px] border border-amber-400/25 p-3 shadow-xl sm:p-4"
+      data-smoke="telestrations-atelier-stage"
+      style={{
+        backgroundImage: `url(${atelierMatUrl})`,
+        backgroundSize: "cover",
+        backgroundPosition: "center",
+      }}
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background: dark
+            ? "linear-gradient(180deg, rgba(12,16,28,0.68), rgba(12,16,28,0.82))"
+            : "linear-gradient(180deg, rgba(255,250,242,0.52), rgba(246,238,224,0.68))",
+        }}
+      />
       <TelestrationsFxCanvas ref={fxRef} reducedMotion={reducedMotion} />
+      <div className="relative z-10 space-y-3">
 
       <GamePhaseBanner
         signal={teleBanner.signal}
@@ -445,6 +474,7 @@ const TelestrationsBoard = ({ gameState, players: roomPlayers = [], mySeatNo, is
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

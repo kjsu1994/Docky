@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Crown } from "lucide-react";
 import { m } from "motion/react";
 import { notifyError } from "../../utils/toast.js";
 import { GameFlowMeter, GameUxGlyph } from "./GameUxAssets.jsx";
 import { GamePhaseBanner, SPRING_CARD_DEAL, TactilePlayingCard, useGameFx } from "../../game-motion/index.js";
+import { useReactiveTheme } from "./shared/useReactiveTheme.js";
+import { GameBoardSkeleton } from "./shared/GameBoardSkeleton.jsx";
+import { GameVfxOverlay } from "./shared/boardFxPrimitives.jsx";
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -104,72 +107,76 @@ const dalmutiMarkPositions = [
 ];
 
 const DalmutiCardArt = ({ rank, jester, name, selected }) => {
-  const palette = jester
-    ? dalmutiCardPalettes.jester
-    : rank <= 3
-      ? dalmutiCardPalettes.high
-      : rank <= 7
-        ? dalmutiCardPalettes.mid
-        : dalmutiCardPalettes.low;
+  const safeRank = jester ? 13 : Math.max(1, Math.min(12, Number(rank || 12)));
   const displayRank = jester ? "J" : String(rank || "?");
-  const displayName = jester ? "광대" : String(name || dalmutiRankLabel(rank)).slice(0, 7);
+  const rawName = String(name || "").trim();
+  const displayName = jester
+    ? "광대"
+    : (!rawName || rawName === "카드" ? dalmutiRankLabel(safeRank) : rawName).slice(0, 7);
   const rankNumberLabel = jester ? "No.13" : `No.${rank || "?"}`;
-  const caption = jester ? "No.13 · 와일드" : `${rankNumberLabel} · 숫자가 작을수록 강함`;
-  const markCount = jester ? 0 : Math.max(1, Math.min(dalmutiMarkPositions.length, rank || 1));
+  const artSrc = `/images/dalmuti/art/rank-${safeRank}.jpg`;
+  const tierBorder = jester
+    ? "border-amber-300/90"
+    : safeRank <= 3
+      ? "border-amber-300/85"
+      : safeRank <= 7
+        ? "border-sky-300/70"
+        : "border-stone-300/55";
 
   return (
-    <svg
+    <div
       data-smoke="dalmuti-card-art"
-      viewBox="0 0 160 224"
-      className="block w-full"
+      className={`relative block w-full overflow-hidden rounded-[11px] border bg-slate-950 select-none ${tierBorder}`}
       style={{ aspectRatio: "5 / 7" }}
       aria-hidden="true"
-      focusable="false"
     >
-      <rect x="6" y="6" width="148" height="212" rx="18" fill={palette.paper} stroke={selected ? "#0f172a" : palette.rim} strokeWidth={selected ? 5 : 3} />
-      <path d="M22 26h116v148c-25 18-54 24-86 16-14-4-24-11-30-20Z" fill={palette.wash} opacity={jester ? 0.42 : 0.58} />
-      <path d="M22 32c24 14 48 14 72 0 18-10 34-9 46 2v30c-18-13-36-13-54 0-28 19-55 17-64-5Z" fill="#ffffff" opacity={jester ? 0.14 : 0.55} />
-      <rect x="18" y="18" width="38" height="42" rx="10" fill={jester ? "#1e1b4b" : "#ffffff"} opacity={jester ? 0.72 : 0.82} />
-      <text x="37" y="46" textAnchor="middle" fontSize="25" fontWeight="900" fill={palette.ink}>{displayRank}</text>
-      <rect x="104" y="18" width="38" height="24" rx="12" fill={jester ? palette.badge : "#ffffff"} opacity={jester ? 0.95 : 0.85} />
-      <text x="123" y="34" textAnchor="middle" fontSize="10" fontWeight="900" fill={jester ? "#581c87" : palette.badge}>{rankNumberLabel}</text>
-      {jester ? (
-        <g>
-          <path d="M43 133c8-36 19-58 35-66 13 12 21 25 25 40 9-23 20-38 34-45 8 33 3 60-15 82-23 16-49 15-79-11Z" fill="#fbbf24" stroke="#1e1b4b" strokeWidth="6" strokeLinejoin="round" />
-          <path d="M55 132c9-22 17-37 25-45 10 11 16 25 18 42 9-20 19-33 30-39 0 21-8 38-25 51-17 7-33 5-48-9Z" fill="#f97316" opacity="0.78" />
-          <circle cx="78" cy="67" r="9" fill="#fb7185" stroke="#fef3c7" strokeWidth="4" />
-          <circle cx="136" cy="62" r="9" fill="#22c55e" stroke="#fef3c7" strokeWidth="4" />
-          <circle cx="42" cy="133" r="8" fill="#38bdf8" stroke="#fef3c7" strokeWidth="4" />
-        </g>
-      ) : (
-        <g>
-          <path d="M49 142h62l8 24H41Z" fill="#ffffff" opacity="0.72" />
-          <path d="M46 144l14-29 21 22 21-22 14 29Z" fill={palette.accent} opacity="0.86" stroke={palette.rim} strokeWidth="3" strokeLinejoin="round" />
-          {dalmutiMarkPositions.slice(0, markCount).map(([cx, cy], index) => (
-            <g key={`${cx}-${cy}`}>
-              {rank <= 3 ? (
-                <path d={`M${cx} ${cy - 9}l6 7 9 1-6 6 2 9-11-5-10 5 2-9-7-6 10-1Z`} fill="#ffffff" stroke={palette.rim} strokeWidth="2" opacity={index > 5 ? 0.62 : 0.9} />
-              ) : (
-                <circle cx={cx} cy={cy} r={rank <= 7 ? 8 : 7} fill="#ffffff" stroke={palette.accent} strokeWidth="3" opacity={index > 5 ? 0.62 : 0.9} />
-              )}
-            </g>
-          ))}
-        </g>
-      )}
-      <rect x="20" y="176" width="120" height="28" rx="14" fill={jester ? "#1e1b4b" : "#ffffff"} opacity={jester ? 0.68 : 0.82} />
-      <text x="80" y="195" textAnchor="middle" fontSize="14" fontWeight="900" fill={palette.ink}>{displayName}</text>
-      <text x="80" y="213" textAnchor="middle" fontSize="8.5" fontWeight="800" fill={jester ? "#fde68a" : palette.badge}>{caption}</text>
+      <img
+        src={artSrc}
+        alt=""
+        loading="lazy"
+        draggable="false"
+        className="docky-card-art pointer-events-none absolute inset-0 h-full w-full object-cover object-top"
+      />
+      <span className="pointer-events-none absolute inset-0 bg-gradient-to-b from-slate-950/70 via-transparent to-slate-950/90" />
+      <span className="pointer-events-none absolute inset-1 rounded-[8px] border border-amber-200/30" />
+
+      {/* 상단 계급 숫자 & 번호 배지 */}
+      <div className="relative z-10 flex items-start justify-between p-1.5 sm:p-2">
+        <span
+          className={`flex h-7 min-w-[26px] sm:h-8 sm:min-w-[30px] items-center justify-center rounded-lg border px-1 font-serif text-base sm:text-lg font-black leading-none shadow-md backdrop-blur-sm ${
+            jester
+              ? "border-amber-300 bg-violet-950/85 text-amber-200"
+              : safeRank <= 3
+                ? "border-amber-300/80 bg-amber-950/80 text-amber-100"
+                : "border-white/30 bg-slate-950/75 text-white"
+          }`}
+        >
+          {displayRank}
+        </span>
+        <span className="rounded-full border border-white/25 bg-slate-950/70 px-1.5 py-0.5 text-[9px] font-black text-amber-100 backdrop-blur-sm">
+          {rankNumberLabel}
+        </span>
+      </div>
+
+      {/* 선택 오버레이 */}
       {selected && (
-        <g>
-          <rect x="34" y="65" width="92" height="24" rx="12" fill="#0f172a" opacity="0.9" />
-          <text x="80" y="82" textAnchor="middle" fontSize="12" fontWeight="900" fill="#ffffff">선택됨</text>
-        </g>
+        <div className="absolute inset-x-2 top-1/2 z-20 -translate-y-1/2 rounded-full border border-amber-200 bg-amber-400/95 px-2 py-0.5 text-center text-[10px] font-black text-slate-950 shadow-lg">
+          선택됨
+        </div>
       )}
-    </svg>
+
+      {/* 하단 중세 궁정 명판 */}
+      <div className="absolute inset-x-0 bottom-0 z-10 px-1.5 pb-1.5 pt-3 text-center">
+        <div className="truncate rounded-md border border-amber-200/35 bg-slate-950/78 px-1.5 py-0.5 text-[11px] sm:text-xs font-black text-amber-50 backdrop-blur-sm">
+          {displayName}
+        </div>
+      </div>
+    </div>
   );
 };
 
-const DalmutiCard = ({ card, selected, onClick, disabled }) => {
+const DalmutiCard = ({ card, selected, playable = false, onClick, disabled }) => {
+  const cardRef = useRef(null);
   const rank = Number(card?.rank || 0);
   const jester = Boolean(card?.jester);
   const cardName = card?.name || "카드";
@@ -179,67 +186,118 @@ const DalmutiCard = ({ card, selected, onClick, disabled }) => {
     selected ? "선택됨" : "선택 안 됨",
     disabled ? "현재 선택 불가" : "선택 가능",
   ].join(" · ");
+
+  const handleMove = useCallback((e) => {
+    if (!cardRef.current || e.pointerType === "touch") return;
+    const rect = cardRef.current.getBoundingClientRect();
+    const px = (e.clientX - rect.left) / rect.width;
+    const py = (e.clientY - rect.top) / rect.height;
+    cardRef.current.style.setProperty("--rx", `${((0.5 - py) * 14).toFixed(2)}deg`);
+    cardRef.current.style.setProperty("--ry", `${((px - 0.5) * 14).toFixed(2)}deg`);
+    cardRef.current.style.setProperty("--mx", `${(px * 100).toFixed(1)}%`);
+    cardRef.current.style.setProperty("--my", `${(py * 100).toFixed(1)}%`);
+    cardRef.current.style.setProperty("--px", (px - 0.5).toFixed(3));
+    cardRef.current.style.setProperty("--py", (py - 0.5).toFixed(3));
+  }, []);
+
+  const handleLeave = useCallback(() => {
+    if (!cardRef.current) return;
+    cardRef.current.style.setProperty("--rx", "0deg");
+    cardRef.current.style.setProperty("--ry", "0deg");
+    cardRef.current.style.setProperty("--px", "0");
+    cardRef.current.style.setProperty("--py", "0");
+  }, []);
+
   return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      aria-label={cardLabel}
-      aria-pressed={selected}
-      title={cardLabel}
-      className={[
-        "relative rounded-xl border bg-white p-1.5 text-left shadow-sm transition disabled:opacity-70",
-        selected ? "tabletop-selected-card border-slate-950 ring-2 ring-slate-950" : "border-slate-200 hover:-translate-y-1 hover:border-slate-400",
-      ].join(" ")}
-    >
-      <DalmutiCardArt rank={rank} jester={jester} name={cardName} selected={selected} />
-    </button>
+    <div className="relative rounded-xl p-[2px]">
+      {(selected || playable) && !disabled && (
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 rounded-xl ${
+            selected ? "docky-aura-ring-gold" : "docky-aura-ring-emerald"
+          }`}
+        />
+      )}
+      <button
+        ref={cardRef}
+        type="button"
+        disabled={disabled}
+        onClick={onClick}
+        onPointerMove={handleMove}
+        onPointerLeave={handleLeave}
+        aria-label={cardLabel}
+        aria-pressed={selected}
+        title={cardLabel}
+        className={[
+          "docky-card-3d relative block w-full overflow-hidden rounded-[11px] bg-slate-950 text-left shadow-lg transition disabled:opacity-55",
+          selected
+            ? "tabletop-selected-card -translate-y-1.5 ring-2 ring-amber-300 shadow-[0_12px_26px_rgba(245,158,11,0.45)]"
+            : "hover:-translate-y-1",
+        ].join(" ")}
+      >
+        <DalmutiCardArt rank={rank} jester={jester} name={cardName} selected={selected} />
+      </button>
+    </div>
   );
 };
 
-const DalmutiTrickStack = ({ rank = 0, rankName = "카드", count = 0, owner = "", compact = false }) => {
+const DalmutiTrickStack = ({ rank = 0, rankName = "카드", count = 0, owner = "", compact = false, dark = true }) => {
   const safeRank = Number(rank) || 0;
   const safeCount = Math.max(0, Number(count) || 0);
   const visibleCards = Math.max(1, Math.min(4, safeCount || 1));
   const label = safeRank ? dalmutiRankNumberLabel(safeRank, rankName) : rankName;
+  const artRank = safeRank >= 1 && safeRank <= 13 ? safeRank : 13;
+
   return (
     <div
-      className={`grid gap-3 ${compact ? "grid-cols-[112px_minmax(0,1fr)]" : "grid-cols-[132px_minmax(0,1fr)]"} items-center`}
+      className={`grid gap-3 ${compact ? "grid-cols-[112px_minmax(0,1fr)]" : "grid-cols-[142px_minmax(0,1fr)]"} items-center`}
       data-smoke="dalmuti-current-trick-stack"
       data-rank={safeRank || ""}
       data-count={safeCount}
     >
-      <div className={`relative ${compact ? "h-[86px] w-[112px]" : "h-[100px] w-[132px]"}`} aria-hidden="true">
+      <div className={`relative ${compact ? "h-[92px] w-[112px]" : "h-[112px] w-[142px]"}`} aria-hidden="true">
         {Array.from({ length: visibleCards }).map((_, index) => (
           <div
             key={index}
-            className="absolute rounded-xl border border-violet-200 bg-white shadow-sm"
+            className="absolute overflow-hidden rounded-xl border-2 border-amber-300/75 bg-slate-950 shadow-xl"
             style={{
-              left: `${index * 14}px`,
-              top: `${index * 7}px`,
-              width: compact ? 72 : 84,
-              height: compact ? 82 : 96,
-              transform: `rotate(${(index - 1) * 3}deg)`,
+              left: `${index * 16}px`,
+              top: `${index * 5}px`,
+              width: compact ? 66 : 82,
+              height: compact ? 86 : 104,
+              transform: `rotate(${(index - (visibleCards - 1) / 2) * 6}deg)`,
               zIndex: index + 1,
             }}
             data-smoke="dalmuti-current-trick-card"
           >
-            <div className="flex h-full flex-col items-center justify-center rounded-xl bg-gradient-to-br from-violet-50 via-white to-cyan-50 px-2 text-center">
-              <div className="text-[11px] font-black text-violet-700">No.{safeRank || "-"}</div>
-              <div className="mt-1 line-clamp-2 text-[10px] font-black leading-tight text-slate-900">{rankName}</div>
+            <img
+              src={`/images/dalmuti/art/rank-${artRank}.jpg`}
+              alt=""
+              className="absolute inset-0 h-full w-full object-cover object-top"
+            />
+            <span className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-transparent to-slate-950/55" />
+            <div className="relative z-10 flex h-full flex-col justify-between p-1.5 text-center">
+              <div className="self-start rounded bg-slate-950/80 px-1 text-[10px] font-black text-amber-200">
+                No.{safeRank || "-"}
+              </div>
+              <div className="truncate rounded bg-slate-950/80 px-1 py-0.5 text-[10px] font-black leading-tight text-amber-50">
+                {rankName}
+              </div>
             </div>
           </div>
         ))}
         {safeCount > visibleCards && (
-          <div className="absolute bottom-0 right-0 z-10 rounded-full bg-slate-900 px-2 py-1 text-[10px] font-black text-white">
+          <div className="absolute bottom-0 right-0 z-20 rounded-full border border-amber-200 bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950 shadow">
             +{safeCount - visibleCards}
           </div>
         )}
       </div>
       <div className="min-w-0">
-        <div className="text-[10px] font-black uppercase text-violet-500">Current Set</div>
-        <div className="mt-1 truncate text-sm font-black text-slate-950">{owner ? `${owner} · ` : ""}{label}</div>
-        <div className="mt-1 inline-flex rounded-full bg-white px-2.5 py-1 text-[11px] font-black text-violet-700 shadow-sm">
+        <div className="text-[10px] font-black uppercase tracking-wider text-amber-400">현재 트릭 기준</div>
+        <div className={`mt-1 truncate text-sm sm:text-base font-black ${dark ? "text-amber-50" : "text-slate-950"}`}>
+          {owner ? `${owner} · ` : ""}{label}
+        </div>
+        <div className="mt-1.5 inline-flex rounded-full border border-amber-300/60 bg-amber-400/20 px-2.5 py-1 text-[11px] font-black text-amber-400 shadow-sm">
           {safeCount || 0}장 기준
         </div>
       </div>
@@ -795,21 +853,21 @@ const DalmutiPlayPileEmptyState = ({
         />
       </div>
       <div className="mt-3 space-y-2 px-1">
-        <div className="inline-flex rounded-full bg-white/80 px-2.5 py-1 text-[10px] font-black text-violet-700">제출 더미 브리핑</div>
-        <div className="text-sm font-black text-slate-950">아직 제출된 카드가 없습니다</div>
-        <div className="text-xs font-bold leading-relaxed text-violet-900/75">
+        <div className="inline-flex rounded-full bg-surface/90 px-2.5 py-1 text-[10px] font-black text-violet-700 dark:text-violet-300">제출 더미 브리핑</div>
+        <div className="text-sm font-black text-ink">아직 제출된 카드가 없습니다</div>
+        <div className="text-xs font-bold leading-relaxed text-ink-muted">
           첫 제출이 열리기 전에는 누가 기준을 만들고, 패스 압력이 언제 생기는지를 먼저 확인해야 합니다.
         </div>
       </div>
       <div className="mt-3 grid gap-2">
         {items.map((item) => (
-          <div key={item.key} className="rounded-xl border border-white/80 bg-white/85 px-3 py-2" data-smoke="dalmuti-play-pile-empty-item" data-pile-key={item.key}>
-            <div className="flex items-center gap-1.5 text-[10px] font-black text-violet-700">
+          <div key={item.key} className="rounded-xl border border-line bg-surface/90 px-3 py-2" data-smoke="dalmuti-play-pile-empty-item" data-pile-key={item.key}>
+            <div className="flex items-center gap-1.5 text-[10px] font-black text-violet-700 dark:text-violet-300">
               <GameUxGlyph type={item.icon} className="h-3.5 w-3.5" />
               {item.label}
             </div>
-            <div className="mt-1 line-clamp-1 text-xs font-black text-slate-950">{item.value}</div>
-            <div className="mt-1 line-clamp-2 text-[11px] font-bold leading-relaxed text-slate-600">{item.detail}</div>
+            <div className="mt-1 line-clamp-1 text-xs font-black text-ink">{item.value}</div>
+            <div className="mt-1 line-clamp-2 text-[11px] font-bold leading-relaxed text-ink-muted">{item.detail}</div>
           </div>
         ))}
       </div>
@@ -1251,6 +1309,9 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
   }, [dalmutiPlayers]);
 
   const { playFoley, haptic, confetti } = useGameFx();
+  const dark = useReactiveTheme();
+  const stageRef = useRef(null);
+  const vfxRef = useRef(null);
   const prevTrickSigRef = useRef("");
   const prevPhaseRef = useRef(phase);
 
@@ -1258,14 +1319,31 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
     setSelectedCardIds((prev) => prev.filter((cardId) => hand.some((card) => card.id === cardId)));
   }, [hand]);
 
+  const trickLeaderSeatNo = Number(get(currentTrick, "seat_no", "seatNo", 0));
+  const currentTrickLabel = currentTrick
+    ? `${dalmutiRankNumberLabel(currentTrickRank, get(currentTrick, "rank_name", "rankName", "카드"))} ${currentTrickCount}장`
+    : "새 기준";
   const trickSig = currentTrick ? `${currentTrickRank}-${currentTrickCount}-${trickLeaderSeatNo}` : "";
   useEffect(() => {
     if (trickSig && trickSig !== prevTrickSigRef.current) {
       playFoley("card");
       haptic("card");
+      vfxRef.current?.flyOrb({
+        fromAnchor: Number(trickLeaderSeatNo) === Number(mySeatNo) ? "dalmuti-hand" : "dalmuti-hierarchy",
+        toAnchor: "dalmuti-trick-center",
+        fxKey: currentTrickRank <= 3 ? "gold" : "violet",
+        count: Math.min(4, Math.max(1, currentTrickCount)),
+      });
+      vfxRef.current?.burst({
+        anchor: "dalmuti-trick-center",
+        fxKey: currentTrickRank <= 3 ? "gold" : "violet",
+        count: 20,
+        ring: true,
+        floatText: `No.${currentTrickRank} ×${currentTrickCount}!`,
+      });
     }
     prevTrickSigRef.current = trickSig;
-  }, [haptic, playFoley, trickSig]);
+  }, [currentTrickCount, currentTrickRank, haptic, mySeatNo, playFoley, trickLeaderSeatNo, trickSig]);
 
   useEffect(() => {
     if (phase !== prevPhaseRef.current) {
@@ -1273,9 +1351,23 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
         playFoley("win");
         haptic("win");
         confetti({ count: 54 });
+        vfxRef.current?.burst({
+          anchor: "dalmuti-trick-center",
+          fxKey: "celebration",
+          count: 38,
+          ring: true,
+          floatText: "라운드 종료!",
+        });
       } else if (phase === "REVOLUTION_DECISION") {
         playFoley("turn");
         haptic("turn");
+        vfxRef.current?.burst({
+          anchor: "dalmuti-trick-center",
+          fxKey: "gold",
+          count: 34,
+          ring: true,
+          floatText: "혁명 찬스!",
+        });
       }
       prevPhaseRef.current = phase;
     }
@@ -1341,7 +1433,6 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
     .filter((player) => !get(player, "out_order", "outOrder", null) && Number(get(player, "hand_count", "handCount", 0)) > 0)
     .map((player) => Number(get(player, "seat_no", "seatNo", 0)))
     .filter(Boolean);
-  const trickLeaderSeatNo = Number(get(currentTrick, "seat_no", "seatNo", 0));
   const trickLeaderHasCards = holdingSeatNos.includes(trickLeaderSeatNo);
   const requiredPassCount = currentTrick
     ? Math.max(0, holdingSeatNos.length - (trickLeaderHasCards ? 1 : 0))
@@ -1353,9 +1444,6 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
   const trickClearHint = trickLeaderHasCards
     ? `${playerName(trickLeaderSeatNo)}님을 제외한 플레이어가 모두 패스하면 기준이 정리됩니다.`
     : "기준을 낸 플레이어가 이미 나갔으므로 남은 플레이어가 모두 패스하면 다음 선이 정해집니다.";
-  const currentTrickLabel = currentTrick
-    ? `${dalmutiRankNumberLabel(currentTrickRank, get(currentTrick, "rank_name", "rankName", "카드"))} ${currentTrickCount}장`
-    : "새 기준";
   const dalmutiRankPressureRows = orderedDalmutiPlayers.map((player, index) => {
     const seatNo = Number(get(player, "seat_no", "seatNo", 0));
     const handList = get(player, "hand", "hand", []);
@@ -1394,12 +1482,20 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
             ? `${playerName(activeSeatNo)}님 차례입니다. 패스 ${passCount}/${requiredPassCount} · 기준이 유지되는 동안 같은 장수만 낼 수 있습니다.`
             : `${playerName(activeSeatNo)}님이 새 기준을 여는 중입니다.`;
   const dalmutiTurnNoticeTone = canPlay || canReturnTax || canDecideRevolution
-    ? "border-violet-200 bg-violet-50 text-violet-900"
+    ? dark
+      ? "border-amber-400/50 bg-amber-500/15 text-amber-100"
+      : "border-violet-300 bg-violet-50 text-violet-950"
     : phase === "FINISHED"
-      ? "border-emerald-100 bg-emerald-50 text-emerald-800"
+      ? dark
+        ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-100"
+        : "border-emerald-200 bg-emerald-50 text-emerald-900"
       : phase === "TAX_RETURN"
-        ? "border-rose-100 bg-rose-50 text-rose-800"
-        : "border-slate-100 bg-slate-50 text-slate-700";
+        ? dark
+          ? "border-rose-400/40 bg-rose-500/15 text-rose-100"
+          : "border-rose-200 bg-rose-50 text-rose-900"
+        : dark
+          ? "border-white/15 bg-slate-900/75 text-slate-200"
+          : "border-stone-200 bg-stone-50 text-slate-700";
   const dalmutiQuickFacts = [
     { label: "단계", value: dalmutiPhaseLabels[phase] || phase },
     { label: "차례", value: phase === "FINISHED" ? "종료" : activeSeatNo === mySeatNo ? "내 차례" : playerName(activeSeatNo) },
@@ -1437,16 +1533,20 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
     },
   ];
   const playControls = phase === "PLAYING" ? (
-    <div className="grid grid-cols-2 gap-2">
+    <div className="grid grid-cols-2 gap-2.5">
       <button
-        className="min-h-11 rounded-xl bg-slate-900 px-3 py-3 text-sm font-black text-white disabled:opacity-40"
+        className="min-h-11 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 px-3 py-3 text-sm font-black text-slate-950 shadow-lg shadow-amber-500/20 transition hover:from-amber-300 hover:to-amber-400 disabled:opacity-40"
         disabled={!canPlay || !selectedPlayStatus.legal}
         onClick={() => play().catch(() => notifyError("낼 수 없는 조합입니다."))}
       >
         제출
       </button>
       <button
-        className="min-h-11 rounded-xl bg-slate-100 px-3 py-3 text-sm font-black text-slate-700 disabled:opacity-40"
+        className={`min-h-11 rounded-xl border px-3 py-3 text-sm font-black transition disabled:opacity-40 ${
+          dark
+            ? "border-white/15 bg-white/10 text-slate-100 hover:bg-white/20"
+            : "border-stone-300 bg-stone-100 text-slate-800 hover:bg-stone-200"
+        }`}
         disabled={!canPlay || !currentTrick}
         onClick={() => pass().catch(() => notifyError("패스할 수 없습니다."))}
       >
@@ -1456,7 +1556,7 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
   ) : null;
   const taxControls = phase === "TAX_RETURN" ? (
     <button
-      className="min-h-11 w-full rounded-xl bg-rose-600 px-3 py-3 text-sm font-black text-white disabled:opacity-40"
+      className="min-h-11 w-full rounded-xl bg-rose-600 px-3 py-3 text-sm font-black text-white shadow-lg transition hover:bg-rose-500 disabled:opacity-40"
       disabled={!canReturnTax || selectedCardIds.length !== pendingTaxCount}
       onClick={() => returnTax().catch(() => notifyError("세금 반환 실패"))}
     >
@@ -1473,461 +1573,591 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
       ? turnOrderSeatNos.map((seatNo, index) => `${index + 1}. ${playerName(seatNo)}`).join(" · ")
       : "다음 순서 대기";
 
+  if (!gameState) {
+    return <GameBoardSkeleton label="달무티 궁정 보드를 불러오는 중입니다" variant="cards" />;
+  }
+
+  const surfacePanel = dark
+    ? "border-amber-200/18 bg-slate-950/76 text-slate-100 backdrop-blur-md"
+    : "border-stone-300/85 bg-white/88 text-slate-900 backdrop-blur-md";
+  const softBlock = dark
+    ? "border-white/10 bg-slate-900/75 text-slate-200"
+    : "border-stone-200 bg-stone-50/90 text-slate-700";
+
   return (
-    <>
-    <GamePhaseBanner
-      signal={dalmutiBanner.signal}
-      title={dalmutiBanner.title}
-      subtitle={dalmutiBanner.subtitle}
-      tone={dalmutiBanner.tone}
-    />
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
-      <div className="space-y-4">
-        <div className="rounded-[1.5rem] border border-slate-200 bg-white p-4 shadow-lg">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="text-sm font-black text-slate-500">달무티</div>
-              <div className="text-xl font-black text-slate-900">{dalmutiPhaseLabels[phase] || phase}</div>
-            </div>
-            <div className="flex flex-wrap gap-2 text-xs font-black">
-              {strippedDeckRule && (
-                <span className="rounded-full bg-rose-50 px-3 py-1 text-rose-700">
-                  줄인 덱 · 제외 {removedRankLabel || "낮은 계급"}
-                </span>
-              )}
-              {firstDealRevolutionRule && (
-                <span className="rounded-full bg-indigo-50 px-3 py-1 text-indigo-700">
-                  첫 판 자동 혁명
-                </span>
-              )}
-              <span className="rounded-full bg-amber-50 px-3 py-1 text-amber-700">{roundNo}번째 손</span>
-              <span className="rounded-full bg-violet-50 px-3 py-1 text-violet-700">현재 {playerName(activeSeatNo)}</span>
-              <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-600">선 {playerName(leadSeatNo)}</span>
-            </div>
-          </div>
-          <div className={`mt-4 rounded-2xl border px-4 py-3 text-sm font-bold leading-relaxed ${dalmutiTurnNoticeTone}`} role="status" aria-live="polite" aria-atomic="true">
-            <div className="flex items-start gap-3">
-              <div className="mt-0.5 rounded-2xl bg-violet-700 p-2 text-white shadow-sm">
-                <Crown className="h-4 w-4" />
+    <div
+      ref={stageRef}
+      className={`relative overflow-hidden rounded-3xl border shadow-2xl transition-colors ${
+        dark ? "border-amber-300/25 bg-slate-950" : "border-amber-700/20 bg-stone-100"
+      } ${canPlay || canReturnTax || canDecideRevolution ? "game-turn-spotlight" : ""}`}
+      style={{
+        backgroundImage: dark ? "url('/images/dalmuti/court-dark.jpg')" : "url('/images/dalmuti/court-light.jpg')",
+        backgroundSize: "cover",
+        backgroundPosition: "center",
+      }}
+    >
+      <GameVfxOverlay ref={vfxRef} containerRef={stageRef} />
+      <GamePhaseBanner
+        signal={dalmutiBanner.signal}
+        title={dalmutiBanner.title}
+        subtitle={dalmutiBanner.subtitle}
+        tone={dalmutiBanner.tone}
+      />
+
+      {/* 고정 상단 궁정 HUD (Sticky Header) */}
+      <header
+        className={`sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2.5 border-b px-4 py-3 sm:px-6 ${
+          dark
+            ? "border-amber-200/20 bg-slate-950/88 text-slate-100 backdrop-blur-md"
+            : "border-stone-300/90 bg-white/92 text-slate-900 backdrop-blur-md"
+        }`}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-black shadow-sm ${
+              phase === "FINISHED"
+                ? "bg-amber-400 text-slate-950"
+                : canPlay || canReturnTax || canDecideRevolution
+                  ? "bg-emerald-400 text-slate-950"
+                  : dark
+                    ? "bg-slate-800 text-slate-200"
+                    : "bg-stone-200 text-slate-700"
+            }`}
+          >
+            <Crown className="h-3.5 w-3.5" />
+            {phase === "FINISHED"
+              ? "한 판 종료"
+              : canPlay || canReturnTax || canDecideRevolution
+                ? `내 차례 · ${dalmutiPhaseLabel}`
+                : `${playerName(activeSeatNo)} 차례`}
+          </span>
+          <span
+            className={`rounded-full border px-2.5 py-1 text-xs font-bold tabular-nums ${
+              dark ? "border-amber-300/30 bg-amber-500/10 text-amber-200" : "border-amber-300 bg-amber-50 text-amber-900"
+            }`}
+          >
+            {roundNo}번째 손 · 선 {playerName(leadSeatNo)}
+          </span>
+          {strippedDeckRule && (
+            <span className="rounded-full bg-rose-500/20 px-2.5 py-1 text-[11px] font-bold text-rose-400">
+              줄인 덱 · 제외 {removedRankLabel || "낮은 계급"}
+            </span>
+          )}
+          {firstDealRevolutionRule && (
+            <span className="rounded-full bg-indigo-500/20 px-2.5 py-1 text-[11px] font-bold text-indigo-300">
+              첫 판 자동 혁명
+            </span>
+          )}
+        </div>
+        <span className="text-xs font-bold tabular-nums opacity-75 whitespace-nowrap">
+          패스 {passCount}/{requiredPassCount}
+        </span>
+      </header>
+
+      <div className="relative z-10 grid gap-5 p-4 sm:p-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="space-y-5">
+          {/* 중앙 궁정 트릭 테이블 */}
+          <div id="dalmuti-status-panel" className={`rounded-2xl border p-4 sm:p-5 shadow-xl ${surfacePanel}`}>
+            <div className={`rounded-2xl border px-4 py-3 text-sm font-bold leading-relaxed ${dalmutiTurnNoticeTone}`} role="status" aria-live="polite" aria-atomic="true">
+              <div className="flex items-start gap-3">
+                <div className="mt-0.5 rounded-2xl bg-gradient-to-br from-amber-400 to-violet-600 p-2 text-slate-950 shadow-sm">
+                  <Crown className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-black opacity-75">지금 할 일</div>
+                  <div className="mt-1">{dalmutiTurnNotice}</div>
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {dalmutiQuickFacts.map((item) => (
+                      <div key={item.label} className={`rounded-xl border px-2.5 py-2 ${softBlock}`}>
+                        <div className="text-[10px] font-bold opacity-65">{item.label}</div>
+                        <div className="truncate text-[11px] font-black">{item.value}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-black opacity-70">지금 할 일</div>
-                <div className="mt-1">{dalmutiTurnNotice}</div>
-                <div className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                  {dalmutiQuickFacts.map((item) => (
-                    <div key={item.label} className="rounded-xl bg-white/75 px-2.5 py-2">
-                      <div className="text-[10px] font-bold opacity-60">{item.label}</div>
-                      <div className="truncate text-[11px] font-black">{item.value}</div>
-                    </div>
+            </div>
+
+            {currentTrick ? (
+              <m.div
+                key={trickSig || "trick"}
+                data-fx-anchor="dalmuti-trick-center"
+                initial={{ opacity: 0, y: -14, scale: 0.94, rotate: -2 }}
+                animate={{ opacity: 1, y: 0, scale: 1, rotate: 0 }}
+                transition={SPRING_CARD_DEAL}
+                className={`mt-4 rounded-2xl border p-4 shadow-inner ${
+                  dark
+                    ? "border-amber-300/35 bg-gradient-to-br from-violet-950/80 via-slate-900/90 to-amber-950/40"
+                    : "border-amber-300/70 bg-gradient-to-br from-amber-50 via-white to-violet-50"
+                }`}
+              >
+                <DalmutiTrickStack
+                  rank={currentTrickRank}
+                  rankName={get(currentTrick, "rank_name", "rankName", "카드")}
+                  count={currentTrickCount}
+                  owner={playerName(get(currentTrick, "seat_no", "seatNo", 0))}
+                  dark={dark}
+                />
+                <div className="mt-3 grid gap-2 text-[11px] font-bold leading-relaxed sm:grid-cols-2">
+                  <div className={`rounded-xl border px-3 py-2 ${softBlock}`}>
+                    패스 {passCount}/{requiredPassCount} · {passSeatText}
+                  </div>
+                  <div className={`rounded-xl border px-3 py-2 ${softBlock}`}>
+                    {trickClearHint}
+                  </div>
+                </div>
+              </m.div>
+            ) : (
+              <div
+                data-fx-anchor="dalmuti-trick-center"
+                className={`mt-4 rounded-2xl border border-dashed px-4 py-5 text-center text-sm font-bold ${
+                  dark ? "border-amber-300/30 bg-black/25 text-amber-100/80" : "border-stone-300 bg-stone-50 text-slate-600"
+                }`}
+              >
+                새 판을 여는 플레이어가 원하는 장수와 계급을 낼 수 있습니다.
+              </div>
+            )}
+
+            {turnOrderSeatNos.length > 0 && (
+              <div className={`mt-4 rounded-2xl border px-4 py-3 ${softBlock}`}>
+                <div className="text-xs font-black opacity-70">현재 계급 순서</div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {turnOrderSeatNos.map((seatNo, index) => (
+                    <span
+                      key={`${seatNo}-${index}`}
+                      className={`rounded-full border px-3 py-1 text-xs font-black ${
+                        activeSeatNo === seatNo
+                          ? "border-amber-400 bg-amber-400 text-slate-950"
+                          : dark
+                            ? "border-white/15 bg-slate-950/70 text-slate-200"
+                            : "border-stone-200 bg-white text-slate-700"
+                      }`}
+                    >
+                      {index + 1}. {playerName(seatNo)}
+                    </span>
                   ))}
                 </div>
               </div>
-            </div>
-          </div>
-          {currentTrick ? (
-            <m.div
-              key={trickSig || "trick"}
-              initial={{ opacity: 0, y: -12, scale: 0.96, rotate: -1.5 }}
-              animate={{ opacity: 1, y: 0, scale: 1, rotate: 0 }}
-              transition={SPRING_CARD_DEAL}
-              className="mt-4 rounded-2xl border border-violet-100 bg-violet-50 px-4 py-3"
-            >
-              <DalmutiTrickStack
-                rank={currentTrickRank}
-                rankName={get(currentTrick, "rank_name", "rankName", "카드")}
-                count={currentTrickCount}
-                owner={playerName(get(currentTrick, "seat_no", "seatNo", 0))}
-              />
-              <div className="mt-2 grid gap-2 text-[11px] font-bold leading-relaxed text-violet-700 sm:grid-cols-2">
-                <div className="rounded-xl bg-white/80 px-3 py-2">
-                  패스 {passCount}/{requiredPassCount} · {passSeatText}
-                </div>
-                <div className="rounded-xl bg-white/80 px-3 py-2">
-                  {trickClearHint}
+            )}
+
+            {phase === "FINISHED" && nextTurnOrderSeatNos.length > 0 && (
+              <div className={`mt-4 rounded-2xl border px-4 py-3 ${dark ? "border-emerald-400/35 bg-emerald-950/40 text-emerald-100" : "border-emerald-200 bg-emerald-50 text-emerald-900"}`}>
+                <div className="text-xs font-black">다음 손 계급 순서</div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {nextTurnOrderSeatNos.map((seatNo, index) => (
+                    <span key={`${seatNo}-${index}`} className={`rounded-full px-3 py-1 text-xs font-black ${dark ? "bg-slate-950/75 text-emerald-200" : "bg-white text-emerald-800"}`}>
+                      {index + 1}. {playerName(seatNo)}
+                    </span>
+                  ))}
                 </div>
               </div>
-            </m.div>
-          ) : (
-            <div className="mt-4 rounded-2xl border border-slate-100 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-500">
-              새 판을 여는 플레이어가 원하는 장수와 계급을 낼 수 있습니다.
-            </div>
-          )}
+            )}
 
-          {turnOrderSeatNos.length > 0 && (
-            <div className="mt-4 rounded-2xl border border-slate-100 bg-slate-50 px-4 py-3">
-              <div className="text-xs font-black text-slate-500">현재 계급 순서</div>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {turnOrderSeatNos.map((seatNo, index) => (
-                  <span key={`${seatNo}-${index}`} className="rounded-full bg-white px-3 py-1 text-xs font-black text-slate-700">
-                    {index + 1}. {playerName(seatNo)}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {phase === "FINISHED" && nextTurnOrderSeatNos.length > 0 && (
-            <div className="mt-4 rounded-2xl border border-emerald-100 bg-emerald-50 px-4 py-3">
-              <div className="text-xs font-black text-emerald-700">다음 손 계급 순서</div>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {nextTurnOrderSeatNos.map((seatNo, index) => (
-                  <span key={`${seatNo}-${index}`} className="rounded-full bg-white px-3 py-1 text-xs font-black text-emerald-800">
-                    {index + 1}. {playerName(seatNo)}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {phase === "FINISHED" && (
-            <div className="mt-4 rounded-2xl border border-violet-100 bg-violet-50 px-4 py-3">
-              <div className="text-xs font-black text-violet-700">이번 손 결과</div>
-              <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                {outSeatNos.map((seatNo, index) => {
-                  const player = dalmutiPlayers.find((item) => Number(get(item, "seat_no", "seatNo", 0)) === Number(seatNo));
-                  return (
-                    <div key={`${seatNo}-${index}`} className="flex items-center justify-between rounded-xl bg-white px-3 py-2 text-xs font-black text-slate-700">
-                      <span>{index + 1}등 · {playerName(seatNo)}</span>
-                      <span className="text-violet-700">+{get(player, "round_score", "roundScore", 0)}점</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {phase === "REVOLUTION_DECISION" && (
-            <div className="mt-4 rounded-2xl border border-amber-100 bg-amber-50 p-3">
-              <div className="text-sm font-black text-amber-900">
-                {firstDealRevolutionRule && Boolean(get(gameState, "revolution_declared", "revolutionDeclared", false))
-                  ? "첫 손 자동 혁명으로 세금은 없습니다. 대 농노가 광대 2장을 가졌다면 대혁명을 선택할 수 있습니다."
-                  : "광대 2장을 가진 플레이어는 혁명을 선언할 수 있습니다."}
-              </div>
-              <div className="mt-2 text-xs font-bold text-amber-700">
-                대상: {eligibleSeatNos.map(playerName).join(", ")}
-              </div>
-              {canDecideRevolution && (
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  <button className="rounded-xl bg-amber-600 px-3 py-3 text-sm font-black text-white" onClick={() => onAction({ action_type: "DECLARE_REVOLUTION" }).catch(() => notifyError("혁명 선언 실패"))}>
-                    혁명 선언
-                  </button>
-                  <button className="rounded-xl bg-white px-3 py-3 text-sm font-black text-amber-700" onClick={() => onAction({ action_type: "SKIP_REVOLUTION" }).catch(() => notifyError("혁명 포기 실패"))}>
-                    포기
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {phase === "TAX_RETURN" && (
-            <div className="mt-4 rounded-2xl border border-rose-100 bg-rose-50 p-3">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div className="text-sm font-black text-rose-900">{taxProgressText}</div>
-                <div className="rounded-full bg-white px-2.5 py-1 text-[11px] font-black text-rose-700">
-                  농노의 최고 카드는 자동으로 올라갑니다.
-                </div>
-              </div>
-              {!!taxExchangeRows.length && (
-                <div className="mb-3 grid gap-2 sm:grid-cols-2">
-                  {taxExchangeRows.map((exchange) => {
-                    const dalmutiSeatNo = Number(get(exchange, "dalmuti_seat_no", "dalmutiSeatNo", 0));
-                    const peonSeatNo = Number(get(exchange, "peon_seat_no", "peonSeatNo", 0));
-                    const count = Number(get(exchange, "count", "count", 0));
-                    const completed = Boolean(get(exchange, "completed", "completed", false));
+            {phase === "FINISHED" && (
+              <div className={`mt-4 rounded-2xl border px-4 py-3 ${dark ? "border-amber-300/35 bg-amber-950/35" : "border-violet-200 bg-violet-50"}`}>
+                <div className="text-xs font-black text-amber-400">이번 손 결과</div>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {outSeatNos.map((seatNo, index) => {
+                    const player = dalmutiPlayers.find((item) => Number(get(item, "seat_no", "seatNo", 0)) === Number(seatNo));
                     return (
-                      <div key={`${dalmutiSeatNo}-${peonSeatNo}-${count}`} className={`rounded-xl border px-3 py-2 text-xs font-bold leading-relaxed ${completed ? "border-emerald-100 bg-white text-emerald-700" : dalmutiSeatNo === mySeatNo ? "border-rose-200 bg-white text-rose-800" : "border-rose-100 bg-white/70 text-rose-700"}`}>
-                        <div className="font-black">
-                          {playerName(dalmutiSeatNo)} 반환 {count}장
-                        </div>
-                        <div className="mt-1">
-                          {playerName(peonSeatNo)}의 최고 카드 {count}장을 받고, 선택한 카드 {count}장을 돌려줍니다.
-                        </div>
-                        <div className="mt-1 text-[11px]">
-                          {completed ? "완료" : dalmutiSeatNo === mySeatNo ? "내가 선택해야 합니다." : "대기 중"}
-                        </div>
+                      <div key={`${seatNo}-${index}`} className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-black ${softBlock}`}>
+                        <span>{index + 1}등 · {playerName(seatNo)}</span>
+                        <span className="text-amber-400">+{get(player, "round_score", "roundScore", 0)}점</span>
                       </div>
                     );
                   })}
                 </div>
-              )}
-              {canReturnTax ? (
-                <>
-                  <div className="text-sm font-black text-rose-900">농노에게 돌려줄 카드 {pendingTax.count}장을 선택하세요.</div>
-                  <button
-                    className="mt-3 w-full rounded-xl bg-rose-600 px-3 py-3 text-sm font-black text-white disabled:opacity-40"
-                    disabled={selectedCardIds.length !== pendingTaxCount}
-                    onClick={() => returnTax().catch(() => notifyError("세금 반환 실패"))}
-                  >
-                    선택한 카드 반환
-                  </button>
-                </>
-              ) : (
-                <div className="text-sm font-black text-rose-900">달무티 계급 플레이어의 세금 반환을 기다리는 중입니다.</div>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div id="dalmuti-hand-panel" className="scroll-mt-24 rounded-[1.5rem] border border-slate-200 bg-white p-3 shadow-lg sm:p-4">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="text-sm font-black text-slate-900">내 손패</div>
-            <div className="flex flex-wrap gap-1.5 text-[11px] font-black">
-              <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-600">보유 {hand.length}장</span>
-              <span className="rounded-full bg-slate-100 px-2 py-1 text-slate-600">선택 {selectedCardIds.length}장</span>
-            </div>
-          </div>
-          {!!handRankGroups.length && (
-            <div className="mb-3 rounded-2xl bg-slate-50 p-3">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-black text-slate-800">계급 빠른 선택</div>
-                <button
-                  type="button"
-                  className="min-h-0 rounded-full bg-white px-2 py-1 text-[10px] font-black text-slate-500 shadow-sm"
-                  onClick={() => setSelectedCardIds([])}
-                  disabled={!selectedCardIds.length}
-                >
-                  선택 해제
-                </button>
               </div>
-              <div className="tabletop-scroll-rail flex gap-2 overflow-x-auto pb-1">
-                {handRankGroups.map((group) => {
-                  const groupStatus = quickSelectGroupStatusByKey.get(group.key) || {
-                    disabled: phase === "REVOLUTION_DECISION" || phase === "FINISHED",
-                    tone: "neutral",
-                    badge: `${group.cards.length}장`,
-                    reason: `${group.cards.length}장 보유`,
-                  };
-                  const selected = selectedQuickGroupKey === group.key;
-                  const groupToneClass = selected
-                    ? "bg-slate-900 text-white shadow-lg"
-                    : groupStatus.tone === "ready"
-                      ? "border border-emerald-100 bg-emerald-50 text-emerald-800 shadow-sm hover:border-emerald-300"
-                      : groupStatus.tone === "tax"
-                        ? "border border-rose-100 bg-rose-50 text-rose-800 shadow-sm hover:border-rose-300"
-                        : groupStatus.tone === "blocked"
-                          ? "border border-slate-100 bg-slate-100 text-slate-400"
-                          : "border border-white bg-white text-slate-700 shadow-sm hover:bg-slate-100";
-                  return (
-                    <button
-                      key={group.key}
-                      type="button"
-                      className={[
-                        "min-h-[64px] min-w-[116px] rounded-xl px-3 py-2 text-left transition disabled:opacity-55",
-                        groupToneClass,
-                      ].join(" ")}
-                      disabled={groupStatus.disabled}
-                      onClick={() => quickSelectRankGroup(group)}
-                      aria-label={`${group.label} 빠른 선택 · ${groupStatus.badge} · ${groupStatus.reason}${selected ? " · 현재 선택됨" : ""}`}
-                      aria-pressed={selected}
-                      title={`${group.label} · ${groupStatus.badge} · ${groupStatus.reason}`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-xs font-black">{group.label}</span>
-                        <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-black ${selected ? "bg-white/15 text-white" : "bg-white/80 text-current"}`}>
-                          {groupStatus.badge}
-                        </span>
-                      </div>
-                      <div className={`mt-0.5 text-[10px] font-bold ${selected ? "text-white/70" : "text-slate-400"}`}>
-                        {groupStatus.reason}
-                      </div>
+            )}
+
+            {phase === "REVOLUTION_DECISION" && (
+              <div className={`mt-4 rounded-2xl border-2 p-4 ${dark ? "border-amber-400/70 bg-amber-950/50 text-amber-100" : "border-amber-300 bg-amber-50 text-amber-950"}`}>
+                <div className="text-sm font-black">
+                  {firstDealRevolutionRule && Boolean(get(gameState, "revolution_declared", "revolutionDeclared", false))
+                    ? "첫 손 자동 혁명으로 세금은 없습니다. 대 농노가 광대 2장을 가졌다면 대혁명을 선택할 수 있습니다."
+                    : "광대 2장을 가진 플레이어는 혁명을 선언할 수 있습니다."}
+                </div>
+                <div className="mt-1.5 text-xs font-bold opacity-80">
+                  대상: {eligibleSeatNos.map(playerName).join(", ")}
+                </div>
+                {canDecideRevolution && (
+                  <div className="mt-3 grid grid-cols-2 gap-2.5">
+                    <button className="min-h-11 rounded-xl bg-amber-400 px-3 py-3 text-sm font-black text-slate-950 shadow-lg hover:bg-amber-300" onClick={() => onAction({ action_type: "DECLARE_REVOLUTION" }).catch(() => notifyError("혁명 선언 실패"))}>
+                      혁명 선언
                     </button>
-                  );
-                })}
+                    <button className={`min-h-11 rounded-xl border px-3 py-3 text-sm font-black ${dark ? "border-white/20 bg-white/10 text-amber-100" : "border-amber-300 bg-white text-amber-800"}`} onClick={() => onAction({ action_type: "SKIP_REVOLUTION" }).catch(() => notifyError("혁명 포기 실패"))}>
+                      포기
+                    </button>
+                  </div>
+                )}
               </div>
-              <div className="mt-2 text-[11px] font-bold leading-relaxed text-slate-500">
-                {quickSelectLimit > 0
-                  ? `현재 기준에 맞춰 ${quickSelectLimit}장까지 고릅니다. 부족하면 광대가 와일드 카드로 함께 선택됩니다.`
-                  : "계급을 누르면 같은 계급 카드를 한 번에 선택합니다."}
-              </div>
-            </div>
-          )}
-          <div id="dalmuti-action-strip" className="tabletop-mobile-action-strip sticky z-20 -mx-1 mb-3 scroll-mt-24 rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-lg backdrop-blur xl:static xl:mx-0 xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none xl:backdrop-blur-none">
-            <div className={`mb-2 rounded-xl border px-3 py-2 text-[11px] font-black leading-relaxed xl:hidden ${dalmutiTurnNoticeTone}`} role="status" aria-live="polite" aria-atomic="true">
-              {dalmutiTurnNotice}
-            </div>
-            <div className={`rounded-xl px-3 py-2 text-xs font-black leading-relaxed ${selectionHintTone}`} role="status" aria-live="polite" aria-atomic="true">
-              {selectionHint}
-            </div>
-            {!!selectedCardSummaryItems.length && (
-              <div className="mt-2 flex items-center gap-2 rounded-xl bg-slate-50 px-2 py-2">
-                <div className="tabletop-scroll-rail flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-1">
-                  {selectedCardSummaryItems.map((item, index) => (
-                    <span
-                      key={`${item.id}-${index}`}
-                      className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-black ${item.jester ? "bg-violet-100 text-violet-700" : "bg-white text-slate-700 shadow-sm"}`}
-                    >
-                      {item.label}
-                    </span>
-                  ))}
+            )}
+
+            {phase === "TAX_RETURN" && (
+              <div className={`mt-4 rounded-2xl border-2 p-4 ${dark ? "border-rose-400/60 bg-rose-950/45 text-rose-100" : "border-rose-200 bg-rose-50 text-rose-950"}`}>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-sm font-black">{taxProgressText}</div>
+                  <div className={`rounded-full px-2.5 py-1 text-[11px] font-black ${dark ? "bg-black/35 text-rose-200" : "bg-white text-rose-700"}`}>
+                    농노의 최고 카드는 자동으로 올라갑니다.
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[10px] font-black text-slate-500 shadow-sm disabled:opacity-40"
-                  onClick={() => setSelectedCardIds([])}
-                  disabled={!selectedCardIds.length}
-                >
-                  해제
-                </button>
+                {!!taxExchangeRows.length && (
+                  <div className="mb-3 grid gap-2 sm:grid-cols-2">
+                    {taxExchangeRows.map((exchange) => {
+                      const dalmutiSeatNo = Number(get(exchange, "dalmuti_seat_no", "dalmutiSeatNo", 0));
+                      const peonSeatNo = Number(get(exchange, "peon_seat_no", "peonSeatNo", 0));
+                      const count = Number(get(exchange, "count", "count", 0));
+                      const completed = Boolean(get(exchange, "completed", "completed", false));
+                      return (
+                        <div key={`${dalmutiSeatNo}-${peonSeatNo}-${count}`} className={`rounded-xl border px-3 py-2 text-xs font-bold leading-relaxed ${softBlock}`}>
+                          <div className="font-black">{playerName(dalmutiSeatNo)} 반환 {count}장</div>
+                          <div className="mt-1 opacity-85">
+                            {playerName(peonSeatNo)}의 최고 카드 {count}장을 받고, 선택한 카드 {count}장을 돌려줍니다.
+                          </div>
+                          <div className="mt-1 text-[11px] text-amber-400">
+                            {completed ? "완료" : dalmutiSeatNo === mySeatNo ? "내가 선택해야 합니다." : "대기 중"}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {canReturnTax ? (
+                  <>
+                    <div className="text-sm font-black">농노에게 돌려줄 카드 {pendingTax.count}장을 선택하세요.</div>
+                    <button
+                      className="mt-3 min-h-11 w-full rounded-xl bg-rose-600 px-3 py-3 text-sm font-black text-white shadow-lg hover:bg-rose-500 disabled:opacity-40"
+                      disabled={selectedCardIds.length !== pendingTaxCount}
+                      onClick={() => returnTax().catch(() => notifyError("세금 반환 실패"))}
+                    >
+                      선택한 카드 반환
+                    </button>
+                  </>
+                ) : (
+                  <div className="text-sm font-black">달무티 계급 플레이어의 세금 반환을 기다리는 중입니다.</div>
+                )}
               </div>
             )}
-            {playControls && <div className="mt-2">{playControls}</div>}
-            {taxControls && <div className="mt-2">{taxControls}</div>}
           </div>
-          <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 sm:gap-2 md:grid-cols-6">
-            {hand.map((card) => {
-              const isSelected = selectedCardIds.includes(card.id);
-              const isDisabled = phase === "REVOLUTION_DECISION" || phase === "FINISHED";
-              return (
-                <TactilePlayingCard
-                  key={card.id}
-                  selected={isSelected}
-                  sheen={!isDisabled}
-                  interactive={!isDisabled}
-                  swipeToPlay={!isDisabled}
-                  onSwipePlay={() => toggleCard(card.id)}
-                >
-                  <DalmutiCard
-                    card={card}
-                    selected={isSelected}
-                    onClick={() => toggleCard(card.id)}
-                    disabled={isDisabled}
-                  />
-                </TactilePlayingCard>
-              );
-            })}
-            {!hand.length && (
-              <DalmutiEmptyHandPanel
-                phase={phase}
-                phaseLabel={dalmutiPhaseLabel}
-                outOrder={myOutOrder}
-                activeName={dalmutiEmptyHandActiveName}
-                nextLeaderName={dalmutiNextLeaderName}
-                currentTrickLabel={currentTrickLabel}
-                passCount={passCount}
-                requiredPassCount={requiredPassCount}
-                turnNotice={dalmutiTurnNotice}
-                trickClearHint={trickClearHint}
-                nextOrderText={dalmutiEmptyHandNextOrder}
-              />
+
+          {/* 내 손패 (3D 유화 카드 그리드 + 빠른 계급 선택) */}
+          <div id="dalmuti-hand-panel" data-fx-anchor="dalmuti-hand" className={`scroll-mt-24 rounded-2xl border p-4 sm:p-5 shadow-xl ${surfacePanel}`}>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm sm:text-base font-black">내 손패</div>
+              <div className="flex flex-wrap gap-1.5 text-[11px] font-black">
+                <span className={`rounded-full px-2.5 py-1 ${dark ? "bg-white/10 text-amber-200" : "bg-stone-100 text-slate-700"}`}>보유 {hand.length}장</span>
+                <span className={`rounded-full px-2.5 py-1 ${dark ? "bg-amber-400/20 text-amber-300" : "bg-amber-100 text-amber-900"}`}>선택 {selectedCardIds.length}장</span>
+              </div>
+            </div>
+            {!!handRankGroups.length && (
+              <div className={`mb-4 rounded-2xl border p-3 ${softBlock}`}>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-black">계급 빠른 선택</div>
+                  <button
+                    type="button"
+                    className={`min-h-0 rounded-full border px-2.5 py-1 text-[10px] font-black transition disabled:opacity-40 ${
+                      dark ? "border-white/15 bg-white/10 text-slate-200" : "border-stone-200 bg-white text-slate-600"
+                    }`}
+                    onClick={() => setSelectedCardIds([])}
+                    disabled={!selectedCardIds.length}
+                  >
+                    선택 해제
+                  </button>
+                </div>
+                <div className="tabletop-scroll-rail flex gap-2 overflow-x-auto pb-1">
+                  {handRankGroups.map((group) => {
+                    const groupStatus = quickSelectGroupStatusByKey.get(group.key) || {
+                      disabled: phase === "REVOLUTION_DECISION" || phase === "FINISHED",
+                      tone: "neutral",
+                      badge: `${group.cards.length}장`,
+                      reason: `${group.cards.length}장 보유`,
+                    };
+                    const selected = selectedQuickGroupKey === group.key;
+                    const groupToneClass = selected
+                      ? "border-amber-400 bg-amber-400 text-slate-950 shadow-lg"
+                      : groupStatus.tone === "ready"
+                        ? dark
+                          ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30"
+                          : "border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+                        : groupStatus.tone === "tax"
+                          ? dark
+                            ? "border-rose-400/50 bg-rose-500/20 text-rose-100"
+                            : "border-rose-200 bg-rose-50 text-rose-900"
+                          : groupStatus.tone === "blocked"
+                            ? dark
+                              ? "border-white/5 bg-slate-950/40 text-slate-500"
+                              : "border-stone-200 bg-stone-100 text-slate-400"
+                            : dark
+                              ? "border-white/15 bg-slate-950/65 text-slate-200 hover:border-amber-300/50"
+                              : "border-stone-200 bg-white text-slate-800 hover:border-amber-400";
+                    return (
+                      <button
+                        key={group.key}
+                        type="button"
+                        className={[
+                          "min-h-[62px] min-w-[116px] rounded-xl border px-3 py-2 text-left transition disabled:opacity-50",
+                          groupToneClass,
+                        ].join(" ")}
+                        disabled={groupStatus.disabled}
+                        onClick={() => quickSelectRankGroup(group)}
+                        aria-label={`${group.label} 빠른 선택 · ${groupStatus.badge} · ${groupStatus.reason}${selected ? " · 현재 선택됨" : ""}`}
+                        aria-pressed={selected}
+                        title={`${group.label} · ${groupStatus.badge} · ${groupStatus.reason}`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-xs font-black">{group.label}</span>
+                          <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-black ${selected ? "bg-slate-950/20 text-slate-950" : "bg-black/20"}`}>
+                            {groupStatus.badge}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 truncate text-[10px] font-bold opacity-75">
+                          {groupStatus.reason}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-2 text-[11px] font-bold leading-relaxed opacity-70">
+                  {quickSelectLimit > 0
+                    ? `현재 기준에 맞춰 ${quickSelectLimit}장까지 고릅니다. 부족하면 광대가 와일드 카드로 함께 선택됩니다.`
+                    : "계급을 누르면 같은 계급 카드를 한 번에 선택합니다."}
+                </div>
+              </div>
             )}
+
+            <div
+              id="dalmuti-action-strip"
+              className={`tabletop-mobile-action-strip sticky z-20 -mx-1 mb-4 scroll-mt-24 rounded-2xl border p-2.5 shadow-lg backdrop-blur xl:static xl:mx-0 xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none xl:backdrop-blur-none ${
+                dark ? "border-amber-300/30 bg-slate-950/92" : "border-stone-300 bg-white/95"
+              }`}
+            >
+              <div className={`mb-2 rounded-xl border px-3 py-2 text-[11px] font-black leading-relaxed xl:hidden ${dalmutiTurnNoticeTone}`} role="status" aria-live="polite" aria-atomic="true">
+                {dalmutiTurnNotice}
+              </div>
+              <div
+                className={`rounded-xl px-3 py-2 text-xs font-black leading-relaxed ${
+                  phase === "TAX_RETURN" && pendingTax
+                    ? selectedCardIds.length === pendingTaxCount
+                      ? "bg-emerald-500/20 text-emerald-400"
+                      : "bg-rose-500/20 text-rose-400"
+                    : selectedCardIds.length
+                      ? selectedPlayStatus.legal
+                        ? "bg-emerald-500/20 text-emerald-400"
+                        : "bg-rose-500/20 text-rose-400"
+                      : dark
+                        ? "bg-white/5 text-slate-300"
+                        : "bg-stone-100 text-slate-600"
+                }`}
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+              >
+                {selectionHint}
+              </div>
+              {!!selectedCardSummaryItems.length && (
+                <div className={`mt-2 flex items-center gap-2 rounded-xl border px-2.5 py-2 ${softBlock}`}>
+                  <div className="tabletop-scroll-rail flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5">
+                    {selectedCardSummaryItems.map((item, index) => (
+                      <span
+                        key={`${item.id}-${index}`}
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black ${
+                          item.jester
+                            ? "bg-amber-400/25 text-amber-300"
+                            : dark
+                              ? "bg-white/10 text-slate-100"
+                              : "bg-white text-slate-800 shadow-sm"
+                        }`}
+                      >
+                        {item.label}
+                      </span>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-black disabled:opacity-40 ${
+                      dark ? "border-white/15 bg-white/10 text-slate-200" : "border-stone-200 bg-white text-slate-600"
+                    }`}
+                    onClick={() => setSelectedCardIds([])}
+                    disabled={!selectedCardIds.length}
+                  >
+                    해제
+                  </button>
+                </div>
+              )}
+              {playControls && <div className="mt-2.5">{playControls}</div>}
+              {taxControls && <div className="mt-2.5">{taxControls}</div>}
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-2.5 md:grid-cols-5 lg:grid-cols-6">
+              {hand.map((card) => {
+                const isSelected = selectedCardIds.includes(card.id);
+                const isDisabled = phase === "REVOLUTION_DECISION" || phase === "FINISHED";
+                const gKey = card.jester ? "JESTER" : String(card.rank);
+                const isReadyPlay = canPlay && quickSelectGroupStatusByKey.get(gKey)?.tone === "ready";
+                return (
+                  <TactilePlayingCard
+                    key={card.id}
+                    selected={isSelected}
+                    sheen={false}
+                    interactive={!isDisabled}
+                    swipeToPlay={!isDisabled}
+                    onSwipePlay={() => toggleCard(card.id)}
+                  >
+                    <DalmutiCard
+                      card={card}
+                      selected={isSelected}
+                      playable={isReadyPlay}
+                      onClick={() => toggleCard(card.id)}
+                      disabled={isDisabled}
+                    />
+                  </TactilePlayingCard>
+                );
+              })}
+              {!hand.length && (
+                <DalmutiEmptyHandPanel
+                  phase={phase}
+                  phaseLabel={dalmutiPhaseLabel}
+                  outOrder={myOutOrder}
+                  activeName={dalmutiEmptyHandActiveName}
+                  nextLeaderName={dalmutiNextLeaderName}
+                  currentTrickLabel={currentTrickLabel}
+                  passCount={passCount}
+                  requiredPassCount={requiredPassCount}
+                  turnNotice={dalmutiTurnNotice}
+                  trickClearHint={trickClearHint}
+                  nextOrderText={dalmutiEmptyHandNextOrder}
+                />
+              )}
+            </div>
           </div>
+
+          <section className={`scroll-mt-24 space-y-3 rounded-2xl border p-4 shadow-lg ${surfacePanel}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-sm font-black">핵심 요약</div>
+                <div className="mt-0.5 text-xs font-bold opacity-70">세금, 혁명, 패스 압박을 한눈에 확인합니다.</div>
+              </div>
+              <div className="rounded-full bg-amber-400/20 px-3 py-1 text-[11px] font-black text-amber-400">
+                {dalmutiPhaseLabel}
+              </div>
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+              {dalmutiFlowItems.map((item) => (
+                <div key={item.label} className={`rounded-xl border px-3 py-2.5 ${softBlock}`}>
+                  <div className="text-[10px] font-black opacity-65">{item.label}</div>
+                  <div className="mt-0.5 truncate text-sm font-black">{item.value}</div>
+                  <div className="mt-0.5 line-clamp-1 text-[10px] font-bold opacity-70">{item.detail}</div>
+                </div>
+              ))}
+            </div>
+          </section>
         </div>
 
-        <section className="scroll-mt-24 space-y-3 rounded-[1.5rem] border border-slate-200 bg-white p-3 shadow-lg sm:p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-sm font-black text-slate-900">핵심 요약</div>
-              <div className="mt-0.5 text-xs font-bold text-slate-500">손패와 실제 제출 버튼을 확인한 뒤 세금, 혁명, 패스 압박만 압축해서 봅니다.</div>
-            </div>
-            <div className="rounded-full bg-violet-50 px-3 py-1 text-[11px] font-black text-violet-700">
-              {dalmutiPhaseLabel}
-            </div>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-            {dalmutiFlowItems.map((item) => (
-              <div key={item.label} className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
-                <div className="text-[10px] font-black text-slate-400">{item.label}</div>
-                <div className="mt-0.5 truncate text-sm font-black text-slate-900">{item.value}</div>
-                <div className="mt-0.5 line-clamp-1 text-[10px] font-bold text-slate-500">{item.detail}</div>
-              </div>
-            ))}
-          </div>
-        </section>
-      </div>
-
-      <aside className="space-y-4">
-        <div className="rounded-[1.5rem] border border-slate-200 bg-white p-4 shadow-lg">
-          <div className="mb-3 text-sm font-black text-slate-900">계급과 손패</div>
-          <div className="space-y-2">
-            {orderedDalmutiPlayers.map((player) => {
-              const seatNo = Number(get(player, "seat_no", "seatNo", 0));
-              const outOrder = get(player, "out_order", "outOrder", null);
-              return (
-                <div key={seatNo} className={`rounded-xl border px-3 py-2 ${activeSeatNo === seatNo ? "border-violet-200 bg-violet-50" : "border-slate-100 bg-slate-50"}`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-black text-slate-900">{playerName(seatNo)}</div>
-                      <div className="text-[11px] font-bold text-slate-500">
-                        {dalmutiRoleLabels[player.role] || player.role} · 누적 {get(player, "score", "score", 0)}점
-                        {Number(get(player, "round_score", "roundScore", 0)) > 0 ? ` · 이번 +${get(player, "round_score", "roundScore", 0)}` : ""}
+        {/* 우측 궁정 계급·점수·최근 제출 사이드바 */}
+        <aside className="space-y-4">
+          <div data-fx-anchor="dalmuti-hierarchy" className={`rounded-2xl border p-4 shadow-xl ${surfacePanel}`}>
+            <div className="mb-3 text-sm font-black">계급과 손패</div>
+            <div className="space-y-2">
+              {orderedDalmutiPlayers.map((player) => {
+                const seatNo = Number(get(player, "seat_no", "seatNo", 0));
+                const outOrder = get(player, "out_order", "outOrder", null);
+                const isActive = activeSeatNo === seatNo;
+                return (
+                  <div
+                    key={seatNo}
+                    className={`rounded-xl border px-3 py-2.5 transition ${
+                      isActive
+                        ? dark
+                          ? "border-amber-400/80 bg-amber-500/15 ring-1 ring-amber-400/50"
+                          : "border-amber-400 bg-amber-50 ring-1 ring-amber-300"
+                        : softBlock
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-black">{playerName(seatNo)}</div>
+                        <div className="text-[11px] font-bold opacity-75">
+                          {dalmutiRoleLabels[player.role] || player.role} · 누적 {get(player, "score", "score", 0)}점
+                          {Number(get(player, "round_score", "roundScore", 0)) > 0 ? ` · 이번 +${get(player, "round_score", "roundScore", 0)}` : ""}
+                        </div>
+                      </div>
+                      <div className="shrink-0 whitespace-nowrap text-right text-xs font-black text-amber-400 tabular-nums">
+                        {outOrder ? `${outOrder}등` : `${get(player, "hand_count", "handCount", 0)}장`}
                       </div>
                     </div>
-                    <div className="text-right text-xs font-black text-slate-600">
-                      {outOrder ? `${outOrder}등` : `${get(player, "hand_count", "handCount", 0)}장`}
-                    </div>
+                    {get(player, "next_role", "nextRole", null) && (
+                      <div className="mt-1 text-[10px] font-bold text-emerald-400">
+                        다음 계급: {dalmutiRoleLabels[get(player, "next_role", "nextRole", "")] || get(player, "next_role", "nextRole", "")}
+                      </div>
+                    )}
                   </div>
-                  {get(player, "next_role", "nextRole", null) && (
-                    <div className="mt-1 text-[10px] font-bold text-emerald-600">
-                      다음 계급: {dalmutiRoleLabels[get(player, "next_role", "nextRole", "")] || get(player, "next_role", "nextRole", "")}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
-        </div>
 
-        <div className="rounded-[1.5rem] border border-slate-200 bg-white p-4 shadow-lg">
-          <div className="mb-3 text-sm font-black text-slate-900">누적 점수</div>
-          <div className="space-y-2">
-            {orderedDalmutiScores.map((player, index) => {
-              const seatNo = Number(get(player, "seat_no", "seatNo", 0));
-              return (
-                <div key={seatNo} className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600">
-                  <span>{index + 1}. {playerName(seatNo)}</span>
-                  <span className="font-black text-slate-900">{get(player, "score", "score", 0)}점</span>
-                </div>
-              );
-            })}
+          <div className={`rounded-2xl border p-4 shadow-xl ${surfacePanel}`}>
+            <div className="mb-3 text-sm font-black">누적 점수</div>
+            <div className="space-y-2">
+              {orderedDalmutiScores.map((player, index) => {
+                const seatNo = Number(get(player, "seat_no", "seatNo", 0));
+                return (
+                  <div key={seatNo} className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold ${softBlock}`}>
+                    <span>{index + 1}. {playerName(seatNo)}</span>
+                    <span className="font-black text-amber-400 tabular-nums">{get(player, "score", "score", 0)}점</span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </div>
 
-        <div className="rounded-[1.5rem] border border-slate-200 bg-white p-4 shadow-lg">
-          <div className="mb-3 text-sm font-black text-slate-900">최근 제출</div>
-          <div className="space-y-2">
-            {playPile.slice(-5).reverse().map((play, index) => {
-              const playRank = Number(get(play, "rank", "rank", 0));
-              const playRankName = get(play, "rank_name", "rankName", "카드");
-              const playCount = Number(get(play, "count", "count", 0));
-              return (
-                <div key={`${get(play, "seat_no", "seatNo", 0)}-${index}`} className="rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold text-slate-500">
-                  <DalmutiTrickStack
-                    rank={playRank}
-                    rankName={playRankName}
-                    count={playCount}
-                    owner={playerName(get(play, "seat_no", "seatNo", 0))}
-                    compact
-                  />
-                </div>
-              );
-            })}
-            {!playPile.length && (
-              <DalmutiPlayPileEmptyState
-                phase={phase}
-                activeName={activeSeatNo ? playerName(activeSeatNo) : ""}
-                leadName={leadSeatNo ? playerName(leadSeatNo) : ""}
-                currentTrickLabel={currentTrickLabel}
-                passCount={passCount}
-                requiredPassCount={requiredPassCount}
-                turnNotice={dalmutiTurnNotice}
-              />
-            )}
+          <div className={`rounded-2xl border p-4 shadow-xl ${surfacePanel}`}>
+            <div className="mb-3 text-sm font-black">최근 제출</div>
+            <div className="space-y-2">
+              {playPile.slice(-5).reverse().map((play, index) => {
+                const playRank = Number(get(play, "rank", "rank", 0));
+                const playRankName = get(play, "rank_name", "rankName", "카드");
+                const playCount = Number(get(play, "count", "count", 0));
+                return (
+                  <div key={`${get(play, "seat_no", "seatNo", 0)}-${index}`} className={`rounded-xl border px-3 py-2 text-xs font-bold ${softBlock}`}>
+                    <DalmutiTrickStack
+                      rank={playRank}
+                      rankName={playRankName}
+                      count={playCount}
+                      owner={playerName(get(play, "seat_no", "seatNo", 0))}
+                      compact
+                      dark={dark}
+                    />
+                  </div>
+                );
+              })}
+              {!playPile.length && (
+                <DalmutiPlayPileEmptyState
+                  phase={phase}
+                  activeName={activeSeatNo ? playerName(activeSeatNo) : ""}
+                  leadName={leadSeatNo ? playerName(leadSeatNo) : ""}
+                  currentTrickLabel={currentTrickLabel}
+                  passCount={passCount}
+                  requiredPassCount={requiredPassCount}
+                  turnNotice={dalmutiTurnNotice}
+                />
+              )}
+            </div>
           </div>
-        </div>
 
-        <div className="rounded-[1.5rem] border border-slate-200 bg-white p-4 shadow-lg">
-          <div className="mb-3 text-sm font-black text-slate-900">기록</div>
-          <div className="space-y-2">
-            {events.slice(-6).reverse().map((event) => (
-              <div key={get(event, "event_no", "eventNo", 0)} className="rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold text-slate-500">
-                {get(event, "event_no", "eventNo", 0)} · {dalmutiEventLabels[get(event, "event_type", "eventType", "")] || get(event, "event_type", "eventType", "")} · {get(event, "seat_no", "seatNo", 0) ? playerName(get(event, "seat_no", "seatNo", 0)) : "시스템"}
-              </div>
-            ))}
+          <div className={`rounded-2xl border p-4 shadow-xl ${surfacePanel}`}>
+            <div className="mb-3 text-sm font-black">기록</div>
+            <div className="space-y-2">
+              {events.slice(-6).reverse().map((event) => (
+                <div key={get(event, "event_no", "eventNo", 0)} className={`rounded-xl border px-3 py-2 text-xs font-bold opacity-85 ${softBlock}`}>
+                  {get(event, "event_no", "eventNo", 0)} · {dalmutiEventLabels[get(event, "event_type", "eventType", "")] || get(event, "event_type", "eventType", "")} · {get(event, "seat_no", "seatNo", 0) ? playerName(get(event, "seat_no", "seatNo", 0)) : "시스템"}
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-      </aside>
+        </aside>
+      </div>
     </div>
-    </>
   );
 };
 

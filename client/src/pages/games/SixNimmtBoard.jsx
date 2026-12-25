@@ -58,70 +58,73 @@ const BullheadPip = ({ cx, cy, r = 4.6, fill }) => (
 );
 
 const SixNimmtCardArt = ({ value, bulls, compact = false, isTail = false }) => {
-  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const safeValue = Number(value) || 0;
   const safeBulls = Math.max(1, Number(bulls) || sixNimmtBullsForValue(safeValue));
-  const theme = getSixNimmtCardTheme(safeBulls);
-  const bgId = `sn-card-bg-${uid}`;
-  const sheenId = `sn-card-sh-${uid}`;
-
-  // Arrange bullhead pips cleanly into 1 row (1..5) or 2 rows (7 = 4 + 3)
-  const topRowCount = safeBulls === 7 ? 4 : Math.min(5, safeBulls);
-  const bottomRowCount = safeBulls === 7 ? 3 : 0;
+  const artSrc = safeBulls >= 5
+    ? "/images/six-nimmt/art/bull-gold.jpg"
+    : safeBulls >= 3
+      ? "/images/six-nimmt/art/bull-silver.jpg"
+      : "/images/six-nimmt/art/bull-std.jpg";
+  const borderTone = safeBulls >= 7
+    ? "border-amber-300 ring-1 ring-amber-400/70"
+    : safeBulls >= 5
+      ? "border-rose-400/90"
+      : safeBulls >= 3
+        ? "border-sky-300/80"
+        : "border-amber-200/50";
+  const badgeTone = safeBulls >= 7
+    ? "bg-amber-400 text-slate-950"
+    : safeBulls >= 5
+      ? "bg-rose-600 text-white"
+      : safeBulls >= 3
+        ? "bg-sky-500 text-white"
+        : "bg-slate-900/85 text-amber-100";
 
   return (
-    <svg
-      viewBox="0 0 112 152"
-      className="h-full w-full"
+    <div
       data-smoke="six-nimmt-card-art"
       data-bulls={safeBulls}
-      aria-hidden="true"
+      className={`docky-card-3d relative flex h-full w-full flex-col justify-between overflow-hidden rounded-xl border ${borderTone} text-white shadow-md`}
     >
-      <defs>
-        <linearGradient id={bgId} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor={theme.top} />
-          <stop offset="100%" stopColor={theme.bottom} />
-        </linearGradient>
-        <linearGradient id={sheenId} x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="#ffffff" stopOpacity={safeBulls >= 7 ? "0.24" : "0.78"} />
-          <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
-        </linearGradient>
-      </defs>
+      <img
+        src={artSrc}
+        alt=""
+        aria-hidden="true"
+        className="docky-card-art absolute inset-0 h-full w-full object-cover"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "linear-gradient(180deg, rgba(10,14,24,0.68) 0%, rgba(10,14,24,0.16) 45%, rgba(10,14,24,0.88) 100%)",
+        }}
+      />
+      {safeBulls >= 5 && <span className="docky-aura-ring-gold" aria-hidden="true" />}
 
-      <rect x="4" y="4" width="104" height="144" rx="16" fill={`url(#${bgId})`} stroke={theme.rim} strokeWidth="3.5" />
-      <rect x="11" y="11" width="90" height="130" rx="11" fill={theme.innerFill} stroke={theme.rim} strokeOpacity="0.45" strokeWidth="1.5" />
-      <rect x="12" y="12" width="88" height="44" rx="10" fill={`url(#${sheenId})`} />
+      <div className="relative z-10 flex items-center justify-between px-1.5 pt-1">
+        <span className={`rounded-md px-1 py-0.5 font-black leading-none tabular-nums shadow ${badgeTone} ${compact ? "text-[9px]" : "text-[10px]"}`}>
+          {safeValue || "-"}
+        </span>
+        <span className="text-[9px] font-black text-amber-300 drop-shadow tabular-nums">
+          {safeBulls}황소
+        </span>
+      </div>
 
-      {/* Top Bullhead Pips */}
-      {Array.from({ length: topRowCount }).map((_, idx) => {
-        const spacing = topRowCount >= 5 ? 16 : 18;
-        const cx = 56 + (idx - (topRowCount - 1) / 2) * spacing;
-        return <BullheadPip key={`t-${idx}`} cx={cx} cy={26} r={4.6} fill={theme.pipColor} />;
-      })}
-      {Array.from({ length: bottomRowCount }).map((_, idx) => {
-        const cx = 56 + (idx - (bottomRowCount - 1) / 2) * 18;
-        return <BullheadPip key={`b-${idx}`} cx={cx} cy={38} r={4.4} fill={theme.pipColor} />;
-      })}
+      <div className="relative z-10 flex flex-1 items-center justify-center">
+        <span
+          className={`font-serif font-black tracking-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.92)] tabular-nums ${
+            compact ? "text-lg sm:text-xl" : "text-2xl sm:text-3xl"
+          }`}
+        >
+          {safeValue || "-"}
+        </span>
+      </div>
 
-      {/* Oversized High-Contrast Hero Number */}
-      <text
-        x="56"
-        y={safeBulls === 7 ? 97 : 94}
-        textAnchor="middle"
-        fontSize={safeValue >= 100 ? "40" : "46"}
-        fontWeight="900"
-        letterSpacing="-1.5"
-        fill={theme.numColor}
-      >
-        {safeValue || "-"}
-      </text>
-
-      {/* Bottom Bullhead Score Pill */}
-      <rect x="22" y="113" width="68" height="22" rx="11" fill={theme.badgeBg} />
-      <text x="56" y="128" textAnchor="middle" fontSize="11.5" fontWeight="900" fill={theme.badgeText}>
+      <div className="relative z-10 flex items-center justify-center bg-slate-950/78 px-1 py-0.5 text-[9px] font-black text-amber-200">
         {compact && isTail ? `끝 · ${safeBulls}벌점` : `${safeBulls}벌점`}
-      </text>
-    </svg>
+      </div>
+    </div>
   );
 };
 

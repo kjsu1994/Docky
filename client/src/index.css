@@ -1700,6 +1700,187 @@ html[data-theme="dark"] {
   will-change: transform, opacity;
 }
 
+/* 전 보드게임 공용 3D 틸트·홀로그램 포일·회전 플레이 가능 오라 유틸 */
+.docky-card-3d {
+  --rx: 0deg;
+  --ry: 0deg;
+  --mx: 50%;
+  --my: 50%;
+  --px: 0;
+  --py: 0;
+  transform-style: preserve-3d;
+  transform: perspective(920px) rotateX(var(--rx)) rotateY(var(--ry));
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease;
+  will-change: transform;
+}
+
+.docky-card-3d::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    118deg,
+    transparent 16%,
+    rgba(255, 240, 180, 0.24) 36%,
+    rgba(125, 211, 252, 0.24) 50%,
+    rgba(244, 114, 182, 0.2) 64%,
+    transparent 80%
+  );
+  background-size: 220% 220%;
+  background-position: var(--mx) var(--my);
+  mix-blend-mode: color-dodge;
+  transition: opacity 220ms ease;
+}
+
+.docky-card-3d::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 16;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle at var(--mx) var(--my),
+    rgba(255, 253, 235, 0.42) 0%,
+    rgba(251, 191, 36, 0.14) 24%,
+    transparent 58%
+  );
+  transition: opacity 200ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .docky-card-3d:hover::before {
+    opacity: 0.85;
+  }
+  .docky-card-3d:hover::after {
+    opacity: 1;
+  }
+  .docky-card-3d:hover .docky-card-art {
+    transform: translate3d(calc(var(--px) * -8px), calc(var(--py) * -8px), 0) scale(1.08);
+  }
+}
+
+.docky-card-art {
+  transform: scale(1.02);
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.docky-aura-ring-emerald {
+  background: conic-gradient(
+    from var(--splendor-angle),
+    transparent 0deg,
+    rgba(52, 211, 153, 0.95) 60deg,
+    rgba(167, 243, 208, 1) 90deg,
+    transparent 150deg,
+    transparent 190deg,
+    rgba(16, 185, 129, 0.85) 250deg,
+    transparent 325deg
+  );
+  animation: splendor-orbit-beam 3.2s linear infinite;
+}
+
+.docky-aura-ring-gold {
+  background: conic-gradient(
+    from var(--splendor-angle),
+    transparent 0deg,
+    rgba(253, 224, 71, 0.98) 65deg,
+    rgba(255, 251, 235, 1) 95deg,
+    transparent 155deg,
+    transparent 195deg,
+    rgba(245, 158, 11, 0.92) 255deg,
+    transparent 330deg
+  );
+  animation: splendor-orbit-beam 3.4s linear infinite;
+}
+
+.docky-aura-ring-rose {
+  background: conic-gradient(
+    from var(--splendor-angle),
+    transparent 0deg,
+    rgba(251, 113, 133, 0.95) 65deg,
+    rgba(255, 228, 230, 1) 95deg,
+    transparent 155deg,
+    transparent 195deg,
+    rgba(225, 29, 72, 0.9) 255deg,
+    transparent 330deg
+  );
+  animation: splendor-orbit-beam 2.6s linear infinite;
+}
+
+/* 카탄 다크 모드 스코프 보정 (273개 레거시 라이트 카드/입력/배지를 심해 네이비 글래스로 전환) */
+.catan-dark-stage .bg-white,
+.catan-dark-stage .bg-white\/80,
+.catan-dark-stage .bg-white\/75,
+.catan-dark-stage .bg-white\/70 {
+  background-color: rgba(15, 23, 42, 0.82) !important;
+  color: #e2e8f0;
+}
+.catan-dark-stage .bg-slate-50,
+.catan-dark-stage .bg-slate-100 {
+  background-color: rgba(30, 41, 59, 0.78) !important;
+  color: #e2e8f0;
+}
+.catan-dark-stage .bg-amber-50,
+.catan-dark-stage .bg-sky-50,
+.catan-dark-stage .bg-emerald-50,
+.catan-dark-stage .bg-violet-50,
+.catan-dark-stage .bg-rose-50,
+.catan-dark-stage .bg-orange-50,
+.catan-dark-stage .bg-cyan-50,
+.catan-dark-stage .bg-teal-50,
+.catan-dark-stage .bg-yellow-50,
+.catan-dark-stage .bg-fuchsia-50,
+.catan-dark-stage .bg-lime-50,
+.catan-dark-stage .bg-indigo-50,
+.catan-dark-stage .bg-blue-50,
+.catan-dark-stage .bg-red-50 {
+  background-color: rgba(30, 41, 59, 0.82) !important;
+  border-color: rgba(251, 191, 36, 0.25) !important;
+  color: #f1f5f9 !important;
+}
+.catan-dark-stage .from-amber-50.via-white.to-sky-50 {
+  background-image: linear-gradient(135deg, rgba(120, 53, 15, 0.36), rgba(15, 23, 42, 0.88), rgba(12, 74, 110, 0.36)) !important;
+}
+.catan-dark-stage .border-slate-200,
+.catan-dark-stage .border-slate-100,
+.catan-dark-stage .border-amber-100,
+.catan-dark-stage .border-emerald-100,
+.catan-dark-stage .border-violet-100,
+.catan-dark-stage .border-rose-100 {
+  border-color: rgba(251, 191, 36, 0.2) !important;
+}
+.catan-dark-stage .text-slate-900,
+.catan-dark-stage .text-slate-800,
+.catan-dark-stage .text-slate-700,
+.catan-dark-stage .text-amber-900,
+.catan-dark-stage .text-emerald-900 {
+  color: #f8fafc !important;
+}
+.catan-dark-stage .text-slate-600,
+.catan-dark-stage .text-slate-500,
+.catan-dark-stage .text-slate-400,
+.catan-dark-stage .text-amber-800,
+.catan-dark-stage .text-amber-700,
+.catan-dark-stage .text-emerald-800,
+.catan-dark-stage .text-emerald-700,
+.catan-dark-stage .text-sky-700,
+.catan-dark-stage .text-violet-700,
+.catan-dark-stage .text-rose-700 {
+  color: #cbd5e1 !important;
+}
+.catan-dark-stage input,
+.catan-dark-stage select {
+  background-color: rgba(15, 23, 42, 0.92) !important;
+  color: #f8fafc !important;
+  border-color: rgba(148, 163, 184, 0.35) !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

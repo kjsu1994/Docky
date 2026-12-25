@@ -2,6 +2,8 @@ import { useMemo, useRef, useState } from "react";
 import { AnimatePresence, m } from "motion/react";
 import { Crown, FastForward, Sparkles, TimerReset, X, Zap } from "lucide-react";
 import { AnimatedNumber, GamePhaseBanner, useGameFx } from "../../../game-motion/index.js";
+import { useReactiveTheme } from "../shared/useReactiveTheme.js";
+import { GameActionSheet } from "../shared/GameActionSheet.jsx";
 import { LasVegasFxCanvas } from "./LasVegasFxCanvas.jsx";
 import { LasVegasCasinoTable } from "./LasVegasCasinoTable.jsx";
 import { LasVegasDiceTray } from "./LasVegasDiceTray.jsx";
@@ -120,11 +122,16 @@ export const LasVegasCasinoFloor = ({
         return [...statePlayers].sort((a, b) => Number(b.totalMoney || 0) - Number(a.totalMoney || 0))[0] || null;
     }, [isFinished, state?.winnerMemberId, statePlayers]);
 
+    const dark = useReactiveTheme();
+    const stripMatUrl = dark ? "/images/las-vegas/strip-dark.jpg" : "/images/las-vegas/strip-light.jpg";
+
     const stageFrameClass = isFinalRound
-        ? "border-amber-300/75 bg-gradient-to-br from-[#2a1a07] via-[#132924] to-[#09121e] shadow-[0_24px_64px_-16px_rgba(245,158,11,0.42)] ring-2 ring-amber-400/50"
+        ? "border-amber-300/75 shadow-[0_24px_64px_-16px_rgba(245,158,11,0.42)] ring-2 ring-amber-400/50"
         : myTurn && !isFinished
-            ? "border-amber-300/60 bg-gradient-to-br from-[#0b382e] via-[#0b2a34] to-[#081322] shadow-[0_24px_60px_-18px_rgba(16,185,129,0.45)] ring-2 ring-amber-300/45"
-            : "border-emerald-400/25 bg-gradient-to-br from-[#082e26] via-[#09202b] to-[#07101c] shadow-2xl";
+            ? "border-amber-300/60 shadow-[0_24px_60px_-18px_rgba(16,185,129,0.45)] ring-2 ring-amber-300/45"
+            : dark
+                ? "border-emerald-400/25 shadow-2xl"
+                : "border-amber-600/35 shadow-xl";
 
     return (
         <>
@@ -140,7 +147,21 @@ export const LasVegasCasinoFloor = ({
                 ref={resolvedBoardRef}
                 data-las-vegas-stage="grand-strip-floor"
                 className={`relative overflow-hidden rounded-[1.8rem] border p-3 text-white transition-all duration-500 sm:p-4 ${stageFrameClass}`}
+                style={{
+                    backgroundImage: `url(${stripMatUrl})`,
+                    backgroundSize: "cover",
+                    backgroundPosition: "center",
+                }}
             >
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                        background: dark
+                            ? "linear-gradient(180deg, rgba(6,18,22,0.58), rgba(7,12,24,0.78))"
+                            : "linear-gradient(180deg, rgba(15,38,34,0.68), rgba(15,23,42,0.78))",
+                    }}
+                />
                 {/* 60fps 전용 2D Canvas FX 레이어 */}
                 <LasVegasFxCanvas
                     ref={fxCanvasRef}
@@ -354,71 +375,67 @@ export const LasVegasCasinoFloor = ({
                     </div>
                 )}
 
-                {/* 카지노 상세 인스펙터 팝오버 */}
-                <AnimatePresence>
+                {/* 카지노 상세 인스펙터 모달 / 모바일 바텀 시트 */}
+                <GameActionSheet
+                    open={Boolean(inspectedCasino)}
+                    onClose={() => setInspectedCasinoNo(null)}
+                    title={inspectedCasino ? `${inspectedCasino.casinoNo}번 ${inspectedCasino.theme.name}` : ""}
+                    subtitle={inspectedCasino ? `총 상금 ${formatWon(inspectedCasino.standings.totalMoney)}` : ""}
+                    maxWidthClass="sm:max-w-md"
+                >
                     {inspectedCasino && (
-                        <m.div
-                            key={`lv-inspect-${inspectedCasino.casinoNo}`}
-                            initial={{ opacity: 0, y: 12, scale: 0.94 }}
-                            animate={{ opacity: 1, y: 0, scale: 1 }}
-                            exit={{ opacity: 0, y: 8, scale: 0.94 }}
-                            transition={{ duration: 0.18 }}
-                            className="absolute inset-x-4 bottom-16 z-40 mx-auto max-w-[360px] rounded-2xl border border-amber-300/75 bg-slate-950/95 p-3.5 text-white shadow-2xl backdrop-blur-xl"
-                            data-smoke="las-vegas-casino-inspector"
-                        >
-                            <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
-                                    <span>{inspectedCasino.casinoNo}번 {inspectedCasino.theme.name}</span>
-                                    <span className="text-white/40">·</span>
-                                    <span className="text-emerald-300">총 {formatWon(inspectedCasino.standings.totalMoney)}</span>
+                        <div data-smoke="las-vegas-casino-inspector" className="space-y-3">
+                            <div className="relative h-32 w-full overflow-hidden rounded-2xl border border-amber-300/40 shadow-lg">
+                                <img
+                                    src={`/images/las-vegas/art/casino-${inspectedCasino.casinoNo}.jpg`}
+                                    alt={inspectedCasino.theme.name}
+                                    className="h-full w-full object-cover"
+                                />
+                                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-transparent to-transparent" />
+                                <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-xs font-black text-white">
+                                    <span>지폐: {inspectedCasino.standings.moneyCards.map((mAmt) => formatCompactWon(mAmt)).join(" · ") || "대기"}</span>
+                                    <span className="rounded-full bg-emerald-500/90 px-2.5 py-0.5 text-white">
+                                        {formatCompactWon(inspectedCasino.standings.totalMoney)}
+                                    </span>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={() => setInspectedCasinoNo(null)}
-                                    aria-label="카지노 상세 닫기"
-                                    className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-white/80 hover:bg-white/20"
-                                >
-                                    <X className="h-3.5 w-3.5" />
-                                </button>
                             </div>
-                            <div className="mt-1.5 text-[11px] font-bold text-slate-300">
-                                지폐 구성: {inspectedCasino.standings.moneyCards.map((mAmt) => formatCompactWon(mAmt)).join(" · ") || "대기"}
-                                {inspectedCasino.standings.soloSweep ? " (단독 독식 시 전액 획득)" : " (동점 제거 후 1위부터 순차 획득)"}
+                            <div className="text-[11px] font-bold text-ink-muted">
+                                {inspectedCasino.standings.soloSweep ? "단독 독식 시 전액 획득" : "동점 제거 후 1위부터 순차 획득"}
                             </div>
-                            <div className="mt-2 space-y-1">
+                            <div className="space-y-1.5">
                                 {inspectedCasino.standings.rows.length ? inspectedCasino.standings.rows.map((r) => {
                                     const pal = getLasVegasPlayerPalette(r.seatNo);
                                     return (
-                                        <div key={`ins-${r.memberId}`} className="flex items-center justify-between rounded-xl bg-white/10 px-2.5 py-1.5 text-[11px] font-bold">
+                                        <div key={`ins-${r.memberId}`} className="flex items-center justify-between rounded-xl border border-line bg-control px-3 py-2 text-xs font-bold">
                                             <div className="flex items-center gap-2">
                                                 <span className="flex h-5 w-5 items-center justify-center rounded-md text-[10px] font-black text-white" style={{ backgroundColor: pal.fill }}>
                                                     {r.seatNo}
                                                 </span>
-                                                <span className={r.isTiedOut ? "line-through text-rose-300" : "text-white"}>{r.nickname}</span>
+                                                <span className={r.isTiedOut ? "line-through text-rose-500" : "text-ink"}>{r.nickname}</span>
                                             </div>
                                             <div className="flex items-center gap-1.5">
-                                                <span className="tabular-nums text-slate-200">{r.count}개</span>
+                                                <span className="tabular-nums text-ink-muted">{r.count}개</span>
                                                 {r.isTiedOut ? (
-                                                    <span className="rounded-full bg-rose-500/30 px-1.5 py-0.5 text-[10px] font-black text-rose-200">동점 상쇄</span>
+                                                    <span className="rounded-full bg-rose-500/20 px-2 py-0.5 text-[10px] font-black text-rose-500">동점 상쇄</span>
                                                 ) : r.projectedAmount > 0 ? (
-                                                    <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-slate-950">
+                                                    <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950">
                                                         +{formatCompactWon(r.projectedAmount)}
                                                     </span>
                                                 ) : (
-                                                    <span className="text-[10px] text-slate-400">권외</span>
+                                                    <span className="text-[10px] text-ink-muted">권외</span>
                                                 )}
                                             </div>
                                         </div>
                                     );
                                 }) : (
-                                    <div className="rounded-xl bg-white/5 px-3 py-2 text-center text-[11px] text-slate-400">
+                                    <div className="rounded-xl border border-dashed border-line px-3 py-3 text-center text-xs text-ink-muted">
                                         아직 배팅된 주사위가 없습니다.
                                     </div>
                                 )}
                             </div>
-                        </m.div>
+                        </div>
                     )}
-                </AnimatePresence>
+                </GameActionSheet>
 
                 {/* 시네마틱 컷인 레이어 (Act 2: 전술 컷인 / Act 3: 라운드 정산 쇼타임) */}
                 <AnimatePresence>

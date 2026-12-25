@@ -633,7 +633,7 @@ const BlokusRemainingPiecesEmptyPanel = ({
       data-completed={completed ? "true" : "false"}
       className={`overflow-hidden rounded-2xl border border-line bg-control text-ink shadow-sm ${compact ? "p-3" : "p-4"}`}
     >
-      <div className={`grid gap-3 ${compact ? "" : "lg:grid-cols-[240px_minmax(0,1fr)]"}`}>
+      <div className="grid grid-cols-1 gap-3">
         <BlokusRemainingPiecesEmptyArt currentColor={currentColor} colorLabel={colorLabel} compact={compact} canPass={canPass} />
         <div>
           <div className="inline-flex rounded-full border border-sky-300/60 bg-sky-500/15 px-2.5 py-1 text-[10px] font-black text-sky-700 dark:text-sky-200">남은 조각 브리핑</div>
