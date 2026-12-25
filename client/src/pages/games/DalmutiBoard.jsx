@@ -4,6 +4,7 @@ import { m } from "motion/react";
 import { notifyError } from "../../utils/toast.js";
 import { GameFlowMeter, GameUxGlyph } from "./GameUxAssets.jsx";
 import { GamePhaseBanner, SPRING_CARD_DEAL, TactilePlayingCard, useGameFx } from "../../game-motion/index.js";
+import { GameBottomActionDock, GameBottomDockSpacer } from "../../components/game-shell/index.js";
 import { useReactiveTheme } from "./shared/useReactiveTheme.js";
 import { GameBoardSkeleton } from "./shared/GameBoardSkeleton.jsx";
 import { GameVfxOverlay } from "./shared/boardFxPrimitives.jsx";
@@ -1925,15 +1926,7 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
               </div>
             )}
 
-            <div
-              id="dalmuti-action-strip"
-              className={`tabletop-mobile-action-strip sticky z-20 -mx-1 mb-4 scroll-mt-24 rounded-2xl border p-2.5 shadow-lg backdrop-blur xl:static xl:mx-0 xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none xl:backdrop-blur-none ${
-                dark ? "border-amber-300/30 bg-slate-950/92" : "border-stone-300 bg-white/95"
-              }`}
-            >
-              <div className={`mb-2 rounded-xl border px-3 py-2 text-[11px] font-black leading-relaxed xl:hidden ${dalmutiTurnNoticeTone}`} role="status" aria-live="polite" aria-atomic="true">
-                {dalmutiTurnNotice}
-              </div>
+            <div id="dalmuti-action-strip" className="mb-4 hidden xl:block">
               <div
                 className={`rounded-xl px-3 py-2 text-xs font-black leading-relaxed ${
                   phase === "TAX_RETURN" && pendingTax
@@ -1987,6 +1980,34 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
               {playControls && <div className="mt-2.5">{playControls}</div>}
               {taxControls && <div className="mt-2.5">{taxControls}</div>}
             </div>
+
+            <GameBottomActionDock
+              id="dalmuti-mobile-dock"
+              visible={phase !== "FINISHED"}
+              tone={canPlay || pendingTax ? "turn" : "default"}
+              dataSmoke="dalmuti-mobile-action-dock"
+              statusSlot={
+                <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+                  <span className="truncate text-[11px] font-black text-ink">{selectionHint}</span>
+                  {selectedCardIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCardIds([])}
+                      className="shrink-0 whitespace-nowrap rounded-full border border-line bg-control px-2 py-0.5 text-[10px] font-black text-ink-muted"
+                    >
+                      해제
+                    </button>
+                  )}
+                </div>
+              }
+            >
+              {playControls || taxControls || (
+                <div className="flex min-h-11 items-center justify-center rounded-xl bg-control px-3 text-xs font-black text-ink-muted">
+                  {dalmutiTurnNotice}
+                </div>
+              )}
+            </GameBottomActionDock>
+            <GameBottomDockSpacer />
 
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-2.5 md:grid-cols-5 lg:grid-cols-6">
               {hand.map((card) => {

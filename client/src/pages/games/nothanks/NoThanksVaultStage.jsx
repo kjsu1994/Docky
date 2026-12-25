@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Crown, Coins, ShieldAlert, Sparkles, Layers, EyeOff } from "lucide-react";
 import { NoThanksCardFace, NoThanksChipToken } from "../../../common/NoThanksVisuals.jsx";
 import { GameActionSheet } from "../shared/GameActionSheet.jsx";
+import { GameBottomActionDock, GameBottomDockSpacer } from "../../../components/game-shell/index.js";
 import { NoThanksFxCanvas } from "./NoThanksFxCanvas.jsx";
 import {
   findOpponentAdjacency,
@@ -270,7 +271,7 @@ export const NoThanksVaultStage = ({
                 )}
                 <div
                   key={`card-${currentCard}-${cardAnimKey}`}
-                  className={`docky-card-3d nt-card-flip-in relative flex h-52 w-36 flex-col justify-between overflow-hidden rounded-3xl border-2 p-3 text-white shadow-2xl sm:h-60 sm:w-44 ${
+                  className={`docky-card-3d nt-card-flip-in relative flex h-44 w-32 flex-col justify-between overflow-hidden rounded-3xl border-2 p-2.5 text-white shadow-2xl sm:h-60 sm:w-44 sm:p-3 ${
                     takePreview.runEffect === "BRIDGE"
                       ? "border-amber-300 ring-2 ring-amber-400/80"
                       : takePreview.connected
@@ -379,7 +380,7 @@ export const NoThanksVaultStage = ({
                 </div>
 
                 {/* Responsive Clipped-Safe Organic Brass Chip Mound */}
-                <div className="relative mt-2 h-24 w-full overflow-hidden rounded-2xl border border-amber-200/70 bg-amber-50/60 dark:border-amber-500/20 dark:bg-slate-900/70 sm:h-28">
+                <div className="relative mt-2 h-16 w-full overflow-hidden rounded-2xl border border-amber-200/70 bg-amber-50/60 dark:border-amber-500/20 dark:bg-slate-900/70 sm:h-28">
                   {potChips === 0 ? (
                     <div className="flex h-full items-center justify-center text-xs font-bold text-ink-muted">
                       아직 올라간 칩이 없습니다
@@ -418,8 +419,8 @@ export const NoThanksVaultStage = ({
                 )}
               </div>
 
-              {/* Primary Tactile Action Buttons */}
-              <div className="grid grid-cols-2 gap-2.5">
+              {/* Primary Tactile Action Buttons (데스크톱 인라인, 모바일은 하단 영구 고정 독) */}
+              <div className="hidden grid-cols-2 gap-2.5 xl:grid">
                 <button
                   type="button"
                   data-smoke="no-thanks-pass-action"
@@ -518,6 +519,54 @@ export const NoThanksVaultStage = ({
           </div>
         </div>
       </GameActionSheet>
+      <GameBottomActionDock
+        id="no-thanks-mobile-dock"
+        visible={!isFinished}
+        tone={mustTake ? "danger" : isMyTurn ? "amber" : "default"}
+        dataSmoke="no-thanks-mobile-action-dock"
+        statusSlot={
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+            <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-black text-amber-800 dark:text-amber-300">
+              #{currentCard ?? "-"} · 팟 {potChips}칩
+            </span>
+            <span className="truncate text-[11px] font-black text-ink-muted">
+              내 칩 {mePlayer?.chips ?? 0}개{takePreview.valid ? ` · 순 ${takePreview.netDelta > 0 ? `+${takePreview.netDelta}` : takePreview.netDelta}점` : ""}
+            </span>
+          </div>
+        }
+      >
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={!canPass || submittingAction}
+            onClick={onPass}
+            className={`min-h-12 rounded-xl border px-2.5 text-xs font-black transition active:scale-[0.98] touch-manipulation ${
+              canPass && !submittingAction
+                ? "border-amber-400 bg-gradient-to-b from-amber-400 to-amber-500 text-slate-950 shadow-sm"
+                : "cursor-not-allowed border-line bg-control text-ink-muted opacity-55"
+            }`}
+          >
+            {mustTake ? "칩 없음 (불가)" : "칩 내고 넘기기 (-1)"}
+          </button>
+          <button
+            type="button"
+            disabled={!canTake || submittingAction}
+            onClick={onTake}
+            className={`min-h-12 rounded-xl border px-2.5 text-xs font-black transition active:scale-[0.98] touch-manipulation ${
+              canTake && !submittingAction
+                ? mustTake
+                  ? "border-rose-400 bg-rose-600 text-white shadow-sm"
+                  : takePreview.connected || takePreview.netDelta <= 0
+                    ? "border-emerald-400 bg-emerald-600 text-white shadow-sm"
+                    : "border-slate-700 bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950"
+                : "cursor-not-allowed border-line bg-control text-ink-muted opacity-55"
+            }`}
+          >
+            {mustTake ? "강제 수령" : `카드 + ${potChips}칩 받기`}
+          </button>
+        </div>
+      </GameBottomActionDock>
+      <GameBottomDockSpacer />
     </div>
   );
 };

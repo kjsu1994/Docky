@@ -34,11 +34,14 @@ export default defineConfig(({ mode }) => {
       sourcemap: false,
       rollupOptions: {
         output: {
-          manualChunks: {
-            vendor: ["react", "react-dom", "react-router-dom"],
-            motion: ["motion"],
-            utils: ["axios", "date-fns"],
-            stomp: ["@stomp/stompjs", "sockjs-client"],
+          manualChunks(id) {
+            if (id.includes("node_modules/three/build/three.core.js")) return "three-core";
+            if (id.includes("node_modules/three/build/three.module.js")) return "three-webgl";
+            if (id.includes("node_modules/react/") || id.includes("node_modules/react-dom/") || id.includes("node_modules/react-router")) return "vendor";
+            if (id.includes("node_modules/motion/")) return "motion";
+            if (id.includes("node_modules/axios/") || id.includes("node_modules/date-fns/")) return "utils";
+            if (id.includes("node_modules/@stomp/stompjs/") || id.includes("node_modules/sockjs-client/")) return "stomp";
+            return undefined;
           },
         },
       },

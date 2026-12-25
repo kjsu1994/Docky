@@ -5,6 +5,7 @@ import { confirmAction } from "../../common/confirmAction.jsx";
 import { notifyError } from "../../utils/toast.js";
 import { GameFlowMeter, GameResultSpotlight } from "./GameUxAssets.jsx";
 import { GamePhaseBanner, useGameFx } from "../../game-motion/index.js";
+import { GameBottomActionDock, GameBottomDockSpacer } from "../../components/game-shell/index.js";
 import MafiaAtmosphereCanvas from "./mafia/MafiaAtmosphereCanvas.jsx";
 import useMafiaChoreography from "./mafia/useMafiaChoreography.js";
 import MafiaVillageGrid from "./mafia/MafiaVillageGrid.jsx";
@@ -1653,9 +1654,7 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
 
         <section
           id="mafia-action-panel"
-          className={`tabletop-mobile-action-strip scroll-mt-24 rounded-[1.5rem] border border-line bg-surface/95 p-4 text-ink shadow-xl backdrop-blur ${
-            actionType && !mySubmitted ? "sticky bottom-3 z-20 xl:static" : ""
-          }`}
+          className="scroll-mt-24 rounded-[1.5rem] border border-line bg-surface/95 p-4 text-ink shadow-xl backdrop-blur"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
@@ -1763,6 +1762,48 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
                   )}
                 </>
               )}
+
+          <GameBottomActionDock
+            id="mafia-mobile-dock"
+            visible={phase !== "FINISHED"}
+            tone={actionType && !mySubmitted ? "danger" : "default"}
+            dataSmoke="mafia-mobile-action-dock"
+            statusSlot={
+              <div className="flex min-w-0 flex-1 items-center justify-between gap-2 text-[11px] font-black">
+                <span className="truncate text-ink">{phaseLabel}</span>
+                <span className="shrink-0 whitespace-nowrap text-ink-muted">
+                  {selectedTargetName ? `${selectedTargetName} 선택` : mySubmitted ? "제출 완료" : "대상 선택"}
+                </span>
+              </div>
+            }
+          >
+            <div className={`grid gap-2 ${isHost && actionType ? "grid-cols-[1fr_auto]" : "grid-cols-1"}`}>
+              {actionType ? (
+                <button
+                  type="button"
+                  disabled={!canSubmitTarget}
+                  onClick={submitTarget}
+                  className="min-h-12 rounded-xl bg-rose-600 px-4 text-sm font-black text-white shadow-sm active:scale-[0.98] disabled:opacity-40 touch-manipulation"
+                >
+                  {submitButtonLabel}
+                </button>
+              ) : !isHost ? (
+                <div className="flex min-h-11 items-center justify-center rounded-xl bg-control px-3 text-xs font-black text-ink-muted">
+                  <span className="truncate">{myTask}</span>
+                </div>
+              ) : null}
+              {isHost && (
+                <button
+                  type="button"
+                  onClick={advance}
+                  className="min-h-12 rounded-xl bg-slate-900 px-4 text-xs font-black text-white dark:bg-amber-400 dark:text-zinc-950 touch-manipulation"
+                >
+                  다음 진행
+                </button>
+              )}
+            </div>
+          </GameBottomActionDock>
+          <GameBottomDockSpacer />
             </div>
           ) : (
             <div className={`mt-3 rounded-xl border border-line px-3 py-2 text-sm font-black ${myAlive ? "bg-control text-ink-muted" : "bg-control text-ink-muted opacity-80"}`}>

@@ -28,6 +28,8 @@ import { clearGameResumeRoom, rememberGameResumeRoom } from "../../utils/gameRes
 import { useImmersiveGameChrome } from "../../contexts/GameChromeContext.jsx";
 import {
   GameChatDrawer,
+  GameBottomActionDock,
+  GameBottomDockSpacer,
   GameLobbyShell,
   GamePlayTopBar,
   GameRoomInfoModal,
@@ -5470,7 +5472,7 @@ export const CitadelsGame = () => {
                   <CitadelsGlassPanel
                     highlight={isMyTurn || isMySelection || isMyDistrictChoice || isMyGraveyardChoice}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="hidden flex-wrap items-center justify-between gap-3 xl:flex">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 text-xs font-black text-amber-600 dark:text-amber-300">
                           라운드 {Number(get(gameState, "round_no", "roundNo", 1))} · {currentPhaseLabel}
@@ -5496,7 +5498,7 @@ export const CitadelsGame = () => {
                       </div>
                     </div>
                     <div
-                      className="mt-3 rounded-2xl border border-line/80 bg-surface/85 p-3 shadow-sm"
+                      className="rounded-2xl border border-line/80 bg-surface/85 p-3 shadow-sm xl:mt-3"
                       role="status"
                       aria-live="polite"
                       aria-atomic="true"
@@ -5635,6 +5637,84 @@ export const CitadelsGame = () => {
                   )}
 
                   {phase === "TURN_ACTION" && renderActionPanel()}
+
+                  <GameBottomActionDock
+                    id="citadels-mobile-dock"
+                    visible={phase !== "FINISHED"}
+                    tone={isMyTurn || isMySelection || isMyDistrictChoice || isMyGraveyardChoice ? "amber" : "default"}
+                    dataSmoke="citadels-mobile-action-dock"
+                    statusSlot={
+                      <div className="flex min-w-0 flex-1 items-center justify-between gap-2 text-[11px] font-black">
+                        <span className="truncate text-ink">{currentPhaseLabel}</span>
+                        <span className="shrink-0 whitespace-nowrap text-amber-700 dark:text-amber-300">
+                          금화 {myGold} · 건설 {builtThisTurn}/{buildLimit}
+                        </span>
+                      </div>
+                    }
+                  >
+                    {phase === "TURN_ACTION" && isMyTurn && !actionTaken ? (
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={actionBusy}
+                          onClick={() => sendAction({ actionType: "TAKE_GOLD" })}
+                          className="min-h-12 rounded-xl bg-amber-500 px-3 text-xs font-black text-slate-950 shadow-sm active:scale-[0.98] disabled:opacity-40 touch-manipulation"
+                        >
+                          금화 +2 획득
+                        </button>
+                        <button
+                          type="button"
+                          disabled={actionBusy}
+                          onClick={() => sendAction({ actionType: "DRAW_DISTRICTS" })}
+                          className="min-h-12 rounded-xl bg-sky-600 px-3 text-xs font-black text-white shadow-sm active:scale-[0.98] disabled:opacity-40 touch-manipulation"
+                        >
+                          구역 카드 뽑기
+                        </button>
+                      </div>
+                    ) : phase === "TURN_ACTION" && isMyTurn && actionTaken ? (
+                      <button
+                        type="button"
+                        disabled={actionBusy}
+                        onClick={() => sendAction({ actionType: "END_TURN" })}
+                        className="min-h-12 w-full rounded-xl bg-ink px-4 text-sm font-black text-ink-inverse shadow-sm active:scale-[0.98] disabled:opacity-40 touch-manipulation"
+                      >
+                        턴 종료
+                      </button>
+                    ) : phase === "DISTRICT_CHOICE" && isMyDistrictChoice ? (
+                      <button
+                        type="button"
+                        disabled={pendingKeepIds.length !== pendingKeepCount || actionBusy}
+                        onClick={() => sendAction({ actionType: "KEEP_DISTRICT_CARDS", cardIds: pendingKeepIds })}
+                        className="min-h-12 w-full rounded-xl bg-amber-500 px-4 text-sm font-black text-slate-950 shadow-sm disabled:opacity-40 touch-manipulation"
+                      >
+                        {pendingKeepCount}장 보관 확정 ({pendingKeepIds.length}/{pendingKeepCount})
+                      </button>
+                    ) : phase === "GRAVEYARD_CHOICE" && isMyGraveyardChoice ? (
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={actionBusy || myGold < 1}
+                          onClick={() => sendAction({ actionType: "GRAVEYARD_KEEP" })}
+                          className="min-h-12 rounded-xl bg-violet-600 px-3 text-xs font-black text-white disabled:opacity-40 touch-manipulation"
+                        >
+                          금화 1 회수
+                        </button>
+                        <button
+                          type="button"
+                          disabled={actionBusy}
+                          onClick={() => sendAction({ actionType: "GRAVEYARD_DECLINE" })}
+                          className="min-h-12 rounded-xl border border-line bg-control px-3 text-xs font-black text-ink disabled:opacity-40 touch-manipulation"
+                        >
+                          버리기
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex min-h-11 items-center justify-center rounded-xl bg-control px-3 text-xs font-black text-ink-muted">
+                        <span className="truncate">{turnGuidance}</span>
+                      </div>
+                    )}
+                  </GameBottomActionDock>
+                  <GameBottomDockSpacer />
 
                   <CitadelsGlassPanel>
                     <div className="mb-3 flex items-center gap-2 text-base font-black text-ink">

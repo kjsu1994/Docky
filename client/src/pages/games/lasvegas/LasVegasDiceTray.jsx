@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Dices, Sparkles } from "lucide-react";
 import { TactileDice3D } from "../../../game-motion/index.js";
+import { GameBottomActionDock } from "../../../components/game-shell/index.js";
 import { getLasVegasPlayerPalette, LAS_VEGAS_CASINO_THEMES } from "./lasVegasPalette.js";
 import { previewBetImpact } from "./lasVegasRulesPreview.js";
 
@@ -104,8 +105,9 @@ export const LasVegasDiceTray = ({
 
     return (
         <>
+            {/* 데스크톱 상단 딜러 트레이 (고정 최소 높이로 6개 카지노 점프 방지) + 모바일 굴림 결과 미니 스트립 */}
             <div
-                className={`mb-3 space-y-2.5 rounded-2xl border p-3 transition-all duration-300 ${
+                className={`mb-2.5 rounded-2xl border p-2.5 transition-colors duration-300 sm:p-3 xl:min-h-[118px] ${
                     myTurn && normalizedStatus === "PLAYING"
                         ? "game-turn-spotlight border-amber-300/65 bg-slate-950/65 shadow-lg backdrop-blur-md"
                         : "border-white/15 bg-slate-950/45 backdrop-blur-sm"
@@ -118,37 +120,39 @@ export const LasVegasDiceTray = ({
                 data-rolled-dice={rolledDiceCount}
             >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-black text-amber-100">
+                    <div className="flex min-w-0 items-center gap-2 text-xs font-black text-amber-100">
                         <span
-                            className="inline-block h-2.5 w-2.5 rounded-full ring-2 ring-white/70"
+                            className="inline-block h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white/70"
                             style={{ backgroundColor: turnPalette.fill }}
                         />
-                        <span>
+                        <span className="truncate">
                             {canRoll
                                 ? "내 차례 · 주사위를 굴려 카지노 후보를 여세요"
                                 : canBet
-                                    ? "배팅 선택 · 아래 버튼이나 빛나는 카지노 카드를 직접 탭하세요"
+                                    ? "배팅 선택 · 아래 독 또는 빛나는 카지노를 탭하세요"
                                     : turnPlayer
                                         ? `${turnPlayer.nickname}님의 차례를 관전 중입니다`
                                         : "카지노 테이블 대기 중"}
                         </span>
                     </div>
                     {canBet && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-black text-amber-200">
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-black text-amber-200">
                             <Sparkles className="h-3 w-3" />
                             같은 눈 모두 배치
                         </span>
                     )}
                 </div>
 
-                {renderActionButtons(false)}
+                {/* 데스크톱 실행 버튼 행 (고정 위치) */}
+                <div className="mt-2 hidden xl:block">{renderActionButtons(false)}</div>
 
+                {/* 굴림 결과 3D 주사위 스트립 (있을 때만 표시 — 모바일에서도 보드 바로 위에서 직관 확인) */}
                 {sortedRoll.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/15 bg-black/30 px-3 py-2">
+                    <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-white/15 bg-black/30 px-2.5 py-1.5">
                         <span className="text-[10px] font-black uppercase tracking-wider text-amber-200">
-                            굴림 결과 ({sortedRoll.length}개)
+                            굴림 ({sortedRoll.length}개)
                         </span>
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                             {sortedRoll.map((face, idx) => (
                                 <button
                                     key={`${rollKey}-${idx}`}
@@ -162,7 +166,7 @@ export const LasVegasDiceTray = ({
                                 >
                                     <TactileDice3D
                                         value={face}
-                                        size={36}
+                                        size={32}
                                         tone="ivory"
                                         rollKey={rollKey}
                                         index={idx}
@@ -174,6 +178,71 @@ export const LasVegasDiceTray = ({
                     </div>
                 )}
             </div>
+
+            {/* 모바일 전용 영구 하단 고정 엄지 독 (카지노 1~6 확인하면서 스크롤 없이 즉시 굴림/배팅!) */}
+            <GameBottomActionDock
+                id="las-vegas-mobile-dock"
+                visible={normalizedStatus === "PLAYING"}
+                tone={canBet ? "amber" : canRoll ? "turn" : "default"}
+                dataSmoke="las-vegas-mobile-action-dock"
+                statusSlot={
+                    <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+                        <span
+                            className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: turnPalette.fill }}
+                        />
+                        <span className="truncate text-xs font-black text-ink">
+                            {canRoll
+                                ? "내 차례 · 주사위 굴리기"
+                                : canBet
+                                    ? `배팅 선택 · 굴림 ${rolledDiceCount}개`
+                                    : `${turnPlayer?.nickname || "상대"} 차례`}
+                        </span>
+                    </div>
+                }
+            >
+                {canBet && faceEntries.length > 0 ? (
+                    <div className="flex items-stretch gap-1.5 overflow-x-auto pb-0.5">
+                        {faceEntries.map(({ face, count }) => {
+                            const impact = impactByFace.get(face);
+                            return (
+                                <button
+                                    key={`lv-dock-bet-${face}`}
+                                    type="button"
+                                    data-smoke="las-vegas-mobile-bet-btn"
+                                    onClick={() => {
+                                        onHoverBetFace(null);
+                                        onBet(face);
+                                    }}
+                                    className="inline-flex min-h-12 shrink-0 flex-col items-center justify-center rounded-xl border border-amber-400/70 bg-slate-900 px-3 py-1 text-white shadow-sm transition active:scale-95 touch-manipulation"
+                                >
+                                    <span className="whitespace-nowrap text-xs font-black text-amber-300">
+                                        {face}번 · {count}개
+                                    </span>
+                                    {impact && (
+                                        <span className={`mt-0.5 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[9px] font-black leading-none ${impact.tone}`}>
+                                            {impact.label}
+                                        </span>
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
+                ) : (
+                    <button
+                        type="button"
+                        data-smoke="las-vegas-mobile-roll-btn"
+                        disabled={!canRoll}
+                        onClick={onRoll}
+                        className={`inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 px-4 text-sm font-black text-slate-950 shadow-md transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 touch-manipulation ${
+                            canRoll ? "lv-marquee-pulse" : ""
+                        }`}
+                    >
+                        <Dices className="h-4 w-4" />
+                        <span>{canRoll ? "주사위 굴리기" : `${turnPlayer?.nickname || "상대"} 차례 진행 중`}</span>
+                    </button>
+                )}
+            </GameBottomActionDock>
         </>
     );
 };

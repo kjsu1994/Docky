@@ -3,6 +3,7 @@ import { ArrowUp, Dices, Shield } from "lucide-react";
 import { notifyError, notifySuccess } from "../../utils/toast.js";
 import { GameResultSpotlight } from "./GameUxAssets.jsx";
 import { GamePhaseBanner, TactileDice3D, useGameFx } from "../../game-motion/index.js";
+import { GameBottomActionDock, GameBottomDockSpacer } from "../../components/game-shell/index.js";
 import { GameBoardSkeleton } from "./shared/GameBoardSkeleton.jsx";
 import {
   CatanMapZoomControls,
@@ -4843,11 +4844,57 @@ const CatanBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) => 
             </svg>
             </div>
           </div>
-          {renderSelectedTargetSummary({
-            className: "tabletop-mobile-action-strip sticky z-20 mt-3 shadow-xl backdrop-blur xl:hidden",
-            surfaceClassName: "bg-white/95",
-            showActionJump: true,
-          })}
+          <div className="mt-2 xl:hidden">
+            {renderSelectedTargetSummary({
+              className: "shadow-sm",
+              surfaceClassName: "bg-white/95",
+              showActionJump: false,
+            })}
+          </div>
+          <GameBottomActionDock
+            id="catan-mobile-dock"
+            visible={phase !== "FINISHED"}
+            tone={myTurn ? "turn" : "default"}
+            dataSmoke="catan-mobile-action-dock"
+            statusSlot={
+              <div className="flex min-w-0 flex-1 items-center justify-between gap-2 text-[11px] font-black">
+                <span className="truncate text-ink">{catanPhaseLabel}</span>
+                <span className="shrink-0 whitespace-nowrap text-ink-muted">
+                  {myTurn ? "내 차례" : `${playerName(activeSeatNo)} 차례`}
+                </span>
+              </div>
+            }
+          >
+            {phase === "ROLL_DICE" ? (
+              <button
+                type="button"
+                disabled={!myTurn}
+                onClick={() => onAction({ action_type: "ROLL_DICE" }).catch(() => notifyError("주사위 굴리기 실패"))}
+                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-black text-slate-950 shadow-sm active:scale-[0.98] disabled:opacity-40 touch-manipulation"
+              >
+                <Dices className="h-4 w-4" />
+                <span>{myTurn ? "주사위 굴리기" : `${playerName(activeSeatNo)} 굴림 대기`}</span>
+              </button>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <a
+                  href="#catan-action-panel"
+                  className="inline-flex min-h-12 items-center justify-center rounded-xl border border-line bg-control px-3 text-xs font-black text-ink transition hover:bg-surface touch-manipulation"
+                >
+                  건설 · 거래 패널
+                </a>
+                <button
+                  type="button"
+                  disabled={!myTurn || phase === "SETUP_SETTLEMENT" || phase === "SETUP_ROAD" || phase === "ROBBER" || phase === "DISCARD"}
+                  onClick={() => onAction({ action_type: "END_TURN" }).catch(() => notifyError("턴 종료 실패"))}
+                  className="inline-flex min-h-12 items-center justify-center rounded-xl bg-ink px-3 text-xs font-black text-ink-inverse shadow-sm disabled:opacity-40 touch-manipulation"
+                >
+                  턴 종료
+                </button>
+              </div>
+            )}
+          </GameBottomActionDock>
+          <GameBottomDockSpacer />
         </div>
       </div>
 

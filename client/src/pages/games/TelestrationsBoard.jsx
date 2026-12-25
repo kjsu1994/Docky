@@ -3,6 +3,7 @@ import { CheckCircle2, Clock, Dices, Maximize2, PenLine, RefreshCw, Send, Sparkl
 import UserAvatar from "../../common/UserAvatar.jsx";
 import { confirmAction } from "../../common/confirmAction.jsx";
 import { GamePhaseBanner, useGameFx } from "../../game-motion/index.js";
+import { GameBottomActionDock, GameBottomDockSpacer } from "../../components/game-shell/index.js";
 import { playFoleySound } from "../../hooks/useGameSound.js";
 import { TelestrationsCanvasStudio } from "./telestrations/TelestrationsCanvasStudio.jsx";
 import { TelestrationsEntryEmptyCard, TelestrationsRevealTheater } from "./telestrations/TelestrationsRevealTheater.jsx";
@@ -398,12 +399,35 @@ const TelestrationsBoard = ({ gameState, players: roomPlayers = [], mySeatNo, is
               type="button"
               onClick={submitGuess}
               disabled={mySubmitted || !text.trim() || awaitingPreviousEntry}
-              className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-violet-600 px-5 text-sm font-black text-white shadow-md transition hover:bg-violet-500 active:scale-[0.99] touch-manipulation disabled:opacity-45"
+              className="hidden min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-violet-600 px-5 text-sm font-black text-white shadow-md transition hover:bg-violet-500 active:scale-[0.99] touch-manipulation disabled:opacity-45 lg:inline-flex"
             >
               <Send className="h-4 w-4" />
               <span>{mySubmitted ? "추측 제출 완료" : "추측 제출"}</span>
             </button>
           </div>
+          <GameBottomActionDock
+            id="telestrations-mobile-dock"
+            breakpoint="lg"
+            visible={phase === "GUESS"}
+            tone={!mySubmitted && text.trim() ? "turn" : "default"}
+            dataSmoke="telestrations-mobile-action-dock"
+            statusSlot={
+              <span className="truncate text-xs font-black text-ink">
+                {mySubmitted ? "추측 제출 완료 · 대기 중" : `문장 추측 (${text.trim().length}/120)`}
+              </span>
+            }
+          >
+            <button
+              type="button"
+              onClick={submitGuess}
+              disabled={mySubmitted || !text.trim() || awaitingPreviousEntry}
+              className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 text-sm font-black text-white shadow-sm disabled:opacity-45 touch-manipulation"
+            >
+              <Send className="h-4 w-4" />
+              <span>{mySubmitted ? "추측 제출 완료" : "추측 제출"}</span>
+            </button>
+          </GameBottomActionDock>
+          <GameBottomDockSpacer breakpoint="lg" />
         </section>
       )}
 

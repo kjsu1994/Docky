@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { detectDarkTheme } from "../../../game-motion/motionTokens";
 import { GamePhaseBanner } from "../../../game-motion";
+import { GameBottomActionDock, GameBottomDockSpacer } from "../../../components/game-shell/index.js";
 import { playFoleySound } from "../../../hooks/useGameSound";
 import { ALL_GEMS, GEM_META, GemCutIcon, STANDARD_GEMS } from "./splendorPalette";
 import {
@@ -672,27 +673,43 @@ export default function SplendorStage({
         </section>
       </div>
 
-      {/* 모바일 전용 하단 고정 드래프트 독 (드래프트 진행 중일 때 즉시 확정) */}
-      {draftCheck.total > 0 && canDoMainAction && (
-        <div
-          className={`fixed inset-x-3 bottom-3 z-30 flex items-center justify-between gap-2 rounded-2xl border px-4 py-3 shadow-2xl xl:hidden ${
-            dark
-              ? "border-amber-300/40 bg-slate-950/95 text-slate-100"
-              : "border-amber-400 bg-white/95 text-slate-900"
-          }`}
-        >
-          <div className="flex flex-wrap items-center gap-1.5">
-            {Object.entries(gemDraft).map(([g, q]) => (
-              <span key={g} className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2 py-0.5 text-xs font-bold">
-                <GemCutIcon gem={g} size={13} />×{q}
-              </span>
-            ))}
+      {/* 모바일 전용 영구 하단 고정 엄지 독 (항상 승점/토큰 상태 + 드래프트 즉시 확정) */}
+      <GameBottomActionDock
+        id="splendor-mobile-dock"
+        visible={phase !== "FINISHED"}
+        tone={draftCheck.total > 0 ? "amber" : isMyTurn ? "turn" : "default"}
+        dataSmoke="splendor-mobile-action-dock"
+        statusSlot={
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+            <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-black text-amber-700 dark:text-amber-300">
+              승점 {myPlayer?.prestige || 0}/{targetPoints}
+            </span>
+            <span className="shrink-0 whitespace-nowrap rounded-full bg-control px-2 py-0.5 text-[10px] font-black text-ink-muted">
+              토큰 {myTokensTotal}/10
+            </span>
+            <span className="truncate text-[11px] font-black text-ink">
+              {draftCheck.total > 0
+                ? `${draftCheck.total}개 보석 선택됨`
+                : isMyTurn
+                  ? "내 차례 · 보석/카드 선택"
+                  : "상대 차례 대기"}
+            </span>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+        }
+      >
+        {draftCheck.total > 0 && canDoMainAction ? (
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+              {Object.entries(gemDraft).map(([g, q]) => (
+                <span key={g} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-400/20 px-2 py-1 text-xs font-black text-ink">
+                  <GemCutIcon gem={g} size={13} />×{q}
+                </span>
+              ))}
+            </div>
             <button
               type="button"
               onClick={() => setGemDraft({})}
-              className="rounded-xl border border-white/20 px-2.5 py-2 text-xs font-bold"
+              className="min-h-11 shrink-0 rounded-xl border border-line bg-control px-3 text-xs font-black text-ink touch-manipulation"
             >
               취소
             </button>
@@ -700,13 +717,31 @@ export default function SplendorStage({
               type="button"
               disabled={!draftCheck.valid}
               onClick={handleConfirmTakeGems}
-              className="rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950"
+              className="min-h-11 shrink-0 rounded-xl bg-amber-400 px-4 text-xs font-black text-slate-950 shadow-sm disabled:opacity-40 touch-manipulation"
             >
-              가져오기
+              보석 가져오기
             </button>
           </div>
-        </div>
-      )}
+        ) : (
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => stageRef.current?.querySelector('[data-fx-anchor="splendor-bank"]')?.scrollIntoView({ behavior: "smooth", block: "center" })}
+              className="min-h-11 rounded-xl border border-line bg-control px-3 text-xs font-black text-ink transition hover:bg-surface touch-manipulation"
+            >
+              보석 은행 보기
+            </button>
+            <button
+              type="button"
+              onClick={() => stageRef.current?.querySelector('[data-fx-anchor="splendor-market"]')?.scrollIntoView({ behavior: "smooth", block: "start" })}
+              className="min-h-11 rounded-xl bg-ink px-3 text-xs font-black text-ink-inverse transition touch-manipulation"
+            >
+              개발 카드 보기
+            </button>
+          </div>
+        )}
+      </GameBottomActionDock>
+      <GameBottomDockSpacer />
 
       {/* 모달 / 바텀 시트들 */}
       <CardInspectSheet

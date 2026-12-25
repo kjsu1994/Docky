@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { CheckCircle2, Crown, Shield } from "lucide-react";
 import { GamePhaseBanner, TactilePlayingCard, useGameFx } from "../../game-motion/index.js";
+import { GameBottomActionDock, GameBottomDockSpacer } from "../../components/game-shell/index.js";
 import { playFoleySound } from "../../hooks/useGameSound.js";
 import { getSixNimmtCardTheme, sixNimmtBullsForValue } from "./sixnimmt/sixNimmtCardPalette.js";
 import { SixNimmtLodgeStage } from "./sixnimmt/SixNimmtLodgeStage.jsx";
@@ -488,10 +489,7 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
             })}
           </div>
 
-          <div
-            id="six-nimmt-action-strip"
-            className="tabletop-mobile-action-strip sticky bottom-3 z-20 mt-3 scroll-mt-24 rounded-2xl border border-line bg-surface/95 p-2 shadow-xl backdrop-blur xl:static xl:mt-3 xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none"
-          >
+          <div id="six-nimmt-action-strip" className="mt-3 hidden xl:block">
             {waitingSelection ? (
               <button
                 type="button"
@@ -510,6 +508,52 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
               </div>
             )}
           </div>
+
+          <GameBottomActionDock
+            id="six-nimmt-mobile-dock"
+            visible={phase !== "FINISHED"}
+            tone={needsRowChoice ? "danger" : waitingSelection ? "turn" : "default"}
+            dataSmoke="six-nimmt-mobile-action-dock"
+            statusSlot={
+              <span className="truncate text-xs font-black text-ink">
+                {needsRowChoice
+                  ? "가져갈 행을 선택하세요 (벌점 최소 행 추천)"
+                  : waitingSelection
+                    ? selectedCardId
+                      ? `카드 #${selectedCardId} 선택됨 · 제출 가능`
+                      : "손패에서 낼 카드를 선택하세요"
+                    : "다른 참가자 선택 대기 중"}
+              </span>
+            }
+          >
+            {needsRowChoice ? (
+              <div className="grid grid-cols-4 gap-1.5">
+                {rows.map((row, idx) => {
+                  const rowBulls = listOf(row).reduce((sum, c) => sum + Number(get(c, "bull_heads", "bullHeads", sixNimmtBullsForValue(get(c, "value", "value", 0)))), 0);
+                  return (
+                    <button
+                      key={`sn-dock-row-${idx}`}
+                      type="button"
+                      onClick={() => chooseRow(idx)}
+                      className="min-h-12 rounded-xl border border-rose-400/60 bg-rose-600 px-1.5 text-xs font-black text-white shadow-sm active:scale-95 touch-manipulation"
+                    >
+                      {idx + 1}행 ({rowBulls}점)
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={!waitingSelection || !selectedCardId}
+                onClick={selectCard}
+                className="min-h-12 w-full rounded-xl bg-gradient-to-b from-slate-900 to-slate-800 px-4 text-sm font-black text-white shadow-md transition active:scale-[0.98] disabled:opacity-40 dark:from-amber-400 dark:to-amber-500 dark:text-slate-950 touch-manipulation"
+              >
+                {waitingSelection ? (selectedCardId ? `#${selectedCardId} 카드 제출` : "카드를 선택하세요") : "다른 플레이어 대기 중"}
+              </button>
+            )}
+          </GameBottomActionDock>
+          <GameBottomDockSpacer />
         </section>
       </main>
 

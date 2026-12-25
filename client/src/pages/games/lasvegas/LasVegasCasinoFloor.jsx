@@ -4,6 +4,7 @@ import { Crown, FastForward, Sparkles, TimerReset, X, Zap } from "lucide-react";
 import { AnimatedNumber, GamePhaseBanner, useGameFx } from "../../../game-motion/index.js";
 import { useReactiveTheme } from "../shared/useReactiveTheme.js";
 import { GameActionSheet } from "../shared/GameActionSheet.jsx";
+import { GameBottomDockSpacer } from "../../../components/game-shell/index.js";
 import { LasVegasFxCanvas } from "./LasVegasFxCanvas.jsx";
 import { LasVegasCasinoTable } from "./LasVegasCasinoTable.jsx";
 import { LasVegasDiceTray } from "./LasVegasDiceTray.jsx";
@@ -247,15 +248,15 @@ export const LasVegasCasinoFloor = ({
                     </div>
                 )}
 
-                {/* 직전 행동 / AI 행동 로그 바 */}
-                {lastPlacedText && (
-                    <div
-                        data-gsap="las-vegas-recent-action"
-                        className="relative z-10 mb-3 rounded-xl border border-amber-300/35 bg-amber-400/15 px-3 py-2 text-xs font-black leading-relaxed text-amber-100"
-                    >
-                        {lastPlacedText}
-                    </div>
-                )}
+                {/* 직전 행동 / AI 행동 로그 바 (Zero-CLS 고정 1줄 슬롯) */}
+                <div
+                    data-gsap="las-vegas-recent-action"
+                    className="relative z-10 mb-2.5 flex h-8 items-center overflow-hidden rounded-xl border border-amber-300/30 bg-amber-400/12 px-3 text-xs font-black text-amber-100"
+                >
+                    <span className="truncate">
+                        {lastPlacedText || "주사위를 굴려 6개 카지노의 지폐 보상을 노려보세요."}
+                    </span>
+                </div>
 
                 {/* 주사위 딜러 트레이 & 배팅 액션 */}
                 {!isFinished && (
@@ -519,41 +520,7 @@ export const LasVegasCasinoFloor = ({
                 </AnimatePresence>
             </div>
 
-            {/* 모바일(360px~xl 미만) 전용 1줄 컴팩트 스티키 퀵 바 — 보드 외부에 배치해 카지노 카드와 z-index 충돌 ZERO */}
-            {myTurn && !isFinished && (canRoll || canBet) && (
-                <div
-                    className="sticky bottom-3 z-50 mt-2 flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-amber-300/65 bg-slate-950/95 px-2.5 py-2 text-white shadow-2xl backdrop-blur-xl xl:hidden"
-                    data-smoke="las-vegas-mobile-action-dock"
-                >
-                    {canRoll ? (
-                        <button
-                            type="button"
-                            onClick={onRoll}
-                            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 px-4 py-2 text-xs font-black text-slate-950 shadow-md active:scale-95"
-                        >
-                            주사위 굴리기
-                        </button>
-                    ) : (
-                        <>
-                            <span className="shrink-0 text-[10px] font-black text-amber-300">빠른 배팅</span>
-                            {Object.entries(currentRollCountByFace || {})
-                                .map(([f, c]) => ({ face: Number(f), count: Number(c || 0) }))
-                                .filter((e) => e.face >= 1 && e.face <= 6 && e.count > 0)
-                                .sort((a, b) => a.face - b.face)
-                                .map(({ face, count }) => (
-                                    <button
-                                        key={`dock-bet-${face}`}
-                                        type="button"
-                                        onClick={() => onBet(face)}
-                                        className="inline-flex min-h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-amber-300/50 bg-amber-400/15 px-3 py-1.5 text-xs font-black text-amber-100 active:scale-95"
-                                    >
-                                        {face}번 ({count}개)
-                                    </button>
-                                ))}
-                        </>
-                    )}
-                </div>
-            )}
+            <GameBottomDockSpacer />
         </>
     );
 };

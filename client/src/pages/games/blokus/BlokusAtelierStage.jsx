@@ -1,6 +1,7 @@
 import { Ban, CheckCircle2, Crown, FastForward, FlipHorizontal, Gem, RotateCw, Shield, Sparkles, Wand2 } from "lucide-react";
 import { m } from "motion/react";
 import { SPRING_PIECE_SNAP } from "../../../game-motion/index.js";
+import { GameBottomActionDock, GameBottomDockSpacer } from "../../../components/game-shell/index.js";
 import BlokusFxCanvas from "./BlokusFxCanvas.jsx";
 import { getCrystalTheme } from "./blokusCrystalPalette.js";
 
@@ -400,24 +401,85 @@ const BlokusAtelierStage = ({
           </div>
         </div>
 
-        {/* 모바일 하단 퀵 액션 바 (다크/라이트 완벽 대응 + 자동 맞춤 추가) */}
-        <div
-          id="blokus-action-strip"
-          className={`tabletop-mobile-action-strip z-20 mt-3 scroll-mt-24 rounded-2xl border border-line bg-surface/95 p-3 text-ink shadow-xl backdrop-blur xl:hidden ${
-            myTurn ? "sticky bottom-2" : ""
-          }`}
-        >
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-ink-muted">
-            <span className="font-black text-ink">{selectedPiece?.name || "조각 선택"}</span>
-            <span>{anchorCell ? `선택 ${anchorCell.x + 1}, ${anchorCell.y + 1}` : "보드에서 위치 선택"}</span>
-            <span className={selectedPieceLegalCount > 0 ? "text-emerald-600 dark:text-emerald-300" : "text-rose-600 dark:text-rose-300"}>
-              가능 위치 {selectedPieceLegalCount.toLocaleString("ko-KR")}
-            </span>
+        {/* 모바일 인라인 빠른 조각 선택 스트립 (보드 바로 아래) */}
+        <div className="mt-2.5 rounded-2xl border border-line bg-surface/95 p-2.5 text-ink xl:hidden">
+          <div className="tabletop-scroll-rail flex min-w-0 gap-1.5 overflow-x-auto pb-0.5">
+            {quickPieceCodes.map((pieceCode) => {
+              const piece = pieceByCode.get(pieceCode);
+              const selected = pieceCode === selectedPieceCode;
+              const legalCount = Number(legalPlacementCountsByPieceCode.get(pieceCode) || 0);
+              return (
+                <button
+                  key={`quick-${pieceCode}`}
+                  type="button"
+                  className={`flex h-14 min-w-[72px] flex-col items-center justify-between rounded-xl border px-2 py-1 text-[10px] font-black transition ${
+                    selected
+                      ? "border-slate-900 bg-slate-900 text-white dark:border-amber-400 dark:bg-amber-400/20 dark:text-amber-100"
+                      : legalCount > 0
+                        ? "border-emerald-300/60 bg-emerald-500/10 text-emerald-800 dark:border-emerald-400/35 dark:text-emerald-200"
+                        : "border-line bg-control text-ink-muted"
+                  }`}
+                  onClick={() => onSelectPieceCode(pieceCode)}
+                  disabled={!myTurn}
+                  aria-pressed={selected}
+                  aria-label={`${piece?.name || pieceCode} 조각 선택 · ${piece?.size || piece?.cells?.length || 0}칸 · 가능 위치 ${legalCount.toLocaleString("ko-KR")}곳${selected ? " · 현재 선택됨" : ""}`}
+                >
+                  <span className="max-w-full truncate">{piece?.name || pieceCode}</span>
+                  <m.div
+                    animate={selected ? { rotate: rotation, scaleX: flipped ? -1 : 1 } : { rotate: 0, scaleX: 1 }}
+                    transition={SPRING_PIECE_SNAP}
+                    className="flex items-center justify-center"
+                  >
+                    {renderPieceArt(piece, currentColor || "BLUE", "h-6 max-w-full")}
+                  </m.div>
+                </button>
+              );
+            })}
+            {!quickPieceCodes.length && (
+              <div className="min-w-[220px]">{renderEmptyRemainingPanel(true)}</div>
+            )}
           </div>
-          <div className="mb-2 grid grid-cols-[auto_auto_auto_minmax(0,1fr)] gap-1.5">
+        </div>
+
+        {/* 모바일 전용 영구 하단 고정 블로커스 엄지 독 (회전·반전·자동맞춤·놓기·패스) */}
+        <GameBottomActionDock
+          id="blokus-action-strip"
+          visible={phase !== "FINISHED"}
+          tone={placeButtonEnabled ? "turn" : canPass ? "amber" : "default"}
+          dataSmoke="blokus-mobile-action-dock"
+          statusSlot={
+            <div className="flex min-w-0 flex-1 items-center justify-between gap-2 text-[11px] font-black">
+              <span className="truncate text-ink">{selectedPiece?.name || "조각 선택"}</span>
+              <span className="shrink-0 whitespace-nowrap text-ink-muted">
+                {anchorCell ? `(${anchorCell.x + 1},${anchorCell.y + 1})` : "칸 탭"} ·{" "}
+                <span className={selectedPieceLegalCount > 0 ? "text-emerald-600 dark:text-emerald-300" : "text-rose-500"}>
+                  {selectedPieceLegalCount}곳
+                </span>
+              </span>
+            </div>
+          }
+          detailTitle="배치 안내"
+          detailSlot={
+            <div className="space-y-2 text-xs font-bold">
+              <div className="rounded-xl border border-line bg-control px-3 py-2 text-ink">
+                {canPass ? "남은 모든 조각이 막혀 패스할 수 있습니다." : placeButtonHint}
+              </div>
+              {selectedPieceBlocked && (
+                <button
+                  type="button"
+                  className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-emerald-300/70 bg-emerald-500/15 px-3 py-2 text-xs font-black text-emerald-700 dark:text-emerald-200"
+                  onClick={onSelectFirstPlayablePiece}
+                >
+                  둘 수 있는 조각 자동 선택
+                </button>
+              )}
+            </div>
+          }
+        >
+          <div className="grid grid-cols-[auto_auto_auto_1fr_auto] gap-1.5">
             <button
               type="button"
-              className="inline-flex h-12 w-11 items-center justify-center rounded-xl border border-line bg-control text-ink disabled:opacity-40"
+              className="inline-flex h-12 w-11 items-center justify-center rounded-xl border border-line bg-control text-ink disabled:opacity-40 touch-manipulation"
               onClick={onRotate}
               disabled={!myTurn}
               aria-label={`선택 조각을 90도 회전합니다. 현재 ${rotation}도`}
@@ -427,7 +489,7 @@ const BlokusAtelierStage = ({
             </button>
             <button
               type="button"
-              className="inline-flex h-12 w-11 items-center justify-center rounded-xl border border-line bg-control text-ink disabled:opacity-40"
+              className="inline-flex h-12 w-11 items-center justify-center rounded-xl border border-line bg-control text-ink disabled:opacity-40 touch-manipulation"
               onClick={onFlip}
               disabled={!myTurn}
               aria-label={`선택 조각을 뒤집습니다. 현재 ${flipped ? "뒤집힌 상태" : "기본 방향"}`}
@@ -437,7 +499,7 @@ const BlokusAtelierStage = ({
             </button>
             <button
               type="button"
-              className="inline-flex h-12 w-11 items-center justify-center rounded-xl border border-amber-300/70 bg-amber-500/15 text-amber-700 disabled:opacity-40 dark:border-amber-400/40 dark:text-amber-200"
+              className="inline-flex h-12 w-11 items-center justify-center rounded-xl border border-amber-300/70 bg-amber-500/15 text-amber-700 disabled:opacity-40 dark:border-amber-400/40 dark:text-amber-200 touch-manipulation"
               onClick={onAutoFit}
               disabled={!canAutoFit}
               aria-label="선택 조각의 합법 각도와 위치를 자동으로 맞춥니다"
@@ -445,86 +507,30 @@ const BlokusAtelierStage = ({
             >
               <Wand2 className="h-4 w-4" />
             </button>
-            <div className="tabletop-scroll-rail flex min-w-0 gap-1.5 overflow-x-auto pb-1">
-              {quickPieceCodes.map((pieceCode) => {
-                const piece = pieceByCode.get(pieceCode);
-                const selected = pieceCode === selectedPieceCode;
-                const legalCount = Number(legalPlacementCountsByPieceCode.get(pieceCode) || 0);
-                return (
-                  <button
-                    key={`quick-${pieceCode}`}
-                    type="button"
-                    className={`flex h-16 min-w-[76px] flex-col items-center justify-between rounded-xl border px-2 py-1.5 text-[10px] font-black transition ${
-                      selected
-                        ? "border-slate-900 bg-slate-900 text-white dark:border-amber-400 dark:bg-amber-400/20 dark:text-amber-100"
-                        : legalCount > 0
-                          ? "border-emerald-300/60 bg-emerald-500/10 text-emerald-800 dark:border-emerald-400/35 dark:text-emerald-200"
-                          : "border-line bg-control text-ink-muted"
-                    }`}
-                    onClick={() => onSelectPieceCode(pieceCode)}
-                    disabled={!myTurn}
-                    aria-pressed={selected}
-                    aria-label={`${piece?.name || pieceCode} 조각 선택 · ${piece?.size || piece?.cells?.length || 0}칸 · 가능 위치 ${legalCount.toLocaleString("ko-KR")}곳${selected ? " · 현재 선택됨" : ""}`}
-                    title={`${piece?.name || pieceCode} · 가능 위치 ${legalCount.toLocaleString("ko-KR")}곳`}
-                  >
-                    <span className="max-w-full truncate">{piece?.name || pieceCode}</span>
-                    <m.div
-                      animate={selected ? { rotate: rotation, scaleX: flipped ? -1 : 1 } : { rotate: 0, scaleX: 1 }}
-                      transition={SPRING_PIECE_SNAP}
-                      className="flex items-center justify-center"
-                    >
-                      {renderPieceArt(piece, currentColor || "BLUE", "h-7 max-w-full")}
-                    </m.div>
-                  </button>
-                );
-              })}
-              {!quickPieceCodes.length && (
-                <div className="min-w-[220px]">{renderEmptyRemainingPanel(true)}</div>
-              )}
-            </div>
-          </div>
-          <div className="grid grid-cols-[1fr_auto] gap-2">
             <button
               type="button"
-              className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-3 text-sm font-black text-white transition ${
+              className={`inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-black text-white transition touch-manipulation ${
                 placeButtonEnabled
-                  ? "bg-gradient-to-r from-emerald-600 to-teal-600 shadow-lg shadow-emerald-500/25"
+                  ? "bg-gradient-to-r from-emerald-600 to-teal-600 shadow-md"
                   : "bg-slate-400 opacity-65 dark:bg-slate-700"
               }`}
               disabled={!placeButtonEnabled}
               onClick={onPlace}
             >
-              <CheckCircle2 className="h-4 w-4" />
-              놓기
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>놓기</span>
             </button>
             <button
               type="button"
-              className="inline-flex min-h-11 items-center justify-center rounded-xl border border-line bg-control px-3 py-3 text-xs font-black text-ink disabled:opacity-40"
+              className="inline-flex min-h-12 items-center justify-center rounded-xl border border-line bg-control px-3 text-xs font-black text-ink disabled:opacity-40 touch-manipulation"
               onClick={onPass}
               disabled={!canPass}
             >
               패스
             </button>
           </div>
-          <div
-            className={`mt-2 rounded-xl border px-3 py-2 text-[11px] font-bold ${
-              canPass
-                ? "border-amber-300/60 bg-amber-500/15 text-amber-800 dark:text-amber-200"
-                : "border-line bg-control text-ink-muted"
-            }`}
-          >
-            {canPass ? "남은 모든 조각이 막혀 패스할 수 있습니다." : placeButtonHint}
-          </div>
-          {selectedPieceBlocked && (
-            <button
-              type="button"
-              className="mt-2 inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-emerald-300/70 bg-emerald-500/15 px-3 py-2 text-xs font-black text-emerald-700 dark:text-emerald-200"
-              onClick={onSelectFirstPlayablePiece}
-            >
-              둘 수 있는 조각 자동 선택
-            </button>
-          )}
-        </div>
+        </GameBottomActionDock>
+        <GameBottomDockSpacer />
       </div>
     </div>
   );

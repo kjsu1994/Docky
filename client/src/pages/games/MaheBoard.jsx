@@ -1,12 +1,25 @@
-﻿import { useEffect, useMemo, useRef, useState } from "react";
-import { Crown, Dices, FastForward, Shield } from "lucide-react";
+﻿import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Box, Crown, Dices, FastForward, Shield } from "lucide-react";
 import { notifyError } from "../../utils/toast.js";
 import { getTabletopSeatNo } from "../../adapters/tabletopGameAdapter.js";
 import { useGameGsapMotion } from "../../hooks/useGameGsapMotion.js";
 import { AnimatedNumber, GamePhaseBanner, TactileDice3D, useGameFx } from "../../game-motion/index.js";
+import { GameBottomActionDock, GameBottomDockSpacer } from "../../components/game-shell/index.js";
 import { MaheIslandStage } from "./mahe/MaheIslandStage.jsx";
 import { getMaheTurtlePalette, MaheTurtleArt } from "./mahe/MaheAnimatedTurtle.jsx";
 import { useMaheChoreography } from "./mahe/useMaheChoreography.js";
+
+const Mahe3DStage = lazy(() => import("./mahe/Mahe3DStage.jsx").then((m) => ({ default: m.Mahe3DStage })));
+
+const MAHE_VIEW_MODE_KEY = "docky.mahe.viewMode";
+const readMaheViewMode = () => {
+  try {
+    if (typeof window === "undefined") return "3d";
+    return window.localStorage.getItem(MAHE_VIEW_MODE_KEY) === "2d" ? "2d" : "3d";
+  } catch {
+    return "3d";
+  }
+};
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -394,6 +407,17 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
 
   // 전역 모션/오디오 컨텍스트 + 마헤 시네마틱 디렉터 연동
   const { playFoley, haptic, confetti, reducedMotion } = useGameFx();
+  const [viewMode, setViewMode] = useState(readMaheViewMode);
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const use3DStage = viewMode === "3d" && !reducedMotion && !webglUnavailable;
+  const setPreferredViewMode = (mode) => {
+    setViewMode(mode);
+    try {
+      window.localStorage.setItem(MAHE_VIEW_MODE_KEY, mode);
+    } catch {
+      // ignore storage errors
+    }
+  };
   const choreography = useMaheChoreography({
     turtles,
     stacks,
@@ -728,47 +752,76 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
             </div>
           </div>
 
-          {/* 시네마틱 열대 섬 디오라마 메인 무대 */}
-          <MaheIslandStage
-            trackSize={trackSize}
-            activePosition={activePosition}
-            activeSeatNo={activeSeatNo}
-            mySeatNo={mySeatNo}
-            highlightedSeatNo={highlightedSeatNo}
-            onHighlightSeat={setHighlightedSeatNo}
-            projectedSteps={projectedSteps}
-            projectedDestination={projectedDestination}
-            projectedScores={projectedScores}
-            currentEgg={currentEgg}
-            eggDeckLength={eggDeck.length}
-            finalEggRound={finalEggRound}
-            dice={dice}
-            diceSum={diceSum}
-            isBust={isBust}
-            phase={phase}
-            winnerSeats={winnerSeats}
-            startSeatNos={visualStartSeatNos}
-            startSpaceLabel={startSpaceLabel}
-            startActive={startActive}
-            startProjected={startProjected}
-            visualStacks={choreography.visualStacks}
-            playerName={playerName}
-            oceanFxRef={oceanFxRef}
-            reducedMotion={reducedMotion}
-            isPlayingChoreography={choreography.isPlayingChoreography}
-            hoppingSeats={choreography.hoppingSeats}
-            hopTick={choreography.hopTick}
-            landingSquashPos={choreography.landingSquashPos}
-            stackPopup={choreography.stackPopup}
-            bustEffect={choreography.bustEffect}
-            eggFlight={choreography.eggFlight}
-            finishArchGlow={choreography.finishArchGlow}
-            cutInEvent={choreography.cutInEvent}
-            dizzySeats={choreography.dizzySeats}
-            celebratingSeats={choreography.celebratingSeats}
-            tensionLevel={choreography.tensionLevel}
-            onSkipChoreography={choreography.skipChoreography}
-          />
+          {/* 시네마틱 열대 섬 디오라마 메인 무대 (3D 기본 + 2D 즉시 전환/자동 폴백) */}
+          {(() => {
+            const stageProps = {
+              trackSize,
+              activePosition,
+              activeSeatNo,
+              mySeatNo,
+              highlightedSeatNo,
+              onHighlightSeat: setHighlightedSeatNo,
+              projectedSteps,
+              projectedDestination,
+              projectedScores,
+              currentEgg,
+              eggDeckLength: eggDeck.length,
+              finalEggRound,
+              dice,
+              diceSum,
+              isBust,
+              phase,
+              winnerSeats,
+              startSeatNos: visualStartSeatNos,
+              startSpaceLabel,
+              startActive,
+              startProjected,
+              visualStacks: choreography.visualStacks,
+              playerName,
+              oceanFxRef,
+              reducedMotion,
+              isPlayingChoreography: choreography.isPlayingChoreography,
+              hoppingSeats: choreography.hoppingSeats,
+              hopTick: choreography.hopTick,
+              landingSquashPos: choreography.landingSquashPos,
+              stackPopup: choreography.stackPopup,
+              bustEffect: choreography.bustEffect,
+              eggFlight: choreography.eggFlight,
+              finishArchGlow: choreography.finishArchGlow,
+              cutInEvent: choreography.cutInEvent,
+              dizzySeats: choreography.dizzySeats,
+              celebratingSeats: choreography.celebratingSeats,
+              tensionLevel: choreography.tensionLevel,
+              onSkipChoreography: choreography.skipChoreography,
+            };
+            if (use3DStage) {
+              return (
+                <Suspense fallback={<MaheIslandStage {...stageProps} />}>
+                  <Mahe3DStage
+                    {...stageProps}
+                    onSwitchTo2D={() => setPreferredViewMode("2d")}
+                    onWebGLFallback={() => setWebglUnavailable(true)}
+                  />
+                </Suspense>
+              );
+            }
+            return (
+              <div className="relative">
+                {!reducedMotion && !webglUnavailable && (
+                  <button
+                    type="button"
+                    onClick={() => setPreferredViewMode("3d")}
+                    data-smoke="mahe-view-toggle"
+                    className="absolute right-3 top-3 z-30 inline-flex h-8 items-center gap-1 rounded-full border border-cyan-400/50 bg-slate-950/75 px-2.5 text-[10px] font-black text-cyan-200 shadow-md backdrop-blur-md transition hover:bg-slate-900"
+                  >
+                    <Box className="h-3.5 w-3.5 text-cyan-300" />
+                    <span>3D 보기</span>
+                  </button>
+                )}
+                <MaheIslandStage {...stageProps} />
+              </div>
+            );
+          })()}
 
           {/* 한눈에 보는 거북이 위치 범례 & 스포트라이트 칩 (탭/호버 시 해당 거북이 황금 강조) */}
           {turtleQuickSpotRows.length > 0 && (
@@ -826,32 +879,123 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
             </div>
           )}
 
-          {/* 모바일 전용 하단 고정 액션 스트립 (터치 영역 >= 44px, 연출 오버레이와 완전 분리) */}
-          <div
+          {/* 모바일 전용 영구 하단 고정 엄지 독 (Zero-CLS: 버튼 위치 절대 불변) */}
+          <GameBottomActionDock
             id="mahe-action-strip"
-            className="tabletop-mobile-action-strip sticky z-20 mt-3 scroll-mt-24 rounded-2xl border border-line bg-surface/95 p-3 shadow-xl backdrop-blur-xl xl:hidden"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-black text-ink" role="status" aria-live="polite" aria-atomic="true">{turnMessage}</div>
-              <div className={`rounded-full px-2.5 py-1 text-[11px] font-black tabular-nums ${isBust ? "bg-rose-500/15 text-rose-700 dark:text-rose-300" : "bg-control text-ink-muted"}`}>
-                합계 {diceSum || 0}
+            tone={isBust ? "danger" : canRoll ? "turn" : "default"}
+            dataSmoke="mahe-mobile-action-dock"
+            statusSlot={
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+                <div className={`flex shrink-0 items-center gap-1 ${isBust ? "game-row-bust-shake" : ""}`}>
+                  {[0, 1, 2].map((index) => (
+                    <span
+                      key={index}
+                      data-gsap="mahe-dice-face"
+                      className={`inline-flex h-6 w-6 items-center justify-center rounded-md border text-xs font-black tabular-nums ${
+                        dice[index]
+                          ? isBust
+                            ? "border-rose-400/70 bg-rose-500/20 text-rose-700 dark:text-rose-200"
+                            : "border-emerald-500/50 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200"
+                          : "border-line bg-control text-ink-subtle"
+                      }`}
+                    >
+                      {dice[index] || "-"}
+                    </span>
+                  ))}
+                </div>
+                <span className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-black tabular-nums ${isBust ? "bg-rose-500/15 text-rose-700 dark:text-rose-300" : "bg-control text-ink"}`}>
+                  합 {diceSum || 0}
+                </span>
+                <span className={`min-w-0 truncate rounded-full border px-2 py-0.5 text-[10px] font-black ${maheRiskToneClasses[riskLevel]}`}>
+                  {stopSteps > 0 ? `${riskLabel} · ${stopSteps}칸` : riskLabel}
+                </span>
               </div>
-            </div>
-            {activeStackSeatNos.length > 1 && (
-              <div className="mt-2 rounded-xl border border-teal-500/25 bg-teal-500/10 px-3 py-2 text-[11px] font-bold leading-relaxed text-teal-800 dark:text-teal-200">
-                아래→위 {activeStackOrderText} · 이번 이동 {activeMovingText}
-                {activeIsCarried ? ` · 선택권 ${playerName(activeStackTopSeatNo)}` : ""}
-                {projectedScores || stopScores ? ` · ${scoreRecipientText}` : ""}
+            }
+            detailTitle="주사위 위험도 · 업고 가기 상세"
+            detailSubtitle={turnMessage}
+            detailSlot={
+              <div className="space-y-2.5 text-xs font-bold">
+                <div className="rounded-xl bg-control px-3 py-2 text-ink" role="status" aria-live="polite">
+                  {turnMessage}
+                </div>
+                {activeStackSeatNos.length > 1 && (
+                  <div className="rounded-xl border border-teal-500/25 bg-teal-500/10 px-3 py-2 text-teal-800 dark:text-teal-200">
+                    <div className="font-black">업고 가기</div>
+                    <div className="mt-0.5">아래→위 {activeStackOrderText} · 이번 이동 {activeMovingText}</div>
+                    {activeIsCarried && <div>선택권: {playerName(activeStackTopSeatNo)}</div>}
+                  </div>
+                )}
+                <div className={`rounded-xl border px-3 py-2 ${maheRiskToneClasses[riskLevel]}`}>
+                  <div className="flex items-center justify-between">
+                    <span className="font-black">{riskLabel}</span>
+                    <span>안전 한도 {safeRemaining}</span>
+                  </div>
+                  {dice.length > 0 && diceRollsLeft > 0 && (
+                    <div className="mt-1">안전 눈 {nextSafeRolls.join(", ") || "없음"} · 실패 눈 {nextBustRolls.join(", ") || "없음"}</div>
+                  )}
+                  <div className="mt-1">{bustReturnText}</div>
+                </div>
+                {renderNextRollPreview()}
+                {(projectedScores || stopScores) && (
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-800 dark:text-amber-200">
+                    {scoreRecipientText}
+                  </div>
+                )}
+                {finalEggText && (
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/15 px-3 py-2 text-amber-800 dark:text-amber-200">
+                    {finalEggText}
+                  </div>
+                )}
+              </div>
+            }
+          >
+            {phase === "CHOOSE_DICE_COUNT" ? (
+              <div className="grid grid-cols-3 gap-2">
+                {[1, 2, 3].map(renderDiceChoiceButton)}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-smoke="mahe-mobile-roll-btn"
+                  className="min-h-12 rounded-xl bg-ink px-3 py-2.5 text-sm font-black text-surface shadow-sm transition active:scale-[0.98] disabled:opacity-40 touch-manipulation"
+                  disabled={!canRoll || dice.length >= 3}
+                  onClick={() => roll().catch(() => notifyError("주사위 굴리기 실패"))}
+                >
+                  굴리기
+                </button>
+                <button
+                  type="button"
+                  data-smoke="mahe-mobile-stop-btn"
+                  className="min-h-12 rounded-xl bg-amber-500 px-3 py-2.5 text-sm font-black text-slate-950 shadow-sm transition hover:bg-amber-400 active:scale-[0.98] disabled:opacity-40 touch-manipulation"
+                  disabled={!canRoll || !dice.length}
+                  onClick={() => stop().catch(() => notifyError("이동 실패"))}
+                >
+                  멈추기{stopSteps > 0 ? ` (${stopSteps}칸)` : ""}
+                </button>
               </div>
             )}
-            <div className="mt-2 flex items-center justify-between gap-2">
-              <div className={`flex gap-1.5 ${isBust ? "game-row-bust-shake" : ""}`}>
+          </GameBottomActionDock>
+        </div>
+
+        <aside className="space-y-4 xl:sticky xl:top-16 xl:self-start">
+          <div data-smoke="mahe-side-dice-panel" className="hidden rounded-[1.5rem] border border-line/80 bg-surface p-3 shadow-panel sm:p-4 xl:block">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-sm font-black text-ink">주사위 컨트롤</div>
+              <div className={`rounded-full px-2.5 py-0.5 text-xs font-black tabular-nums ${isBust ? "bg-rose-500/15 text-rose-700 dark:text-rose-300" : "bg-control text-ink"}`}>
+                합계 <AnimatedNumber value={diceSum} />
+              </div>
+            </div>
+
+            {/* 데스크톱 Zero-CLS: 주사위 + 실행 버튼을 카드 최상단에 영구 고정 */}
+            <div className={`mt-2.5 flex items-center justify-between gap-2 ${isBust ? "game-row-bust-shake" : ""}`}>
+              <div className="flex gap-2">
                 {[0, 1, 2].map((index) => (
-                  <div key={index} data-gsap="mahe-dice-face" className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-control text-base font-black text-ink">
+                  <div key={index} data-gsap="mahe-dice-face" className="flex h-11 w-11 items-center justify-center rounded-xl border border-line bg-control text-lg font-black text-ink">
                     {dice[index] ? (
                       <TactileDice3D
                         value={dice[index]}
-                        size={32}
+                        size={34}
                         tone={isBust ? "crimson" : "emerald"}
                         rollKey={diceRollKey}
                         index={index}
@@ -861,26 +1005,22 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
                   </div>
                 ))}
               </div>
-              <div className={`min-w-0 flex-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold leading-relaxed ${maheRiskToneClasses[riskLevel]}`}>
-                {riskLabel}
-                {stopSteps > 0 ? ` · 멈추면 ${stopSteps}칸` : ""}
+              <div className="text-right text-[11px] font-bold text-ink-muted">
+                <div>공개 알 <span className="font-black text-amber-600 dark:text-amber-300">{currentEgg ?? "-"}점</span></div>
+                <div>남은 알 {eggDeck.length}장</div>
               </div>
             </div>
-            {renderNextRollPreview()}
-            <div className="mt-2 rounded-xl bg-control/70 px-3 py-2 text-[11px] font-bold leading-relaxed text-ink-muted">
-              {bustReturnText}
-              {(projectedScores || stopScores) ? ` ${scoreRecipientText}` : ""}
-              {finalEggText ? ` ${finalEggText}` : ""}
-            </div>
+
             {phase === "CHOOSE_DICE_COUNT" ? (
-              <div className="mt-2 grid grid-cols-3 gap-2">
+              <div className="mt-3 grid grid-cols-3 gap-2">
                 {[1, 2, 3].map(renderDiceChoiceButton)}
               </div>
             ) : (
-              <div className="mt-2 grid grid-cols-2 gap-2">
+              <div className="mt-3 grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  className="min-h-11 rounded-xl bg-ink px-3 py-3 text-sm font-black text-surface shadow-sm transition active:scale-[0.98] disabled:opacity-40"
+                  data-smoke="mahe-desktop-roll-btn"
+                  className="min-h-11 rounded-xl bg-ink px-3 py-2.5 text-sm font-black text-surface shadow-sm transition hover:opacity-90 active:scale-[0.98] disabled:opacity-40"
                   disabled={!canRoll || dice.length >= 3}
                   onClick={() => roll().catch(() => notifyError("주사위 굴리기 실패"))}
                 >
@@ -888,21 +1028,17 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
                 </button>
                 <button
                   type="button"
-                  className="min-h-11 rounded-xl bg-amber-500 px-3 py-3 text-sm font-black text-slate-950 shadow-sm transition hover:bg-amber-400 active:scale-[0.98] disabled:opacity-40"
+                  data-smoke="mahe-desktop-stop-btn"
+                  className="min-h-11 rounded-xl bg-amber-500 px-3 py-2.5 text-sm font-black text-slate-950 shadow-sm transition hover:bg-amber-400 active:scale-[0.98] disabled:opacity-40"
                   disabled={!canRoll || !dice.length}
                   onClick={() => stop().catch(() => notifyError("이동 실패"))}
                 >
-                  멈추기
+                  멈추기{stopSteps > 0 ? ` (${stopSteps}칸)` : ""}
                 </button>
               </div>
             )}
-          </div>
-        </div>
 
-        <aside className="space-y-4">
-          <div data-smoke="mahe-side-dice-panel" className="hidden rounded-[1.5rem] border border-line/80 bg-surface p-3 shadow-panel sm:p-4 xl:block">
-            <div className="text-sm font-black text-ink">주사위 컨트롤</div>
-            <div className="mt-2 rounded-xl bg-control/70 px-3 py-2 text-xs font-bold leading-relaxed text-ink-muted" role="status" aria-live="polite" aria-atomic="true">
+            <div className="mt-2.5 rounded-xl bg-control/70 px-3 py-2 text-xs font-bold leading-relaxed text-ink-muted" role="status" aria-live="polite" aria-atomic="true">
               {turnMessage}
             </div>
             {activeStackSeatNos.length > 1 && (
@@ -914,25 +1050,6 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
                 {(projectedScores || stopScores) && <div>{scoreRecipientText}</div>}
               </div>
             )}
-            <div className={`mt-3 flex gap-2 ${isBust ? "game-row-bust-shake" : ""}`}>
-              {[0, 1, 2].map((index) => (
-                <div key={index} data-gsap="mahe-dice-face" className="flex h-12 w-12 items-center justify-center rounded-xl border border-line bg-control text-xl font-black text-ink">
-                  {dice[index] ? (
-                    <TactileDice3D
-                      value={dice[index]}
-                      size={38}
-                      tone={isBust ? "crimson" : "emerald"}
-                      rollKey={diceRollKey}
-                      index={index}
-                      dataSmoke="mahe-dice-3d"
-                    />
-                  ) : "-"}
-                </div>
-              ))}
-            </div>
-            <div className={`mt-3 rounded-xl px-3 py-2 text-sm font-black tabular-nums ${isBust ? "bg-rose-500/15 text-rose-700 dark:text-rose-300" : "bg-control/75 text-ink"}`}>
-              합계 <AnimatedNumber value={diceSum} />
-            </div>
             <div className={`mt-2 rounded-xl border px-3 py-2 text-xs font-bold leading-relaxed ${maheRiskToneClasses[riskLevel]}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-black">{riskLabel}</span>
@@ -957,43 +1074,9 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
                 {projectedScores ? ` · ${playerName(projectedScorerSeatNo)}님 ${currentEgg ?? 0}점 획득 가능` : ""}
               </div>
             )}
-            <div className="mt-2 grid grid-cols-2 gap-2 text-xs font-bold">
-              <div className="docky-card-3d relative flex items-center gap-2 overflow-hidden rounded-xl border border-amber-400/55 px-2.5 py-2 text-white shadow">
-                <img src="/images/mahe/art/egg-gold.jpg" alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover opacity-80" />
-                <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/60 to-slate-950/75" />
-                <span className="relative z-10 font-black text-amber-200">{finalEggRound ? "마지막 보상" : "공개 알"} {currentEgg ?? "-"}점</span>
-              </div>
-              <div className="flex items-center rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-emerald-800 dark:text-emerald-200">
-                남은 알 {eggDeck.length}장
-              </div>
-            </div>
             {finalEggText && (
               <div className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/15 px-3 py-2 text-xs font-bold leading-relaxed text-amber-800 dark:text-amber-200">
                 {finalEggText}
-              </div>
-            )}
-            {phase === "CHOOSE_DICE_COUNT" ? (
-              <div className="mt-3 grid grid-cols-3 gap-2">
-                {[1, 2, 3].map(renderDiceChoiceButton)}
-              </div>
-            ) : (
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  className="min-h-11 rounded-xl bg-ink px-3 py-3 text-sm font-black text-surface shadow-sm transition hover:opacity-90 active:scale-[0.98] disabled:opacity-40"
-                  disabled={!canRoll || dice.length >= 3}
-                  onClick={() => roll().catch(() => notifyError("주사위 굴리기 실패"))}
-                >
-                  굴리기
-                </button>
-                <button
-                  type="button"
-                  className="min-h-11 rounded-xl bg-amber-500 px-3 py-3 text-sm font-black text-slate-950 shadow-sm transition hover:bg-amber-400 active:scale-[0.98] disabled:opacity-40"
-                  disabled={!canRoll || !dice.length}
-                  onClick={() => stop().catch(() => notifyError("이동 실패"))}
-                >
-                  멈추기
-                </button>
               </div>
             )}
           </div>
@@ -1109,6 +1192,7 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
           ))}
         </div>
       </section>
+      <GameBottomDockSpacer />
     </>
   );
 };
