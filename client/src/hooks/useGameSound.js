@@ -3,7 +3,9 @@ import { useCallback, useEffect, useRef } from "react";
 let sharedAudioContext = null;
 let sharedAudioOutput = null;
 let audioUnlocked = false;
+let globalUnlockInstalled = false;
 let lastPlayMs = 0;
+let lastDicePlayMs = 0;
 
 // 전체 게임 효과음 출력 배율 (+50% 볼륨 업 + 소프트 리미터로 클리핑 방지)
 const SFX_MASTER_GAIN = 1.5;
@@ -59,6 +61,19 @@ export const unlockGameAudio = () => {
     ctx.resume().catch(() => {});
   }
 };
+
+const installGlobalAudioUnlock = () => {
+  if (globalUnlockInstalled || typeof window === "undefined") return;
+  globalUnlockInstalled = true;
+  const onGesture = () => {
+    unlockGameAudio();
+  };
+  window.addEventListener("pointerdown", onGesture, { passive: true, capture: true });
+  window.addEventListener("touchstart", onGesture, { passive: true, capture: true });
+  window.addEventListener("keydown", onGesture, { capture: true });
+};
+
+installGlobalAudioUnlock();
 
 export const triggerGameHaptic = (kind = "tap") => {
   try {
@@ -127,26 +142,18 @@ const playTone = (ctx, { start, duration, freqFrom, freqTo = freqFrom, type = "s
  * 프로시저럴 보드게임 Foley 사운드 엔진.
  * 외부 오디오 파일 없이 WebAudio로 목재 주사위·카드 스냅·세라믹 칩·승리 팡파르를 합성한다.
  */
-export const playFoleySound = (kind = "action", options = {}) => {
-  if (isSoundMutedByUser()) return;
-  const ctx = getSharedAudioContext();
-  if (!ctx || !audioUnlocked) return;
-  const nowMs = Date.now();
-  if (nowMs - lastPlayMs < 48) return;
-  lastPlayMs = nowMs;
-
-  if (ctx.state === "suspended") {
-    ctx.resume().catch(() => {});
-  }
-  const now = ctx.currentTime;
+const synthesizeFoley = (ctx, kind, options = {}) => {
+  const now = ctx.currentTime + 0.005;
 
   try {
     if (kind === "dice") {
-      // 목재 주사위 3단 바운스 클랙
-      playNoiseBurst(ctx, { start: now, duration: 0.055, filterFreq: 1350, q: 2.2, gainPeak: 0.18 });
-      playNoiseBurst(ctx, { start: now + 0.065, duration: 0.048, filterFreq: 1620, q: 2.4, gainPeak: 0.14 });
-      playNoiseBurst(ctx, { start: now + 0.125, duration: 0.04, filterFreq: 1950, q: 2.8, gainPeak: 0.1 });
-      playTone(ctx, { start: now + 0.125, duration: 0.06, freqFrom: 420, freqTo: 280, type: "triangle", gainPeak: 0.07 });
+      // 목재/아이보리 주사위 4단 바운스 클랙
+      playNoiseBurst(ctx, { start: now, duration: 0.055, filterFreq: 1450, q: 2.0, gainPeak: 0.24 });
+      playTone(ctx, { start: now, duration: 0.045, freqFrom: 560, freqTo: 320, type: "triangle", gainPeak: 0.1 });
+      playNoiseBurst(ctx, { start: now + 0.062, duration: 0.048, filterFreq: 1780, q: 2.2, gainPeak: 0.2 });
+      playNoiseBurst(ctx, { start: now + 0.122, duration: 0.042, filterFreq: 2150, q: 2.5, gainPeak: 0.16 });
+      playNoiseBurst(ctx, { start: now + 0.178, duration: 0.036, filterFreq: 2420, q: 2.6, gainPeak: 0.11 });
+      playTone(ctx, { start: now + 0.13, duration: 0.07, freqFrom: 420, freqTo: 240, type: "triangle", gainPeak: 0.09 });
       return;
     }
     if (kind === "card") {
@@ -209,18 +216,49 @@ export const playFoleySound = (kind = "action", options = {}) => {
       return;
     }
     if (kind === "diceCup") {
-      // 라스베가스 가죽 주사위 컵 흔들림 + 펠트 테이블 5연타 분산 착지
-      const hits = [0, 0.045, 0.095, 0.145, 0.205];
-      hits.forEach((offset, idx) => {
+      // 라스베가스 가죽 주사위 컵 흔들림(4연타) + 펠트 테이블 다중 주사위 분산 착지(5연타)
+      const cupShakes = [
+        { offset: 0.0, freq: 1650, gain: 0.22 },
+        { offset: 0.036, freq: 2150, gain: 0.19 },
+        { offset: 0.072, freq: 1820, gain: 0.21 },
+        { offset: 0.108, freq: 2380, gain: 0.17 },
+      ];
+      cupShakes.forEach((hit) => {
         playNoiseBurst(ctx, {
-          start: now + offset,
-          duration: 0.036 + idx * 0.004,
-          filterFreq: 1200 + idx * 240,
-          q: 2.1,
-          gainPeak: 0.16 - idx * 0.018,
+          start: now + hit.offset,
+          duration: 0.032,
+          filterFreq: hit.freq,
+          q: 2.0,
+          gainPeak: hit.gain,
         });
       });
-      playTone(ctx, { start: now + 0.18, duration: 0.09, freqFrom: 320, freqTo: 180, type: "triangle", gainPeak: 0.08 });
+
+      const tableBounces = [
+        { offset: 0.148, freq: 1320, tone: 460, gain: 0.25 },
+        { offset: 0.192, freq: 1760, tone: 520, gain: 0.21 },
+        { offset: 0.238, freq: 2120, tone: 410, gain: 0.18 },
+        { offset: 0.286, freq: 2480, tone: 340, gain: 0.14 },
+        { offset: 0.338, freq: 2780, tone: 290, gain: 0.1 },
+      ];
+      tableBounces.forEach((hit) => {
+        playNoiseBurst(ctx, {
+          start: now + hit.offset,
+          duration: 0.038,
+          filterFreq: hit.freq,
+          q: 2.2,
+          gainPeak: hit.gain,
+        });
+        playTone(ctx, {
+          start: now + hit.offset,
+          duration: 0.048,
+          freqFrom: hit.tone,
+          freqTo: Math.max(150, hit.tone * 0.58),
+          type: "triangle",
+          gainPeak: hit.gain * 0.36,
+        });
+      });
+      // 펠트 테이블 저음 공명 여운
+      playTone(ctx, { start: now + 0.145, duration: 0.16, freqFrom: 210, freqTo: 105, type: "triangle", gainPeak: 0.11 });
       return;
     }
     if (kind === "tieClash") {
@@ -505,6 +543,49 @@ export const playFoleySound = (kind = "action", options = {}) => {
   } catch {
     // 오디오 컨텍스트 오류 무시
   }
+};
+
+/**
+ * 프로시저럴 보드게임 Foley 사운드 엔진.
+ * 외부 오디오 파일 없이 WebAudio로 목재 주사위·카드 스냅·세라믹 칩·승리 팡파르를 합성한다.
+ */
+export const playFoleySound = (kind = "action", options = {}) => {
+  if (isSoundMutedByUser()) return;
+  const ctx = getSharedAudioContext();
+  if (!ctx) return;
+
+  const hasUserGesture = Boolean(
+    options?.fromGesture ||
+    audioUnlocked ||
+    ctx.state === "running" ||
+    (typeof navigator !== "undefined" && navigator.userActivation?.hasBeenActive)
+  );
+  if (!hasUserGesture) return;
+  audioUnlocked = true;
+
+  const nowMs = Date.now();
+  const isDiceSound = kind === "dice" || kind === "diceCup";
+  if (isDiceSound) {
+    if (nowMs - lastDicePlayMs < 360) return;
+    lastDicePlayMs = nowMs;
+  } else if (nowMs - lastPlayMs < 48) {
+    return;
+  }
+  lastPlayMs = nowMs;
+
+  if (ctx.state === "suspended") {
+    ctx
+      .resume()
+      .then(() => {
+        if (ctx.state === "running") {
+          synthesizeFoley(ctx, kind, options);
+        }
+      })
+      .catch(() => {});
+    return;
+  }
+
+  synthesizeFoley(ctx, kind, options);
 };
 
 export const useGameSound = ({ myTurn = false, actionSignal = "" } = {}) => {

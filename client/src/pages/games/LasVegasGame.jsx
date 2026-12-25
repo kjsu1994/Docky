@@ -14,7 +14,7 @@ import { buildStompConnectHeaders, createStompClient, notifyRealtimeError } from
 import { realtimeReplayAdapter } from "../../adapters/realtimeReplayAdapter.js";
 import { GameActionCueBar, GameChatEmptyState, GameFlowMeter, GameResultSpotlight, GameUxGlyph } from "./GameUxAssets.jsx";
 import { useGameGsapMotion } from "../../hooks/useGameGsapMotion.js";
-import { playFoleySound, triggerGameHaptic } from "../../hooks/useGameSound.js";
+import { playFoleySound, triggerGameHaptic, unlockGameAudio, useGameSound } from "../../hooks/useGameSound.js";
 import { useGameInviteCodeParam } from "../../hooks/useGameInviteCodeParam.js";
 import {
     AnimatedNumber,
@@ -2513,7 +2513,7 @@ const LasVegasFxBridge = ({
 
     useEffect(() => {
         if (rollSig && rollSig !== prevRollSigRef.current && String(roomStatus).toUpperCase() === "PLAYING") {
-            playFoley("dice");
+            playFoley("diceCup");
             haptic("dice");
         }
         prevRollSigRef.current = rollSig;
@@ -3166,6 +3166,7 @@ export const LasVegasGame = () => {
         hostMemberId === Number(myMemberId));
     const myTurn = state && myMemberId &&
         Number(state.turnMemberId) === Number(myMemberId);
+    useGameSound({ myTurn: Boolean(isPlaying && myTurn) });
     const canRoll = !isFinished && myTurn && (!state?.currentRoll || state.currentRoll.length === 0);
     const canBet = !isFinished && myTurn && (state?.currentRoll?.length || 0) > 0;
 
@@ -3930,6 +3931,10 @@ export const LasVegasGame = () => {
         if (!selectedRoom || !myMemberId) return;
         const roomId = normalizeRoomId(selectedRoom);
         if (!roomId) return;
+        // 사용자 클릭 제스처 컨텍스트 안에서 즉시 오디오 잠금 해제 및 주사위/칩 효과음 재생
+        unlockGameAudio();
+        playFoleySound(actionType === "ROLL_DICE" ? "diceCup" : "chip", { fromGesture: true });
+        triggerGameHaptic(actionType === "ROLL_DICE" ? "dice" : "chip");
         const actionLabel = lasVegasActionLabel(actionType, casinoNo);
         setActionFeedback({
             status: "pending",
@@ -3948,8 +3953,6 @@ export const LasVegasGame = () => {
             });
             return;
         }
-        playFoleySound(actionType === "ROLL_DICE" ? "dice" : "chip");
-        triggerGameHaptic(actionType === "ROLL_DICE" ? "dice" : "chip");
         try {
             client.publish({
                 destination: `/pub/game/las-vegas/${roomId}/action`,
