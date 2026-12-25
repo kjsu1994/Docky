@@ -11,6 +11,7 @@ const makeCachedCanvasTexture = (key, width, height, drawFn, { repeatX = 1, repe
   if (ctx) drawFn(ctx, width, height);
   const tex = new CanvasTexture(canvas);
   tex.colorSpace = SRGBColorSpace;
+  tex.anisotropy = 8;
   tex.userData = { sharedCache: true };
   if (repeatX !== 1 || repeatY !== 1) {
     tex.wrapS = RepeatWrapping;
@@ -127,13 +128,14 @@ export const createRoundTokenTexture = ({
 } = {}) =>
   makeCachedCanvasTexture(
     `token:${text}:${subText}:${bg}:${rim}:${ink}:${accent}`,
-    160,
-    160,
+    320,
+    320,
     (ctx, w, h) => {
-      const cx = w / 2;
-      const cy = h / 2;
+      ctx.scale(2, 2);
+      const cx = 80;
+      const cy = 80;
       ctx.fillStyle = rim;
-      ctx.fillRect(0, 0, w, h);
+      ctx.fillRect(0, 0, 160, 160);
 
       ctx.beginPath();
       ctx.arc(cx, cy, 72, 0, Math.PI * 2);
@@ -282,9 +284,11 @@ export const createDiceFaceTexture = ({
 } = {}) =>
   makeCachedCanvasTexture(
     `die:${value}:${bodyColor}:${borderColor}:${pipColor}:${redPipColor}:${highlightOne}`,
-    128,
-    128,
-    (ctx, size) => {
+    256,
+    256,
+    (ctx) => {
+      ctx.scale(2, 2);
+      const size = 128;
       ctx.fillStyle = borderColor;
       ctx.fillRect(0, 0, size, size);
 

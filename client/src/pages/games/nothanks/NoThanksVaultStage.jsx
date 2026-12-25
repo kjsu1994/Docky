@@ -3,7 +3,6 @@ import { Crown, Coins, ShieldAlert, Sparkles, Layers, EyeOff } from "lucide-reac
 import { NoThanksCardFace, NoThanksChipToken } from "../../../common/NoThanksVisuals.jsx";
 import { GameActionSheet } from "../shared/GameActionSheet.jsx";
 import { GameBottomActionDock, GameBottomDockSpacer } from "../../../components/game-shell/index.js";
-import { Game3DModeTogglePill, useGame3DMode } from "../shared/three3d/Game3DStageFrame.jsx";
 import { NoThanksFxCanvas } from "./NoThanksFxCanvas.jsx";
 import {
   findOpponentAdjacency,
@@ -11,7 +10,7 @@ import {
   previewNoThanksTake,
 } from "./noThanksLogicHelpers.js";
 
-const NoThanks3DStage = lazy(() => import("./NoThanks3DStage.jsx"));
+const AaaHeroOverlay3D = lazy(() => import("../shared/aaa/AaaHeroOverlay3D.jsx"));
 
 const buildResponsivePotChips = (potChips) => {
   const visible = Math.min(Math.max(0, Number(potChips) || 0), 18);
@@ -82,7 +81,6 @@ export const NoThanksVaultStage = ({
   const mustTake = isMyTurn && Number(mePlayer?.chips || 0) <= 0;
   const recentLogs = Array.isArray(gameState?.recentActions) ? [...gameState.recentActions].reverse().slice(0, 4) : [];
   const [impactOpen, setImpactOpen] = useState(false);
-  const nt3D = useGame3DMode("no-thanks", { reducedMotion });
   const cardTierArt = Number(currentCard || 0) <= 13
     ? "/images/no-thanks/art/tier-low.jpg"
     : Number(currentCard || 0) <= 24
@@ -138,7 +136,6 @@ export const NoThanksVaultStage = ({
           </div>
           {!isFinished && (
             <div className="flex items-center gap-2">
-              <Game3DModeTogglePill is3D={nt3D.is3D} onToggle={nt3D.setMode} disabled={!nt3D.webglOk} />
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-black shadow-sm ${
                   isMyTurn
@@ -262,24 +259,10 @@ export const NoThanksVaultStage = ({
             </div>
           </div>
         ) : (
-          /* ACTIVE GAMEPLAY STAGE */
-          <div className="mt-3.5 space-y-3">
-          {nt3D.is3D && (
-            <Suspense fallback={<div className="h-[260px] w-full animate-pulse rounded-3xl bg-slate-900/80" />}>
-              <NoThanks3DStage
-                currentCard={currentCard}
-                potChips={potChips}
-                deckRemaining={deckRemaining}
-                connected={Boolean(takePreview.connected)}
-                isBridge={takePreview.runEffect === "BRIDGE"}
-                onSwitchTo2D={nt3D.switchTo2D}
-                onWebGLFallback={nt3D.handleWebGLFallback}
-              />
-            </Suspense>
-          )}
-          <div className={`grid items-center gap-3.5 ${nt3D.is3D ? "grid-cols-1" : "md:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]"}`}>
+          /* ACTIVE GAMEPLAY STAGE (AAA 2.5D Vault + PBR 3D Spinning Brass Coin Mound) */
+          <div className="mt-3.5 grid items-center gap-3.5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
             {/* Left: Hero 3D Vault Card Pedestal */}
-            <div className={`flex flex-col items-center ${nt3D.is3D ? "hidden" : ""}`}>
+            <div className="flex flex-col items-center">
               <div className="relative">
                 {/* 3D 물리 카드 덱 두께 레이어 */}
                 {deckRemaining > 1 && (
@@ -370,10 +353,7 @@ export const NoThanksVaultStage = ({
 
             {/* Right: Minted Brass Pot Medallion + Controls */}
             <div className="flex flex-col gap-3">
-              <div
-                key={`pot-${potPulseKey}`}
-                className="nt-pot-pulse relative overflow-hidden rounded-3xl border border-amber-300/80 bg-white/85 p-3.5 shadow-inner dark:border-amber-400/35 dark:bg-slate-950/75"
-              >
+              <div className="relative overflow-hidden rounded-3xl border border-amber-300/80 bg-white/85 p-3.5 shadow-inner dark:border-amber-400/35 dark:bg-slate-950/75">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <div className="text-[11px] font-black uppercase tracking-wide text-amber-700 dark:text-amber-300">
@@ -398,30 +378,40 @@ export const NoThanksVaultStage = ({
                   </div>
                 </div>
 
-                {/* Responsive Clipped-Safe Organic Brass Chip Mound */}
-                <div className="relative mt-2 h-16 w-full overflow-hidden rounded-2xl border border-amber-200/70 bg-amber-50/60 dark:border-amber-500/20 dark:bg-slate-900/70 sm:h-28">
+                {/* AAA PBR 3D 황동 주화 팟 무더기 (RoomEnvironment 금속 반사 + 포물선 칩 비행) */}
+                <div className="relative mt-2 flex h-28 w-full items-center justify-center overflow-hidden rounded-2xl border border-amber-300/45 bg-gradient-to-b from-slate-950/90 via-amber-950/35 to-slate-950/95 shadow-inner sm:h-36">
                   {potChips === 0 ? (
-                    <div className="flex h-full items-center justify-center text-xs font-bold text-ink-muted">
-                      아직 올라간 칩이 없습니다
+                    <div className="flex h-full items-center justify-center text-xs font-bold text-amber-200/70">
+                      아직 올라간 황동 칩이 없습니다
                     </div>
                   ) : (
                     <>
-                      {potTokens.map((chip) => (
-                        <NoThanksChipToken
-                          key={chip.id}
-                          className="absolute h-10 w-10 -translate-x-1/2 -translate-y-1/2 sm:h-11 sm:w-11"
-                          style={{
-                            left: `${chip.leftPct}%`,
-                            top: `${chip.topPct}%`,
-                            zIndex: chip.zIndex,
-                          }}
+                      <Suspense
+                        fallback={
+                          <div className="relative h-full w-full">
+                            {potTokens.map((chip) => (
+                              <NoThanksChipToken
+                                key={chip.id}
+                                className="absolute h-10 w-10 -translate-x-1/2 -translate-y-1/2"
+                                style={{ left: `${chip.leftPct}%`, top: `${chip.topPct}%`, zIndex: chip.zIndex }}
+                              />
+                            ))}
+                          </div>
+                        }
+                      >
+                        <AaaHeroOverlay3D
+                          mode="brass-coins"
+                          count={potChips}
+                          pulseKey={`${currentCard}-${potChips}-${potPulseKey}`}
+                          accentColor="#fbbf24"
+                          reducedMotion={reducedMotion}
+                          className="h-full w-full"
+                          ariaLabel={`테이블 위 3D 황동 칩 ${potChips}개`}
                         />
-                      ))}
-                      {potChips > 18 && (
-                        <span className="absolute bottom-1.5 right-2 z-30 rounded-full bg-amber-600 px-2 py-0.5 text-[10px] font-black text-white shadow">
-                          +{potChips - 18}
-                        </span>
-                      )}
+                      </Suspense>
+                      <span className="pointer-events-none absolute bottom-2 right-2.5 rounded-full border border-amber-300/50 bg-slate-950/80 px-2.5 py-0.5 text-[11px] font-black tabular-nums text-amber-300 shadow">
+                        총 {potChips}칩
+                      </span>
                     </>
                   )}
                 </div>
@@ -435,16 +425,6 @@ export const NoThanksVaultStage = ({
                       {oppAdjacency.map((o) => `${o.nickname}${o.bridge ? "(브릿지!)" : ""}`).join(", ")}
                     </span>
                   </div>
-                )}
-                {nt3D.is3D && takePreview.valid && (
-                  <button
-                    type="button"
-                    onClick={() => setImpactOpen(true)}
-                    className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-300/60 bg-amber-500/15 px-3 py-1.5 text-xs font-black text-amber-900 dark:text-amber-200"
-                  >
-                    <span>내 기준 수령 시: {takePreview.label}</span>
-                    <span className="rounded-full bg-black/15 px-1.5 py-0.5 text-[10px]">상세</span>
-                  </button>
                 )}
               </div>
 
@@ -492,7 +472,6 @@ export const NoThanksVaultStage = ({
                 </button>
               </div>
             </div>
-          </div>
           </div>
         )}
 

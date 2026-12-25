@@ -407,17 +407,8 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
 
   // 전역 모션/오디오 컨텍스트 + 마헤 시네마틱 디렉터 연동
   const { playFoley, haptic, confetti, reducedMotion } = useGameFx();
-  const [viewMode, setViewMode] = useState(readMaheViewMode);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
-  const use3DStage = viewMode === "3d" && !reducedMotion && !webglUnavailable;
-  const setPreferredViewMode = (mode) => {
-    setViewMode(mode);
-    try {
-      window.localStorage.setItem(MAHE_VIEW_MODE_KEY, mode);
-    } catch {
-      // ignore storage errors
-    }
-  };
+  const use3DStage = !reducedMotion && !webglUnavailable;
   const choreography = useMaheChoreography({
     turtles,
     stacks,
@@ -799,28 +790,13 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
                 <Suspense fallback={<MaheIslandStage {...stageProps} />}>
                   <Mahe3DStage
                     {...stageProps}
-                    onSwitchTo2D={() => setPreferredViewMode("2d")}
+                    onSwitchTo2D={null}
                     onWebGLFallback={() => setWebglUnavailable(true)}
                   />
                 </Suspense>
               );
             }
-            return (
-              <div className="relative">
-                {!reducedMotion && !webglUnavailable && (
-                  <button
-                    type="button"
-                    onClick={() => setPreferredViewMode("3d")}
-                    data-smoke="mahe-view-toggle"
-                    className="absolute right-3 top-3 z-30 inline-flex h-8 items-center gap-1 rounded-full border border-cyan-400/50 bg-slate-950/75 px-2.5 text-[10px] font-black text-cyan-200 shadow-md backdrop-blur-md transition hover:bg-slate-900"
-                  >
-                    <Box className="h-3.5 w-3.5 text-cyan-300" />
-                    <span>3D 보기</span>
-                  </button>
-                )}
-                <MaheIslandStage {...stageProps} />
-              </div>
-            );
+            return <MaheIslandStage {...stageProps} />;
           })()}
 
           {/* 한눈에 보는 거북이 위치 범례 & 스포트라이트 칩 (탭/호버 시 해당 거북이 황금 강조) */}

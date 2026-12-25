@@ -1,4 +1,5 @@
 import {
+  ACESFilmicToneMapping,
   AmbientLight,
   Color,
   DirectionalLight,
@@ -13,6 +14,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
+import { attachStudioEnvironment } from "../../shared/three3d/aaaStudioEnv.js";
 import { computeMaheHopSequence } from "../maheTrackGeometry.js";
 import {
   buildIslandDiorama,
@@ -72,17 +74,21 @@ export class MaheSceneEngine {
       preserveDrawingBuffer: true,
     });
     this.renderer.outputColorSpace = SRGBColorSpace;
+    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.92;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFSoftShadowMap;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 2), 2.5));
+    this.envRT = attachStudioEnvironment(this.renderer, this.scene);
+    this.scene.environmentIntensity = 0.22;
 
-    // 3점 열대 조명
-    this.hemiLight = new HemisphereLight("#e0f2fe", "#0c4a6e", 0.95);
-    this.ambientLight = new AmbientLight("#ffffff", 0.35);
-    this.sunLight = new DirectionalLight("#fff7e6", 1.35);
+    // 3점 열대 조명 (2048x2048 고해상도 섀도우 · 과노출 방지 밸런스)
+    this.hemiLight = new HemisphereLight("#e0f2fe", "#0c4a6e", 0.62);
+    this.ambientLight = new AmbientLight("#ffffff", 0.16);
+    this.sunLight = new DirectionalLight("#fff7e6", 1.08);
     this.sunLight.position.set(7.5, 14, 8.5);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 34;
     const d = 8.5;
@@ -136,28 +142,31 @@ export class MaheSceneEngine {
     this.mood = mood;
     if (mood === "night") {
       this.scene.background = new Color("#051226");
+      this.scene.environmentIntensity = 0.28;
       this.hemiLight.color.set("#bae6fd");
       this.hemiLight.groundColor.set("#020617");
-      this.hemiLight.intensity = 0.72;
+      this.hemiLight.intensity = 0.56;
       this.sunLight.color.set("#93c5fd");
-      this.sunLight.intensity = 0.95;
-      this.shrineLight.intensity = 2.4;
+      this.sunLight.intensity = 0.85;
+      this.shrineLight.intensity = 1.65;
     } else if (mood === "sunset") {
       this.scene.background = new Color("#1e2952");
+      this.scene.environmentIntensity = 0.24;
       this.hemiLight.color.set("#fde68a");
       this.hemiLight.groundColor.set("#312e81");
-      this.hemiLight.intensity = 0.95;
+      this.hemiLight.intensity = 0.65;
       this.sunLight.color.set("#fdba74");
-      this.sunLight.intensity = 1.5;
-      this.shrineLight.intensity = 2.2;
+      this.sunLight.intensity = 1.12;
+      this.shrineLight.intensity = 1.45;
     } else {
       this.scene.background = new Color("#0c4a6e");
+      this.scene.environmentIntensity = 0.2;
       this.hemiLight.color.set("#e0f2fe");
       this.hemiLight.groundColor.set("#0e7490");
-      this.hemiLight.intensity = 1.05;
+      this.hemiLight.intensity = 0.62;
       this.sunLight.color.set("#fff7e6");
-      this.sunLight.intensity = 1.4;
-      this.shrineLight.intensity = 1.3;
+      this.sunLight.intensity = 1.06;
+      this.shrineLight.intensity = 0.9;
     }
     this.island.setMood(mood);
   }
@@ -648,6 +657,7 @@ export class MaheSceneEngine {
     this.island.dispose();
     this.diceRoller.dispose();
     this.vfx.dispose();
+    this.envRT?.dispose();
     this.turtles.forEach((entry) => entry.rig.dispose());
     this.turtles.clear();
     this.renderer.dispose();

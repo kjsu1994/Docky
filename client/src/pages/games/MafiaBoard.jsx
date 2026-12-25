@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, FastForward, FileSearch, Gavel, Skull, Sun, Timer, Users, Volume2 } from "lucide-react";
 import UserAvatar from "../../common/UserAvatar.jsx";
 import { confirmAction } from "../../common/confirmAction.jsx";
@@ -11,9 +11,7 @@ import useMafiaChoreography from "./mafia/useMafiaChoreography.js";
 import MafiaVillageGrid from "./mafia/MafiaVillageGrid.jsx";
 import MafiaDiscussionFeed from "./mafia/MafiaDiscussionFeed.jsx";
 import { useReactiveTheme } from "./shared/useReactiveTheme.js";
-import { Game3DModeTogglePill, useGame3DMode } from "./shared/three3d/Game3DStageFrame.jsx";
-
-const Mafia3DStage = lazy(() => import("./mafia/Mafia3DStage.jsx"));
+import { AaaCinematicCutIn } from "./shared/aaa/AaaCinematicCutIn.jsx";
 
 const MAFIA_ROLE_ART = {
   MAFIA: "/images/mafia/art/role-mafia.jpg",
@@ -1080,8 +1078,6 @@ const mafiaStageGradient = (phase, winnerTeam) => {
 };
 
 const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = false, onAction }) => {
-  const { reducedMotion: mafiaReducedMotion } = useGameFx();
-  const mafia3D = useGame3DMode("mafia", { reducedMotion: mafiaReducedMotion });
   const [now, setNow] = useState(() => Date.now());
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [selectedTargetSeatNo, setSelectedTargetSeatNo] = useState(0);
@@ -1419,6 +1415,13 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
       tone={mafiaBanner.tone}
       durationMs={Math.round(2200 / speedMultiplier)}
     />
+    <AaaCinematicCutIn
+      signal={phase ? `mafia-aaa-${roundNo}-${phase}` : ""}
+      badge={isNightPhase ? "BLOOD MOON NIGHT" : phase === "VOTING" ? "VILLAGE TRIAL" : "NOIR VILLAGE"}
+      title={phaseLabel}
+      subtitle={narratorLine || myTask}
+      tone={isNightPhase ? "noir" : phase === "VOTING" ? "crimson" : "gold"}
+    />
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]" data-smoke="mafia-board">
       <main className="space-y-4">
         <section
@@ -1632,27 +1635,7 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
               </div>
             </div>
 
-            <div className="relative z-10 space-y-2.5">
-              <div className="flex items-center justify-end">
-                <Game3DModeTogglePill is3D={mafia3D.is3D} onToggle={mafia3D.setMode} disabled={!mafia3D.webglOk} />
-              </div>
-              {mafia3D.is3D ? (
-                <Suspense fallback={<div className="h-[260px] w-full animate-pulse rounded-3xl bg-slate-900/80" />}>
-                  <Mafia3DStage
-                    mafiaPlayers={mafiaPlayers}
-                    phase={phase}
-                    phaseLabel={phaseLabel}
-                    mySeatNo={mySeatNo}
-                    selectableSeatNos={selectableSeatNos}
-                    selectedTargetSeatNo={selectedTargetSeatNo}
-                    voteCounts={voteCounts}
-                    playerNameBySeat={playerNameBySeat}
-                    onSelectTarget={setSelectedTargetSeatNo}
-                    onSwitchTo2D={mafia3D.switchTo2D}
-                    onWebGLFallback={mafia3D.handleWebGLFallback}
-                  />
-                </Suspense>
-              ) : (
+            <div className="relative z-10">
               <MafiaVillageGrid
                 mafiaPlayers={mafiaPlayers}
                 mySeatNo={mySeatNo}
@@ -1673,7 +1656,6 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
                 playerLevelMetaBySeat={playerLevelMetaBySeat}
                 renderRoleSigil={(role) => <MafiaRoleSigil role={role} className="h-4 w-4 shrink-0 !max-w-none" />}
               />
-              )}
             </div>
           </div>
         </section>

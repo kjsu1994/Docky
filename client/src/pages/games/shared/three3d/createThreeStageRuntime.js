@@ -102,10 +102,10 @@ export const createThreeStageRuntime = (
   });
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 1.1;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFSoftShadowMap;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 2.5));
 
   // 공용 3점 테이블탑 조명
   const hemiLight = new HemisphereLight("#e2e8f0", "#0f172a", 0.95);
@@ -113,7 +113,7 @@ export const createThreeStageRuntime = (
   const keyLight = new DirectionalLight("#fff7e6", 1.42);
   keyLight.position.set(7.5, 14.5, 8.5);
   keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(1024, 1024);
+  keyLight.shadow.mapSize.set(2048, 2048);
   keyLight.shadow.camera.near = 1.5;
   keyLight.shadow.camera.far = 46;
   keyLight.shadow.camera.left = -shadowExtent;

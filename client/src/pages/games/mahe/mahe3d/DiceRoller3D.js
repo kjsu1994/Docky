@@ -1,11 +1,11 @@
 import {
-  BoxGeometry,
   CanvasTexture,
   Group,
   Mesh,
-  MeshStandardMaterial,
+  MeshPhysicalMaterial,
   SRGBColorSpace,
 } from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
 // BoxGeometry 면 순서: [+X, -X, +Y, -Y, +Z, -Z]
 // 표준 주사위(마주보는 면 합 = 7): +X=3, -X=4, +Y=1, -Y=6, +Z=2, -Z=5
@@ -32,9 +32,10 @@ const PIP_LAYOUTS = {
 const createDiceFaceTexture = (value) => {
   const size = 160;
   const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = 320;
+  canvas.height = 320;
   const ctx = canvas.getContext("2d");
+  ctx.scale(2, 2);
 
   // 아이보리 본체 + 부드러운 둥근 베벨 테두리
   ctx.fillStyle = "#e2e8f0";
@@ -84,27 +85,29 @@ const createDiceFaceTexture = (value) => {
 
   const tex = new CanvasTexture(canvas);
   tex.colorSpace = SRGBColorSpace;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
 };
 
 /**
- * 결정론적 3D 물리 주사위 롤러.
- * - 서버에서 내려온 dice[] 숫자를 정확히 상단(+Y)에 맞춰 포물선 투척 + 2단 탄성 바운스로 안착시킨다.
+ * 결정론적 3D 물리 주사위 롤러 (AAA RoundedBoxGeometry + Clearcoat + 2x HiDPI 텍스처).
  */
 export const createDiceRoller3D = () => {
   const root = new Group();
   const faceTextures = FACE_VALUES.map((v) => createDiceFaceTexture(v));
-  const dieGeo = new BoxGeometry(0.68, 0.68, 0.68);
+  const dieGeo = new RoundedBoxGeometry(0.7, 0.7, 0.7, 4, 0.11);
   const dicePool = [];
 
   for (let i = 0; i < 3; i += 1) {
     const materials = faceTextures.map(
       (tex) =>
-        new MeshStandardMaterial({
+        new MeshPhysicalMaterial({
           map: tex,
-          roughness: 0.24,
+          roughness: 0.16,
           metalness: 0.06,
+          clearcoat: 0.85,
+          clearcoatRoughness: 0.12,
           emissive: "#000000",
           emissiveIntensity: 0,
         }),

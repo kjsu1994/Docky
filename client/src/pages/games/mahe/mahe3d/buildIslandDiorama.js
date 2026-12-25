@@ -72,11 +72,68 @@ export const getMahe3DBeachSlot = (slotIdx, totalCount) => {
   };
 };
 
+const createSandTexture = () => {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d");
+  const grad = ctx.createRadialGradient(256, 256, 30, 256, 256, 256);
+  grad.addColorStop(0, "#e5c285");
+  grad.addColorStop(0.7, "#d6ab67");
+  grad.addColorStop(1, "#bc8c47");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 512);
+  // 모래 결 리플 + 미세 입자
+  ctx.strokeStyle = "rgba(120, 74, 24, 0.14)";
+  ctx.lineWidth = 3;
+  for (let r = 46; r < 252; r += 26) {
+    ctx.beginPath();
+    ctx.arc(256, 256, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  let seed = 4242;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  for (let i = 0; i < 2400; i += 1) {
+    ctx.fillStyle = i % 2 === 0 ? "rgba(120,74,24,0.14)" : "rgba(255,248,220,0.18)";
+    ctx.fillRect(rand() * 512, rand() * 512, 2, 2);
+  }
+  const tex = new CanvasTexture(canvas);
+  tex.colorSpace = SRGBColorSpace;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
+};
+
+const createGrassTexture = () => {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d");
+  const grad = ctx.createRadialGradient(256, 256, 24, 256, 256, 256);
+  grad.addColorStop(0, "#22c55e");
+  grad.addColorStop(0.65, "#16a34a");
+  grad.addColorStop(1, "#15803d");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 512);
+  let seed = 9091;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  for (let i = 0; i < 1800; i += 1) {
+    ctx.fillStyle = i % 3 === 0 ? "rgba(187,247,208,0.22)" : "rgba(6,78,59,0.22)";
+    ctx.fillRect(rand() * 512, rand() * 512, 3, 2);
+  }
+  const tex = new CanvasTexture(canvas);
+  tex.colorSpace = SRGBColorSpace;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
+};
+
 const createTileNumberTexture = (num, darkMode = false) => {
   const canvas = document.createElement("canvas");
-  canvas.width = 160;
-  canvas.height = 160;
+  canvas.width = 320;
+  canvas.height = 320;
   const ctx = canvas.getContext("2d");
+  ctx.scale(2, 2);
 
   const grad = ctx.createRadialGradient(72, 62, 12, 80, 80, 80);
   if (darkMode) {
@@ -84,29 +141,30 @@ const createTileNumberTexture = (num, darkMode = false) => {
     grad.addColorStop(0.75, "#0f2942");
     grad.addColorStop(1, "#081c2e");
   } else {
-    grad.addColorStop(0, "#fffdf5");
-    grad.addColorStop(0.75, "#f5ead6");
-    grad.addColorStop(1, "#dcc7a1");
+    grad.addColorStop(0, "#fef7e6");
+    grad.addColorStop(0.72, "#ead7b4");
+    grad.addColorStop(1, "#c8a976");
   }
   ctx.fillStyle = grad;
   ctx.beginPath();
   ctx.arc(80, 80, 76, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = darkMode ? "rgba(56,189,248,0.55)" : "rgba(180,145,95,0.55)";
-  ctx.lineWidth = 6;
+  ctx.strokeStyle = darkMode ? "rgba(56,189,248,0.75)" : "#8c6533";
+  ctx.lineWidth = 8;
   ctx.beginPath();
   ctx.arc(80, 80, 68, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.fillStyle = darkMode ? "#e0f2fe" : "#334155";
-  ctx.font = "900 66px 'Pretendard', system-ui, sans-serif";
+  ctx.fillStyle = darkMode ? "#f0f9ff" : "#1e293b";
+  ctx.font = "900 72px 'Pretendard', system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(String(num), 80, 84);
 
   const tex = new CanvasTexture(canvas);
   tex.colorSpace = SRGBColorSpace;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
 };
@@ -205,12 +263,17 @@ export const buildIslandDiorama = ({ trackSize = 21, mood = "day" } = {}) => {
   root.add(oceanMesh);
   disposables.push(oceanGeo, oceanMat);
 
-  // 2. 열대 섬 본체 (외곽 모래 해변 + 중앙 잔디 언덕)
-  const sandGeo = new CylinderGeometry(5.85, 6.45, 0.34, 48);
+  // 2. 열대 섬 본체 (고해상도 모래 결 해변 + 에메랄드 잔디 언덕)
+  const sandTex = createSandTexture();
+  const grassTex = createGrassTexture();
+  disposables.push(sandTex, grassTex);
+
+  const sandGeo = new CylinderGeometry(5.85, 6.45, 0.34, 64);
   const sandMat = new MeshStandardMaterial({
-    color: darkMode ? "#334155" : "#f3dfb6",
-    roughness: 0.92,
-    metalness: 0.02,
+    map: sandTex,
+    color: darkMode ? "#475569" : "#ffffff",
+    roughness: 0.94,
+    metalness: 0.0,
   });
   const sandMesh = new Mesh(sandGeo, sandMat);
   sandMesh.position.y = 0.17;
@@ -218,11 +281,12 @@ export const buildIslandDiorama = ({ trackSize = 21, mood = "day" } = {}) => {
   root.add(sandMesh);
   disposables.push(sandGeo, sandMat);
 
-  const grassGeo = new CylinderGeometry(3.55, 4.1, 0.28, 36);
+  const grassGeo = new CylinderGeometry(3.55, 4.1, 0.28, 48);
   const grassMat = new MeshStandardMaterial({
-    color: darkMode ? "#065f46" : "#34d399",
-    roughness: 0.85,
-    metalness: 0.04,
+    map: grassTex,
+    color: darkMode ? "#115e59" : "#ffffff",
+    roughness: 0.88,
+    metalness: 0.02,
   });
   const grassMesh = new Mesh(grassGeo, grassMat);
   grassMesh.position.set(0, 0.42, -0.55);
@@ -231,11 +295,11 @@ export const buildIslandDiorama = ({ trackSize = 21, mood = "day" } = {}) => {
   disposables.push(grassGeo, grassMat);
 
   // 출발 해변 패드 (6시 방향)
-  const beachPadGeo = new CircleGeometry(1.75, 28);
+  const beachPadGeo = new CircleGeometry(1.75, 36);
   beachPadGeo.rotateX(-Math.PI / 2);
   const beachPadMat = new MeshStandardMaterial({
-    color: darkMode ? "#1e3a5f" : "#fde68a",
-    roughness: 0.9,
+    color: darkMode ? "#1e3a5f" : "#c8954d",
+    roughness: 0.92,
   });
   const beachPad = new Mesh(beachPadGeo, beachPadMat);
   beachPad.position.set(MAHE_3D_BEACH_CENTER.x, 0.345, MAHE_3D_BEACH_CENTER.z);
@@ -429,11 +493,11 @@ export const buildIslandDiorama = ({ trackSize = 21, mood = "day" } = {}) => {
     const isNight = nextMood === "night";
     const isSunset = nextMood === "sunset";
     updateOceanMood(oceanMat, nextMood);
-    sandMat.color.set(isNight ? "#293548" : isSunset ? "#e9c896" : "#f3dfb6");
-    grassMat.color.set(isNight ? "#065f46" : isSunset ? "#15803d" : "#34d399");
-    beachPadMat.color.set(isNight ? "#1e3a5f" : isSunset ? "#fcd34d" : "#fde68a");
-    tileSideMat.color.set(isNight ? "#1e293b" : "#cbd5e1");
-    altarMat.color.set(isNight ? "#334155" : "#e2e8f0");
+    sandMat.color.set(isNight ? "#475569" : isSunset ? "#f5c58e" : "#ffffff");
+    grassMat.color.set(isNight ? "#115e59" : isSunset ? "#86efac" : "#ffffff");
+    beachPadMat.color.set(isNight ? "#1e3a5f" : isSunset ? "#d99b48" : "#c8954d");
+    tileSideMat.color.set(isNight ? "#1e293b" : "#9c7a4c");
+    altarMat.color.set(isNight ? "#334155" : "#c7b89e");
     tiles.forEach((tile) => {
       const oldTex = tile.topMat.map;
       const fresh = createTileNumberTexture(tile.pos, isNight);

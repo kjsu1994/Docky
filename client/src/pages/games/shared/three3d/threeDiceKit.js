@@ -1,4 +1,5 @@
-import { BoxGeometry, Group, Mesh, MeshStandardMaterial } from "three";
+import { Group, Mesh, MeshPhysicalMaterial } from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { createDiceFaceTexture } from "./threeMaterialsKit.js";
 
 // BoxGeometry 면 순서: [+X, -X, +Y, -Y, +Z, -Z]
@@ -24,7 +25,7 @@ const buildDiceMaterials = ({
 } = {}) =>
   FACE_VALUES.map(
     (v) =>
-      new MeshStandardMaterial({
+      new MeshPhysicalMaterial({
         map: createDiceFaceTexture({
           value: v,
           bodyColor,
@@ -33,19 +34,21 @@ const buildDiceMaterials = ({
           redPipColor,
           highlightOne,
         }),
-        roughness: 0.24,
-        metalness: 0.08,
+        roughness: 0.16,
+        metalness: 0.06,
+        clearcoat: 0.85,
+        clearcoatRoughness: 0.12,
         emissive,
         emissiveIntensity,
       }),
   );
 
 /**
- * 공용 결정론적 3D 주사위 풀 (카탄 2D6, 라스베가스 색깔별 다중 주사위 공용).
+ * 공용 결정론적 3D 주사위 풀 (AAA RoundedBoxGeometry + Clearcoat + 2x HiDPI 텍스처).
  */
 export const createThreeDiceKit = ({ maxDice = 8, dieSize = 0.64 } = {}) => {
   const root = new Group();
-  const dieGeo = new BoxGeometry(dieSize, dieSize, dieSize);
+  const dieGeo = new RoundedBoxGeometry(dieSize, dieSize, dieSize, 4, dieSize * 0.15);
   const pool = [];
 
   for (let i = 0; i < maxDice; i += 1) {

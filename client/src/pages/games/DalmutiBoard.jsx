@@ -8,9 +8,9 @@ import { GameBottomActionDock, GameBottomDockSpacer } from "../../components/gam
 import { useReactiveTheme } from "./shared/useReactiveTheme.js";
 import { GameBoardSkeleton } from "./shared/GameBoardSkeleton.jsx";
 import { GameVfxOverlay } from "./shared/boardFxPrimitives.jsx";
-import { Game3DModeTogglePill, useGame3DMode } from "./shared/three3d/Game3DStageFrame.jsx";
+import { AaaCinematicCutIn } from "./shared/aaa/AaaCinematicCutIn.jsx";
 
-const Dalmuti3DStage = lazy(() => import("./dalmuti/Dalmuti3DStage.jsx"));
+const AaaHeroOverlay3D = lazy(() => import("./shared/aaa/AaaHeroOverlay3D.jsx"));
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -1126,7 +1126,6 @@ const DalmutiActionRoutePanel = ({
 
 const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) => {
   const { reducedMotion } = useGameFx();
-  const dalmuti3D = useGame3DMode("dalmuti", { reducedMotion });
   const [selectedCardIds, setSelectedCardIds] = useState([]);
   const phase = gameState?.phase || "PLAYING";
   const roundNo = Number(get(gameState, "round_no", "roundNo", 1));
@@ -1656,12 +1655,19 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
           )}
         </div>
         <div className="flex items-center gap-2">
-          <Game3DModeTogglePill is3D={dalmuti3D.is3D} onToggle={dalmuti3D.setMode} disabled={!dalmuti3D.webglOk} />
           <span className="text-xs font-bold tabular-nums opacity-75 whitespace-nowrap">
             패스 {passCount}/{requiredPassCount}
           </span>
         </div>
       </header>
+      <AaaCinematicCutIn
+        signal={phase === "REVOLUTION_DECISION" ? `dl-rev-${roundNo}` : ""}
+        badge="ROYAL REVOLUTION"
+        title="광대 2장 · 혁명 선언 가능!"
+        subtitle="계급 질서를 완전히 뒤집을 수 있습니다"
+        tone="arcane"
+        reducedMotion={reducedMotion}
+      />
 
       <div className="relative z-10 grid gap-5 p-4 sm:p-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-5">
@@ -1687,29 +1693,27 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
               </div>
             </div>
 
-            {dalmuti3D.is3D ? (
-              <div className="mt-4" data-fx-anchor="dalmuti-trick-center">
-                <Suspense fallback={<div className="h-[260px] w-full animate-pulse rounded-3xl bg-slate-900/80" />}>
-                  <Dalmuti3DStage
-                    currentTrickRank={currentTrickRank}
-                    currentTrickCount={currentTrickCount}
-                    currentTrickName={get(currentTrick, "rank_name", "rankName", "")}
-                    turnOrderSeatNos={turnOrderSeatNos}
-                    activeSeatNo={activeSeatNo}
-                    mySeatNo={mySeatNo}
-                    handCountBySeat={Object.fromEntries(
-                      dalmutiPlayers.map((p) => [
-                        Number(get(p, "seat_no", "seatNo", 0)),
-                        Number(get(p, "hand_count", "handCount", 0)),
-                      ]),
-                    )}
-                    playerName={playerName}
-                    onSwitchTo2D={dalmuti3D.switchTo2D}
-                    onWebGLFallback={dalmuti3D.handleWebGLFallback}
+            <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+              <div className={`flex shrink-0 flex-col items-center justify-center rounded-2xl border px-3 py-2 ${
+                dark ? "border-amber-300/30 bg-slate-950/70" : "border-amber-300/70 bg-amber-50/85"
+              }`}>
+                <Suspense fallback={<Crown className="h-10 w-10 text-amber-400" />}>
+                  <AaaHeroOverlay3D
+                    mode="royal-crown"
+                    count={0}
+                    pulseKey={trickSig || `r-${roundNo}`}
+                    accentColor="#fbbf24"
+                    reducedMotion={reducedMotion}
+                    className="h-20 w-24 sm:h-24 sm:w-28"
+                    ariaLabel="대 달무티 3D 황금 왕관"
                   />
                 </Suspense>
+                <div className="text-[10px] font-black text-amber-500 dark:text-amber-300">
+                  {turnOrderSeatNos[0] ? `👑 ${playerName(turnOrderSeatNos[0])}` : "왕실 궁정"}
+                </div>
               </div>
-            ) : currentTrick ? (
+              <div className="min-w-0 flex-1">
+            {currentTrick ? (
               <m.div
                 key={trickSig || "trick"}
                 data-fx-anchor="dalmuti-trick-center"
@@ -1748,6 +1752,8 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
                 새 판을 여는 플레이어가 원하는 장수와 계급을 낼 수 있습니다.
               </div>
             )}
+              </div>
+            </div>
 
             {turnOrderSeatNos.length > 0 && (
               <div className={`mt-4 rounded-2xl border px-4 py-3 ${softBlock}`}>

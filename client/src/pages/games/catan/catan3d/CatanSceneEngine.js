@@ -1,44 +1,51 @@
 import {
-  BoxGeometry,
   ConeGeometry,
   CylinderGeometry,
   DodecahedronGeometry,
+  ExtrudeGeometry,
   Group,
+  LatheGeometry,
   Mesh,
   MeshBasicMaterial,
+  MeshPhysicalMaterial,
   MeshStandardMaterial,
+  PlaneGeometry,
   RingGeometry,
+  Shape,
   SphereGeometry,
+  Vector2,
 } from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import {
   createRoundTokenTexture,
   createThreeDiceKit,
   createThreeStageRuntime,
   createThreeVfxKit,
-  createWoodTexture,
 } from "../../shared/three3d/index.js";
+import { attachStudioEnvironment, loadStudioTexture } from "../../shared/three3d/aaaStudioEnv.js";
+import { createOceanMaterial, updateOceanMood } from "../../mahe/mahe3d/oceanShader.js";
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 
-const TERRAIN_PALETTE = {
-  FOREST: { top: "#247a4c", side: "#174f31", height: 0.48 },
-  PASTURE: { top: "#7cc850", side: "#4e8a2e", height: 0.42 },
-  FIELD: { top: "#eab838", side: "#a67c14", height: 0.42 },
-  HILL: { top: "#c56436", side: "#843c1b", height: 0.5 },
-  MOUNTAIN: { top: "#788496", side: "#475569", height: 0.56 },
-  DESERT: { top: "#d8b46f", side: "#9e7b3c", height: 0.36 },
-  GOLD: { top: "#f59e0b", side: "#b45309", height: 0.5 },
-  SEA: { top: "#0ea5e9", side: "#0369a1", height: 0.14 },
-  UNEXPLORED: { top: "#475569", side: "#334155", height: 0.28 },
+const TERRAIN_ART = {
+  FOREST: { url: "/images/catan/art/res-wood.jpg", tint: "#a7f3d0", rim: "#14532d", height: 0.44 },
+  PASTURE: { url: "/images/catan/art/res-wool.jpg", tint: "#dcfce7", rim: "#3f6212", height: 0.4 },
+  FIELD: { url: "/images/catan/art/res-grain.jpg", tint: "#fef3c7", rim: "#a16207", height: 0.4 },
+  HILL: { url: "/images/catan/art/res-brick.jpg", tint: "#fed7aa", rim: "#7c2d12", height: 0.48 },
+  MOUNTAIN: { url: "/images/catan/art/res-ore.jpg", tint: "#e2e8f0", rim: "#334155", height: 0.56 },
+  DESERT: { url: null, tint: "#e5c17b", rim: "#92400e", height: 0.34 },
+  GOLD: { url: "/images/catan/art/res-ore.jpg", tint: "#fde047", rim: "#b45309", height: 0.5 },
+  SEA: { url: null, tint: "#0284c7", rim: "#0c4a6e", height: 0.1 },
+  UNEXPLORED: { url: null, tint: "#64748b", rim: "#1e293b", height: 0.26 },
 };
 
 const PLAYER_COLORS = {
-  RED: "#ef4444",
-  BLUE: "#3b82f6",
-  ORANGE: "#f97316",
-  WHITE: "#f8fafc",
-  GREEN: "#10b981",
-  BROWN: "#92400e",
+  RED: { body: "#dc2626", roof: "#991b1b" },
+  BLUE: { body: "#2563eb", roof: "#1e3a8a" },
+  ORANGE: { body: "#ea580c", roof: "#9a3412" },
+  WHITE: { body: "#f8fafc", roof: "#cbd5e1" },
+  GREEN: { body: "#059669", roof: "#065f46" },
+  BROWN: { body: "#92400e", roof: "#451a03" },
 };
 
 const SCALE = 0.16;
@@ -47,92 +54,125 @@ const toWorld = (x, y) => ({
   z: (Number(y || 50) - 50) * SCALE,
 });
 
-const buildTerrainProps = (terrainKey, tileHeight) => {
+const createBeveledHexGeometry = (radius, height) => {
+  const shape = new Shape();
+  for (let i = 0; i < 6; i += 1) {
+    const a = (i / 6) * Math.PI * 2 - Math.PI / 6;
+    const px = Math.cos(a) * radius;
+    const py = Math.sin(a) * radius;
+    if (i === 0) shape.moveTo(px, py);
+    else shape.lineTo(px, py);
+  }
+  shape.closePath();
+
+  const geo = new ExtrudeGeometry(shape, {
+    depth: Math.max(0.1, height - 0.08),
+    bevelEnabled: true,
+    bevelThickness: 0.05,
+    bevelSize: 0.05,
+    bevelSegments: 2,
+  });
+  geo.rotateX(-Math.PI / 2);
+
+  // UV를 0..1로 정규화해 스튜디오 지형 일러스트를 타일 상면에 선명하게 매핑
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+  const span = radius * 2.1;
+  for (let i = 0; i < pos.count; i += 1) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    uv.setXY(i, (x + radius * 1.05) / span, 1 - (z + radius * 1.05) / span);
+  }
+  uv.needsUpdate = true;
+  return geo;
+};
+
+const buildSculptedTerrainProps = (terrainKey, tileHeight) => {
   const g = new Group();
   g.position.y = tileHeight;
 
   if (terrainKey === "FOREST") {
     const trunkMat = new MeshStandardMaterial({ color: "#5c341d", roughness: 0.85 });
-    const leafMat = new MeshStandardMaterial({ color: "#14532d", roughness: 0.72 });
-    const trunkGeo = new CylinderGeometry(0.055, 0.075, 0.24, 6);
-    const coneGeo = new ConeGeometry(0.24, 0.48, 7);
-    [[-0.42, -0.26], [0.44, -0.22], [0.02, 0.42]].forEach(([px, pz], idx) => {
-      const s = 0.85 + (idx % 2) * 0.2;
-      const trunk = new Mesh(trunkGeo, trunkMat);
+    const leafDark = new MeshStandardMaterial({ color: "#14532d", roughness: 0.65 });
+    const leafMid = new MeshStandardMaterial({ color: "#15803d", roughness: 0.58 });
+    [[-0.44, -0.26, 1.05], [0.46, -0.22, 0.92], [0.05, 0.44, 0.96]].forEach(([px, pz, s]) => {
+      const trunk = new Mesh(new CylinderGeometry(0.05 * s, 0.075 * s, 0.24 * s, 7), trunkMat);
       trunk.position.set(px, 0.12 * s, pz);
-      trunk.scale.setScalar(s);
-      const crown = new Mesh(coneGeo, leafMat);
-      crown.position.set(px, 0.42 * s, pz);
-      crown.scale.setScalar(s);
-      crown.castShadow = true;
-      g.add(trunk, crown);
+      const tier1 = new Mesh(new ConeGeometry(0.24 * s, 0.34 * s, 8), leafDark);
+      tier1.position.set(px, 0.34 * s, pz);
+      tier1.castShadow = true;
+      const tier2 = new Mesh(new ConeGeometry(0.17 * s, 0.28 * s, 8), leafMid);
+      tier2.position.set(px, 0.52 * s, pz);
+      tier2.castShadow = true;
+      g.add(trunk, tier1, tier2);
     });
   } else if (terrainKey === "MOUNTAIN") {
-    const rockMat = new MeshStandardMaterial({ color: "#64748b", roughness: 0.9, flatShading: true });
-    const snowMat = new MeshStandardMaterial({ color: "#f8fafc", roughness: 0.5 });
-    [[-0.36, -0.18, 0.72], [0.32, 0.14, 0.58]].forEach(([px, pz, h]) => {
-      const peak = new Mesh(new ConeGeometry(0.42, h, 5), rockMat);
+    const rockMat = new MeshStandardMaterial({ color: "#64748b", roughness: 0.85, flatShading: true });
+    const snowMat = new MeshStandardMaterial({ color: "#f8fafc", roughness: 0.42, metalness: 0.05 });
+    [[-0.38, -0.18, 0.78, 0.42], [0.34, 0.16, 0.62, 0.36]].forEach(([px, pz, h, r]) => {
+      const peak = new Mesh(new ConeGeometry(r, h, 6), rockMat);
       peak.position.set(px, h / 2, pz);
       peak.castShadow = true;
-      const cap = new Mesh(new ConeGeometry(0.17, h * 0.34, 5), snowMat);
+      const cap = new Mesh(new ConeGeometry(r * 0.42, h * 0.36, 6), snowMat);
       cap.position.set(px, h * 0.84, pz);
       g.add(peak, cap);
     });
   } else if (terrainKey === "HILL") {
-    const clayMat = new MeshStandardMaterial({ color: "#b45309", roughness: 0.82 });
-    [[-0.34, -0.22, 0.34], [0.36, 0.22, 0.28]].forEach(([px, pz, r]) => {
-      const dome = new Mesh(new SphereGeometry(r, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), clayMat);
+    const clayMat = new MeshStandardMaterial({ color: "#c2410c", roughness: 0.78 });
+    const rimMat = new MeshStandardMaterial({ color: "#9a3412", roughness: 0.82 });
+    [[-0.36, -0.22, 0.36], [0.38, 0.22, 0.3]].forEach(([px, pz, r], idx) => {
+      const dome = new Mesh(new SphereGeometry(r, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), idx === 0 ? clayMat : rimMat);
       dome.position.set(px, 0, pz);
-      dome.scale.set(1.2, 0.78, 1);
+      dome.scale.set(1.22, 0.76, 1.0);
       dome.castShadow = true;
       g.add(dome);
     });
   } else if (terrainKey === "FIELD") {
-    const wheatMat = new MeshStandardMaterial({ color: "#facc15", roughness: 0.75 });
-    const geo = new BoxGeometry(0.24, 0.14, 0.52);
-    [[-0.42, 0.18], [0.42, -0.24]].forEach(([px, pz]) => {
-      const sheaf = new Mesh(geo, wheatMat);
-      sheaf.position.set(px, 0.07, pz);
-      sheaf.rotation.y = 0.4;
+    const wheatMat = new MeshStandardMaterial({ color: "#facc15", roughness: 0.68 });
+    const bandMat = new MeshStandardMaterial({ color: "#b45309", roughness: 0.75 });
+    [[-0.44, 0.18], [0.44, -0.22]].forEach(([px, pz]) => {
+      const sheaf = new Mesh(new CylinderGeometry(0.14, 0.16, 0.34, 8), wheatMat);
+      sheaf.position.set(px, 0.17, pz);
       sheaf.castShadow = true;
-      g.add(sheaf);
+      const tie = new Mesh(new CylinderGeometry(0.15, 0.15, 0.05, 8), bandMat);
+      tie.position.set(px, 0.16, pz);
+      g.add(sheaf, tie);
     });
   } else if (terrainKey === "PASTURE") {
-    const sheepMat = new MeshStandardMaterial({ color: "#f8fafc", roughness: 0.85 });
-    const geo = new SphereGeometry(0.14, 8, 6);
-    [[-0.42, 0.2], [0.38, -0.26], [0.22, 0.36]].forEach(([px, pz]) => {
-      const sheep = new Mesh(geo, sheepMat);
-      sheep.position.set(px, 0.11, pz);
-      sheep.scale.set(1.25, 0.9, 0.95);
-      sheep.castShadow = true;
-      g.add(sheep);
+    const woolMat = new MeshStandardMaterial({ color: "#ffffff", roughness: 0.85 });
+    const headMat = new MeshStandardMaterial({ color: "#334155", roughness: 0.75 });
+    [[-0.42, 0.22], [0.4, -0.24]].forEach(([px, pz]) => {
+      const body = new Mesh(new SphereGeometry(0.14, 10, 8), woolMat);
+      body.position.set(px, 0.12, pz);
+      body.scale.set(1.3, 0.9, 0.92);
+      body.castShadow = true;
+      const head = new Mesh(new SphereGeometry(0.075, 8, 6), headMat);
+      head.position.set(px + 0.14, 0.15, pz);
+      g.add(body, head);
     });
   } else if (terrainKey === "GOLD") {
-    const goldMat = new MeshStandardMaterial({
+    const goldMat = new MeshPhysicalMaterial({
       color: "#fde047",
       emissive: "#d97706",
-      emissiveIntensity: 0.38,
-      metalness: 0.85,
-      roughness: 0.2,
+      emissiveIntensity: 0.35,
+      metalness: 0.92,
+      roughness: 0.15,
+      clearcoat: 0.8,
     });
-    const geo = new DodecahedronGeometry(0.2, 0);
-    [[-0.36, -0.2], [0.36, 0.2]].forEach(([px, pz]) => {
-      const crystal = new Mesh(geo, goldMat);
-      crystal.position.set(px, 0.16, pz);
+    [[-0.38, -0.22, 0.22], [0.38, 0.2, 0.19]].forEach(([px, pz, r]) => {
+      const crystal = new Mesh(new DodecahedronGeometry(r, 0), goldMat);
+      crystal.position.set(px, r * 0.85, pz);
       crystal.castShadow = true;
       g.add(crystal);
     });
-  } else if (terrainKey === "DESERT") {
-    const cactusMat = new MeshStandardMaterial({ color: "#15803d", roughness: 0.8 });
-    const cactus = new Mesh(new CylinderGeometry(0.06, 0.07, 0.34, 6), cactusMat);
-    cactus.position.set(0.45, 0.17, -0.22);
-    g.add(cactus);
   }
   return g;
 };
 
 /**
- * 카탄(Catan) Pure Three.js 3D 육각 군도 미니어처 디오라마 엔진.
+ * 카탄(Catan) 마헤급 AAA Pure Three.js 3D 육각 군도 디오라마 엔진.
+ * - 마헤 GLSL 해안선 파도 셰이더 + RoomEnvironment IBL + 실제 자원 일러스트 베벨 육각 타일
+ * - LatheGeometry 도적/기사/성채 미니어처 + RoundedBoxGeometry PBR 주사위
  */
 export class CatanSceneEngine {
   constructor(
@@ -147,7 +187,7 @@ export class CatanSceneEngine {
     this.boardGroup = new Group();
     this.piecesGroup = new Group();
     this.vfx = createThreeVfxKit();
-    this.diceKit = createThreeDiceKit({ maxDice: 2, dieSize: 0.88 });
+    this.diceKit = createThreeDiceKit({ maxDice: 2, dieSize: 0.86 });
 
     this.hexEntries = [];
     this.selectableRings = [];
@@ -166,69 +206,59 @@ export class CatanSceneEngine {
       defaultTheta: 0,
       defaultPhi: 0.68,
       topPhi: 0.2,
-      target: [0, 0.2, 0.25],
+      target: [0, 0.2, 0.2],
       shadowExtent: 12,
       onUpdate: (dt, elapsed) => this.update(dt, elapsed),
       onPick: (hits) => this.handlePick(hits),
       onContextLost,
     });
 
-    // 풀블리드 바다 베이스 (어두운 여백 제거)
-    const oceanGeo = new CylinderGeometry(26, 26, 0.36, 48);
-    this.oceanMat = new MeshStandardMaterial({
-      color: "#0284c7",
-      roughness: 0.26,
-      metalness: 0.18,
-    });
+    // RoomEnvironment 실사 스튜디오 IBL 반사 부착 (과노출 방지를 위해 적정 강도 0.32 적용)
+    this.envRT = attachStudioEnvironment(this.runtime.renderer, this.runtime.scene);
+    this.runtime.scene.environmentIntensity = 0.32;
+
+    // 마헤 GLSL 해안선 파도 & 수면 스파클 바다 셰이더 재사용!
+    this.oceanMat = createOceanMaterial("day");
+    const oceanGeo = new PlaneGeometry(92, 92, 56, 56);
+    oceanGeo.rotateX(-Math.PI / 2);
     this.oceanMesh = new Mesh(oceanGeo, this.oceanMat);
-    this.oceanMesh.position.y = -0.22;
-    this.oceanMesh.receiveShadow = true;
+    this.oceanMesh.position.y = -0.02;
 
-    const rimGeo = new CylinderGeometry(14.3, 14.5, 0.45, 48, 1, true);
-    const rimMat = new MeshStandardMaterial({
-      map: createWoodTexture({ base: "#5c341d", grain: "#3a1e0e" }),
-      roughness: 0.65,
-    });
-    const rimMesh = new Mesh(rimGeo, rimMat);
-    rimMesh.position.y = -0.2;
-
-    this.runtime.scene.add(this.oceanMesh, rimMesh, this.boardGroup, this.piecesGroup, this.diceKit.root, this.vfx.root);
+    this.runtime.scene.add(this.oceanMesh, this.boardGroup, this.piecesGroup, this.diceKit.root, this.vfx.root);
     this.applyTheme(false);
   }
 
   applyTheme(darkMode) {
     if (this.lastDarkMode === darkMode) return;
     this.lastDarkMode = darkMode;
+    updateOceanMood(this.oceanMat, darkMode ? "night" : "day");
     if (darkMode) {
-      this.oceanMat.color.set("#075985");
       this.runtime.setLightingPreset({
-        bg: "#04101f",
+        bg: "#030e1c",
         hemiTop: "#bae6fd",
         hemiBottom: "#082f49",
-        hemiIntensity: 0.85,
+        hemiIntensity: 0.82,
         keyColor: "#fef3c7",
-        keyIntensity: 1.35,
+        keyIntensity: 1.48,
         rimColor: "#38bdf8",
-        rimIntensity: 0.6,
+        rimIntensity: 0.68,
       });
     } else {
-      this.oceanMat.color.set("#0ea5e9");
       this.runtime.setLightingPreset({
-        bg: "#0369a1",
+        bg: "#075985",
         hemiTop: "#f0f9ff",
         hemiBottom: "#0c4a6e",
-        hemiIntensity: 1.05,
+        hemiIntensity: 1.04,
         keyColor: "#fffbeb",
-        keyIntensity: 1.48,
+        keyIntensity: 1.56,
         rimColor: "#7dd3fc",
-        rimIntensity: 0.45,
+        rimIntensity: 0.48,
       });
     }
   }
 
   handlePick(hits) {
     if (!hits || !hits.length) return;
-    // 정점 -> 변 -> 타일 우선순위
     const priority = { vertex: 3, edge: 2, hex: 1 };
     let best = null;
     for (const hit of hits) {
@@ -252,7 +282,10 @@ export class CatanSceneEngine {
         if (obj.geometry) obj.geometry.dispose();
         if (obj.material) {
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          mats.forEach((m) => m.dispose?.());
+          mats.forEach((m) => {
+            if (m.map && !m.map.userData?.sharedCache) m.map.dispose();
+            m.dispose?.();
+          });
         }
       });
     }
@@ -285,11 +318,11 @@ export class CatanSceneEngine {
     const colorBySeat = new Map(
       catanPlayers.map((p) => [
         Number(get(p, "seat_no", "seatNo", 0)),
-        PLAYER_COLORS[String(p.color || "").toUpperCase()] || "#f8fafc",
+        PLAYER_COLORS[String(p.color || "").toUpperCase()] || PLAYER_COLORS.WHITE,
       ]),
     );
 
-    // 1. 지형 육각 보드 리빌드 (지형/선택/숫자 변경 시)
+    // 1. 스튜디오 일러스트 매핑 베벨 육각 지형 보드
     const boardSig = hexes
       .map((h) => `${h.id}:${h.terrain}:${get(h, "number_token", "numberToken", 0)}:${Number(h.id) === Number(selectedHexId)}:${Number(get(h, "number_token", "numberToken", 0)) === Number(lastRoll)}`)
       .join("|");
@@ -299,11 +332,11 @@ export class CatanSceneEngine {
       this.clearGroup(this.boardGroup);
       this.hexEntries = [];
 
-      const hexRadius3D = Math.max(0.85, Number(radius || 8.4) * SCALE * 0.96);
+      const hexRadius3D = Math.max(0.84, Number(radius || 8.4) * SCALE * 0.93);
 
       hexes.forEach((hex) => {
         const terrainKey = String(hex.terrain || "DESERT").toUpperCase();
-        const pal = TERRAIN_PALETTE[terrainKey] || TERRAIN_PALETTE.DESERT;
+        const art = TERRAIN_ART[terrainKey] || TERRAIN_ART.DESERT;
         const pos = toWorld(hex.x, hex.y);
         const isSelected = Number(hex.id) === Number(selectedHexId);
         const numberToken = Number(get(hex, "number_token", "numberToken", 0));
@@ -312,57 +345,62 @@ export class CatanSceneEngine {
         const group = new Group();
         group.position.set(pos.x, 0, pos.z);
 
-        const tileGeo = new CylinderGeometry(hexRadius3D, hexRadius3D * 1.03, pal.height, 6);
-        // Pointy-top hex alignment matching CatanBoard SVG (angle -30deg + 60deg*i)
-        tileGeo.rotateY(0);
-        const tileMat = new MeshStandardMaterial({
-          color: pal.top,
-          roughness: terrainKey === "SEA" ? 0.25 : 0.78,
-          metalness: terrainKey === "GOLD" ? 0.35 : 0.06,
+        const hexGeo = createBeveledHexGeometry(hexRadius3D, art.height);
+        const studioMap = art.url ? loadStudioTexture(art.url) : null;
+        const topMat = new MeshStandardMaterial({
+          map: studioMap || null,
+          color: art.tint,
+          roughness: terrainKey === "GOLD" ? 0.25 : 0.66,
+          metalness: terrainKey === "GOLD" ? 0.45 : 0.08,
           emissive: isSelected ? "#fbbf24" : isHotRoll ? "#f59e0b" : "#000000",
-          emissiveIntensity: isSelected ? 0.38 : isHotRoll ? 0.32 : 0,
+          emissiveIntensity: isSelected ? 0.35 : isHotRoll ? 0.3 : 0,
         });
-        const tileMesh = new Mesh(tileGeo, tileMat);
-        tileMesh.position.y = pal.height / 2;
+        const sideMat = new MeshStandardMaterial({
+          color: art.rim,
+          roughness: 0.72,
+          metalness: 0.1,
+        });
+
+        const tileMesh = new Mesh(hexGeo, [topMat, sideMat]);
         tileMesh.receiveShadow = true;
         tileMesh.castShadow = true;
         tileMesh.userData = { pickType: "hex", id: Number(hex.id) };
         group.add(tileMesh);
 
-        // 지형 3D 소품
-        group.add(buildTerrainProps(terrainKey, pal.height));
+        // 조형된 미니어처 지형 소품
+        group.add(buildSculptedTerrainProps(terrainKey, art.height));
 
-        // 숫자 토큰 원반
+        // 양각 황동 림 숫자 토큰 원반
         if (numberToken > 0) {
           const isHigh = numberToken === 6 || numberToken === 8;
           const tokenTex = createRoundTokenTexture({
             text: String(numberToken),
             subText: isHigh ? "•••" : "",
             bg: isHotRoll ? "#fef08a" : "#fffbeb",
-            rim: isHigh ? "#dc2626" : "#78350f",
+            rim: isHigh ? "#dc2626" : "#92400e",
             ink: isHigh ? "#dc2626" : "#1e293b",
             accent: isHigh ? "#ef4444" : "#b45309",
           });
           const chipMesh = new Mesh(
-            new CylinderGeometry(0.54, 0.56, 0.12, 22),
+            new CylinderGeometry(0.54, 0.57, 0.13, 28),
             [
-              new MeshStandardMaterial({ color: "#92400e", roughness: 0.6 }),
-              new MeshStandardMaterial({ map: tokenTex, roughness: 0.4 }),
+              new MeshStandardMaterial({ color: "#b45309", metalness: 0.75, roughness: 0.28 }),
+              new MeshStandardMaterial({ map: tokenTex, roughness: 0.32, metalness: 0.08 }),
               new MeshStandardMaterial({ color: "#78350f", roughness: 0.6 }),
             ],
           );
-          chipMesh.position.y = pal.height + 0.06;
+          chipMesh.position.y = art.height + 0.065;
           chipMesh.castShadow = true;
           chipMesh.userData = { pickType: "hex", id: Number(hex.id) };
           group.add(chipMesh);
         }
 
         this.boardGroup.add(group);
-        this.hexEntries.push({ id: Number(hex.id), pos, height: pal.height, numberToken });
+        this.hexEntries.push({ id: Number(hex.id), pos, height: art.height, numberToken });
       });
     }
 
-    // 2. 도로 · 정착지 · 도시 · 기사 · 도적 · 해적 · 클릭 앵커 리빌드
+    // 2. 도로 · 정착지 · 성채(도시) · 기사 · 도적 · 클릭 앵커
     const piecesSig = [
       edges.map((e) => `${e.id}:${get(e, "owner_seat_no", "ownerSeatNo", 0)}:${get(e, "ship_owner_seat_no", "shipOwnerSeatNo", 0)}:${Number(e.id) === Number(selectedEdgeId)}`).join(","),
       vertices.map((v) => `${v.id}:${get(v, "owner_seat_no", "ownerSeatNo", 0)}:${get(v, "building_type", "buildingType", "")}:${get(v, "knight_owner_seat_no", "knightOwnerSeatNo", 0)}:${Number(v.id) === Number(selectedVertexId)}`).join(","),
@@ -374,7 +412,7 @@ export class CatanSceneEngine {
       this.clearGroup(this.piecesGroup);
       this.selectableRings = [];
 
-      // 변(도로 & 배 & 선택 앵커)
+      // 베벨 도로
       edges.forEach((edge) => {
         const owner = Number(get(edge, "owner_seat_no", "ownerSeatNo", 0));
         const shipOwner = Number(get(edge, "ship_owner_seat_no", "shipOwnerSeatNo", 0));
@@ -392,41 +430,42 @@ export class CatanSceneEngine {
         }
 
         if (owner || shipOwner) {
-          const col = colorBySeat.get(owner || shipOwner) || "#f8fafc";
+          const pal = colorBySeat.get(owner || shipOwner) || PLAYER_COLORS.WHITE;
           const road = new Mesh(
-            new BoxGeometry(len, 0.14, 0.16),
-            new MeshStandardMaterial({
-              color: col,
-              roughness: 0.35,
+            new RoundedBoxGeometry(len, 0.16, 0.18, 2, 0.04),
+            new MeshPhysicalMaterial({
+              color: pal.body,
+              roughness: 0.25,
+              metalness: 0.12,
+              clearcoat: 0.65,
               emissive: selected ? "#fbbf24" : "#000000",
               emissiveIntensity: selected ? 0.5 : 0,
             }),
           );
-          road.position.set(pMid.x, 0.56, pMid.z);
+          road.position.set(pMid.x, 0.54, pMid.z);
           road.rotation.y = -angle;
           road.castShadow = true;
           road.userData = { pickType: "edge", id: Number(edge.id) };
           this.piecesGroup.add(road);
         } else {
-          // 빈 변 터치 히트 노드
           const node = new Mesh(
-            new BoxGeometry(0.32, 0.08, 0.16),
+            new RoundedBoxGeometry(0.32, 0.08, 0.16, 2, 0.02),
             new MeshStandardMaterial({
-              color: selected ? "#fbbf24" : "#cbd5e1",
+              color: selected ? "#fbbf24" : "#e2e8f0",
               transparent: true,
-              opacity: selected ? 0.95 : 0.42,
+              opacity: selected ? 0.95 : 0.36,
               emissive: selected ? "#f59e0b" : "#000000",
               emissiveIntensity: selected ? 0.6 : 0,
             }),
           );
-          node.position.set(pMid.x, 0.52, pMid.z);
+          node.position.set(pMid.x, 0.5, pMid.z);
           node.rotation.y = -angle;
           node.userData = { pickType: "edge", id: Number(edge.id) };
           this.piecesGroup.add(node);
         }
       });
 
-      // 정점(정착지 · 도시 · 기사 · 선택 앵커)
+      // 정착지 · 성채(도시) · 기사
       vertices.forEach((vertex) => {
         const owner = Number(get(vertex, "owner_seat_no", "ownerSeatNo", 0));
         const bType = String(get(vertex, "building_type", "buildingType", "")).toUpperCase();
@@ -435,37 +474,38 @@ export class CatanSceneEngine {
         const pos = toWorld(vertex.x, vertex.y);
 
         if (owner) {
-          const col = colorBySeat.get(owner) || "#f8fafc";
-          const mat = new MeshStandardMaterial({
-            color: col,
-            roughness: 0.32,
+          const pal = colorBySeat.get(owner) || PLAYER_COLORS.WHITE;
+          const bodyMat = new MeshPhysicalMaterial({
+            color: pal.body,
+            roughness: 0.24,
             metalness: 0.12,
+            clearcoat: 0.72,
             emissive: selected ? "#fbbf24" : "#000000",
             emissiveIntensity: selected ? 0.45 : 0,
           });
+          const roofMat = new MeshStandardMaterial({ color: pal.roof, roughness: 0.35, metalness: 0.2 });
           const g = new Group();
-          g.position.set(pos.x, 0.52, pos.z);
+          g.position.set(pos.x, 0.5, pos.z);
 
           if (bType === "CITY") {
-            const base = new Mesh(new BoxGeometry(0.46, 0.36, 0.34), mat);
-            base.position.y = 0.18;
-            const tower = new Mesh(new BoxGeometry(0.24, 0.62, 0.24), mat);
-            tower.position.set(-0.1, 0.31, 0);
-            const roof = new Mesh(new ConeGeometry(0.2, 0.24, 4), mat);
-            roof.position.set(-0.1, 0.72, 0);
-            roof.rotation.y = Math.PI / 4;
-            [base, tower, roof].forEach((m) => {
+            const hall = new Mesh(new RoundedBoxGeometry(0.52, 0.38, 0.38, 2, 0.04), bodyMat);
+            hall.position.y = 0.19;
+            const tower = new Mesh(new CylinderGeometry(0.16, 0.19, 0.68, 8), bodyMat);
+            tower.position.set(-0.12, 0.34, 0);
+            const spire = new Mesh(new ConeGeometry(0.21, 0.3, 8), roofMat);
+            spire.position.set(-0.12, 0.82, 0);
+            [hall, tower, spire].forEach((m) => {
               m.castShadow = true;
               m.userData = { pickType: "vertex", id: Number(vertex.id) };
               g.add(m);
             });
           } else {
-            const body = new Mesh(new BoxGeometry(0.34, 0.28, 0.32), mat);
-            body.position.y = 0.14;
-            const roof = new Mesh(new ConeGeometry(0.27, 0.24, 4), mat);
-            roof.position.y = 0.38;
+            const house = new Mesh(new RoundedBoxGeometry(0.38, 0.3, 0.34, 2, 0.04), bodyMat);
+            house.position.y = 0.15;
+            const roof = new Mesh(new ConeGeometry(0.3, 0.26, 4), roofMat);
+            roof.position.y = 0.42;
             roof.rotation.y = Math.PI / 4;
-            [body, roof].forEach((m) => {
+            [house, roof].forEach((m) => {
               m.castShadow = true;
               m.userData = { pickType: "vertex", id: Number(vertex.id) };
               g.add(m);
@@ -474,61 +514,61 @@ export class CatanSceneEngine {
           this.piecesGroup.add(g);
         } else {
           const node = new Mesh(
-            new CylinderGeometry(selected ? 0.24 : 0.16, selected ? 0.24 : 0.16, 0.12, 14),
+            new CylinderGeometry(selected ? 0.24 : 0.16, selected ? 0.24 : 0.16, 0.12, 18),
             new MeshStandardMaterial({
               color: selected ? "#fbbf24" : "#ffffff",
               emissive: selected ? "#f59e0b" : "#000000",
               emissiveIntensity: selected ? 0.65 : 0,
-              roughness: 0.4,
+              roughness: 0.35,
             }),
           );
-          node.position.set(pos.x, 0.54, pos.z);
+          node.position.set(pos.x, 0.52, pos.z);
           node.userData = { pickType: "vertex", id: Number(vertex.id) };
           this.piecesGroup.add(node);
         }
 
         if (selected) {
           const ring = new Mesh(
-            new RingGeometry(0.28, 0.4, 24),
+            new RingGeometry(0.3, 0.44, 28),
             new MeshBasicMaterial({ color: "#fde047", transparent: true, opacity: 0.92, side: 2 }),
           );
           ring.rotation.x = -Math.PI / 2;
-          ring.position.set(pos.x, 0.62, pos.z);
+          ring.position.set(pos.x, 0.6, pos.z);
           this.piecesGroup.add(ring);
           this.selectableRings.push(ring);
         }
 
         if (knightOwner) {
-          const kCol = colorBySeat.get(knightOwner) || "#f8fafc";
+          const kPal = colorBySeat.get(knightOwner) || PLAYER_COLORS.WHITE;
+          const pawnPts = [new Vector2(0.01, 0), new Vector2(0.22, 0), new Vector2(0.16, 0.22), new Vector2(0.12, 0.46), new Vector2(0.18, 0.56), new Vector2(0.01, 0.68)];
           const pawn = new Mesh(
-            new CylinderGeometry(0.12, 0.18, 0.5, 10),
-            new MeshStandardMaterial({ color: kCol, metalness: 0.45, roughness: 0.35 }),
+            new LatheGeometry(pawnPts, 16),
+            new MeshStandardMaterial({ color: kPal.body, metalness: 0.65, roughness: 0.25 }),
           );
-          pawn.position.set(pos.x, 0.85, pos.z);
+          pawn.position.set(pos.x, 0.52, pos.z);
           pawn.castShadow = true;
           pawn.userData = { pickType: "vertex", id: Number(vertex.id) };
           this.piecesGroup.add(pawn);
         }
       });
 
-      // 도적 / 해적 말
+      // LatheGeometry 도적 피규어
       const robberHex = hexes.find((h) => Number(h.id) === Number(robberHexId));
       if (robberHex) {
         const pos = toWorld(robberHex.x, robberHex.y);
         const robberGroup = new Group();
-        const darkMat = new MeshStandardMaterial({ color: "#1e293b", roughness: 0.4, metalness: 0.3 });
-        const body = new Mesh(new CylinderGeometry(0.14, 0.24, 0.56, 12), darkMat);
-        body.position.y = 0.28;
-        const head = new Mesh(new SphereGeometry(0.18, 12, 10), darkMat);
-        head.position.y = 0.64;
+        const darkMat = new MeshPhysicalMaterial({ color: "#0f172a", roughness: 0.24, metalness: 0.45, clearcoat: 0.6 });
+        const pts = [new Vector2(0.01, 0), new Vector2(0.28, 0), new Vector2(0.24, 0.14), new Vector2(0.16, 0.5), new Vector2(0.2, 0.68), new Vector2(0.14, 0.84), new Vector2(0.01, 0.88)];
+        const pawn = new Mesh(new LatheGeometry(pts, 20), darkMat);
+        pawn.castShadow = true;
         const aura = new Mesh(
-          new RingGeometry(0.32, 0.44, 20),
-          new MeshBasicMaterial({ color: "#ef4444", transparent: true, opacity: 0.78, side: 2 }),
+          new RingGeometry(0.34, 0.48, 24),
+          new MeshBasicMaterial({ color: "#ef4444", transparent: true, opacity: 0.82, side: 2 }),
         );
         aura.rotation.x = -Math.PI / 2;
         aura.position.y = 0.04;
-        robberGroup.add(body, head, aura);
-        robberGroup.position.set(pos.x + 0.42, 0.54, pos.z + 0.35);
+        robberGroup.add(pawn, aura);
+        robberGroup.position.set(pos.x + 0.42, 0.5, pos.z + 0.34);
         this.piecesGroup.add(robberGroup);
       }
 
@@ -536,17 +576,17 @@ export class CatanSceneEngine {
       if (pirateHex) {
         const pos = toWorld(pirateHex.x, pirateHex.y);
         const ship = new Mesh(
-          new BoxGeometry(0.54, 0.22, 0.26),
-          new MeshStandardMaterial({ color: "#0f172a", roughness: 0.5 }),
+          new RoundedBoxGeometry(0.58, 0.22, 0.28, 2, 0.05),
+          new MeshStandardMaterial({ color: "#0f172a", roughness: 0.45 }),
         );
-        ship.position.set(pos.x, 0.32, pos.z);
+        ship.position.set(pos.x, 0.28, pos.z);
         this.piecesGroup.add(ship);
       }
 
       this.runtime.setPickTargets([this.piecesGroup, this.boardGroup]);
     }
 
-    // 3. 3D 주사위 & 수확 버스트
+    // 3. 3D 주사위 & 수확 자원 오브 버스트
     const d1 = Number(die1 || 0);
     const d2 = Number(die2 || 0);
     const rollSig = `${lastRoll}:${d1}:${d2}`;
@@ -556,21 +596,27 @@ export class CatanSceneEngine {
       const v2 = d2 || Math.max(1, Math.min(6, lastRoll - v1));
       this.diceKit.syncDice(
         [
-          { value: v1, x: -0.78, y: 0.48, z: 5.25, yaw: -0.18 },
-          { value: v2, x: 0.78, y: 0.48, z: 5.15, yaw: 0.22, bodyColor: "#fef08a", redPipColor: "#dc2626" },
+          { value: v1, x: -0.82, y: 0.48, z: 5.2, yaw: -0.18 },
+          { value: v2, x: 0.82, y: 0.48, z: 5.1, yaw: 0.22, bodyColor: "#fef08a", redPipColor: "#dc2626" },
         ],
-        { rollKey: rollSig, startFrom: { x: 0, y: 3.6, z: 7.6 } },
+        { rollKey: rollSig, startFrom: { x: 0, y: 3.6, z: 7.5 } },
       );
 
       this.hexEntries
         .filter((e) => e.numberToken === Number(lastRoll) && e.id !== Number(robberHexId))
         .forEach((entry) => {
-          this.vfx.emitRing({ x: entry.pos.x, y: entry.height + 0.1, z: entry.pos.z, color: "#fde047", maxScale: 2.8 });
-          this.vfx.emitBurst({ x: entry.pos.x, y: entry.height + 0.35, z: entry.pos.z, color: "#fbbf24", count: 8, speed: 1.4 });
+          this.vfx.emitRing({ x: entry.pos.x, y: entry.height + 0.12, z: entry.pos.z, color: "#fde047", maxScale: 3.0 });
+          this.vfx.emitBurst({ x: entry.pos.x, y: entry.height + 0.35, z: entry.pos.z, color: "#fbbf24", count: 10, speed: 1.5 });
+          this.vfx.emitArcToken({
+            from: { x: entry.pos.x, y: entry.height + 0.4, z: entry.pos.z },
+            to: { x: 0, y: 0.8, z: 6.2 },
+            color: "#fde047",
+            duration: 0.65,
+            arcHeight: 2.2,
+          });
         });
     }
 
-    // 항구 투영 데이터 보관
     this.latestPorts = ports
       .map((port) => {
         const edge = edges.find((e) => Number(e.id) === Number(get(port, "edge_id", "edgeId", 0)));
@@ -586,10 +632,11 @@ export class CatanSceneEngine {
   }
 
   update(dt, elapsed) {
-    this.oceanMesh.position.y = -0.22 + Math.sin(elapsed * 1.6) * 0.035;
+    if (this.oceanMat?.uniforms?.uTime) {
+      this.oceanMat.uniforms.uTime.value = elapsed;
+    }
     this.selectableRings.forEach((ring) => {
-      const s = 1 + Math.sin(elapsed * 5.2) * 0.14;
-      ring.scale.setScalar(s);
+      ring.scale.setScalar(1 + Math.sin(elapsed * 5.2) * 0.14);
     });
     this.diceKit.update(dt);
     this.vfx.update(dt);
@@ -614,6 +661,7 @@ export class CatanSceneEngine {
   }
 
   dispose() {
+    this.envRT?.dispose();
     this.vfx.dispose();
     this.diceKit.dispose();
     this.runtime.dispose();

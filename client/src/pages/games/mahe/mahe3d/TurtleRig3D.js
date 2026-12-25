@@ -16,9 +16,10 @@ export const TURTLE_STACK_STEP_Y = 0.56;
 
 const createShellTexture = (seatNo, palette) => {
   const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 512;
   const ctx = canvas.getContext("2d");
+  ctx.scale(2, 2);
 
   const grad = ctx.createRadialGradient(112, 92, 18, 128, 128, 130);
   grad.addColorStop(0, palette.shellHi);
@@ -62,6 +63,7 @@ const createShellTexture = (seatNo, palette) => {
 
   const tex = new CanvasTexture(canvas);
   tex.colorSpace = SRGBColorSpace;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
 };
