@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { BookOpen, Coins, Crown, Hammer, RefreshCw, Shield, Sparkles, Target, Users } from "lucide-react";
 import { notify, notifyError, notifySuccess } from "../../utils/toast.js";
@@ -47,6 +47,9 @@ import {
   CitadelsStageShell,
 } from "./citadels/CitadelsCard3D.jsx";
 import { GameBoardSkeleton } from "./shared/GameBoardSkeleton.jsx";
+import { Game3DModeTogglePill, useGame3DMode } from "./shared/three3d/Game3DStageFrame.jsx";
+
+const Citadels3DStage = lazy(() => import("./citadels/Citadels3DStage.jsx"));
 
 const GAME_CODE = "citadels";
 const ROOM_STORAGE_KEY = "citadels_last_room_id";
@@ -4353,6 +4356,7 @@ export const CitadelsGame = () => {
   const isPlayingOrFinished = Boolean(selectedRoom && status !== "WAITING");
   useImmersiveGameChrome(isPlayingOrFinished);
   const shellUi = useGameShellUi({ resetKey: roomIdOf(selectedRoom) || "" });
+  const cit3D = useGame3DMode("citadels");
   const hostMemberId = Number(selectedRoom?.hostMemberId || 0);
   const isHost = Boolean(selectedRoom && hostMemberId === myMemberId);
   const mySeatNo = seatNoOf(players.find((player) => memberIdOf(player) === myMemberId));
@@ -5717,10 +5721,28 @@ export const CitadelsGame = () => {
                   <GameBottomDockSpacer />
 
                   <CitadelsGlassPanel>
-                    <div className="mb-3 flex items-center gap-2 text-base font-black text-ink">
-                      <Users className="h-4 w-4 text-amber-500" />
-                      도시 현황
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-base font-black text-ink">
+                        <Users className="h-4 w-4 text-amber-500" />
+                        도시 현황
+                      </div>
+                      <Game3DModeTogglePill is3D={cit3D.is3D} onToggle={cit3D.setMode} disabled={!cit3D.webglOk} />
                     </div>
+                    {cit3D.is3D && (
+                      <div className="mb-3">
+                        <Suspense fallback={<div className="h-[260px] w-full animate-pulse rounded-3xl bg-slate-900/80" />}>
+                          <Citadels3DStage
+                            citadelsPlayers={citadelsPlayers}
+                            activeSeatNo={activeSeatNo}
+                            crownSeatNo={Number(get(gameState, "crown_seat_no", "crownSeatNo", 0))}
+                            mySeatNo={mySeatNo}
+                            playerName={(seat) => playerName(players, seat)}
+                            onSwitchTo2D={cit3D.switchTo2D}
+                            onWebGLFallback={cit3D.handleWebGLFallback}
+                          />
+                        </Suspense>
+                      </div>
+                    )}
                     <div className="grid gap-3 md:grid-cols-2">
                       {citadelsPlayers.map((player) => {
                         const seatNo = Number(get(player, "seat_no", "seatNo", 0));

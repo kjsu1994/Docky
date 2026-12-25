@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Dices, Shield } from "lucide-react";
 import { notifyError, notifySuccess } from "../../utils/toast.js";
 import { GameResultSpotlight } from "./GameUxAssets.jsx";
 import { GamePhaseBanner, TactileDice3D, useGameFx } from "../../game-motion/index.js";
 import { GameBottomActionDock, GameBottomDockSpacer } from "../../components/game-shell/index.js";
 import { GameBoardSkeleton } from "./shared/GameBoardSkeleton.jsx";
+import { Game3DModeTogglePill, useGame3DMode } from "./shared/three3d/Game3DStageFrame.jsx";
 import {
   CatanMapZoomControls,
   CatanResourceHandGrid,
   CatanStageShell,
 } from "./catan/CatanAaaPrimitives.jsx";
+
+const Catan3DStage = lazy(() => import("./catan/Catan3DStage.jsx"));
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -4114,7 +4117,8 @@ const CatanBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) => 
     </div>
   );
 
-  const { playFoley, haptic, confetti } = useGameFx();
+  const { playFoley, haptic, confetti, reducedMotion } = useGameFx();
+  const catan3D = useGame3DMode("catan", { reducedMotion });
   const stageRef = useRef(null);
   const vfxRef = useRef(null);
   const [mapZoom, setMapZoom] = useState(1);
@@ -4361,7 +4365,38 @@ const CatanBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) => 
               </div>
             </div>
           )}
-          <CatanMapZoomControls zoom={mapZoom} onZoomChange={setMapZoom} />
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <CatanMapZoomControls zoom={mapZoom} onZoomChange={setMapZoom} />
+            <Game3DModeTogglePill is3D={catan3D.is3D} onToggle={catan3D.setMode} disabled={!catan3D.webglOk} />
+          </div>
+          {catan3D.is3D ? (
+            <div data-fx-anchor="catan-map" className="w-full">
+              <Suspense fallback={<div className="h-[360px] w-full animate-pulse rounded-3xl bg-slate-900/80" />}>
+                <Catan3DStage
+                  hexes={hexes}
+                  edges={edges}
+                  vertices={vertices}
+                  ports={ports}
+                  catanPlayers={catanPlayers}
+                  radius={radius}
+                  selectedHexId={selectedHexId}
+                  selectedEdgeId={selectedEdgeId}
+                  selectedVertexId={selectedVertexId}
+                  robberHexId={robberHexId}
+                  pirateHexId={pirateHexId}
+                  lastRoll={lastRoll}
+                  die1={catanDiceFaces?.[0] || 0}
+                  die2={catanDiceFaces?.[1] || 0}
+                  zoom={mapZoom}
+                  onSelectHex={(id) => setSelectedHexId(Number(id))}
+                  onSelectEdge={(id) => setSelectedEdgeId(Number(id))}
+                  onSelectVertex={(id) => setSelectedVertexId(Number(id))}
+                  onSwitchTo2D={catan3D.switchTo2D}
+                  onWebGLFallback={catan3D.handleWebGLFallback}
+                />
+              </Suspense>
+            </div>
+          ) : (
           <div
             data-fx-anchor="catan-map"
             className={`relative aspect-[1.08/1] w-full rounded-2xl bg-gradient-to-br from-sky-200 via-cyan-100 to-blue-200 p-2 ${
@@ -4844,6 +4879,7 @@ const CatanBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) => 
             </svg>
             </div>
           </div>
+          )}
           <div className="mt-2 xl:hidden">
             {renderSelectedTargetSummary({
               className: "shadow-sm",

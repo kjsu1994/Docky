@@ -1,14 +1,17 @@
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { Crown, Coins, ShieldAlert, Sparkles, Layers, EyeOff } from "lucide-react";
 import { NoThanksCardFace, NoThanksChipToken } from "../../../common/NoThanksVisuals.jsx";
 import { GameActionSheet } from "../shared/GameActionSheet.jsx";
 import { GameBottomActionDock, GameBottomDockSpacer } from "../../../components/game-shell/index.js";
+import { Game3DModeTogglePill, useGame3DMode } from "../shared/three3d/Game3DStageFrame.jsx";
 import { NoThanksFxCanvas } from "./NoThanksFxCanvas.jsx";
 import {
   findOpponentAdjacency,
   groupNoThanksRuns,
   previewNoThanksTake,
 } from "./noThanksLogicHelpers.js";
+
+const NoThanks3DStage = lazy(() => import("./NoThanks3DStage.jsx"));
 
 const buildResponsivePotChips = (potChips) => {
   const visible = Math.min(Math.max(0, Number(potChips) || 0), 18);
@@ -79,6 +82,7 @@ export const NoThanksVaultStage = ({
   const mustTake = isMyTurn && Number(mePlayer?.chips || 0) <= 0;
   const recentLogs = Array.isArray(gameState?.recentActions) ? [...gameState.recentActions].reverse().slice(0, 4) : [];
   const [impactOpen, setImpactOpen] = useState(false);
+  const nt3D = useGame3DMode("no-thanks", { reducedMotion });
   const cardTierArt = Number(currentCard || 0) <= 13
     ? "/images/no-thanks/art/tier-low.jpg"
     : Number(currentCard || 0) <= 24
@@ -134,6 +138,7 @@ export const NoThanksVaultStage = ({
           </div>
           {!isFinished && (
             <div className="flex items-center gap-2">
+              <Game3DModeTogglePill is3D={nt3D.is3D} onToggle={nt3D.setMode} disabled={!nt3D.webglOk} />
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-black shadow-sm ${
                   isMyTurn
@@ -258,9 +263,23 @@ export const NoThanksVaultStage = ({
           </div>
         ) : (
           /* ACTIVE GAMEPLAY STAGE */
-          <div className="mt-3.5 grid items-center gap-3.5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+          <div className="mt-3.5 space-y-3">
+          {nt3D.is3D && (
+            <Suspense fallback={<div className="h-[260px] w-full animate-pulse rounded-3xl bg-slate-900/80" />}>
+              <NoThanks3DStage
+                currentCard={currentCard}
+                potChips={potChips}
+                deckRemaining={deckRemaining}
+                connected={Boolean(takePreview.connected)}
+                isBridge={takePreview.runEffect === "BRIDGE"}
+                onSwitchTo2D={nt3D.switchTo2D}
+                onWebGLFallback={nt3D.handleWebGLFallback}
+              />
+            </Suspense>
+          )}
+          <div className={`grid items-center gap-3.5 ${nt3D.is3D ? "grid-cols-1" : "md:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]"}`}>
             {/* Left: Hero 3D Vault Card Pedestal */}
-            <div className="flex flex-col items-center">
+            <div className={`flex flex-col items-center ${nt3D.is3D ? "hidden" : ""}`}>
               <div className="relative">
                 {/* 3D 물리 카드 덱 두께 레이어 */}
                 {deckRemaining > 1 && (
@@ -417,6 +436,16 @@ export const NoThanksVaultStage = ({
                     </span>
                   </div>
                 )}
+                {nt3D.is3D && takePreview.valid && (
+                  <button
+                    type="button"
+                    onClick={() => setImpactOpen(true)}
+                    className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-300/60 bg-amber-500/15 px-3 py-1.5 text-xs font-black text-amber-900 dark:text-amber-200"
+                  >
+                    <span>내 기준 수령 시: {takePreview.label}</span>
+                    <span className="rounded-full bg-black/15 px-1.5 py-0.5 text-[10px]">상세</span>
+                  </button>
+                )}
               </div>
 
               {/* Primary Tactile Action Buttons (데스크톱 인라인, 모바일은 하단 영구 고정 독) */}
@@ -463,6 +492,7 @@ export const NoThanksVaultStage = ({
                 </button>
               </div>
             </div>
+          </div>
           </div>
         )}
 

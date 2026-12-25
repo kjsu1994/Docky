@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Crown } from "lucide-react";
 import { m } from "motion/react";
 import { notifyError } from "../../utils/toast.js";
@@ -8,6 +8,9 @@ import { GameBottomActionDock, GameBottomDockSpacer } from "../../components/gam
 import { useReactiveTheme } from "./shared/useReactiveTheme.js";
 import { GameBoardSkeleton } from "./shared/GameBoardSkeleton.jsx";
 import { GameVfxOverlay } from "./shared/boardFxPrimitives.jsx";
+import { Game3DModeTogglePill, useGame3DMode } from "./shared/three3d/Game3DStageFrame.jsx";
+
+const Dalmuti3DStage = lazy(() => import("./dalmuti/Dalmuti3DStage.jsx"));
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -1122,6 +1125,8 @@ const DalmutiActionRoutePanel = ({
 };
 
 const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) => {
+  const { reducedMotion } = useGameFx();
+  const dalmuti3D = useGame3DMode("dalmuti", { reducedMotion });
   const [selectedCardIds, setSelectedCardIds] = useState([]);
   const phase = gameState?.phase || "PLAYING";
   const roundNo = Number(get(gameState, "round_no", "roundNo", 1));
@@ -1650,9 +1655,12 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
             </span>
           )}
         </div>
-        <span className="text-xs font-bold tabular-nums opacity-75 whitespace-nowrap">
-          패스 {passCount}/{requiredPassCount}
-        </span>
+        <div className="flex items-center gap-2">
+          <Game3DModeTogglePill is3D={dalmuti3D.is3D} onToggle={dalmuti3D.setMode} disabled={!dalmuti3D.webglOk} />
+          <span className="text-xs font-bold tabular-nums opacity-75 whitespace-nowrap">
+            패스 {passCount}/{requiredPassCount}
+          </span>
+        </div>
       </header>
 
       <div className="relative z-10 grid gap-5 p-4 sm:p-6 xl:grid-cols-[minmax(0,1fr)_360px]">
@@ -1679,7 +1687,29 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
               </div>
             </div>
 
-            {currentTrick ? (
+            {dalmuti3D.is3D ? (
+              <div className="mt-4" data-fx-anchor="dalmuti-trick-center">
+                <Suspense fallback={<div className="h-[260px] w-full animate-pulse rounded-3xl bg-slate-900/80" />}>
+                  <Dalmuti3DStage
+                    currentTrickRank={currentTrickRank}
+                    currentTrickCount={currentTrickCount}
+                    currentTrickName={get(currentTrick, "rank_name", "rankName", "")}
+                    turnOrderSeatNos={turnOrderSeatNos}
+                    activeSeatNo={activeSeatNo}
+                    mySeatNo={mySeatNo}
+                    handCountBySeat={Object.fromEntries(
+                      dalmutiPlayers.map((p) => [
+                        Number(get(p, "seat_no", "seatNo", 0)),
+                        Number(get(p, "hand_count", "handCount", 0)),
+                      ]),
+                    )}
+                    playerName={playerName}
+                    onSwitchTo2D={dalmuti3D.switchTo2D}
+                    onWebGLFallback={dalmuti3D.handleWebGLFallback}
+                  />
+                </Suspense>
+              </div>
+            ) : currentTrick ? (
               <m.div
                 key={trickSig || "trick"}
                 data-fx-anchor="dalmuti-trick-center"

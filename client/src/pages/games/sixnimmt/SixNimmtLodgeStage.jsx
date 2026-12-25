@@ -1,7 +1,11 @@
+import { lazy, Suspense } from "react";
 import { FastForward, Flame, ShieldAlert, Sparkles, Trophy } from "lucide-react";
 import { m } from "motion/react";
 import { SPRING_CARD_DEAL } from "../../../game-motion/index.js";
+import { Game3DModeTogglePill, useGame3DMode } from "../shared/three3d/Game3DStageFrame.jsx";
 import { SixNimmtFxCanvas } from "./SixNimmtFxCanvas.jsx";
+
+const SixNimmt3DStage = lazy(() => import("./SixNimmt3DStage.jsx"));
 
 const getField = (obj, snake, camel, fallback) =>
   obj?.[camel] ?? obj?.[snake] ?? fallback;
@@ -40,6 +44,7 @@ export const SixNimmtLodgeStage = ({
   renderCard,
 }) => {
   const showRevealBay = Array.isArray(revealedCards) && revealedCards.length > 0;
+  const sn3D = useGame3DMode("six-nimmt", { reducedMotion });
 
   return (
     <section
@@ -82,6 +87,7 @@ export const SixNimmtLodgeStage = ({
             <div className="mt-0.5 text-lg font-black text-ink sm:text-xl">{phaseLabel}</div>
           </div>
           <div className="flex items-center gap-1.5">
+            <Game3DModeTogglePill is3D={sn3D.is3D} onToggle={sn3D.setMode} disabled={!sn3D.webglOk} />
             <button
               type="button"
               onClick={onToggleSpeed}
@@ -188,7 +194,23 @@ export const SixNimmtLodgeStage = ({
           </div>
         )}
 
-        {/* 4 Alpine Lanes */}
+        {/* 4 Alpine Lanes (WebGL 3D 기본 + 2D 레일 폴백) */}
+        {sn3D.is3D ? (
+          <div className="mt-2.5">
+            <Suspense fallback={<div className="h-[280px] w-full animate-pulse rounded-3xl bg-slate-900/80" />}>
+              <SixNimmt3DStage
+                boardRows={boardRows}
+                needsRowChoice={needsRowChoice}
+                recommendedRowIndex={recommendedRowIndex}
+                selectedRowIndex={selectedPreview?.rowIndex ?? -1}
+                bustRowIndex={bustRowIndex}
+                onChooseRow={onChooseRow}
+                onSwitchTo2D={sn3D.switchTo2D}
+                onWebGLFallback={sn3D.handleWebGLFallback}
+              />
+            </Suspense>
+          </div>
+        ) : (
         <div className="mt-2.5 grid gap-2 sm:gap-2.5">
           {boardRows.map((row, index) => {
             const cards = rowCardsOf(row);
@@ -314,6 +336,7 @@ export const SixNimmtLodgeStage = ({
             );
           })}
         </div>
+        )}
       </div>
     </section>
   );

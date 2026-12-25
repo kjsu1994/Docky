@@ -1,8 +1,12 @@
+import { lazy, Suspense } from "react";
 import { BookOpen, Bot, Crown, FastForward, Flame, Sparkles } from "lucide-react";
 import UserAvatar from "../../../common/UserAvatar.jsx";
-import { AnimatedNumber } from "../../../game-motion/index.js";
+import { AnimatedNumber, useGameFx } from "../../../game-motion/index.js";
 import { useReactiveTheme } from "../shared/useReactiveTheme.js";
+import { Game3DModeTogglePill, useGame3DMode } from "../shared/three3d/Game3DStageFrame.jsx";
 import PokerFxCanvas from "./PokerFxCanvas.jsx";
+
+const Poker3DStage = lazy(() => import("./Poker3DStage.jsx"));
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -108,6 +112,8 @@ const PokerTableStage = ({
   heroHandDock = null,
 }) => {
   const dark = useReactiveTheme();
+  const { reducedMotion } = useGameFx();
+  const poker3D = useGame3DMode("poker", { reducedMotion });
   const isShowdown = phase === "HAND_FINISHED" || phase === "FINISHED";
   const displayPot = pot || lastPot || 0;
   const feltMatUrl = dark ? "/images/poker/felt-dark.jpg" : "/images/poker/felt-light.jpg";
@@ -245,9 +251,32 @@ const PokerTableStage = ({
           <div className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/40 px-3 py-1.5 text-[11px] font-black text-emerald-100 backdrop-blur-sm">
             <Sparkles className="h-3.5 w-3.5 text-amber-300" />
             {activeSeatNo ? `현재 순번: ${activeSeatNo}번` : isShowdown ? "쇼다운 정산 완료" : phaseLabel}
+            <Game3DModeTogglePill is3D={poker3D.is3D} onToggle={poker3D.setMode} disabled={!poker3D.webglOk} className="ml-1" />
           </div>
         </div>
 
+        {poker3D.is3D ? (
+          <div className="relative z-10">
+            <Suspense fallback={<div className="h-[300px] w-full animate-pulse rounded-3xl bg-slate-900/80" />}>
+              <Poker3DStage
+                phase={phase}
+                phaseLabel={phaseLabel}
+                pot={displayPot}
+                activeSeatNo={activeSeatNo}
+                dealerSeatNo={dealerSeatNo}
+                mySeatNo={mySeatNo}
+                communityCards={communityCards}
+                pokerPlayers={pokerPlayers}
+                winningCardIdSet={winningCardIdSet}
+                isFiveCardDraw={isFiveCardDraw}
+                pokerPlayerName={(p) => pokerPlayerName(roomPlayers, p)}
+                onSwitchTo2D={poker3D.switchTo2D}
+                onWebGLFallback={poker3D.handleWebGLFallback}
+              />
+            </Suspense>
+          </div>
+        ) : (
+        <>
         {/* 커뮤니티 카드 보드 (텍사스 홀덤) 또는 5장 드로우 스탠바이 브리핑 */}
         <div className="relative z-10 flex min-h-28 flex-wrap items-center justify-center gap-2 rounded-2xl border border-white/10 bg-black/25 px-2 py-3 backdrop-blur-sm">
           {isFiveCardDraw ? (
@@ -422,6 +451,8 @@ const PokerTableStage = ({
             );
           })}
         </div>
+        </>
+        )}
 
         {/* 플레이어 전용 히어로 핸드 독 */}
         {heroHandDock && <div className="relative z-10 mt-4">{heroHandDock}</div>}

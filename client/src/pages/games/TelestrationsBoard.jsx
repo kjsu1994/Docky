@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { CheckCircle2, Clock, Dices, Maximize2, PenLine, RefreshCw, Send, Sparkles, X } from "lucide-react";
 import UserAvatar from "../../common/UserAvatar.jsx";
 import { confirmAction } from "../../common/confirmAction.jsx";
@@ -12,6 +12,9 @@ import { useTelestrationsChoreography } from "./telestrations/useTelestrationsCh
 import { pickRandomIdeas } from "./telestrations/telestrationsPromptBank.js";
 import { useReactiveTheme } from "./shared/useReactiveTheme.js";
 import { GameBoardSkeleton } from "./shared/GameBoardSkeleton.jsx";
+import { Game3DModeTogglePill, useGame3DMode } from "./shared/three3d/Game3DStageFrame.jsx";
+
+const Telestrations3DStage = lazy(() => import("./telestrations/Telestrations3DStage.jsx"));
 
 const get = (obj, snake, camel, fallback = undefined) => obj?.[camel] ?? obj?.[snake] ?? fallback;
 const listOf = (value) => (Array.isArray(value) ? value : []);
@@ -55,6 +58,7 @@ const TelestrationsBoard = ({ gameState, players: roomPlayers = [], mySeatNo, is
   const fxRef = useRef(null);
 
   const { reducedMotion, haptic } = useGameFx();
+  const tele3D = useGame3DMode("telestrations", { reducedMotion });
   const { secondsLeft, isUrgent } = useTelestrationsChoreography({
     phase,
     currentStep,
@@ -224,9 +228,34 @@ const TelestrationsBoard = ({ gameState, players: roomPlayers = [], mySeatNo, is
             <span className="rounded-full bg-control px-2.5 py-1 text-[11px] font-black text-ink-muted">
               {phase === "REVEAL" ? `${books.length}권 공개` : `진행 현황 ${completedSeatNos.size}/${playerCount}`}
             </span>
+            <Game3DModeTogglePill is3D={tele3D.is3D} onToggle={tele3D.setMode} disabled={!tele3D.webglOk} />
           </div>
         </div>
       </section>
+
+      {/* 3D 아티스트 데스크 & 스케치북 (DRAW 작성 중에는 2D 드로잉 캔버스 정밀도 100% 보호) */}
+      {tele3D.is3D && (phase !== "DRAW" || mySubmitted) && (
+        <Suspense fallback={<div className="h-[240px] w-full animate-pulse rounded-3xl bg-slate-900/80" />}>
+          <Telestrations3DStage
+            phaseLabel={phaseLabel}
+            stepNo={Math.min(currentStep + 1, totalSteps)}
+            totalSteps={totalSteps}
+            leftText={
+              phase === "PROMPT"
+                ? text.trim() || "시작 문장을 입력하세요"
+                : phase === "GUESS"
+                  ? text.trim() || "이전 그림을 보고 문장 추측"
+                  : previousText || phaseLabel
+            }
+            rightText={phase === "REVEAL" ? `${books.length}권의 스케치북 리플레이` : mySubmitted ? "제출 완료 · 다음 턴 대기 중" : currentTask || "릴레이 진행 중"}
+            imageData={previousImageData || ""}
+            completedCount={completedSeatNos.size}
+            totalPlayers={playerCount}
+            onSwitchTo2D={tele3D.switchTo2D}
+            onWebGLFallback={tele3D.handleWebGLFallback}
+          />
+        </Suspense>
+      )}
 
       {/* Main Stage per Phase */}
       {phase === "PROMPT" && (
