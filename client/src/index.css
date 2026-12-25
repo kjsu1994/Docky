@@ -161,6 +161,12 @@ html[data-theme="dark"] {
   --ink-main: rgb(var(--color-text));
 }
 
+@layer utilities {
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
 @layer base {
   * {
     @apply box-border;

@@ -7,6 +7,7 @@ import {
     updateStoredAuthTokens,
 } from "./authStorage.js";
 import { beginNetworkActivity, endNetworkActivity } from "./networkActivity.js";
+import { savePostAuthRedirect } from "./authRedirect.js";
 import { notifyError } from "./toast.js";
 
 const api = axios.create({
@@ -151,7 +152,11 @@ const clearStoredAuth = () => {
 const redirectToLogin = () => {
     if (typeof window === "undefined") return;
     if (window.location.pathname !== "/login") {
-        window.location.href = "/login";
+        const current = `${window.location.pathname || ""}${window.location.search || ""}${window.location.hash || ""}`;
+        const safeNext = savePostAuthRedirect(current);
+        window.location.href = safeNext && safeNext !== "/app"
+            ? `/login?next=${encodeURIComponent(safeNext)}`
+            : "/login";
     }
 };
 

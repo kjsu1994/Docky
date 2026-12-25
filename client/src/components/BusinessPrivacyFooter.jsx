@@ -43,8 +43,8 @@ export const BusinessPrivacyFooter = ({ headingId = "business-privacy-footer-hea
         <footer className="rounded-xl border border-line bg-surface px-3 py-3 text-[11px] text-ink-muted shadow-sm sm:px-4" aria-labelledby={headingId}>
             <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <h2 id={headingId} className="text-xs font-black text-slate-800 sm:text-sm">사업자정보 및 개인정보처리방침</h2>
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 font-black text-slate-600">시행일 2026.06.03</span>
+                    <h2 id={headingId} className="text-xs font-black text-ink sm:text-sm">사업자정보 및 개인정보처리방침</h2>
+                    <span className="rounded-full bg-control px-2 py-0.5 font-black text-ink-muted">시행일 2026.06.03</span>
                 </div>
                 <dl className="flex flex-wrap gap-x-3 gap-y-1 leading-snug">
                     {businessInfo.map(([label, value]) => (
@@ -54,20 +54,20 @@ export const BusinessPrivacyFooter = ({ headingId = "business-privacy-footer-hea
                         </div>
                     ))}
                 </dl>
-                <p className="font-bold leading-snug text-amber-700">
+                <p className="font-bold leading-snug text-amber-700 dark:text-amber-300">
                     사업자등록번호, 통신판매업신고번호, 전화번호는 등록 완료 후 갱신하며, 유료 상품 또는 결제 기능 제공 시 거래조건·청약철회·환불·분쟁처리·구매안전서비스 적용 여부를 별도로 고지합니다.
                 </p>
             </div>
 
             <details className="mt-2 rounded-xl bg-control px-3 py-2">
-                <summary className="cursor-pointer text-xs font-black text-slate-700 sm:text-sm">개인정보처리방침 상세 내용 보기</summary>
+                <summary className="cursor-pointer text-xs font-black text-ink sm:text-sm">개인정보처리방침 상세 내용 보기</summary>
                 <p className="mt-3 font-medium leading-snug">
                     Docky는 개인정보 보호법 및 관계 법령에 따라 이용자의 개인정보를 필요한 범위에서만 처리하며, 처리 목적 달성 후 지체 없이 파기합니다.
                 </p>
                 <div className="mt-3 grid gap-2 sm:grid-cols-2">
                     {privacyItems.map((item) => (
                         <section key={item.title} className="rounded-xl border border-line bg-surface p-2.5">
-                            <h3 className="font-black text-slate-700">{item.title}</h3>
+                            <h3 className="font-black text-ink">{item.title}</h3>
                             <p className="mt-1 leading-snug">{item.body}</p>
                         </section>
                     ))}

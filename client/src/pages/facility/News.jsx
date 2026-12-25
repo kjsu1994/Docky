@@ -14,39 +14,48 @@ export const News = () => {
     const [news, setNews] = useState([]);
     const [total, setTotal] = useState(0);
     const [loading, setLoading] = useState(true);
+    const [loadingMore, setLoadingMore] = useState(false);
     const [error, setError] = useState("");
     const [sortBy, setSortBy] = useState(NEWS_DEFAULT_SORT);
     const [display, setDisplay] = useState(NEWS_DEFAULT_DISPLAY);
     const requestSeqRef = useRef(0);
     const initialLoadRef = useRef(false);
 
-    const fetchNews = useCallback(async ({ nextQuery = query, nextSort = sortBy, nextDisplay = display } = {}) => {
+    const fetchNews = useCallback(async ({ nextQuery = query, nextSort = sortBy, nextDisplay = display, start = 1, append = false } = {}) => {
         const requestId = requestSeqRef.current + 1;
         requestSeqRef.current = requestId;
-        setLoading(true);
+        if (append) {
+            setLoadingMore(true);
+        } else {
+            setLoading(true);
+        }
         setError("");
         try {
             const result = await newsAdapter.search({
                 query: nextQuery,
                 sort: nextSort,
                 display: nextDisplay,
-                start: 1,
+                start,
             });
             if (requestSeqRef.current !== requestId) return;
-            setNews(result.items);
+            setNews((prev) => {
+                if (!append) return result.items;
+                const seen = new Set(prev.map((item) => item.id));
+                return [...prev, ...result.items.filter((item) => !seen.has(item.id))];
+            });
             setTotal(result.total);
-            if (result.items.length === 0) {
-                setError("검색 결과가 없습니다. 다른 키워드로 다시 검색해보세요.");
-            }
         } catch (err) {
             if (requestSeqRef.current !== requestId) return;
             logClientError("news.search.fetch", err);
-            setNews([]);
-            setTotal(0);
+            if (!append) {
+                setNews([]);
+                setTotal(0);
+            }
             setError(newsErrorMessage(err, "뉴스를 불러오지 못했습니다."));
         } finally {
             if (requestSeqRef.current === requestId) {
                 setLoading(false);
+                setLoadingMore(false);
             }
         }
     }, [display, query, sortBy]);
@@ -160,17 +169,25 @@ export const News = () => {
                 <div>
                     <div className="mb-2 text-sm font-semibold text-ink-muted">빠른 검색어</div>
                     <div className="flex flex-wrap gap-2">
-                        {quickKeywords.map((keyword) => (
-                            <button
-                                key={keyword}
-                                type="button"
-                                onClick={() => handleKeywordClick(keyword)}
-                                disabled={loading}
-                                className="rounded-full bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-700 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60"
-                            >
-                                #{keyword}
-                            </button>
-                        ))}
+                        {quickKeywords.map((keyword) => {
+                            const active = query === keyword;
+                            return (
+                                <button
+                                    key={keyword}
+                                    type="button"
+                                    onClick={() => handleKeywordClick(keyword)}
+                                    disabled={loading}
+                                    aria-pressed={active}
+                                    className={`rounded-full px-3 py-1.5 text-sm font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                                        active
+                                            ? "bg-emerald-600 text-white shadow-sm"
+                                            : "bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                                    }`}
+                                >
+                                    #{keyword}
+                                </button>
+                            );
+                        })}
                     </div>
                 </div>
             </div>
@@ -183,14 +200,34 @@ export const News = () => {
                     {news.map((item) => (
                         <NewsCard key={item.id} item={item} />
                     ))}
+                    {news.length < Math.min(total, 1000) && (
+                        <div className="flex justify-center pt-2">
+                            <button
+                                type="button"
+                                disabled={loadingMore}
+                                onClick={() =>
+                                    fetchNews({
+                                        nextQuery: query,
+                                        nextSort: sortBy,
+                                        nextDisplay: display,
+                                        start: news.length + 1,
+                                        append: true,
+                                    })
+                                }
+                                className="btn-secondary"
+                            >
+                                {loadingMore ? "불러오는 중..." : `뉴스 더 보기 (${news.length.toLocaleString()} / ${total.toLocaleString()})`}
+                            </button>
+                        </div>
+                    )}
                 </div>
             ) : null}
 
             {!loading && !error && news.length === 0 ? (
                 <div className="surface-card p-12 text-center">
                     <Newspaper className="mx-auto mb-4 h-16 w-16 text-ink-subtle" />
-                    <h3 className="mb-2 text-lg font-semibold text-ink">뉴스를 검색해보세요</h3>
-                    <p className="text-ink-muted">관심 있는 환경 키워드로 최신 뉴스를 찾아볼 수 있습니다.</p>
+                    <h3 className="mb-2 text-lg font-semibold text-ink">검색 결과가 없습니다</h3>
+                    <p className="text-ink-muted">&quot;{query}&quot;에 대한 기사를 찾지 못했습니다. 다른 키워드로 검색해 보세요.</p>
                 </div>
             ) : null}
         </div>

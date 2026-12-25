@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { AlertTriangle, ArrowLeft, Clock3, Film, PlayCircle, RefreshCw } from "lucide-react";
 import { LoadingSpinner } from "../../components/LoadingSpinner.jsx";
 import { ErrorMessage } from "../../components/ErrorMessage.jsx";
@@ -6,18 +7,25 @@ import { EmptyState } from "../../components/EmptyState.jsx";
 import { formatDuration, streamingAdapter, streamingErrorMessage } from "../../adapters/streamingAdapter.js";
 
 const statusTone = {
-    READY: "bg-emerald-100 text-emerald-700",
-    PROCESSING: "bg-amber-100 text-amber-700",
-    FAILED: "bg-rose-100 text-rose-700",
-    UPLOADING: "bg-sky-100 text-sky-700",
+    READY: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+    PROCESSING: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+    FAILED: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
+    UPLOADING: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
 };
 
 const LIST_PAGE_SIZE = 24;
+const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2];
+const progressStorageKey = (videoId) => `docky.streaming.progress.${videoId}`;
 
 export const StreamingHub = () => {
+    const [searchParams, setSearchParams] = useSearchParams();
+    const initialVideoParam = searchParams.get("v");
+    const parsedInitialVideoId = initialVideoParam && /^\d+$/.test(initialVideoParam) ? Number(initialVideoParam) : null;
+
     const [videos, setVideos] = useState([]);
-    const [selectedVideoId, setSelectedVideoId] = useState(null);
+    const [selectedVideoId, setSelectedVideoId] = useState(parsedInitialVideoId);
     const [playInfo, setPlayInfo] = useState(null);
+    const [playbackRate, setPlaybackRate] = useState(1);
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
     const [playLoading, setPlayLoading] = useState(false);
@@ -29,6 +37,23 @@ export const StreamingHub = () => {
     const listRequestSeqRef = useRef(0);
     const playRequestSeqRef = useRef(0);
     const videoRef = useRef(null);
+
+    const selectVideo = useCallback((videoId) => {
+        setSelectedVideoId(videoId);
+        const next = new URLSearchParams(searchParams);
+        if (videoId) {
+            next.set("v", String(videoId));
+        } else {
+            next.delete("v");
+        }
+        setSearchParams(next, { replace: false });
+    }, [searchParams, setSearchParams]);
+
+    useEffect(() => {
+        const param = searchParams.get("v");
+        const nextId = param && /^\d+$/.test(param) ? Number(param) : null;
+        setSelectedVideoId((prev) => (prev === nextId ? prev : nextId));
+    }, [searchParams]);
 
     const nativeHlsSupported = useMemo(() => {
         if (typeof document === "undefined") return false;
@@ -143,12 +168,21 @@ export const StreamingHub = () => {
                 }
 
                 hlsInstance = new Hls({ enableWorker: true });
+                let mediaRecoveryAttempts = 0;
                 hlsInstance.loadSource(playInfo.playlistUrl);
                 hlsInstance.attachMedia(video);
                 hlsInstance.on(Hls.Events.ERROR, (_event, data) => {
-                    if (data?.fatal) {
-                        setPlayError("스트리밍 재생 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.");
+                    if (!data?.fatal) return;
+                    if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+                        hlsInstance.startLoad();
+                        return;
                     }
+                    if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveryAttempts < 2) {
+                        mediaRecoveryAttempts += 1;
+                        hlsInstance.recoverMediaError();
+                        return;
+                    }
+                    setPlayError("스트리밍 재생 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.");
                 });
             })
             .catch(() => {
@@ -169,7 +203,7 @@ export const StreamingHub = () => {
             return <img src={video.thumbnailUrl} alt="" className={className} loading="lazy" decoding="async" />;
         }
         return (
-            <div className="flex h-full w-full items-center justify-center rounded-xl bg-slate-100 text-slate-300">
+            <div className="flex h-full w-full items-center justify-center rounded-xl bg-control text-ink-subtle">
                 <Film className="h-8 w-8" />
             </div>
         );
@@ -180,9 +214,9 @@ export const StreamingHub = () => {
             <div className="surface-panel p-5 sm:p-6">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                        <p className="text-[11px] font-black text-primary-600">스트리밍</p>
-                        <h1 className="mt-2 text-2xl font-black tracking-tight text-slate-900 sm:text-3xl">영상 스트리밍 허브</h1>
-                        <p className="mt-2 text-sm font-medium text-slate-500">변환이 완료된 영상을 빠르게 찾고 바로 재생합니다.</p>
+                        <p className="text-[11px] font-black text-primary-600 dark:text-primary-400">스트리밍</p>
+                        <h1 className="mt-2 text-2xl font-black tracking-tight text-ink sm:text-3xl">영상 스트리밍 허브</h1>
+                        <p className="mt-2 text-sm font-medium text-ink-muted">변환이 완료된 영상을 빠르게 찾고 바로 재생합니다.</p>
                     </div>
                     <button
                         type="button"
@@ -197,7 +231,7 @@ export const StreamingHub = () => {
             </div>
 
             {playbackUnsupported ? (
-                <div className="rounded-card border border-amber-100 bg-amber-50/85 p-5 text-sm font-semibold text-amber-800 shadow-card">
+                <div className="rounded-card border border-amber-500/30 bg-amber-500/10 p-5 text-sm font-semibold text-amber-800 dark:text-amber-300 shadow-card">
                     <div className="flex items-start gap-3">
                         <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
                         <div>이 브라우저에서 전용 재생 엔진을 사용할 수 없어 내장 플레이어로 재생을 시도합니다.</div>
@@ -209,10 +243,10 @@ export const StreamingHub = () => {
                 <div className="surface-panel p-4 sm:p-5">
                     <div className="mb-5 flex items-center justify-between gap-4">
                         <div>
-                            <h2 className="text-lg font-black text-slate-900">재생 목록</h2>
-                            <p className="mt-1 text-sm font-medium text-slate-500">썸네일, 제목, 설명, 재생시간을 확인하고 영상을 선택하세요.</p>
+                            <h2 className="text-lg font-black text-ink">재생 목록</h2>
+                            <p className="mt-1 text-sm font-medium text-ink-muted">썸네일, 제목, 설명, 재생시간을 확인하고 영상을 선택하세요.</p>
                         </div>
-                        <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-black text-slate-500">{videos.length}개</span>
+                        <span className="rounded-full bg-control px-3 py-1 text-xs font-black text-ink-muted">{videos.length}개</span>
                     </div>
 
                     {loading ? (
@@ -228,7 +262,7 @@ export const StreamingHub = () => {
                                     <button
                                         key={video.videoId}
                                         type="button"
-                                        onClick={() => setSelectedVideoId(video.videoId)}
+                                        onClick={() => selectVideo(video.videoId)}
                                         className="surface-card spotlight-card overflow-hidden text-left transition-all hover:-translate-y-0.5 hover:border-primary-200 hover:shadow-panel"
                                     >
                                         <div className="aspect-video w-full bg-control p-3">
@@ -237,14 +271,14 @@ export const StreamingHub = () => {
                                         <div className="space-y-3 p-5">
                                             <div className="flex items-start justify-between gap-3">
                                                 <div className="min-w-0">
-                                                    <div className="line-clamp-2 text-lg font-black text-slate-900">{video.title}</div>
+                                                    <div className="line-clamp-2 text-lg font-black text-ink">{video.title}</div>
                                                 </div>
-                                                <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-black ${statusTone[video.status] || "bg-slate-100 text-slate-600"}`}>{video.statusLabel}</span>
+                                                <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-black ${statusTone[video.status] || "bg-control text-ink-muted"}`}>{video.statusLabel}</span>
                                             </div>
-                                            <p className="line-clamp-3 min-h-[4.5rem] text-sm leading-6 text-slate-500">{video.description || "등록된 영상 설명이 없습니다."}</p>
-                                            <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3 text-xs font-semibold text-slate-500">
+                                            <p className="line-clamp-3 min-h-[4.5rem] text-sm leading-6 text-ink-muted">{video.description || "등록된 영상 설명이 없습니다."}</p>
+                                            <div className="flex items-center justify-between gap-3 border-t border-line pt-3 text-xs font-semibold text-ink-muted">
                                                 <span className="inline-flex items-center gap-1.5"><Clock3 className="h-3.5 w-3.5" />{formatDuration(video.durationSeconds)}</span>
-                                                <span className="inline-flex items-center gap-1.5 font-black text-primary-600">상세 보기 <PlayCircle className="h-4 w-4" /></span>
+                                                <span className="inline-flex items-center gap-1.5 font-black text-primary-600 dark:text-primary-400">상세 보기 <PlayCircle className="h-4 w-4" /></span>
                                             </div>
                                         </div>
                                     </button>
@@ -271,21 +305,40 @@ export const StreamingHub = () => {
                     <div className="flex flex-wrap items-center justify-between gap-4">
                         <button
                             type="button"
-                            onClick={() => setSelectedVideoId(null)}
+                            onClick={() => selectVideo(null)}
                             className="btn-secondary"
                         >
                             <ArrowLeft className="h-4 w-4" />
                             목록으로 돌아가기
                         </button>
-                        {selectedVideo ? (
-                            <span className={`rounded-full px-3 py-1 text-xs font-black ${statusTone[selectedVideo.status] || "bg-slate-100 text-slate-600"}`}>{selectedVideo.statusLabel}</span>
-                        ) : null}
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div className="inline-flex items-center gap-1 rounded-xl border border-line bg-control p-1" role="group" aria-label="재생 속도">
+                                {PLAYBACK_RATES.map((rate) => (
+                                    <button
+                                        key={rate}
+                                        type="button"
+                                        onClick={() => {
+                                            setPlaybackRate(rate);
+                                            if (videoRef.current) videoRef.current.playbackRate = rate;
+                                        }}
+                                        className={`rounded-lg px-2 py-1 text-[11px] font-black transition ${
+                                            playbackRate === rate ? "bg-surface text-ink shadow-sm" : "text-ink-muted hover:text-ink"
+                                        }`}
+                                    >
+                                        {rate}x
+                                    </button>
+                                ))}
+                            </div>
+                            {selectedVideo ? (
+                                <span className={`rounded-full px-3 py-1 text-xs font-black ${statusTone[selectedVideo.status] || "bg-control text-ink-muted"}`}>{selectedVideo.statusLabel}</span>
+                            ) : null}
+                        </div>
                     </div>
 
                     <div className="space-y-5">
                         <div>
-                            <p className="text-[11px] font-black text-primary-600">현재 재생</p>
-                            <h2 className="mt-2 text-2xl font-black text-slate-900 sm:text-3xl">{selectedVideo?.title || playInfo?.title || "선택한 영상"}</h2>
+                            <p className="text-[11px] font-black text-primary-600 dark:text-primary-400">현재 재생</p>
+                            <h2 className="mt-2 text-2xl font-black text-ink sm:text-3xl">{selectedVideo?.title || playInfo?.title || "선택한 영상"}</h2>
                         </div>
 
                         <div className="overflow-hidden rounded-card bg-slate-950 shadow-panel">
@@ -297,8 +350,30 @@ export const StreamingHub = () => {
                                     ref={videoRef}
                                     className="aspect-video max-h-[70vh] w-full bg-black object-contain"
                                     controls
+                                    playsInline
                                     preload="metadata"
                                     poster={playInfo.thumbnailUrl || selectedVideo?.thumbnailUrl || undefined}
+                                    onLoadedMetadata={(event) => {
+                                        event.currentTarget.playbackRate = playbackRate;
+                                        try {
+                                            const saved = Number(window.localStorage?.getItem(progressStorageKey(selectedVideoId)) || 0);
+                                            if (saved > 5 && Number.isFinite(event.currentTarget.duration) && saved < event.currentTarget.duration - 10) {
+                                                event.currentTarget.currentTime = saved;
+                                            }
+                                        } catch {
+                                            // Ignore storage errors
+                                        }
+                                    }}
+                                    onTimeUpdate={(event) => {
+                                        const current = Math.floor(event.currentTarget.currentTime || 0);
+                                        if (current > 0 && current % 5 === 0) {
+                                            try {
+                                                window.localStorage?.setItem(progressStorageKey(selectedVideoId), String(current));
+                                            } catch {
+                                                // Ignore storage errors
+                                            }
+                                        }
+                                    }}
                                 >
                                     브라우저가 영상 재생을 지원하지 않습니다.
                                 </video>
@@ -311,14 +386,17 @@ export const StreamingHub = () => {
                             <ErrorMessage message={playError} onRetry={() => fetchPlayInfo(selectedVideoId)} />
                         ) : null}
 
-                        <div className="surface-card bg-control/60 p-5 text-sm text-slate-600">
-                            <div className="flex items-center gap-2 font-black text-slate-900">
-                                <PlayCircle className="h-4 w-4 text-primary-600" />
+                        <div className="surface-card bg-control/60 p-5 text-sm text-ink-muted">
+                            <div className="flex items-center gap-2 font-black text-ink">
+                                <PlayCircle className="h-4 w-4 text-primary-600 dark:text-primary-400" />
                                 재생 정보
                             </div>
                             <div className="mt-3 space-y-2">
-                                <div><span className="font-bold text-slate-800">재생시간:</span> {formatDuration(playInfo?.durationSeconds || selectedVideo?.durationSeconds)}</div>
-                                <div className="break-all"><span className="font-bold text-slate-800">플레이리스트:</span> {playInfo?.playlistUrl ? <a className="text-primary-600 underline" href={playInfo.playlistUrl} target="_blank" rel="noopener noreferrer">{playInfo.playlistUrl}</a> : "없음"}</div>
+                                <div><span className="font-bold text-ink">재생시간:</span> {formatDuration(playInfo?.durationSeconds || selectedVideo?.durationSeconds)}</div>
+                                <p className="whitespace-pre-wrap leading-relaxed text-ink-muted">
+                                    {selectedVideo?.description || playInfo?.description || "등록된 영상 설명이 없습니다."}
+                                </p>
+                                <div className="break-all text-xs text-ink-subtle"><span className="font-bold text-ink-muted">플레이리스트:</span> {playInfo?.playlistUrl ? <a className="text-primary-600 underline dark:text-primary-400" href={playInfo.playlistUrl} target="_blank" rel="noopener noreferrer">{playInfo.playlistUrl}</a> : "없음"}</div>
                             </div>
                         </div>
                     </div>

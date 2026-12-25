@@ -31,6 +31,8 @@ import GameRoomChatPanel from "../../common/GameRoomChatPanel.jsx";
 import GameRoomPlayersPanel from "../../common/GameRoomPlayersPanel.jsx";
 import UserAvatar from "../../common/UserAvatar.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
+import { useGameInviteCodeParam } from "../../hooks/useGameInviteCodeParam.js";
+import { clearGameResumeRoom, rememberGameResumeRoom } from "../../utils/gameResumeStorage.js";
 import { notify, notifyError, notifySuccess } from "../../utils/toast.js";
 import { GameResultSpotlight, GameUxGlyph } from "./GameUxAssets.jsx";
 import { VideoControlGlyph, VideoGameArtwork, videoGameArtProfiles } from "./VideoGameArtwork.jsx";
@@ -4538,10 +4540,30 @@ export const GoodEtcVideoGame = () => {
     roomSeqRef.current = seq;
     setSelectedRoom(room);
     setGameState(null);
+    if (videoGameCode && videoGameCode !== "rpg") {
+      rememberGameResumeRoom(
+        `good_etc_video_${videoGameCode}_last_room_id`,
+        nextRoomId,
+        room?.title || getVideoGameRoomCode(room) || "",
+        Date.now(),
+        getVideoGameRoomStatus(room)
+      );
+    }
     try {
       const payload = await videoGameAdapter.fetchState(videoGameCode, nextRoomId);
       if (roomSeqRef.current !== seq) return;
-      if (payload.room) setSelectedRoom(payload.room);
+      if (payload.room) {
+        setSelectedRoom(payload.room);
+        if (videoGameCode && videoGameCode !== "rpg") {
+          rememberGameResumeRoom(
+            `good_etc_video_${videoGameCode}_last_room_id`,
+            nextRoomId,
+            payload.room?.title || getVideoGameRoomCode(payload.room) || "",
+            Date.now(),
+            getVideoGameRoomStatus(payload.room)
+          );
+        }
+      }
       setGameState(payload.gameState || null);
     } catch (error) {
       if (roomSeqRef.current !== seq) return;
@@ -4708,17 +4730,26 @@ export const GoodEtcVideoGame = () => {
     await openRoom(joined);
   }, "방 입장에 실패했습니다.");
 
-  const joinByCode = () => runBusy(async () => {
-    if (!joinCode.trim()) {
+  const joinByCodeValue = (rawCode) => runBusy(async () => {
+    const code = String(rawCode || "").trim().toUpperCase();
+    if (!code) {
       notifyError("방 코드를 입력해주세요.");
       return;
     }
-    const joined = await videoGameAdapter.joinByCode(videoGameCode, joinCode);
+    const joined = await videoGameAdapter.joinByCode(videoGameCode, code);
     notifySuccess("방 코드로 입장했습니다.");
     setJoinCode("");
     await loadLobby();
     await openRoom(joined);
   }, "방 코드 입장에 실패했습니다.");
+
+  const joinByCode = () => joinByCodeValue(joinCode);
+
+  useGameInviteCodeParam({
+    enabled: Boolean(videoGameCode && videoGameCode !== "rpg"),
+    hasActiveRoom: Boolean(selectedRoom),
+    onJoinCode: joinByCodeValue,
+  });
 
   const toggleReady = () => runBusy(async () => {
     await videoGameAdapter.toggleReady(videoGameCode, roomId);
@@ -4737,6 +4768,9 @@ export const GoodEtcVideoGame = () => {
 
   const leaveRoom = () => runBusy(async () => {
     await videoGameAdapter.leaveRoom(videoGameCode, roomId);
+    if (videoGameCode && videoGameCode !== "rpg") {
+      clearGameResumeRoom(`good_etc_video_${videoGameCode}_last_room_id`, roomId);
+    }
     setSelectedRoom(null);
     setGameState(null);
     notifySuccess("방 퇴장 완료");

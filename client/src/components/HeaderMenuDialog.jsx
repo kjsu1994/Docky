@@ -11,6 +11,7 @@ import {
     Home,
     LifeBuoy,
     MapPin,
+    MessageCircle,
     MessageSquare,
     Newspaper,
     Settings,
@@ -54,6 +55,7 @@ export const HeaderMenuDialog = ({ panelId, titleId, descriptionId, isAdmin, onC
                 items: [
                     { title: "게임 허브", to: "/app", icon: Dices },
                     { title: "홈 대시보드", to: "/app/home", icon: Home },
+                    { title: "채팅 · AI 대화", to: "/app/chat", icon: MessageCircle },
                     { title: "할 일", to: "/app/todos", icon: CalendarDays },
                     { title: "통계", to: "/app/statistics", icon: BarChart },
                     { title: "사용자게시판", to: "/app/boards/FREE_BOARD", icon: MessageSquare },
@@ -74,6 +76,8 @@ export const HeaderMenuDialog = ({ panelId, titleId, descriptionId, isAdmin, onC
                 title: "계정",
                 items: [
                     { title: "내 정보", to: "/app/mypage", icon: User },
+                    { title: "화면 · 테마 설정", to: "/app/mypage?tab=settings", icon: Settings },
+                    { title: "보안 · 로그인 세션", to: "/app/mypage?tab=security", icon: ShieldAlert },
                     { title: "신고/문의 상태", to: "/app/support", icon: LifeBuoy },
                     { title: "정보 수정", to: "/app/mypage/edit", icon: Settings },
                 ],
@@ -83,6 +87,7 @@ export const HeaderMenuDialog = ({ panelId, titleId, descriptionId, isAdmin, onC
             sections.push({
                 title: "관리",
                 items: [
+                    { title: "운영 커맨드 센터", to: "/app/admin", icon: ShieldAlert },
                     { title: "관리자 콘솔", to: "/app/admin/anomalies", icon: ShieldAlert },
                     { title: "운영 관리", to: "/app/admin/operations", icon: ShieldAlert },
                     { title: "스트리밍 스튜디오", to: "/app/admin/streaming", icon: ShieldAlert },
@@ -149,8 +154,8 @@ export const HeaderMenuDialog = ({ panelId, titleId, descriptionId, isAdmin, onC
             >
                 <div className="mb-5 flex items-center justify-between">
                     <div>
-                        <div id={titleId} className="text-xs font-black uppercase tracking-[0.24em] text-slate-400">전체 메뉴</div>
-                        <p id={descriptionId} className="mt-1 text-sm font-semibold text-slate-500">자주 쓰는 메뉴를 카테고리별로 모아봤어요.</p>
+                        <div id={titleId} className="text-xs font-black uppercase tracking-[0.24em] text-ink-subtle">전체 메뉴</div>
+                        <p id={descriptionId} className="mt-1 text-sm font-semibold text-ink-muted">자주 쓰는 메뉴를 카테고리별로 모아봤어요.</p>
                     </div>
                     <button
                         ref={closeButtonRef}

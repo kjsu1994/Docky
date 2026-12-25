@@ -2,8 +2,8 @@
   var storageKey = "docky.theme";
   var root = document.documentElement;
   var themeColors = {
-    light: "#f8fafc",
-    dark: "#020617"
+    light: "#f6f8fb",
+    dark: "#0b0e14"
   };
 
   function normalize(value) {

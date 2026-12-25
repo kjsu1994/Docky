@@ -25,7 +25,7 @@ export const AdminMfaGate = ({ children }) => {
         try {
             setStatus(await authAdapter.fetchAdminMfaStatus());
         } catch (error) {
-            notifyError(extractAuthErrorMessage(error, "Admin verification status could not be loaded."));
+            notifyError(extractAuthErrorMessage(error, "관리자 인증 상태를 확인하지 못했습니다."));
             setStatus({ required: true, verified: false });
         } finally {
             setLoading(false);
@@ -41,9 +41,9 @@ export const AdminMfaGate = ({ children }) => {
         setSending(true);
         try {
             await authAdapter.sendAdminMfaCode();
-            notifySuccess("Verification code sent.");
+            notifySuccess("인증 코드를 이메일로 전송했습니다.");
         } catch (error) {
-            notifyError(extractAuthErrorMessage(error, "Verification code could not be sent."));
+            notifyError(extractAuthErrorMessage(error, "인증 코드를 전송하지 못했습니다."));
         } finally {
             setSending(false);
         }
@@ -54,7 +54,7 @@ export const AdminMfaGate = ({ children }) => {
         if (confirming) return;
         const normalizedCode = code.trim();
         if (!/^\d{6}$/.test(normalizedCode)) {
-            notifyError("Enter the 6 digit code.");
+            notifyError("6자리 인증 코드를 입력해 주세요.");
             return;
         }
         setConfirming(true);
@@ -62,16 +62,16 @@ export const AdminMfaGate = ({ children }) => {
             const response = await authAdapter.confirmAdminMfaCode(normalizedCode);
             setStatus({ required: true, verified: Boolean(response?.verified), ttl_seconds: response?.ttl_seconds || 0 });
             setCode("");
-            notifySuccess("Admin verification completed.");
+            notifySuccess("관리자 추가 인증이 완료되었습니다.");
         } catch (error) {
-            notifyError(extractAuthErrorMessage(error, "Verification failed."));
+            notifyError(extractAuthErrorMessage(error, "인증 코드 확인에 실패했습니다."));
         } finally {
             setConfirming(false);
         }
     };
 
     if (!admin) return children;
-    if (loading) return <LoadingSpinner text="Checking admin verification..." />;
+    if (loading) return <LoadingSpinner text="관리자 인증 상태 확인 중..." />;
     if (!status?.required || status?.verified) return children;
 
     return (
@@ -82,9 +82,9 @@ export const AdminMfaGate = ({ children }) => {
                         <ShieldCheck className="h-5 w-5" />
                     </div>
                     <div className="min-w-0">
-                        <h1 className="text-lg font-black text-ink">Admin verification</h1>
+                        <h1 className="text-lg font-black text-ink">관리자 2차 인증</h1>
                         <p className="mt-1 text-sm font-semibold leading-6 text-ink-muted">
-                            Verify this login session by email before opening admin tools.
+                            관리자 도구를 열기 전에 현재 로그인 세션의 이메일 추가 인증을 완료해 주세요.
                         </p>
                     </div>
                 </div>
@@ -97,11 +97,11 @@ export const AdminMfaGate = ({ children }) => {
                         className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-line bg-control px-4 py-3 text-sm font-black text-ink-muted transition hover:bg-control-hover disabled:opacity-60"
                     >
                         {sending ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />}
-                        {sending ? "Sending..." : "Send verification code"}
+                        {sending ? "전송 중..." : "이메일 인증 코드 받기"}
                     </button>
 
                     <label className="block">
-                        <span className="mb-2 block text-sm font-black text-ink-muted">6 digit code</span>
+                        <span className="mb-2 block text-sm font-black text-ink-muted">6자리 인증 코드</span>
                         <input
                             type="text"
                             inputMode="numeric"
@@ -119,7 +119,7 @@ export const AdminMfaGate = ({ children }) => {
                         disabled={confirming || code.length !== 6}
                         className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-ink px-4 py-3 text-sm font-black text-ink-inverse transition hover:opacity-90 disabled:opacity-60"
                     >
-                        {confirming ? "Verifying..." : "Verify"}
+                        {confirming ? "확인 중..." : "인증 완료"}
                     </button>
                 </form>
             </section>

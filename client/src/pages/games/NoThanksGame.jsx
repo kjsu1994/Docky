@@ -19,6 +19,7 @@ import {
   normalizeNoThanksState,
 } from "../../adapters/noThanksGameAdapter.js";
 import { useGameSound, playFoleySound, triggerGameHaptic } from "../../hooks/useGameSound.js";
+import { useGameInviteCodeParam } from "../../hooks/useGameInviteCodeParam.js";
 import GameRoomPlayersPanel from "../../common/GameRoomPlayersPanel.jsx";
 import GameRoomChatPanel from "../../common/GameRoomChatPanel.jsx";
 import UserAvatar from "../../common/UserAvatar.jsx";
@@ -707,6 +708,7 @@ const NoThanksFxBridge = ({ roomStatus, isMyTurn, currentCard, potChips, boardRe
 export const NoThanksGame = () => {
   const { user } = useAuth();
   const [rooms, setRooms] = useState([]);
+  const [roomsRefreshing, setRoomsRefreshing] = useState(false);
   const [selectedRoom, setSelectedRoom] = useState(null);
   const [gameState, setGameState] = useState(null);
   const [chatMessages, setChatMessages] = useState([]);
@@ -1372,9 +1374,8 @@ export const NoThanksGame = () => {
     }
   };
 
-  const joinByCode = async (event) => {
-    event.preventDefault();
-    const code = joinCode.trim().toUpperCase();
+  const joinByCodeValue = async (rawCode) => {
+    const code = String(rawCode || "").trim().toUpperCase();
     if (!code) {
       notifyError("방 코드를 입력해주세요.");
       return;
@@ -1389,6 +1390,16 @@ export const NoThanksGame = () => {
       notifyError(noThanksGameErrorMessage(error, "방 코드 입장 실패"));
     }
   };
+
+  const joinByCode = async (event) => {
+    event.preventDefault();
+    await joinByCodeValue(joinCode);
+  };
+
+  useGameInviteCodeParam({
+    hasActiveRoom: Boolean(selectedRoom),
+    onJoinCode: joinByCodeValue,
+  });
 
   const saveSettings = async () => {
     if (!selectedRoom) return;
@@ -1601,8 +1612,17 @@ export const NoThanksGame = () => {
           routeArtworkSmoke="no-thanks-route-artwork"
           onOpenRules={() => shellUi.setRulesOpen(true)}
           roomCount={rooms.length}
-          onRefreshRooms={() => fetchRooms().catch(() => {})}
-          refreshing={false}
+          onRefreshRooms={async () => {
+            setRoomsRefreshing(true);
+            try {
+              await fetchRooms();
+            } catch {
+              // handled inside fetchRooms
+            } finally {
+              setRoomsRefreshing(false);
+            }
+          }}
+          refreshing={roomsRefreshing}
           joinCode={joinCode}
           onJoinCodeChange={setJoinCode}
           onJoinByCode={joinByCode}
@@ -1676,9 +1696,12 @@ export const NoThanksGame = () => {
             const maxPlayers = parseIntSafe(room.maxPlayers, 6);
             const minPlayers = parseIntSafe(room.minPlayers, 3);
             const status = String(room.roomStatus || "WAITING").toUpperCase();
+            const alreadyInListedRoom = Boolean(
+              myMemberId && listedPlayers.some((player) => playerIdOf(player) === myMemberId)
+            );
             const roomFull = maxPlayers > 0 && playersCount >= maxPlayers;
             const joinable = status === "WAITING" && !roomFull;
-            const joinDisabled = !joinable;
+            const joinDisabled = !alreadyInListedRoom && !joinable;
             const hostPlayer = listedPlayers.find((player) => playerIdOf(player) === Number(room.hostMemberId || 0));
             return (
               <div
@@ -1697,6 +1720,11 @@ export const NoThanksGame = () => {
                       <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-black ${noThanksRoomStatusTone(status)}`}>
                         {noThanksRoomStatusLabel(status)}
                       </span>
+                      {alreadyInListedRoom && (
+                        <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-black text-emerald-700 dark:text-emerald-300">
+                          참가 중
+                        </span>
+                      )}
                     </div>
                     <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] font-bold text-ink-muted">
                       <span
@@ -1724,11 +1752,11 @@ export const NoThanksGame = () => {
                     type="button"
                     className="min-h-11 w-full shrink-0 rounded-xl bg-ink px-4 py-2 text-sm font-black text-ink-inverse transition hover:bg-primary-600 touch-manipulation disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto sm:min-w-[96px]"
                     disabled={joinDisabled}
-                    onClick={() => joinRoom(roomId)}
-                    aria-label={`${room.title} ${playersCount}/${maxPlayers || "-"}명 ${roomFull ? "가득 참" : status !== "WAITING" ? "진행 중" : "입장"}`}
+                    onClick={() => (alreadyInListedRoom ? openRoom(room) : joinRoom(roomId))}
+                    aria-label={`${room.title} ${playersCount}/${maxPlayers || "-"}명 ${alreadyInListedRoom ? "열기" : roomFull ? "가득 참" : status !== "WAITING" ? "진행 중" : "입장"}`}
                     data-smoke="no-thanks-lobby-room-primary"
                   >
-                    {roomFull ? "가득 참" : status !== "WAITING" ? "진행 중" : "입장"}
+                    {alreadyInListedRoom ? "열기" : roomFull ? "가득 참" : status !== "WAITING" ? "진행 중" : "입장"}
                   </button>
                 </div>
               </div>
@@ -1758,7 +1786,7 @@ export const NoThanksGame = () => {
           isReady={readyMemberIds.has(myMemberId)}
           onToggleReady={toggleReady}
           botCount={effectiveStartBotCount}
-          botMin={0}
+          botMin={Math.max(0, 3 - players.length)}
           botMax={startBotMax}
           botOptions={startBotOptions}
           onBotCountChange={(nextCount) => setStartBotCount(parseIntSafe(nextCount, 0))}

@@ -421,7 +421,7 @@ export const MeetingOptimizer = () => {
                                         <button type="button" onClick={() => handleMyLocation(idx)} className="icon-button" title="현재 위치 사용"><Navigation className="h-4 w-4" /></button>
                                         <button type="button" onClick={() => removeAddress(idx)} className="icon-button hover:text-rose-600" title="삭제"><X className="h-4 w-4" /></button>
                                     </div>
-                                    {!addressMeta[idx]?.valid && <div className="px-3 pb-2 text-[11px] font-semibold text-red-500">{addressMeta[idx]?.reason}</div>}
+                                    {address.trim() && !addressMeta[idx]?.valid && <div className="px-3 pb-2 text-[11px] font-semibold text-rose-500">{addressMeta[idx]?.reason}</div>}
                                 </div>
                             ))}
 
@@ -434,8 +434,8 @@ export const MeetingOptimizer = () => {
 
                 <div className="lg:col-span-8 space-y-6">
                     <div className="surface-panel relative h-[420px] overflow-hidden bg-slate-900 p-0 sm:h-[520px]">
-                        <div className="absolute left-3 top-3 z-10 rounded-control bg-white/90 px-3 py-1.5 text-[11px] font-bold text-slate-700 shadow-card">대상: 참여자 {mapTargetIndex + 1}</div>
-                        <div className="absolute bottom-3 left-3 right-3 z-10 rounded-control bg-white/90 px-3 py-1.5 text-center text-[11px] font-bold text-slate-700 shadow-card sm:bottom-auto sm:left-auto sm:right-3 sm:top-3">우클릭 / 길게 누르기로 주소 입력</div>
+                        <div className="absolute left-3 top-3 z-10 rounded-control border border-line bg-surface/90 px-3 py-1.5 text-[11px] font-bold text-ink shadow-card">대상: 참여자 {mapTargetIndex + 1}</div>
+                        <div className="absolute bottom-3 left-3 right-3 z-10 rounded-control border border-line bg-surface/90 px-3 py-1.5 text-center text-[11px] font-bold text-ink shadow-card sm:bottom-auto sm:left-auto sm:right-3 sm:top-3">우클릭 / 길게 누르기로 주소 입력</div>
                         {mapsError && (
                             <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-slate-900/95 text-center p-8">
                                 <AlertCircle className="h-9 w-9 text-red-400 mb-2" />
@@ -453,51 +453,40 @@ export const MeetingOptimizer = () => {
                     {result ? (
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div className="surface-panel p-5 sm:p-6">
-                                <h3 className="text-lg font-black text-slate-900 mb-4 flex items-center gap-2"><CheckCircle2 className="h-5 w-5 text-green-500" />추천 후보 3곳</h3>
+                                <h3 className="text-lg font-black text-ink mb-4 flex items-center gap-2"><CheckCircle2 className="h-5 w-5 text-emerald-500" />추천 후보 3곳</h3>
                                 <div className="space-y-2 mb-4">
                                     {(result.candidates || []).slice(0, 3).map((candidate, idx) => (
-                                        <button key={`${candidate.latitude}-${candidate.longitude}-${idx}`} type="button" onClick={() => focusCandidate(idx)} className={`w-full text-left p-3 rounded-xl border transition-all duration-200 ${selectedCandidateIndex === idx ? "bg-primary-50 border-primary-500 shadow-md scale-[1.01]" : "bg-slate-50 border-slate-200 hover:bg-white hover:shadow-sm"}`}>
+                                        <button key={`${candidate.latitude}-${candidate.longitude}-${idx}`} type="button" onClick={() => focusCandidate(idx)} className={`w-full text-left p-3 rounded-xl border transition-all duration-200 ${selectedCandidateIndex === idx ? "bg-primary-500/12 border-primary-500 shadow-md scale-[1.01]" : "bg-control border-line hover:bg-surface hover:shadow-sm"}`}>
                                             <div className="flex items-center justify-between">
-                                                <div className="text-xs font-black text-primary-600">후보 {idx + 1}</div>
+                                                <div className="text-xs font-black text-primary-600 dark:text-primary-400">후보 {idx + 1}</div>
                                                 {selectedCandidateIndex === idx && <span className="rounded-full bg-primary-600 px-2 py-0.5 text-[10px] font-black text-white">선택됨</span>}
                                             </div>
-                                            <div className="text-sm font-bold text-slate-900">{candidate.name || "중간지점"}</div>
-                                            <div className="mt-1 break-keep text-xs text-slate-600">{candidate.address || "주소 정보 없음"}</div>
+                                            <div className="text-sm font-bold text-ink">{candidate.name || "중간지점"}</div>
+                                            <div className="mt-1 break-keep text-xs text-ink-muted">{candidate.address || "주소 정보 없음"}</div>
                                         </button>
                                     ))}
                                 </div>
 
-                                <div className="p-4 bg-slate-50 rounded-xl text-sm text-slate-700 font-medium">
-                                    <div className="text-[11px] font-black uppercase tracking-wider text-slate-500 mb-1">추천 이유</div>
+                                <div className="p-4 bg-control rounded-xl text-sm text-ink-muted font-medium">
+                                    <div className="text-[11px] font-black uppercase tracking-wider text-ink-subtle mb-1">추천 이유</div>
                                     {result.recommended_reason}
                                 </div>
 
                                 <div className="grid grid-cols-3 gap-2 mt-4">
-                                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2"><div className="text-[10px] font-black uppercase tracking-wider text-slate-400">최대</div><div className="text-sm font-black text-slate-900">{maxTravelMinutes ?? "-"}분</div></div>
-                                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2"><div className="text-[10px] font-black uppercase tracking-wider text-slate-400">평균</div><div className="text-sm font-black text-slate-900">{result.avg_travel_time}분</div></div>
-                                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2"><div className="text-[10px] font-black uppercase tracking-wider text-slate-400">편차</div><div className="text-sm font-black text-primary-600">{result.travel_time_std_dev}분</div></div>
-                                </div>
-
-                                <div className="grid grid-cols-2 gap-4 mt-4">
-                                    <div>
-                                        <div className="text-[11px] text-slate-500 font-bold">평균 이동시간</div>
-                                        <div className="text-xl font-black text-slate-900 flex items-center gap-1"><Clock className="h-4 w-4" />{result.avg_travel_time}분</div>
-                                    </div>
-                                    <div>
-                                        <div className="text-[11px] text-slate-500 font-bold">시간 편차</div>
-                                        <div className="text-xl font-black text-primary-600">±{result.travel_time_std_dev}분</div>
-                                    </div>
+                                    <div className="rounded-xl border border-line bg-surface px-3 py-2.5"><div className="text-[10px] font-black uppercase tracking-wider text-ink-subtle">최대 이동</div><div className="mt-0.5 text-base font-black text-ink">{maxTravelMinutes ?? "-"}분</div></div>
+                                    <div className="rounded-xl border border-line bg-surface px-3 py-2.5"><div className="text-[10px] font-black uppercase tracking-wider text-ink-subtle">평균 이동</div><div className="mt-0.5 flex items-center gap-1 text-base font-black text-ink"><Clock className="h-3.5 w-3.5" />{result.avg_travel_time}분</div></div>
+                                    <div className="rounded-xl border border-line bg-surface px-3 py-2.5"><div className="text-[10px] font-black uppercase tracking-wider text-ink-subtle">시간 편차</div><div className="mt-0.5 text-base font-black text-primary-600 dark:text-primary-400">±{result.travel_time_std_dev}분</div></div>
                                 </div>
                             </div>
 
                             <div className="surface-panel overflow-hidden p-5 sm:p-6">
-                                <h3 className="text-lg font-black text-slate-900 mb-4">참여자별 이동시간</h3>
+                                <h3 className="text-lg font-black text-ink mb-4">참여자별 이동시간</h3>
                                 <div className="space-y-3 max-h-[320px] overflow-y-auto pr-1 custom-scrollbar">
                                     {result.user_results?.map((user, idx) => (
-                                        <div key={`user-${idx}`} className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                                        <div key={`user-${idx}`} className="p-3 rounded-xl bg-control border border-line">
                                             <div className="flex items-center justify-between gap-2">
-                                                <div><div className="font-bold text-slate-900">{user.name}</div><div className="text-xs text-slate-500">{user.summary}</div></div>
-                                                <div className="font-black text-slate-900">{user.travel_time}분</div>
+                                                <div><div className="font-bold text-ink">{user.name}</div><div className="text-xs text-ink-muted">{user.summary}</div></div>
+                                                <div className="font-black text-ink">{user.travel_time}분</div>
                                             </div>
                                         </div>
                                     ))}
@@ -506,9 +495,9 @@ export const MeetingOptimizer = () => {
                         </div>
                     ) : (
                         <div className="surface-panel flex flex-col items-center border-dashed bg-control/50 p-8 text-center sm:p-12">
-                            <div className="p-5 bg-white rounded-2xl shadow-sm mb-4"><MapIcon className="h-10 w-10 text-slate-300" /></div>
-                            <h4 className="text-xl font-black text-slate-500">아직 계산 결과가 없습니다</h4>
-                            <p className="text-sm text-slate-400 mt-2">주소 입력칸을 눌러 주소를 선택한 뒤 중간장소 찾기를 실행해 주세요.</p>
+                            <div className="p-5 bg-surface rounded-2xl shadow-sm mb-4"><MapIcon className="h-10 w-10 text-ink-subtle" /></div>
+                            <h4 className="text-xl font-black text-ink-muted">아직 계산 결과가 없습니다</h4>
+                            <p className="text-sm text-ink-subtle mt-2">주소 입력칸을 눌러 주소를 선택한 뒤 중간장소 찾기를 실행해 주세요.</p>
                         </div>
                     )}
                 </div>

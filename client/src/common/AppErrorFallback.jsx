@@ -4,7 +4,7 @@ export const AppErrorFallback = ({ onRetry, onReload, onHome }) => {
     return (
         <main className="min-h-screen bg-[var(--app-bg)] px-4 py-10 text-ink">
             <section className="mx-auto flex min-h-[70vh] max-w-xl flex-col items-center justify-center text-center">
-                <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-100 text-rose-600">
+                <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-500/15 text-rose-600 dark:text-rose-400">
                     <AlertTriangle className="h-7 w-7" aria-hidden="true" />
                 </div>
                 <h1 className="text-2xl font-black tracking-normal text-ink">

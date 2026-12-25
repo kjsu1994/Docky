@@ -183,22 +183,27 @@ export const Statistics = () => {
                     <div className="text-sm text-ink-muted">표시할 추이 데이터가 없습니다.</div>
                 ) : (
                     <div className="space-y-3">
-                        {trend.items.map((item) => {
-                            const visitors = Number(item.visitors || 0);
-                            const boards = Number(item.newBoards || 0);
-                            const comments = Number(item.newComments || 0);
-                            return (
-                                <div key={item.date} className="rounded-xl border border-line bg-control/60 p-4">
-                                    <div className="flex items-center justify-between mb-3">
-                                        <span className="text-sm font-semibold text-ink">{toDateLabel(item.date)}</span>
-                                        <span className="text-xs text-ink-subtle">방문자 {formatNumber(visitors)}</span>
+                        {(() => {
+                            const visitorsMax = Math.max(1, ...trend.items.map((row) => Number(row.visitors || 0)));
+                            const boardsMax = Math.max(1, ...trend.items.map((row) => Number(row.newBoards || 0)));
+                            const commentsMax = Math.max(1, ...trend.items.map((row) => Number(row.newComments || 0)));
+                            return trend.items.map((item) => {
+                                const visitors = Number(item.visitors || 0);
+                                const boards = Number(item.newBoards || 0);
+                                const comments = Number(item.newComments || 0);
+                                return (
+                                    <div key={item.date} className="rounded-xl border border-line bg-control/60 p-4">
+                                        <div className="flex items-center justify-between mb-3">
+                                            <span className="text-sm font-semibold text-ink">{toDateLabel(item.date)}</span>
+                                            <span className="text-xs text-ink-subtle">방문자 {formatNumber(visitors)}</span>
+                                        </div>
+                                        <TrendBar label="방문자" value={visitors} max={visitorsMax} color="bg-blue-500" />
+                                        <TrendBar label="신규 게시글" value={boards} max={boardsMax} color="bg-emerald-500" />
+                                        <TrendBar label="신규 댓글" value={comments} max={commentsMax} color="bg-purple-500" />
                                     </div>
-                                    <TrendBar label="방문자" value={visitors} max={trendMax} color="bg-blue-500" />
-                                    <TrendBar label="신규 게시글" value={boards} max={trendMax} color="bg-emerald-500" />
-                                    <TrendBar label="신규 댓글" value={comments} max={trendMax} color="bg-purple-500" />
-                                </div>
-                            );
-                        })}
+                                );
+                            });
+                        })()}
                     </div>
                 )}
             </div>

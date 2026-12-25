@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { KeyRound, Lock } from "lucide-react";
+import { Eye, EyeOff, KeyRound, Lock, LogOut } from "lucide-react";
 import { BrandMark } from "../../common/BrandLogo.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { logClientError } from "../../utils/clientDiagnostics.js";
 import { notifyError } from "../../utils/toast.js";
 
 export const ForcePasswordChange = () => {
-    const { completeRequiredPasswordChange } = useAuth();
+    const { completeRequiredPasswordChange, logout } = useAuth();
     const [formData, setFormData] = useState({
         currentPassword: "",
         newPassword: "",
@@ -96,6 +96,16 @@ export const ForcePasswordChange = () => {
                         >
                             {loading ? "변경 중..." : "비밀번호 변경"}
                         </button>
+
+                        <button
+                            type="button"
+                            onClick={() => logout()}
+                            disabled={loading}
+                            className="btn-secondary w-full h-12 text-sm"
+                        >
+                            <LogOut className="h-4 w-4" />
+                            <span>다른 계정으로 로그인 (로그아웃)</span>
+                        </button>
                     </form>
                 </div>
             </div>
@@ -103,21 +113,32 @@ export const ForcePasswordChange = () => {
     );
 };
 
-const PasswordInput = ({ label, name, value, onChange, autoComplete }) => (
-    <div className="space-y-2">
-        <label className="text-[11px] font-black text-ink-subtle uppercase tracking-widest ml-1">{label}</label>
-        <div className="relative group">
-            <Lock className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-ink-subtle group-focus-within:text-primary-500 transition-colors" />
-            <input
-                type="password"
-                name={name}
-                value={value}
-                onChange={onChange}
-                className="input-base pl-12 h-14 font-bold"
-                autoComplete={autoComplete}
-            />
+const PasswordInput = ({ label, name, value, onChange, autoComplete }) => {
+    const [visible, setVisible] = useState(false);
+    return (
+        <div className="space-y-2">
+            <label className="text-[11px] font-black text-ink-subtle uppercase tracking-widest ml-1">{label}</label>
+            <div className="relative group">
+                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-ink-subtle group-focus-within:text-primary-500 transition-colors" />
+                <input
+                    type={visible ? "text" : "password"}
+                    name={name}
+                    value={value}
+                    onChange={onChange}
+                    className="input-base pl-12 pr-12 h-14 font-bold"
+                    autoComplete={autoComplete}
+                />
+                <button
+                    type="button"
+                    onClick={() => setVisible((prev) => !prev)}
+                    aria-label={visible ? `${label} 숨기기` : `${label} 표시`}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 inline-flex h-9 w-9 items-center justify-center rounded-xl text-ink-subtle transition hover:bg-control hover:text-ink"
+                >
+                    {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+            </div>
         </div>
-    </div>
-);
+    );
+};
 
 export default ForcePasswordChange;

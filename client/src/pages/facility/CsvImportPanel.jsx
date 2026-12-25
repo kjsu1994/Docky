@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { ChevronDown, DatabaseZap, FileSpreadsheet, RefreshCw, Upload, X } from "lucide-react";
 import { LoadingSpinner } from "../../components/LoadingSpinner.jsx";
+import { confirmAction } from "../../common/confirmAction.jsx";
 
 const fileLabel = (file) => {
     if (!file) return "CSV 파일 선택";
@@ -37,12 +38,18 @@ export const CsvImportPanel = ({
 
     const handleUploadImport = async () => {
         if (!canUpload) return;
+        const confirmed = await confirmAction({
+            title: `${title}를 실행할까요?`,
+            description: `선택한 파일(${selectedFile.name})로 운영 시설 데이터를 재적재합니다.`,
+            confirmText: "재적재 실행",
+        });
+        if (!confirmed) return;
         await onFileImport?.(selectedFile, { locationFile });
     };
 
     return (
-        <div className="rounded-3xl border border-amber-100 bg-amber-50 p-5 shadow-sm">
-            <div className="mb-3 flex items-center gap-2 text-amber-800">
+        <div className="rounded-3xl border border-amber-500/30 bg-amber-500/10 p-5 shadow-sm">
+            <div className="mb-3 flex items-center gap-2 text-amber-800 dark:text-amber-300">
                 <DatabaseZap className="h-4 w-4" />
                 <span className="text-sm font-black">{title}</span>
             </div>
@@ -56,7 +63,7 @@ export const CsvImportPanel = ({
                 className="hidden"
                 onChange={handleFileChange}
             />
-            <div className="flex w-full items-center gap-2 rounded-xl border border-amber-200 bg-white px-3 py-2.5">
+            <div className="flex w-full items-center gap-2 rounded-xl border border-amber-500/30 bg-surface px-3 py-2.5">
                 <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}

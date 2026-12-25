@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
     Eye,
     Filter,
@@ -8,6 +8,7 @@ import {
     Megaphone,
     PlusCircle,
     Search,
+    X,
 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useBoards } from "../../hooks/useBoards.js";
@@ -39,24 +40,33 @@ const isBoardNotice = (board) => {
 export const BoardList = () => {
     const { kind = "FREE_BOARD" } = useParams();
     const navigate = useNavigate();
+    const [searchParams, setSearchParams] = useSearchParams();
     const { user } = useAuth();
     const isAdmin = isAdminUser(user);
 
-    const [subTab, setSubTab] = useState("all");
-    const [searchTerm, setSearchTerm] = useState("");
-    const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
-    const [sortBy, setSortBy] = useState("latest");
+    const initialTab = ["all", "notice", "normal"].includes(searchParams.get("tab")) ? searchParams.get("tab") : "all";
+    const initialSort = ["latest", "popular", "likes"].includes(searchParams.get("sort")) ? searchParams.get("sort") : "latest";
+    const initialSearchType = ["ALL", "TITLE", "CONTENTS", "NAME"].includes(searchParams.get("searchType")) ? searchParams.get("searchType") : "ALL";
+    const initialSearch = (searchParams.get("q") || "").slice(0, BOARD_SEARCH_MAX_LENGTH);
+    const initialPage = Math.max(1, Number(searchParams.get("page")) || 1);
+    const initialSize = [10, 20, 50].includes(Number(searchParams.get("size"))) ? Number(searchParams.get("size")) : 10;
+
+    const [subTab, setSubTab] = useState(initialTab);
+    const [searchType, setSearchType] = useState(initialSearchType);
+    const [searchTerm, setSearchTerm] = useState(initialSearch);
+    const [debouncedSearchTerm, setDebouncedSearchTerm] = useState(() => normalizeBoardSearchValue(initialSearch));
+    const [sortBy, setSortBy] = useState(initialSort);
     const [refreshKey, setRefreshKey] = useState(0);
-    const [paging, setPaging] = useState({ page: 1, size: 10 });
+    const [paging, setPaging] = useState({ page: initialPage, size: initialSize });
 
     const isFreeBoard = kind === "FREE_BOARD";
     const activeKind = isFreeBoard && subTab === "notice" ? "ADMIN_NOTICE" : kind;
     const shouldFetchPinnedNotices = isFreeBoard && subTab === "all";
     const boardQuery = useMemo(() => ({
-        searchType: "ALL",
+        searchType,
         searchValue: debouncedSearchTerm,
         sortBy,
-    }), [debouncedSearchTerm, sortBy]);
+    }), [searchType, debouncedSearchTerm, sortBy]);
 
     const { boards, loading, error, pageInfo } = useBoards(activeKind, paging.page, paging.size, refreshKey, boardQuery);
     const { boards: pinnedNotices, pageInfo: pinnedNoticePageInfo } = useBoards("ADMIN_NOTICE", 1, 5, refreshKey, {
@@ -72,8 +82,37 @@ export const BoardList = () => {
     }, [searchTerm]);
 
     useEffect(() => {
+        const nextParams = new URLSearchParams();
+        if (isFreeBoard && subTab !== "all") nextParams.set("tab", subTab);
+        if (searchType !== "ALL") nextParams.set("searchType", searchType);
+        if (debouncedSearchTerm) nextParams.set("q", debouncedSearchTerm);
+        if (sortBy !== "latest") nextParams.set("sort", sortBy);
+        if (paging.page > 1) nextParams.set("page", String(paging.page));
+        if (paging.size !== 10) nextParams.set("size", String(paging.size));
+        if (nextParams.toString() !== searchParams.toString()) {
+            setSearchParams(nextParams, { replace: true });
+        }
+    }, [isFreeBoard, subTab, searchType, debouncedSearchTerm, sortBy, paging.page, paging.size, searchParams, setSearchParams]);
+
+    const handleSubTabChange = (nextTab) => {
+        setSubTab(nextTab);
+        setPaging((prev) => ({ ...prev, page: 1 }));
+    };
+
+    const handleSortChange = (nextSort) => {
+        setSortBy(nextSort);
+        setPaging((prev) => ({ ...prev, page: 1 }));
+    };
+
+    const handleSearchTypeChange = (nextType) => {
+        setSearchType(nextType);
+        setPaging((prev) => ({ ...prev, page: 1 }));
+    };
+
+    const handleSearchInputChange = (value) => {
+        setSearchTerm(value.slice(0, BOARD_SEARCH_MAX_LENGTH));
         setPaging((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
-    }, [kind, subTab, debouncedSearchTerm, sortBy]);
+    };
 
     const { noticeBoards, regularBoards, filteredCount } = useMemo(() => {
         const activePageNotices = activeKind === "ADMIN_NOTICE" ? boards : [];
@@ -123,7 +162,7 @@ export const BoardList = () => {
     };
 
     const canWrite = kind !== "ADMIN_NOTICE" || isAdmin;
-    const newBoardKind = isFreeBoard && subTab === "notice" ? "ADMIN_NOTICE" : kind;
+    const newBoardKind = isFreeBoard && subTab === "notice" && isAdmin ? "ADMIN_NOTICE" : kind;
 
     return (
         <div className="space-y-6">
@@ -145,12 +184,14 @@ export const BoardList = () => {
             </div>
 
             {isFreeBoard && (
-                <div className="flex gap-8 border-b border-line">
+                <div className="flex gap-8 border-b border-line" role="tablist" aria-label="게시글 분류">
                     {[["all", "전체"], ["notice", "공지"], ["normal", "일반"]].map(([id, label]) => (
                         <button
                             key={id}
                             type="button"
-                            onClick={() => setSubTab(id)}
+                            role="tab"
+                            aria-selected={subTab === id}
+                            onClick={() => handleSubTabChange(id)}
                             className={`relative pb-3 text-sm font-bold transition-all ${subTab === id ? "text-primary-600" : "text-ink-subtle hover:text-ink-muted"}`}
                         >
                             {label}
@@ -160,29 +201,54 @@ export const BoardList = () => {
                 </div>
             )}
 
-            <div className="flex flex-col gap-3 sm:flex-row">
-                <div className="relative flex-1">
-                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle" />
-                    <input
-                        type="text"
-                        placeholder="검색어 입력"
-                        value={searchTerm}
-                        onChange={(event) => setSearchTerm(event.target.value.slice(0, BOARD_SEARCH_MAX_LENGTH))}
-                        maxLength={BOARD_SEARCH_MAX_LENGTH}
-                        className="input-base w-full pl-9"
-                    />
-                    <div className="mt-1 text-right text-xs font-medium text-ink-subtle">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+                <div className="flex flex-1 flex-col gap-1">
+                    <div className="flex gap-2">
+                        <select
+                            aria-label="검색 대상"
+                            value={searchType}
+                            onChange={(event) => handleSearchTypeChange(event.target.value)}
+                            className="input-base w-auto shrink-0 text-sm"
+                        >
+                            <option value="ALL">전체</option>
+                            <option value="TITLE">제목</option>
+                            <option value="CONTENTS">내용</option>
+                            <option value="NAME">작성자</option>
+                        </select>
+                        <div className="relative flex-1">
+                            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle" />
+                            <input
+                                type="text"
+                                placeholder="검색어 입력"
+                                value={searchTerm}
+                                onChange={(event) => handleSearchInputChange(event.target.value)}
+                                maxLength={BOARD_SEARCH_MAX_LENGTH}
+                                className="input-base w-full pl-9 pr-9"
+                            />
+                            {searchTerm && (
+                                <button
+                                    type="button"
+                                    onClick={() => handleSearchInputChange("")}
+                                    aria-label="검색어 지우기"
+                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-ink-subtle transition hover:bg-surface hover:text-ink"
+                                >
+                                    <X className="h-3.5 w-3.5" />
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                    <div className="text-right text-xs font-medium text-ink-subtle">
                         검색어 {searchTerm.length}/{BOARD_SEARCH_MAX_LENGTH}자
                     </div>
                 </div>
                 <div className="flex items-center gap-2">
                     <Filter className="h-4 w-4 text-ink-subtle" />
-                    <select value={sortBy} onChange={(event) => setSortBy(event.target.value)} className="input-base text-sm">
+                    <select aria-label="정렬 기준" value={sortBy} onChange={(event) => handleSortChange(event.target.value)} className="input-base text-sm">
                         <option value="latest">최신순</option>
                         <option value="popular">조회순</option>
                         <option value="likes">좋아요순</option>
                     </select>
-                    <select value={paging.size} onChange={(event) => handleSizeChange(Number(event.target.value))} className="input-base text-sm">
+                    <select aria-label="페이지 크기" value={paging.size} onChange={(event) => handleSizeChange(Number(event.target.value))} className="input-base text-sm">
                         {[10, 20, 50].map((size) => <option key={size} value={size}>{size}개씩</option>)}
                     </select>
                 </div>
@@ -220,8 +286,9 @@ export const BoardList = () => {
                                         <NoticeBoardCard
                                             board={board}
                                             user={user}
+                                            to={`/app/boards/${board.kind_of_board || board.kindOfBoard || kind}/${board.board_id || board.boardId}`}
+                                            editTo={`/app/boards/${board.kind_of_board || board.kindOfBoard || kind}/${board.board_id || board.boardId}/edit`}
                                             onDelete={handleDeleteBoard}
-                                            onOpen={() => navigate(`/app/boards/${board.kind_of_board || board.kindOfBoard || kind}/${board.board_id || board.boardId}`)}
                                         />
                                     </div>
                                 ))}
@@ -242,9 +309,9 @@ export const BoardList = () => {
                                     <BoardCard
                                         board={board}
                                         user={user}
+                                        to={`/app/boards/${board.kind_of_board || board.kindOfBoard || kind}/${board.board_id || board.boardId}`}
+                                        editTo={`/app/boards/${board.kind_of_board || board.kindOfBoard || kind}/${board.board_id || board.boardId}/edit`}
                                         onDelete={handleDeleteBoard}
-                                        onOpen={() => navigate(`/app/boards/${board.kind_of_board || board.kindOfBoard || kind}/${board.board_id || board.boardId}`)}
-                                        onEdit={() => navigate(`/app/boards/${board.kind_of_board || board.kindOfBoard || kind}/${board.board_id || board.boardId}/edit`)}
                                     />
                                 </div>
                             ))}
@@ -262,7 +329,7 @@ export const BoardList = () => {
     );
 };
 
-const BoardCard = ({ board, user, onDelete, onOpen, onEdit }) => {
+const BoardCard = ({ board, user, to, editTo, onDelete }) => {
     const canManage = canManageByOwnerOrAdmin(user, board.member, {
         ownerName: board.board_creator || board.boardCreator,
         userName: user?.name,
@@ -275,65 +342,70 @@ const BoardCard = ({ board, user, onDelete, onOpen, onEdit }) => {
     const [imgError, setImgError] = useState(false);
 
     return (
-        <div onClick={onOpen} className="surface-card group flex min-h-[120px] cursor-pointer items-stretch overflow-hidden transition-all hover:shadow-panel">
-            {thumbnailUrl && !imgError && (
-                <div className="relative w-32 flex-shrink-0 border-r border-line bg-control sm:w-40">
-                    <img
-                        src={thumbnailUrl}
-                        srcSet={thumbnailSrcSet || undefined}
-                        sizes="(max-width: 640px) 8rem, 10rem"
-                        alt="게시글 이미지"
-                        className="h-full w-full object-cover"
-                        loading="lazy"
-                        decoding="async"
-                        onError={() => setImgError(true)}
-                    />
+        <article className="surface-card group relative flex min-h-[120px] items-stretch overflow-hidden transition-all hover:shadow-panel">
+            <Link to={to} className="flex min-w-0 flex-1 items-stretch focus-visible:outline-none">
+                {thumbnailUrl && !imgError && (
+                    <div className="relative w-28 flex-shrink-0 border-r border-line bg-control sm:w-40">
+                        <img
+                            src={thumbnailUrl}
+                            srcSet={thumbnailSrcSet || undefined}
+                            sizes="(max-width: 640px) 7rem, 10rem"
+                            alt="게시글 이미지"
+                            className="h-full w-full object-cover"
+                            loading="lazy"
+                            decoding="async"
+                            onError={() => setImgError(true)}
+                        />
+                    </div>
+                )}
+                <div className="flex min-w-0 flex-1 flex-col justify-between p-4 sm:p-5">
+                    <div>
+                        <h3 className={`mb-1 line-clamp-1 text-base font-bold text-ink transition-colors group-hover:text-primary-600 sm:text-lg ${canManage ? "pr-24" : ""}`}>
+                            {board.title}
+                        </h3>
+                        <p className="mb-3 line-clamp-2 text-sm text-ink-muted">{truncateText(stripHtmlTags(contentHtml), 150)}</p>
+                    </div>
+                    <div className="flex items-center gap-4 text-xs text-ink-subtle">
+                        <span className="font-medium text-ink-muted">{board.board_creator || board.boardCreator || "익명"}</span>
+                        <span>{formatRelativeTime(new Date(board.created_at || board.createdAt))}</span>
+                        <div className="ml-auto flex gap-3">
+                            <span className="flex items-center gap-1"><Eye className="h-3.5 w-3.5" />{formatNumber(board.view_count || board.viewCount || 0)}</span>
+                            <span className="flex items-center gap-1"><Heart className="h-3.5 w-3.5" />{formatNumber(board.like_count || board.likeCount || 0)}</span>
+                        </div>
+                    </div>
+                </div>
+            </Link>
+            {canManage && (
+                <div className="absolute right-4 top-4 z-10 flex shrink-0 gap-1">
+                    <Link to={editTo} className="rounded-md border border-blue-500/30 bg-surface/90 px-2 py-1 text-xs font-semibold text-blue-600 hover:bg-blue-500/10 dark:text-blue-300">수정</Link>
+                    <button type="button" onClick={() => onDelete(board.board_id || board.boardId)} className="rounded-md border border-red-500/30 bg-surface/90 px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-500/10 dark:text-red-300">삭제</button>
                 </div>
             )}
-            <div className="flex min-w-0 flex-1 flex-col justify-between p-4 sm:p-5">
-                <div>
-                    <div className="mb-1 flex items-start justify-between">
-                        <h3 className="line-clamp-1 text-base font-bold text-ink transition-colors group-hover:text-primary-600 sm:text-lg">{board.title}</h3>
-                        {canManage && (
-                            <div className="ml-2 flex shrink-0 gap-1">
-                                <button type="button" onClick={(event) => { event.stopPropagation(); onEdit(); }} className="rounded-md border border-blue-200 px-2 py-1 text-xs text-blue-600 hover:bg-blue-50">수정</button>
-                                <button type="button" onClick={(event) => { event.stopPropagation(); onDelete(board.board_id || board.boardId); }} className="rounded-md border border-red-200 px-2 py-1 text-xs text-red-600 hover:bg-red-50">삭제</button>
-                            </div>
-                        )}
-                    </div>
-                    <p className="mb-3 line-clamp-2 text-sm text-ink-muted">{truncateText(stripHtmlTags(contentHtml), 150)}</p>
-                </div>
-                <div className="flex items-center gap-4 text-xs text-ink-subtle">
-                    <span className="font-medium text-ink-muted">{board.board_creator || board.boardCreator || "익명"}</span>
-                    <span>{formatRelativeTime(new Date(board.created_at || board.createdAt))}</span>
-                    <div className="ml-auto flex gap-3">
-                        <span className="flex items-center gap-1"><Eye className="h-3.5 w-3.5" />{formatNumber(board.view_count || board.viewCount || 0)}</span>
-                        <span className="flex items-center gap-1"><Heart className="h-3.5 w-3.5" />{formatNumber(board.like_count || board.likeCount || 0)}</span>
-                    </div>
-                </div>
-            </div>
-        </div>
+        </article>
     );
 };
 
-const NoticeBoardCard = ({ board, onDelete, onOpen, user }) => {
+const NoticeBoardCard = ({ board, to, editTo, onDelete, user }) => {
     const canManage = canManageByOwnerOrAdmin(user, board.member, {
         ownerName: board.board_creator || board.boardCreator,
         userName: user?.name,
     });
 
     return (
-        <div onClick={onOpen} className="relative cursor-pointer overflow-hidden rounded-2xl border border-amber-500/30 bg-gradient-to-r from-amber-500/10 to-orange-500/10 p-4 transition-all hover:shadow-md">
-            <div className="mb-1 flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-amber-600">
-                <span className="flex items-center gap-1"><Megaphone className="h-3 w-3" />공지</span>
-                {canManage && (
-                    <button type="button" onClick={(event) => { event.stopPropagation(); onDelete(board.board_id || board.boardId); }} className="rounded-md border border-red-200 px-2 py-0.5 text-[11px] font-bold text-red-600 hover:bg-red-50">
-                        삭제
-                    </button>
-                )}
-            </div>
-            <h3 className="line-clamp-1 text-sm font-bold text-ink">{board.title}</h3>
-            <p className="mt-1 line-clamp-1 text-xs text-ink-muted opacity-80">{truncateText(stripHtmlTags(board.contents || board.content || ""), 80)}</p>
-        </div>
+        <article className="relative overflow-hidden rounded-2xl border border-amber-500/30 bg-gradient-to-r from-amber-500/10 to-orange-500/10 transition-all hover:shadow-md">
+            <Link to={to} className="block p-4 focus-visible:outline-none">
+                <div className="mb-1 flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-300">
+                    <span className="flex items-center gap-1"><Megaphone className="h-3 w-3" />공지</span>
+                </div>
+                <h3 className={`line-clamp-1 text-sm font-bold text-ink ${canManage ? "pr-24" : ""}`}>{board.title}</h3>
+                <p className="mt-1 line-clamp-1 text-xs text-ink-muted opacity-80">{truncateText(stripHtmlTags(board.contents || board.content || ""), 80)}</p>
+            </Link>
+            {canManage && (
+                <div className="absolute right-3 top-3 z-10 flex gap-1">
+                    <Link to={editTo} className="rounded-md border border-blue-500/30 bg-surface/90 px-2 py-0.5 text-[11px] font-bold text-blue-600 hover:bg-blue-500/10 dark:text-blue-300">수정</Link>
+                    <button type="button" onClick={() => onDelete(board.board_id || board.boardId)} className="rounded-md border border-red-500/30 bg-surface/90 px-2 py-0.5 text-[11px] font-bold text-red-600 hover:bg-red-500/10 dark:text-red-300">삭제</button>
+                </div>
+            )}
+        </article>
     );
 };

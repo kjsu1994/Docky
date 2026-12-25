@@ -257,20 +257,32 @@ export const AccountRecovery = ({ initialMode = "find-id" }) => {
                                     로그인으로 이동
                                 </Link>
                             ) : (
-                                <button
-                                    type="submit"
-                                    disabled={resetLoading || !emailValid || (resetStep === "code" && !codeReady) || (resetStep === "email" && resendCooldown > 0)}
-                                    aria-busy={resetLoading}
-                                    className="btn-primary w-full h-14 text-base tracking-tight shadow-xl shadow-primary-200"
-                                >
-                                    {resetLoading
-                                        ? "처리 중..."
-                                        : resetStep === "email"
-                                          ? resendCooldown > 0
-                                            ? `${resendCooldown}초 후 재요청`
-                                            : "인증 안내 받기"
-                                          : "인증 후 임시 비밀번호 발급"}
-                                </button>
+                                <div className="space-y-2.5">
+                                    <button
+                                        type="submit"
+                                        disabled={resetLoading || !emailValid || (resetStep === "code" && !codeReady) || (resetStep === "email" && resendCooldown > 0)}
+                                        aria-busy={resetLoading}
+                                        className="btn-primary w-full h-14 text-base tracking-tight shadow-xl shadow-primary-200"
+                                    >
+                                        {resetLoading
+                                            ? "처리 중..."
+                                            : resetStep === "email"
+                                              ? resendCooldown > 0
+                                                ? `${resendCooldown}초 후 재요청`
+                                                : "인증 안내 받기"
+                                              : "인증 후 임시 비밀번호 발급"}
+                                    </button>
+                                    {resetStep === "code" && (
+                                        <button
+                                            type="button"
+                                            onClick={handleSendResetCode}
+                                            disabled={resetLoading || !emailValid || resendCooldown > 0}
+                                            className="btn-secondary w-full h-11 text-sm"
+                                        >
+                                            {resendCooldown > 0 ? `${resendCooldown}초 후 인증번호 재전송` : "인증번호 재전송"}
+                                        </button>
+                                    )}
+                                </div>
                             )}
                         </form>
                     )}

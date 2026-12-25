@@ -58,6 +58,7 @@ const escapeAttribute = (value) =>
 
 const formatBoardLimitNumber = (value) => value.toLocaleString("ko-KR");
 const BOARD_CONTENT_IMAGE_ACCEPT = "image/jpeg,image/png,image/gif,image/webp,image/bmp";
+const draftStorageKey = (kind) => `docky.board.draft.${kind || "FREE_BOARD"}`;
 
 export const BoardForm = () => {
     const { kind, boardId } = useParams();
@@ -70,16 +71,22 @@ export const BoardForm = () => {
         hasRole(user?.member?.roles, "ROLE_ADMIN");
 
     const [title, setTitle] = useState("");
+    const [publishAsNotice, setPublishAsNotice] = useState(kind === "ADMIN_NOTICE");
     const [attachFiles, setAttachFiles] = useState([]);
     const [existingFiles, setExistingFiles] = useState([]);
     const [deletedExistingFileIds, setDeletedExistingFileIds] = useState([]);
     const [contentLength, setContentLength] = useState(0);
     const [saving, setSaving] = useState(false);
     const [loadingBoard, setLoadingBoard] = useState(isEdit);
+    const [loadFailed, setLoadFailed] = useState(false);
+    const [isDraggingImage, setIsDraggingImage] = useState(false);
+    const [hasUnsavedDraft, setHasUnsavedDraft] = useState(false);
+    const [draftRestored, setDraftRestored] = useState(false);
 
     const editorRef = useRef(null);
     const imageInputRef = useRef(null);
     const loadedBoardIdRef = useRef(null);
+    const savedSelectionRef = useRef(null);
 
     useEffect(() => {
         if (kind === "ADMIN_NOTICE" && !isAdmin) {
@@ -93,6 +100,7 @@ export const BoardForm = () => {
 
         let mounted = true;
         setLoadingBoard(true);
+        setLoadFailed(false);
 
         boardAdapter.fetchBoardDetail(boardId, { trackView: false })
             .then((board) => {
@@ -108,6 +116,7 @@ export const BoardForm = () => {
                 }
 
                 setTitle(board.title || "");
+                setPublishAsNotice(Boolean(board.is_notice || board.isNotice || kind === "ADMIN_NOTICE"));
                 const files = board.uploadDto || board.upload_dto || [];
                 setExistingFiles(Array.isArray(files) ? files : []);
                 setDeletedExistingFileIds([]);
@@ -120,6 +129,7 @@ export const BoardForm = () => {
             })
             .catch((error) => {
                 logClientError("boards.form.load", error);
+                if (mounted) setLoadFailed(true);
                 notifyError(boardErrorMessage(error, "게시글 로딩 실패"));
             })
             .finally(() => {
@@ -130,6 +140,58 @@ export const BoardForm = () => {
             mounted = false;
         };
     }, [isEdit, boardId, user, kind, navigate]);
+
+    // 새 글 작성 시 자동 임시저장 복원
+    useEffect(() => {
+        if (isEdit || typeof window === "undefined") return;
+        try {
+            const raw = window.localStorage?.getItem(draftStorageKey(kind));
+            if (!raw) return;
+            const parsed = JSON.parse(raw);
+            if (parsed && (parsed.title || parsed.html)) {
+                setTitle(String(parsed.title || "").slice(0, BOARD_TITLE_MAX_LENGTH));
+                if (editorRef.current && parsed.html) {
+                    const safeHtml = sanitizeBoardContentHtml(String(parsed.html));
+                    editorRef.current.innerHTML = safeHtml;
+                    setContentLength(safeHtml.length);
+                }
+                setDraftRestored(true);
+                setHasUnsavedDraft(true);
+            }
+        } catch {
+            // Ignore malformed draft
+        }
+    }, [isEdit, kind]);
+
+    // 새 글 자동 임시저장 (디바운스)
+    useEffect(() => {
+        if (isEdit || typeof window === "undefined") return undefined;
+        const timer = window.setTimeout(() => {
+            const html = sanitizeBoardContentHtml(editorRef.current?.innerHTML || "");
+            const hasContent = Boolean(title.trim() || editorRef.current?.innerText.trim() || /<img\b/i.test(html));
+            setHasUnsavedDraft(hasContent);
+            try {
+                if (hasContent) {
+                    window.localStorage?.setItem(draftStorageKey(kind), JSON.stringify({ title, html }));
+                } else {
+                    window.localStorage?.removeItem(draftStorageKey(kind));
+                }
+            } catch {
+                // Ignore quota errors
+            }
+        }, 800);
+        return () => window.clearTimeout(timer);
+    }, [isEdit, kind, title, contentLength]);
+
+    useEffect(() => {
+        if (!hasUnsavedDraft || saving || typeof window === "undefined") return undefined;
+        const onBeforeUnload = (event) => {
+            event.preventDefault();
+            event.returnValue = "";
+        };
+        window.addEventListener("beforeunload", onBeforeUnload);
+        return () => window.removeEventListener("beforeunload", onBeforeUnload);
+    }, [hasUnsavedDraft, saving]);
 
     const focusEditor = () => {
         editorRef.current?.focus();
@@ -152,6 +214,10 @@ export const BoardForm = () => {
     };
 
     const insertLink = async () => {
+        const selection = window.getSelection?.();
+        if (selection && selection.rangeCount > 0) {
+            savedSelectionRef.current = selection.getRangeAt(0).cloneRange();
+        }
         const rawUrl = await promptAction({
             title: "링크 삽입",
             label: "URL",
@@ -164,7 +230,22 @@ export const BoardForm = () => {
 
         const trimmed = rawUrl.trim();
         const href = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-        runCommand("createLink", href);
+        focusEditor();
+        if (savedSelectionRef.current && selection) {
+            try {
+                selection.removeAllRanges();
+                selection.addRange(savedSelectionRef.current);
+            } catch {
+                // Fallback to insertion at caret
+            }
+        }
+        const selectedText = selection?.toString?.() || "";
+        if (selectedText) {
+            runCommand("createLink", href);
+        } else {
+            insertHtml(`<a href="${escapeAttribute(href)}" target="_blank" rel="noopener noreferrer">${escapeAttribute(href)}</a>`);
+        }
+        savedSelectionRef.current = null;
     };
 
     const uploadImageToServer = async (file) => {
@@ -211,6 +292,7 @@ export const BoardForm = () => {
     };
 
     const handleDrop = async (event) => {
+        setIsDraggingImage(false);
         const imageFiles = Array.from(event.dataTransfer?.files || []).filter((file) => file.type.startsWith("image/"));
         if (imageFiles.length === 0) return;
 
@@ -255,7 +337,7 @@ export const BoardForm = () => {
         formData.append("contents", sanitizedContents);
         attachFiles.forEach((file) => formData.append("files", file));
 
-        if (isAdmin) {
+        if (isAdmin && (kind === "ADMIN_NOTICE" || publishAsNotice)) {
             formData.append("isNotice", "true");
             formData.append("notice", "true");
             formData.append("adminPost", "true");
@@ -263,18 +345,34 @@ export const BoardForm = () => {
         return formData;
     };
 
+    const clearLocalDraft = () => {
+        if (typeof window === "undefined") return;
+        try {
+            window.localStorage?.removeItem(draftStorageKey(kind));
+        } catch {
+            // Ignore
+        }
+        setHasUnsavedDraft(false);
+        setDraftRestored(false);
+    };
+
     const handleSubmit = async (event) => {
         event.preventDefault();
+        if (isEdit && loadFailed) {
+            notifyError("게시글을 불러오지 못해 저장할 수 없습니다. 다시 불러와 주세요.");
+            return;
+        }
 
         if (!title.trim()) {
             notifyError("제목을 입력해주세요.");
             return;
         }
-        if (!editorRef.current?.innerText.trim()) {
-            notifyError("내용을 입력해주세요.");
+        const sanitizedContents = sanitizeBoardContentHtml(editorRef.current?.innerHTML || "");
+        const hasVisibleContent = Boolean(editorRef.current?.innerText.trim() || /<img\b/i.test(sanitizedContents));
+        if (!hasVisibleContent) {
+            notifyError("내용 또는 이미지를 입력해주세요.");
             return;
         }
-        const sanitizedContents = sanitizeBoardContentHtml(editorRef.current?.innerHTML || "");
         if (sanitizedContents.length > BOARD_CONTENT_MAX_LENGTH) {
             notifyError(`본문은 ${formatBoardLimitNumber(BOARD_CONTENT_MAX_LENGTH)}자 이하로 작성해주세요.`);
             setContentLength(sanitizedContents.length);
@@ -289,9 +387,11 @@ export const BoardForm = () => {
                 notifySuccess("게시글이 수정되었습니다.");
             } else {
                 await boardAdapter.createBoard(kind, buildSubmitFormData(sanitizedContents));
+                clearLocalDraft();
                 notifySuccess("게시글이 등록되었습니다.");
             }
 
+            setHasUnsavedDraft(false);
             navigate(`/app/boards/${kind}`);
         } catch (error) {
             logClientError("boards.form.save", error);
@@ -301,7 +401,7 @@ export const BoardForm = () => {
         }
     };
 
-    const editorDisabled = saving || loadingBoard;
+    const editorDisabled = saving || loadingBoard || (isEdit && loadFailed);
     const attachmentCount = existingFiles.length + attachFiles.length;
     const attachmentLimitReached = attachmentCount >= BOARD_ATTACHMENT_LIMITS.maxFiles;
 
@@ -317,8 +417,53 @@ export const BoardForm = () => {
                 </button>
             </div>
 
+            {draftRestored && !isEdit && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary-500/30 bg-primary-500/10 px-4 py-2.5 text-xs font-bold text-primary-700 dark:text-primary-300">
+                    <span>임시 저장된 초안을 복원했습니다.</span>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setTitle("");
+                            if (editorRef.current) editorRef.current.innerHTML = "";
+                            setContentLength(0);
+                            clearLocalDraft();
+                        }}
+                        className="underline"
+                    >
+                        초안 지우기
+                    </button>
+                </div>
+            )}
+
+            {isEdit && loadFailed && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm font-bold text-rose-700 dark:text-rose-300">
+                    <span>기존 게시글을 불러오지 못했습니다. 데이터 손실 방지를 위해 저장이 비활성화되었습니다.</span>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            loadedBoardIdRef.current = null;
+                            window.location.reload();
+                        }}
+                        className="btn-secondary py-1.5 text-xs"
+                    >
+                        다시 불러오기
+                    </button>
+                </div>
+            )}
+
             <form onSubmit={handleSubmit} className="space-y-6">
-                <div className="surface-card space-y-6 p-8">
+                <div className="surface-card space-y-6 p-4 sm:p-8">
+                    {isAdmin && kind !== "ADMIN_NOTICE" && (
+                        <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-800 dark:text-amber-300">
+                            <input
+                                type="checkbox"
+                                checked={publishAsNotice}
+                                onChange={(event) => setPublishAsNotice(event.target.checked)}
+                                className="h-4 w-4 rounded"
+                            />
+                            <span>관리자 공지로 등록</span>
+                        </label>
+                    )}
                     <div>
                         <label className="mb-2 block text-sm font-semibold text-ink-muted">제목</label>
                         <input
@@ -344,7 +489,7 @@ export const BoardForm = () => {
                             </span>
                         </label>
 
-                        <div className="overflow-hidden rounded-xl border border-line bg-surface">
+                        <div className={`overflow-hidden rounded-xl border bg-surface transition-colors ${isDraggingImage ? "border-primary-500 ring-4 ring-primary-500/20" : "border-line"}`}>
                             <div className="flex flex-wrap gap-1 border-b border-line bg-control p-2">
                                 <ToolbarButton label="굵게" icon={<Bold className="h-4 w-4" />} onClick={() => runCommand("bold")} disabled={editorDisabled} />
                                 <ToolbarButton label="기울임" icon={<Italic className="h-4 w-4" />} onClick={() => runCommand("italic")} disabled={editorDisabled} />
@@ -364,6 +509,8 @@ export const BoardForm = () => {
                                 onInput={updateContentLength}
                                 onPaste={handlePaste}
                                 onDrop={handleDrop}
+                                onDragEnter={() => setIsDraggingImage(true)}
+                                onDragLeave={() => setIsDraggingImage(false)}
                                 onDragOver={(event) => event.preventDefault()}
                             />
                             <input

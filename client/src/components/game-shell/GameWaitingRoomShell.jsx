@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BookOpen, Bot, Check, ChevronDown, ChevronUp, Copy, LogOut, Minus, Play, Plus, Settings2 } from "lucide-react";
+import { BookOpen, Bot, Check, ChevronDown, ChevronUp, Copy, Link2, LogOut, Minus, Play, Plus, Settings2 } from "lucide-react";
 import { GameMotionControls } from "../../game-motion/index.js";
 import { notifySuccess } from "../../utils/toast.js";
 
@@ -27,6 +27,7 @@ export const GameWaitingRoomShell = ({
   chatSlot,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const handleCopyCode = async () => {
@@ -41,6 +42,31 @@ export const GameWaitingRoomShell = ({
     }
   };
 
+  const handleShareInviteLink = async () => {
+    if (!roomCode || typeof window === "undefined") return;
+    const url = `${window.location.origin}${window.location.pathname}?code=${encodeURIComponent(roomCode)}`;
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: `${roomTitle || "Docky 게임"} 초대`,
+          text: `방 코드 ${roomCode}로 바로 참가하세요!`,
+          url,
+        });
+        return;
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+      }
+    }
+    try {
+      await navigator.clipboard?.writeText?.(url);
+      setLinkCopied(true);
+      notifySuccess("초대 링크를 복사했습니다.");
+      window.setTimeout(() => setLinkCopied(false), 1600);
+    } catch {
+      notifySuccess(`초대 링크: ${url}`);
+    }
+  };
+
   const canAdjustBots = isHost && botMax > 0 && typeof onBotCountChange === "function";
 
   return (
@@ -51,15 +77,26 @@ export const GameWaitingRoomShell = ({
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="truncate text-lg font-black tracking-tight text-ink">{roomTitle}</h2>
             {roomCode && (
-              <button
-                type="button"
-                onClick={handleCopyCode}
-                aria-label="방 코드 복사"
-                className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/12 px-2.5 py-0.5 text-xs font-black text-amber-800 transition hover:bg-amber-500/20 dark:text-amber-300 touch-manipulation"
-              >
-                <span>방 코드 {roomCode}</span>
-                {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={handleCopyCode}
+                  aria-label="방 코드 복사"
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/12 px-2.5 py-0.5 text-xs font-black text-amber-800 transition hover:bg-amber-500/20 dark:text-amber-300 touch-manipulation"
+                >
+                  <span>방 코드 {roomCode}</span>
+                  {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleShareInviteLink}
+                  aria-label="초대 링크 복사"
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-primary-500/35 bg-primary-500/12 px-2.5 py-0.5 text-xs font-black text-primary-700 transition hover:bg-primary-500/20 dark:text-primary-300 touch-manipulation"
+                >
+                  {linkCopied ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+                  <span>초대 링크</span>
+                </button>
+              </>
             )}
           </div>
           {summaryBadges.length > 0 && (

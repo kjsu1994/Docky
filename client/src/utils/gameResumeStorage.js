@@ -1,4 +1,5 @@
 import api from "./api.js";
+import { getStoredAccessToken } from "./authStorage.js";
 
 export const GAME_RESUME_TTL_MS = 24 * 60 * 60 * 1000;
 export const GAME_RESUME_SYNC_EVENT = "docky:game-resume-synced";
@@ -15,6 +16,13 @@ export const ROOM_RESUME_STORAGE_KEYS = [
     "telestrations_last_room_id",
     "mafia_last_room_id",
     "citadels_last_room_id",
+    "good_etc_video_arena_last_room_id",
+    "good_etc_video_fortress_last_room_id",
+    "good_etc_video_defense_last_room_id",
+    "good_etc_video_kart_last_room_id",
+    "good_etc_video_bomb_last_room_id",
+    "good_etc_video_snake_last_room_id",
+    "good_etc_video_coin_last_room_id",
 ];
 
 export const resumeTitleStorageKey = (storageKey) => {
@@ -29,6 +37,12 @@ export const resumeSavedAtStorageKey = (storageKey) => {
     return key.replace(/_id$/, "_saved_at");
 };
 
+export const resumeStatusStorageKey = (storageKey) => {
+    const key = String(storageKey || "").trim();
+    if (!key.endsWith("_id")) return "";
+    return key.replace(/_id$/, "_status");
+};
+
 const safeStorage = () => {
     if (typeof window === "undefined") return null;
     try {
@@ -38,7 +52,7 @@ const safeStorage = () => {
     }
 };
 
-export const rememberGameResumeRoom = (storageKey, roomId, title = "", savedAtMs = Date.now()) => {
+export const rememberGameResumeRoom = (storageKey, roomId, title = "", savedAtMs = Date.now(), roomStatus = "") => {
     const storage = safeStorage();
     const normalizedId = String(roomId ?? "").trim();
     if (!storage || !storageKey || !normalizedId) return;
@@ -52,6 +66,10 @@ export const rememberGameResumeRoom = (storageKey, roomId, title = "", savedAtMs
         if (savedAtKey) {
             const ts = Number.isFinite(Number(savedAtMs)) && Number(savedAtMs) > 0 ? Math.floor(Number(savedAtMs)) : Date.now();
             storage.setItem(savedAtKey, String(ts));
+        }
+        const statusKey = resumeStatusStorageKey(storageKey);
+        if (statusKey && roomStatus) {
+            storage.setItem(statusKey, String(roomStatus).trim().toUpperCase());
         }
     } catch {
         // Ignore storage quota / privacy mode errors.
@@ -71,6 +89,8 @@ export const clearGameResumeRoom = (storageKey, expectedRoomId = null) => {
         if (titleKey) storage.removeItem(titleKey);
         const savedAtKey = resumeSavedAtStorageKey(storageKey);
         if (savedAtKey) storage.removeItem(savedAtKey);
+        const statusKey = resumeStatusStorageKey(storageKey);
+        if (statusKey) storage.removeItem(statusKey);
     } catch {
         // Ignore storage errors.
     }
@@ -110,7 +130,7 @@ export const syncGameResumeWithServer = async ({ force = false } = {}) => {
     const storage = safeStorage();
     if (!storage) return false;
     try {
-        if (!storage.getItem("accessToken")) return false;
+        if (!getStoredAccessToken()) return false;
     } catch {
         return false;
     }
@@ -139,6 +159,7 @@ export const syncGameResumeWithServer = async ({ force = false } = {}) => {
                 activeByKey.set(key, {
                     roomId: String(roomId).trim(),
                     title: String(room?.title || "").trim(),
+                    roomStatus: String(room?.roomStatus || room?.room_status || "").trim().toUpperCase(),
                     lastActivityAt: room?.lastActivityAt || room?.last_activity_at || null,
                 });
             }
@@ -151,13 +172,20 @@ export const syncGameResumeWithServer = async ({ force = false } = {}) => {
                     const prevId = storage.getItem(key);
                     const titleKey = resumeTitleStorageKey(key);
                     const prevTitle = titleKey ? storage.getItem(titleKey) : "";
+                    const statusKey = resumeStatusStorageKey(key);
+                    const prevStatus = statusKey ? storage.getItem(statusKey) : "";
                     rememberGameResumeRoom(
                         key,
                         serverRoom.roomId,
                         serverRoom.title || prevTitle || "",
-                        parseActivityTimestamp(serverRoom.lastActivityAt)
+                        parseActivityTimestamp(serverRoom.lastActivityAt),
+                        serverRoom.roomStatus || prevStatus || ""
                     );
-                    if (prevId !== serverRoom.roomId || (serverRoom.title && prevTitle !== serverRoom.title)) {
+                    if (
+                        prevId !== serverRoom.roomId ||
+                        (serverRoom.title && prevTitle !== serverRoom.title) ||
+                        (serverRoom.roomStatus && prevStatus !== serverRoom.roomStatus)
+                    ) {
                         changed = true;
                     }
                 } else {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Camera, MapPin, Save, X } from "lucide-react";
+import { ArrowLeft, Camera, Eye, EyeOff, MapPin, Save, X } from "lucide-react";
 import { LoadingSpinner } from "../../components/LoadingSpinner.jsx";
 import { ErrorMessage } from "../../components/ErrorMessage.jsx";
 import UserAvatar from "../../common/UserAvatar.jsx";
@@ -22,13 +22,14 @@ const isAllowedProfileImageFile = (file) => PROFILE_IMAGE_TYPES.has((file?.type 
 
 export const MypageEdit = () => {
     const navigate = useNavigate();
-    const { user } = useAuth();
+    const { user, refreshUser } = useAuth();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [saving, setSaving] = useState(false);
     const [verifyingPassword, setVerifyingPassword] = useState(false);
     const [uploading, setUploading] = useState(false);
     const [passwordVerified, setPasswordVerified] = useState(false);
+    const [showNewPassword, setShowNewPassword] = useState(false);
     const [addressModalOpen, setAddressModalOpen] = useState(false);
     const [member, setMember] = useState(null);
     const [form, setForm] = useState({
@@ -38,6 +39,7 @@ export const MypageEdit = () => {
         addressDetail: "",
         currentPassword: "",
         password: "",
+        confirmPassword: "",
     });
 
     const memberId = member?.memberId || user?.member_id || user?.memberId || null;
@@ -58,6 +60,7 @@ export const MypageEdit = () => {
                 addressDetail: "",
                 currentPassword: "",
                 password: "",
+                confirmPassword: "",
             });
         } catch (err) {
             setError(extractMypageErrorMessage(err, "회원 정보를 불러오지 못했습니다."));
@@ -148,6 +151,7 @@ export const MypageEdit = () => {
         try {
             const updatedMember = await mypageAdapter.uploadProfile(file);
             setMember(updatedMember);
+            await refreshUser?.();
             notifySuccess("프로필 이미지가 변경되었습니다.");
         } catch (err) {
             notifyError(extractMypageErrorMessage(err, "프로필 이미지 업로드에 실패했습니다."));
@@ -185,6 +189,10 @@ export const MypageEdit = () => {
             notifyError("새 비밀번호는 8자 이상이어야 합니다.");
             return;
         }
+        if (nextPassword && nextPassword !== form.confirmPassword.trim()) {
+            notifyError("새 비밀번호와 비밀번호 확인이 일치하지 않습니다.");
+            return;
+        }
         if (nextPassword && !oauthMember && !passwordVerified) {
             if (!currentPassword) {
                 notifyError("새 비밀번호를 변경하려면 현재 비밀번호를 입력해 주세요.");
@@ -202,6 +210,7 @@ export const MypageEdit = () => {
                 address: mergedAddress || null,
                 ...(nextPassword ? { password: nextPassword } : {}),
             });
+            await refreshUser?.();
             notifySuccess("회원 정보가 수정되었습니다.");
             navigate("/app/mypage");
         } catch (err) {
@@ -340,15 +349,45 @@ export const MypageEdit = () => {
                     )}
 
                     <Field label="새 비밀번호">
-                        <input
-                            type="password"
-                            name="password"
-                            value={form.password}
-                            onChange={handleChange}
-                            className="input-base"
-                            placeholder="변경할 때만 입력"
-                        />
+                        <div className="relative">
+                            <input
+                                type={showNewPassword ? "text" : "password"}
+                                name="password"
+                                value={form.password}
+                                onChange={handleChange}
+                                className="input-base pr-12"
+                                placeholder="변경할 때만 입력 (8자 이상)"
+                                autoComplete="new-password"
+                            />
+                            <button
+                                type="button"
+                                onClick={() => setShowNewPassword((prev) => !prev)}
+                                aria-label={showNewPassword ? "새 비밀번호 숨기기" : "새 비밀번호 표시"}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-subtle hover:bg-surface hover:text-ink"
+                            >
+                                {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                            </button>
+                        </div>
                     </Field>
+
+                    {form.password ? (
+                        <Field label="새 비밀번호 확인">
+                            <input
+                                type={showNewPassword ? "text" : "password"}
+                                name="confirmPassword"
+                                value={form.confirmPassword}
+                                onChange={handleChange}
+                                className="input-base"
+                                placeholder="새 비밀번호를 한 번 더 입력하세요"
+                                autoComplete="new-password"
+                            />
+                            {form.confirmPassword && form.password.trim() !== form.confirmPassword.trim() ? (
+                                <p className="mt-1.5 text-xs font-bold text-rose-600 dark:text-rose-400">
+                                    새 비밀번호가 일치하지 않습니다.
+                                </p>
+                            ) : null}
+                        </Field>
+                    ) : null}
 
                     <button
                         type="submit"
@@ -363,8 +402,22 @@ export const MypageEdit = () => {
             </section>
 
             {addressModalOpen ? (
-                <div className="fixed inset-0 z-[90] bg-slate-900/45 p-4">
-                    <div className="modal-panel mx-auto mt-20 w-full max-w-xl p-5">
+                <div
+                    className="fixed inset-0 z-[90] flex items-start justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+                    role="presentation"
+                    onMouseDown={(event) => {
+                        if (event.target === event.currentTarget) setAddressModalOpen(false);
+                    }}
+                    onKeyDown={(event) => {
+                        if (event.key === "Escape") setAddressModalOpen(false);
+                    }}
+                >
+                    <div
+                        className="modal-panel mt-20 w-full max-w-xl p-5"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label="주소 검색"
+                    >
                         <div className="mb-4 flex items-center justify-between">
                             <h3 className="text-lg font-black text-ink">주소 검색</h3>
                             <button

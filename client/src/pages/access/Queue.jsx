@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Timer, Users, Loader2, AlertCircle } from "lucide-react";
+import { Timer, Users, Loader2, AlertCircle, LogOut } from "lucide-react";
+import { consumePostAuthRedirect } from "../../utils/authRedirect.js";
 import { logClientError } from "../../utils/clientDiagnostics.js";
 import { notifySuccess } from "../../utils/toast.js";
 
@@ -30,12 +31,14 @@ export const Queue = () => {
         status: "WAITING",
     });
     const [loading, setLoading] = useState(true);
+    const [leaving, setLeaving] = useState(false);
     const [error, setError] = useState("");
     const [showWaitingUi, setShowWaitingUi] = useState(false);
     const navigate = useNavigate();
     const pollTimerRef = useRef(null);
     const waitingUiTimerRef = useRef(null);
     const mountedRef = useRef(false);
+    const initialRankRef = useRef(0);
 
     const clearTimers = () => {
         if (pollTimerRef.current) {
@@ -53,7 +56,8 @@ export const Queue = () => {
         if (pollTimerRef.current) {
             clearTimeout(pollTimerRef.current);
         }
-        const interval = resolvePollIntervalMs(data);
+        const hidden = typeof document !== "undefined" && document.hidden;
+        const interval = hidden ? MAX_POLL_INTERVAL_MS : resolvePollIntervalMs(data);
         const jitter = Math.floor(Math.random() * POLL_JITTER_MS);
         pollTimerRef.current = setTimeout(fetchQueueStatus, interval + jitter);
     };
@@ -71,6 +75,9 @@ export const Queue = () => {
         try {
             const { queueAdapter } = await loadQueueAdapter();
             const data = await queueAdapter.fetchStatus();
+            if (data.rank > 0 && initialRankRef.current <= 0) {
+                initialRankRef.current = Math.max(data.rank, data.total_waiting || data.rank);
+            }
             setQueueInfo(data);
             setLoading(false);
             setError("");
@@ -78,7 +85,8 @@ export const Queue = () => {
             if (data.status === "ALLOWED") {
                 clearTimers();
                 notifySuccess("입장 가능합니다. 이동 중...");
-                navigate("/app", { replace: true });
+                const redirectTarget = consumePostAuthRedirect();
+                navigate(redirectTarget || "/app", { replace: true });
                 return;
             }
 
@@ -115,6 +123,33 @@ export const Queue = () => {
         };
     }, [navigate]);
 
+    useEffect(() => {
+        if (typeof document === "undefined") return undefined;
+        const prevTitle = document.title;
+        if (showWaitingUi && !error && queueInfo.rank > 0) {
+            document.title = `대기 ${queueInfo.rank}번 · Docky`;
+        }
+        return () => {
+            document.title = prevTitle;
+        };
+    }, [showWaitingUi, error, queueInfo.rank]);
+
+    const handleLeaveQueue = async () => {
+        if (leaving) return;
+        setLeaving(true);
+        clearTimers();
+        try {
+            const { queueAdapter } = await loadQueueAdapter();
+            await queueAdapter.leave();
+            notifySuccess("대기열에서 나왔습니다.");
+        } catch (err) {
+            logClientError("queue.leave", err);
+        } finally {
+            setLeaving(false);
+            navigate("/login", { replace: true });
+        }
+    };
+
     const formatTime = (seconds) => {
         const safe = Number(seconds || 0);
         if (safe <= 0) return "잠시 후 입장";
@@ -124,8 +159,9 @@ export const Queue = () => {
         return `${mins}분 ${secs}초`;
     };
 
-    const progress = queueInfo.total_waiting > 0
-        ? Math.max(5, 100 - ((queueInfo.rank || 0) / queueInfo.total_waiting) * 100)
+    const progressDenominator = Math.max(initialRankRef.current, queueInfo.total_waiting || 0, queueInfo.rank || 0);
+    const progress = progressDenominator > 0
+        ? Math.min(98, Math.max(5, ((progressDenominator - Math.max(0, (queueInfo.rank || 1) - 1)) / progressDenominator) * 100))
         : 0;
 
     // 대기열이 아닌 경우는 최소한의 로딩 화면만 짧게 표시
@@ -155,14 +191,24 @@ export const Queue = () => {
 
                 <div className="surface-panel p-8 space-y-8 border-t-4 border-primary-500">
                     {error ? (
-                        <div className="bg-rose-50 p-4 rounded-xl border border-rose-100 flex items-start gap-3 text-rose-700">
+                        <div className="bg-rose-500/10 p-4 rounded-xl border border-rose-500/25 flex items-start gap-3 text-rose-700 dark:text-rose-300">
                             <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" />
                             <div className="text-sm">
                                 <p className="font-bold">오류 발생</p>
                                 <p>{error}</p>
-                                <button type="button" onClick={fetchQueueStatus} className="mt-2 font-bold underline">
-                                    다시 시도
-                                </button>
+                                <div className="mt-3 flex flex-wrap gap-3">
+                                    <button type="button" onClick={fetchQueueStatus} className="font-bold underline">
+                                        다시 시도
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={handleLeaveQueue}
+                                        disabled={leaving}
+                                        className="font-bold text-ink-muted underline"
+                                    >
+                                        로그인 화면으로
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     ) : (
@@ -212,11 +258,20 @@ export const Queue = () => {
                     )}
                 </div>
 
-                <div className="mt-8 text-center text-sm text-ink-muted flex items-center justify-center gap-4">
+                <div className="mt-6 flex flex-col items-center gap-3 text-center text-sm text-ink-muted">
                     <span className="flex items-center gap-1">
                         <Users className="h-4 w-4" />
                         총 대기 {queueInfo.total_waiting.toLocaleString()}명
                     </span>
+                    <button
+                        type="button"
+                        onClick={handleLeaveQueue}
+                        disabled={leaving}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface/80 px-4 py-2 text-xs font-bold text-ink-muted transition hover:bg-control hover:text-ink"
+                    >
+                        <LogOut className="h-3.5 w-3.5" />
+                        <span>{leaving ? "나가는 중..." : "대기 취소하고 로그인으로 돌아가기"}</span>
+                    </button>
                 </div>
             </div>
         </div>

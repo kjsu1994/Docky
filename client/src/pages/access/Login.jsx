@@ -1,8 +1,9 @@
 ﻿import { useEffect, useId, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { Mail, Lock, Leaf } from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
+import { Mail, Lock, Eye, EyeOff, Sparkles } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { BrandMark } from "../../common/BrandLogo.jsx";
+import { extractNextRedirectFromSearch, savePostAuthRedirect } from "../../utils/authRedirect.js";
 import { trapFocus } from "../../utils/focusTrap.js";
 import { logClientError } from "../../utils/clientDiagnostics.js";
 import { notifyError, notifyLoading, notifySuccess } from "../../utils/toast.js";
@@ -114,6 +115,7 @@ export const Login = () => {
     });
     const [email, setEmail] = useState(() => readLocalValue(SAVED_LOGIN_EMAIL_KEY));
     const [password, setPassword] = useState("");
+    const [showPassword, setShowPassword] = useState(false);
     const [rememberEmail, setRememberEmail] = useState(() => Boolean(readLocalValue(SAVED_LOGIN_EMAIL_KEY)));
     const [autoLogin, setAutoLogin] = useState(() => readAutoLoginPreference());
     const [loading, setLoading] = useState(false);
@@ -124,6 +126,7 @@ export const Login = () => {
     const [releaseReason, setReleaseReason] = useState("");
     const [releaseLoading, setReleaseLoading] = useState(false);
     const { login, loginWithTokens } = useAuth();
+    const location = useLocation();
     const oauthHandledRef = useRef(false);
     const releaseLoadingRef = useRef(false);
     const lockDialogRef = useRef(null);
@@ -138,6 +141,13 @@ export const Login = () => {
         if (Number.isNaN(date.getTime())) return String(value);
         return date.toLocaleString();
     };
+
+    useEffect(() => {
+        const nextTarget = extractNextRedirectFromSearch(location.search);
+        if (nextTarget) {
+            savePostAuthRedirect(nextTarget);
+        }
+    }, [location.search]);
 
     useEffect(() => {
         if (oauthHandledRef.current) return;
@@ -249,7 +259,7 @@ export const Login = () => {
                 <div className="bg-vibe" />
                 <div className="surface-panel motion-panel-in p-8 w-full max-w-md text-center space-y-4 relative z-10">
                     <div className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-primary-600/10 text-primary-600 mx-auto">
-                        <Leaf className="h-7 w-7 animate-pulse" />
+                        <Sparkles className="h-7 w-7 animate-pulse" />
                     </div>
                     <h1 className="text-xl font-black text-ink">소셜 로그인 처리중</h1>
                     <p className="text-sm text-ink-muted">잠시만 기다려주세요. 자동으로 이동합니다.</p>
@@ -352,14 +362,22 @@ export const Login = () => {
                             <div className="relative group">
                                 <Lock className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-ink-subtle group-focus-within:text-primary-500 transition-colors" />
                                 <input
-                                    type="password"
+                                    type={showPassword ? "text" : "password"}
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
-                                    className="input-base pl-12 h-14 font-bold"
+                                    className="input-base pl-12 pr-12 h-14 font-bold"
                                     placeholder="••••••••"
                                     autoComplete="current-password"
                                     required
                                 />
+                                <button
+                                    type="button"
+                                    onClick={() => setShowPassword((prev) => !prev)}
+                                    aria-label={showPassword ? "비밀번호 숨기기" : "비밀번호 표시"}
+                                    className="absolute right-3 top-1/2 -translate-y-1/2 inline-flex h-9 w-9 items-center justify-center rounded-xl text-ink-subtle transition hover:bg-control hover:text-ink"
+                                >
+                                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                                </button>
                             </div>
                         </div>
 
@@ -407,9 +425,14 @@ export const Login = () => {
                                 disabled={googleLoading}
                                 aria-busy={googleLoading}
                                 data-busy-indicator="true"
-                                className="btn-secondary w-full h-14 flex items-center justify-center gap-3 border-slate-100 hover:border-slate-200"
+                                className="btn-secondary w-full h-14 flex items-center justify-center gap-3 border-line hover:border-line-strong"
                             >
-                                <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="구글" className="h-5 w-5" decoding="async" />
+                                <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64Z" />
+                                    <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24Z" />
+                                    <path fill="#FBBC05" d="M5.28 14.29A7.2 7.2 0 0 1 4.9 12c0-.8.14-1.57.38-2.29v-3.1H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.39l4-3.1Z" />
+                                    <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.61l4 3.1c.95-2.84 3.6-4.95 6.72-4.95Z" />
+                                </svg>
                                 <span className="tracking-tight">{googleLoading ? "이동 중..." : "구글로 로그인"}</span>
                             </button>
                             <button

@@ -1,11 +1,12 @@
 import { Link } from "react-router-dom";
-import { BookOpen, ChevronLeft, LogOut, MessageSquare, RotateCcw, Settings2 } from "lucide-react";
+import { BookOpen, ChevronLeft, LogOut, MessageSquare, RotateCcw, Settings2, WifiOff } from "lucide-react";
 import { GameMotionControls } from "../../game-motion/index.js";
 
 export const GamePlayTopBar = ({
   gameTitle,
   roomTitle,
   statusBadge = "",
+  connectionStatus = "connected",
   onOpenRules,
   onOpenChat,
   chatUnreadCount = 0,
@@ -38,6 +39,15 @@ export const GamePlayTopBar = ({
         {statusBadge && (
           <span className="hidden shrink-0 rounded-full border border-line bg-control px-2 py-0.5 text-[10px] font-bold text-ink-muted sm:inline-flex">
             {statusBadge}
+          </span>
+        )}
+        {connectionStatus === "reconnecting" && (
+          <span
+            role="status"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-black text-amber-800 dark:text-amber-300"
+          >
+            <WifiOff className="h-3 w-3" />
+            <span>재연결 중</span>
           </span>
         )}
       </div>

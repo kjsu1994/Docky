@@ -39,16 +39,17 @@ export const Comments = ({ boardId, onUpdate }) => {
     const [updatingCommentIds, setUpdatingCommentIds] = useState({});
     const [deletingCommentIds, setDeletingCommentIds] = useState({});
     const [likingCommentIds, setLikingCommentIds] = useState({});
+    const [likedCommentIds, setLikedCommentIds] = useState({});
     const [reportCommentId, setReportCommentId] = useState(null);
     const [reporting, setReporting] = useState(false);
 
-    const fetchComments = useCallback(async (page = 1, { append = false } = {}) => {
+    const fetchComments = useCallback(async (page = 1, { append = false, silent = false } = {}) => {
         if (!boardId) return;
 
         try {
             if (append) {
                 setLoadingMore(true);
-            } else {
+            } else if (!silent) {
                 setFetching(true);
             }
             setFetchError("");
@@ -61,8 +62,10 @@ export const Comments = ({ boardId, onUpdate }) => {
             setPageInfo(result.pageInfo);
         } catch (error) {
             logClientError("comments.fetch", error);
-            setFetchError(commentErrorMessage(error, "댓글을 불러오지 못했습니다."));
-            if (!append) setComments([]);
+            if (!silent) {
+                setFetchError(commentErrorMessage(error, "댓글을 불러오지 못했습니다."));
+                if (!append) setComments([]);
+            }
         } finally {
             setFetching(false);
             setLoadingMore(false);
@@ -108,11 +111,12 @@ export const Comments = ({ boardId, onUpdate }) => {
         try {
             await commentAdapter.createComment(boardId, content);
             notifySuccess("댓글이 작성되었습니다.");
-            await fetchComments(1);
+            await fetchComments(1, { silent: true });
             onUpdate?.();
         } catch (error) {
             setComments((prev) => prev.filter((comment) => getCommentId(comment) !== tempId));
             setPageInfo((prev) => ({ ...prev, totalElements: Math.max(0, prev.totalElements - 1) }));
+            setNewComment((prev) => (prev ? prev : content));
             logClientError("comments.create", error);
             notifyError(commentErrorMessage(error, "댓글 작성에 실패했습니다."));
         } finally {
@@ -215,38 +219,25 @@ export const Comments = ({ boardId, onUpdate }) => {
         const prevLikeCount = target.like_count ?? target.likeCount ?? 0;
 
         setLikingCommentIds((prev) => ({ ...prev, [commentId]: true }));
-        setComments((prev) =>
-            prev.map((comment) =>
-                getCommentId(comment) === commentId
-                    ? { ...comment, like_count: prevLikeCount + 1, likeCount: prevLikeCount + 1 }
-                    : comment
-            )
-        );
 
         try {
             const updated = await commentAdapter.likeComment(commentId);
-            const nextLikeCount = updated.like_count ?? updated.likeCount;
+            const nextLikeCount = updated.like_count ?? updated.likeCount ?? prevLikeCount;
 
             setComments((prev) =>
                 prev.map((comment) =>
                     getCommentId(comment) === commentId
                         ? {
                             ...comment,
-                            like_count: nextLikeCount ?? prevLikeCount + 1,
-                            likeCount: nextLikeCount ?? prevLikeCount + 1,
+                            like_count: nextLikeCount,
+                            likeCount: nextLikeCount,
                         }
                         : comment
                 )
             );
-            notifySuccess("좋아요 상태가 반영되었습니다.");
+            setLikedCommentIds((prev) => ({ ...prev, [commentId]: nextLikeCount > prevLikeCount }));
+            notifySuccess(nextLikeCount > prevLikeCount ? "좋아요를 눌렀습니다." : "좋아요를 취소했습니다.");
         } catch (error) {
-            setComments((prev) =>
-                prev.map((comment) =>
-                    getCommentId(comment) === commentId
-                        ? { ...comment, like_count: prevLikeCount, likeCount: prevLikeCount }
-                        : comment
-                )
-            );
             logClientError("comments.like", error);
             notifyError(commentErrorMessage(error, "좋아요 처리에 실패했습니다."));
         } finally {
@@ -303,7 +294,14 @@ export const Comments = ({ boardId, onUpdate }) => {
                     <textarea
                         value={newComment}
                         onChange={(event) => setNewComment(event.target.value)}
-                        placeholder="댓글을 입력해 주세요"
+                        onKeyDown={(event) => {
+                            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                            if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+                                event.preventDefault();
+                                handleSubmitComment(event);
+                            }
+                        }}
+                        placeholder="댓글을 입력해 주세요 (Ctrl+Enter로 등록)"
                         className="input-base min-h-[100px] w-full resize-none focus:ring-2 focus:ring-blue-500"
                         maxLength={COMMENT_CONTENT_MAX_LENGTH}
                         disabled={submitting}
@@ -380,6 +378,16 @@ export const Comments = ({ boardId, onUpdate }) => {
                                                 <textarea
                                                     value={editContent}
                                                     onChange={(event) => setEditContent(event.target.value)}
+                                                    onKeyDown={(event) => {
+                                                        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                                                        if (event.key === "Escape") {
+                                                            event.preventDefault();
+                                                            cancelEdit();
+                                                        } else if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+                                                            event.preventDefault();
+                                                            handleUpdateComment(commentId);
+                                                        }
+                                                    }}
                                                     className="input-base min-h-[80px] w-full resize-none"
                                                     maxLength={COMMENT_CONTENT_MAX_LENGTH}
                                                     disabled={isUpdating}
@@ -419,16 +427,19 @@ export const Comments = ({ boardId, onUpdate }) => {
                                 </div>
 
                                 {!isEditing && (
-                                    <div className="ml-14 flex flex-wrap items-center gap-4">
+                                    <div className="flex flex-wrap items-center gap-4 sm:ml-14">
                                         <button
                                             type="button"
                                             onClick={() => handleLikeComment(commentId)}
                                             disabled={!canLikeComment || isCommentBusy}
                                             aria-busy={isLiking}
+                                            aria-pressed={Boolean(likedCommentIds[commentId])}
                                             data-busy-indicator="true"
-                                            className="group flex items-center gap-1.5 text-sm text-ink-muted transition-colors hover:text-red-500 disabled:cursor-not-allowed disabled:opacity-60"
+                                            className={`group flex items-center gap-1.5 text-sm transition-colors hover:text-red-500 disabled:cursor-not-allowed disabled:opacity-60 ${
+                                                likedCommentIds[commentId] ? "font-bold text-red-500" : "text-ink-muted"
+                                            }`}
                                         >
-                                            <Heart className="h-4 w-4 group-hover:fill-red-500" />
+                                            <Heart className={`h-4 w-4 group-hover:fill-red-500 ${likedCommentIds[commentId] ? "fill-current" : ""}`} />
                                             <span>{comment.like_count ?? comment.likeCount ?? 0}</span>
                                         </button>
 

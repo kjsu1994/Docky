@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
+import { savePostAuthRedirect } from "../utils/authRedirect.js";
 import { DelayedLoadingPage, DelayedRouteFallback } from "./LoadingSpinner";
 import { AdminMfaGate } from "./AdminMfaGate.jsx";
 const ProtectedAppLayout = lazy(() => import("./ProtectedAppLayout.jsx").then((module) => ({ default: module.ProtectedAppLayout })));
@@ -42,9 +43,17 @@ const withAdminMfa = (element) => <AdminMfaGate>{element}</AdminMfaGate>;
 
 const ProtectedRoute = ({ children }) => {
     const { isAuthenticated, loading, passwordResetRequired } = useAuth();
+    const location = useLocation();
 
     if (loading) return <DelayedLoadingPage />;
-    if (!isAuthenticated) return <Navigate to="/login" replace />;
+    if (!isAuthenticated) {
+        const requested = `${location.pathname || ""}${location.search || ""}${location.hash || ""}`;
+        const safeNext = savePostAuthRedirect(requested);
+        const loginTarget = safeNext && safeNext !== "/app"
+            ? `/login?next=${encodeURIComponent(safeNext)}`
+            : "/login";
+        return <Navigate to={loginTarget} replace />;
+    }
     if (passwordResetRequired) return <Navigate to="/password/change-required" replace />;
 
     return children;

@@ -13,6 +13,8 @@ import { publicImageBackgroundSet } from "../../utils/responsiveImage.js";
 import {
   GAME_RESUME_SYNC_EVENT,
   isLocalResumeRoomExpired,
+  resumeSavedAtStorageKey,
+  resumeStatusStorageKey,
   syncGameResumeWithServer,
 } from "../../utils/gameResumeStorage.js";
 
@@ -321,6 +323,7 @@ const videoGames = [
     maxPlayers: 8,
     mode: "액션",
     preview: "arena",
+    resumeStorageKey: "good_etc_video_arena_last_room_id",
     highlights: ["실시간 방", "터치 조작", "STOMP"],
     manual: videoGameManuals.arena,
     featured: true,
@@ -335,6 +338,7 @@ const videoGames = [
     maxPlayers: 2,
     mode: "포격",
     preview: "fortress",
+    resumeStorageKey: "good_etc_video_fortress_last_room_id",
     highlights: ["턴제", "조준", "방 입장"],
     manual: videoGameManuals.fortress,
     featured: true,
@@ -349,6 +353,7 @@ const videoGames = [
     maxPlayers: 4,
     mode: "협동",
     preview: "defense",
+    resumeStorageKey: "good_etc_video_defense_last_room_id",
     highlights: ["타워", "웨이브", "스킬"],
     manual: videoGameManuals.defense,
     featured: true,
@@ -363,6 +368,7 @@ const videoGames = [
     maxPlayers: 8,
     mode: "파티",
     preview: "kart",
+    resumeStorageKey: "good_etc_video_kart_last_room_id",
     highlights: ["레이스", "아이템", "터치"],
     manual: videoGameManuals.party,
     featured: false,
@@ -377,6 +383,7 @@ const videoGames = [
     maxPlayers: 8,
     mode: "파티",
     preview: "bomb",
+    resumeStorageKey: "good_etc_video_bomb_last_room_id",
     highlights: ["폭탄", "회피", "아레나"],
     manual: videoGameManuals.party,
     featured: false,
@@ -391,6 +398,7 @@ const videoGames = [
     maxPlayers: 8,
     mode: "파티",
     preview: "snake",
+    resumeStorageKey: "good_etc_video_snake_last_room_id",
     highlights: ["성장", "회피", "점수"],
     manual: videoGameManuals.party,
     featured: false,
@@ -405,6 +413,7 @@ const videoGames = [
     maxPlayers: 8,
     mode: "파티",
     preview: "coin",
+    resumeStorageKey: "good_etc_video_coin_last_room_id",
     highlights: ["수집", "경쟁", "점수"],
     manual: videoGameManuals.party,
     featured: false,
@@ -472,15 +481,18 @@ const summarizeGameHubProgressSave = (value) => {
   }
 };
 
-const createGameHubResumeEntry = (game, storageKey, value, titleValue = "") => {
+const createGameHubResumeEntry = (game, storageKey, value, titleValue = "", statusValue = "", savedAtValue = "") => {
   const normalizedValue = normalizeGameHubResumeRoomId(value);
   if (!normalizedValue) return null;
+  const savedAtMs = Number(savedAtValue || 0);
   if (game.resumeType === "progress") {
     return {
       ...game,
       roomId: "",
       resumeStorageKey: storageKey,
       resumeTitle: "",
+      resumeStatus: "",
+      resumeSavedAt: Number.isFinite(savedAtMs) && savedAtMs > 0 ? savedAtMs : 0,
       resumeValue: summarizeGameHubProgressSave(normalizedValue),
       resumeKind: "progress",
     };
@@ -491,6 +503,8 @@ const createGameHubResumeEntry = (game, storageKey, value, titleValue = "") => {
     roomId: normalizedValue,
     resumeStorageKey: storageKey,
     resumeTitle,
+    resumeStatus: String(statusValue || "").trim().toUpperCase(),
+    resumeSavedAt: Number.isFinite(savedAtMs) && savedAtMs > 0 ? savedAtMs : 0,
     resumeValue: resumeTitle || "최근 방",
     resumeKind: "room",
   };
@@ -504,11 +518,15 @@ const readGameHubResumeEntries = (games = boardGames) => {
     try {
       if (game.resumeType !== "progress" && isLocalResumeRoomExpired(storageKey)) return [];
       const titleKey = gameHubResumeTitleStorageKey(storageKey);
+      const statusKey = resumeStatusStorageKey(storageKey);
+      const savedAtKey = resumeSavedAtStorageKey(storageKey);
       const entry = createGameHubResumeEntry(
         game,
         storageKey,
         window.localStorage.getItem(storageKey),
-        titleKey ? window.localStorage.getItem(titleKey) : ""
+        titleKey ? window.localStorage.getItem(titleKey) : "",
+        statusKey ? window.localStorage.getItem(statusKey) : "",
+        savedAtKey ? window.localStorage.getItem(savedAtKey) : ""
       );
       return entry ? [entry] : [];
     } catch {
@@ -780,9 +798,25 @@ const GameHubResumeEmptyState = ({ profile, activeTab = "board" }) => {
   );
 };
 
+const formatResumeRelativeTime = (savedAtMs) => {
+  if (!savedAtMs) return "";
+  const diffMin = Math.max(0, Math.floor((Date.now() - savedAtMs) / 60000));
+  if (diffMin < 1) return "방금 전";
+  if (diffMin < 60) return `${diffMin}분 전`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour}시간 전`;
+  return `${Math.floor(diffHour / 24)}일 전`;
+};
+
 const GameHubResumePanel = ({ entries, activeTab = "board" }) => {
+  const [expanded, setExpanded] = useState(false);
   const profile = resumePanelProfiles[activeTab] || resumePanelProfiles.board;
-  const visibleEntries = entries.slice(0, 4);
+  const sortedEntries = [...entries].sort((a, b) => {
+    const playingDiff = (b.resumeStatus === "PLAYING" ? 1 : 0) - (a.resumeStatus === "PLAYING" ? 1 : 0);
+    if (playingDiff !== 0) return playingDiff;
+    return (b.resumeSavedAt || 0) - (a.resumeSavedAt || 0);
+  });
+  const visibleEntries = expanded ? sortedEntries : sortedEntries.slice(0, 4);
   if (!entries.length) return null;
 
   return (
@@ -797,15 +831,28 @@ const GameHubResumePanel = ({ entries, activeTab = "board" }) => {
           <GameUxGlyph type="stage" className="h-3.5 w-3.5" />
           {profile.badge}
         </div>
-        <span className="rounded-full border border-emerald-500/30 bg-surface px-2 py-0.5 text-[10px] font-black text-emerald-700 dark:text-emerald-300">
-          {entries.length}개
-        </span>
+        <div className="flex items-center gap-1.5">
+          {entries.length > 4 && (
+            <button
+              type="button"
+              onClick={() => setExpanded((prev) => !prev)}
+              className="rounded-full border border-emerald-500/30 bg-surface px-2.5 py-0.5 text-[10px] font-black text-emerald-700 transition hover:bg-control dark:text-emerald-300"
+            >
+              {expanded ? "접기" : `모두 보기 (+${entries.length - 4})`}
+            </button>
+          )}
+          <span className="rounded-full border border-emerald-500/30 bg-surface px-2 py-0.5 text-[10px] font-black text-emerald-700 dark:text-emerald-300">
+            {entries.length}개
+          </span>
+        </div>
       </div>
 
       <div className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         {visibleEntries.map((entry) => {
           const displayTitle = entry.resumeKind === "room" ? entry.resumeTitle : entry.resumeValue;
           const compactLabel = displayTitle || profile.itemLabel;
+          const isPlaying = entry.resumeStatus === "PLAYING";
+          const relativeTime = formatResumeRelativeTime(entry.resumeSavedAt);
           return (
             <Link
               key={entry.resumeStorageKey}
@@ -821,8 +868,24 @@ const GameHubResumePanel = ({ entries, activeTab = "board" }) => {
               onFocus={() => preloadGameRoute(entry.to)}
             >
               <div className="min-w-0">
-                <span className="block text-[10px] font-black text-emerald-700 dark:text-emerald-300">{entry.title}</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-[10px] font-black text-emerald-700 dark:text-emerald-300">{entry.title}</span>
+                  {entry.resumeStatus && (
+                    <span
+                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-black ${
+                        isPlaying
+                          ? "bg-amber-500/20 text-amber-800 dark:text-amber-300"
+                          : "bg-control text-ink-muted"
+                      }`}
+                    >
+                      {isPlaying ? "진행 중" : "대기 중"}
+                    </span>
+                  )}
+                </div>
                 <span className="block truncate text-sm font-black text-ink">{compactLabel}</span>
+                {relativeTime && (
+                  <span className="block text-[10px] font-semibold text-ink-subtle">{relativeTime}</span>
+                )}
               </div>
               <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-black text-white">
                 {profile.itemCta}
@@ -881,9 +944,9 @@ const gameHubFilterOptions = [
   {
     key: "solo",
     label: "혼자 가능",
-    value: "1인 시작",
+    value: "1인·AI 시작",
     detail: "혼자 방을 만들거나 AI/솔로 흐름으로 시작할 수 있습니다.",
-    predicate: (game) => Number(game.minPlayers || 0) <= 1,
+    predicate: (game) => Number(game.minPlayers || 0) <= 1 || boardGames.includes(game),
   },
   {
     key: "small",

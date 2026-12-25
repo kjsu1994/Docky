@@ -1,6 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { normalizePostOauthRedirect } from "../utils/authRedirect.js";
+import {
+    consumePostAuthRedirect,
+    normalizePostOauthRedirect,
+} from "../utils/authRedirect.js";
 import {
     clearAuthSession,
     getStoredAccessToken,
@@ -100,8 +103,22 @@ export const AuthProvider = ({ children }) => {
             navigate("/queue", { replace: true });
             return;
         }
-        navigate("/app", { replace });
+        const redirectTarget = consumePostAuthRedirect();
+        navigate(redirectTarget || "/app", { replace });
     }, [navigate]);
+
+    const refreshUser = useCallback(async () => {
+        try {
+            const { authAdapter } = await loadAuthAdapter();
+            const data = await authAdapter.fetchCurrentMember();
+            const nextUser = withRolesFallback(data, parseStoredRoles());
+            setUser(nextUser);
+            return nextUser;
+        } catch (error) {
+            logClientError("auth.member.refresh", error);
+            return null;
+        }
+    }, []);
 
     const login = async (email, password, options = {}) => {
         let authModule = null;
@@ -171,6 +188,7 @@ export const AuthProvider = ({ children }) => {
 
         localStorage.removeItem("postOauthRedirect");
         if (postOauthRedirect) {
+            consumePostAuthRedirect();
             navigate(postOauthRedirect, { replace: true });
             return;
         }
@@ -241,6 +259,7 @@ export const AuthProvider = ({ children }) => {
                 loginWithTokens,
                 logout,
                 register,
+                refreshUser,
                 completeRequiredPasswordChange,
                 isAuthenticated: !!user,
                 passwordResetRequired: hasPasswordResetRequired(user),

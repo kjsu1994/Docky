@@ -68,7 +68,7 @@ export const Ranks = () => {
             <div className="surface-card p-6">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex items-center gap-3">
-                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
                             <Trophy className="h-6 w-6" />
                         </div>
                         <div>
@@ -77,7 +77,7 @@ export const Ranks = () => {
                         </div>
                     </div>
                     <div className="rounded-xl bg-control px-3 py-2 text-sm font-bold text-ink-muted">
-                        {activeLabel} {currentRanks.length ? `${currentRanks.length}건` : "조회 중"}
+                        {activeLabel} {loading ? "조회 중" : `${currentRanks.length}건`}
                     </div>
                 </div>
             </div>

@@ -38,6 +38,7 @@ export default defineConfig(({ mode }) => {
             vendor: ["react", "react-dom", "react-router-dom"],
             motion: ["motion"],
             utils: ["axios", "date-fns"],
+            stomp: ["@stomp/stompjs", "sockjs-client"],
           },
         },
       },

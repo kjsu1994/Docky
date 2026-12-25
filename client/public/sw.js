@@ -1,8 +1,8 @@
 const CACHE_PREFIX = "docky-runtime";
-const VERSION = "v1";
+const VERSION = "v2";
 const STATIC_CACHE = `${CACHE_PREFIX}-${VERSION}-static`;
 const IMAGE_CACHE = `${CACHE_PREFIX}-${VERSION}-images`;
-const PRECACHE_URLS = ["/docky.png", "/docky-other.png", "/CTFMON_Logo.png"];
+const PRECACHE_URLS = ["/docky.png", "/docky-other.png", "/CTFMON_Logo.png", "/manifest.webmanifest"];
 const IMAGE_EXTENSION_RE = /\.(?:avif|bmp|gif|ico|jpe?g|png|svg|webp)$/i;
 const MAX_STATIC_ENTRIES = 120;
 const MAX_IMAGE_ENTRIES = 180;
@@ -37,6 +37,7 @@ const isStaticAsset = (url) => (
 
 const isRuntimeImage = (url) => (
     PRECACHE_URLS.includes(url.pathname) ||
+    (url.pathname.startsWith("/images/") && IMAGE_EXTENSION_RE.test(url.pathname)) ||
     url.pathname === "/api/image/view" ||
     /^\/api\/streaming\/videos\/\d+\/thumbnail$/.test(url.pathname)
 );

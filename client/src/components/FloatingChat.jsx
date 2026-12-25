@@ -22,6 +22,7 @@ import {
 import { useAuth } from "../contexts/AuthContext";
 import { formatRelativeTime, debounce, resolveChatAttachmentUrl, formatFileSize } from "../utils/helpers";
 import { LoadingSpinner } from "./LoadingSpinner";
+import { ChatMessageBody } from "../common/ChatMessageBody.jsx";
 import { confirmAction } from "../common/confirmAction.jsx";
 import { useBottomNavVisibility } from "../hooks/useBottomNavVisibility.js";
 import { logClientError } from "../utils/clientDiagnostics.js";
@@ -416,12 +417,23 @@ export const FloatingChat = ({ initialOpen = false } = {}) => {
                 return;
             }
             client = nextClient;
+            client.beforeConnect = () => {
+                const latestHeaders = buildStompConnectHeaders();
+                if (latestHeaders.Authorization) {
+                    client.connectHeaders = latestHeaders;
+                }
+            };
             client.onConnect = () => {
                 stompClientRef.current = client;
                 setIsConnected(true);
                 fetchRooms();
             };
             client.onDisconnect = () => {
+                setIsConnected(false);
+                roomSubscriptionsRef.current.forEach((sub) => sub.unsubscribe());
+                roomSubscriptionsRef.current = [];
+            };
+            client.onWebSocketClose = () => {
                 setIsConnected(false);
                 roomSubscriptionsRef.current.forEach((sub) => sub.unsubscribe());
                 roomSubscriptionsRef.current = [];
@@ -450,6 +462,15 @@ export const FloatingChat = ({ initialOpen = false } = {}) => {
         };
     }, [hasChatActivated, isAuthenticated]);
 
+    const currentRoomIdKey = String(getRoomId(currentRoom) || "");
+    const backgroundRoomIdsKey = useMemo(() => {
+        return (rooms || [])
+            .map((room) => String(getRoomId(room) || ""))
+            .filter((roomId) => roomId && roomId !== currentRoomIdKey)
+            .sort()
+            .join(",");
+    }, [rooms, currentRoomIdKey]);
+
     useEffect(() => {
         const client = stompClientRef.current;
         if (!client || !isConnected) return;
@@ -457,10 +478,7 @@ export const FloatingChat = ({ initialOpen = false } = {}) => {
         roomSubscriptionsRef.current.forEach((sub) => sub.unsubscribe());
         roomSubscriptionsRef.current = [];
 
-        const currentRoomId = getRoomId(currentRoom);
-        const targets = (rooms || [])
-            .map((room) => getRoomId(room))
-            .filter((roomId) => roomId && String(roomId) !== String(currentRoomId));
+        const targets = backgroundRoomIdsKey ? backgroundRoomIdsKey.split(",") : [];
 
         roomSubscriptionsRef.current = targets.map((roomId) =>
             client.subscribe(`/sub/chat/room/${roomId}`, (message) => {
@@ -472,7 +490,7 @@ export const FloatingChat = ({ initialOpen = false } = {}) => {
                     isOpen &&
                     !isMinimized &&
                     document.visibilityState === "visible" &&
-                    String(getRoomId(currentRoom)) === String(roomId);
+                    currentRoomIdKey === String(roomId);
 
                 applyIncomingToRoom(roomId, normalized, isVisibleCurrentRoom);
                 if (isVisibleCurrentRoom) {
@@ -485,7 +503,7 @@ export const FloatingChat = ({ initialOpen = false } = {}) => {
             roomSubscriptionsRef.current.forEach((sub) => sub.unsubscribe());
             roomSubscriptionsRef.current = [];
         };
-    }, [isConnected, rooms, currentRoom, isOpen, isMinimized]);
+    }, [isConnected, backgroundRoomIdsKey, currentRoomIdKey, isOpen, isMinimized]);
 
     useEffect(() => {
         const client = stompClientRef.current;
@@ -1184,8 +1202,8 @@ export const FloatingChat = ({ initialOpen = false } = {}) => {
                                                             />
                                                         )}
                                                         <div className="flex flex-col">
-                                                            {!isMe && <span className="text-[10px] font-bold text-slate-400 mb-1 ml-1">{normalized.senderName}</span>}
-                                                            <div className={`px-4 py-2.5 rounded-2xl text-[13px] font-medium shadow-sm leading-relaxed ${isMe ? "bg-primary-600 text-white rounded-br-none" : "bg-white text-slate-700 border border-slate-100 rounded-bl-none"}`}>
+                                                            {!isMe && <span className="text-[10px] font-bold text-ink-subtle mb-1 ml-1">{normalized.senderName}</span>}
+                                                            <div className={`px-4 py-2.5 rounded-2xl text-[13px] font-medium shadow-sm leading-relaxed ${isMe ? "bg-primary-600 text-white rounded-br-none" : "bg-surface text-ink border border-line rounded-bl-none"}`}>
                                                                 {normalized.type === "FILE" ? (
                                                                     !messageFileUrl ? (
                                                                         <div
@@ -1235,10 +1253,16 @@ export const FloatingChat = ({ initialOpen = false } = {}) => {
                                                                             </div>
                                                                         </button>
                                                                     )
-                                                                ) : normalized.message}
+                                                                ) : (
+                                                                    <ChatMessageBody
+                                                                        text={normalized.message}
+                                                                        isMe={isMe}
+                                                                        enableMarkdown={isAiRoom(currentRoom) && !isMe}
+                                                                    />
+                                                                )}
                                                             </div>
                                                         </div>
-                                                        <span className="text-[9px] font-bold text-slate-300 pb-1 shrink-0">{formatRelativeTime(new Date(normalized.createdAt))}</span>
+                                                        <span className="text-[9px] font-bold text-ink-subtle pb-1 shrink-0">{formatRelativeTime(new Date(normalized.createdAt))}</span>
                                                     </div>
                                                 </div>
                                             );
@@ -1247,26 +1271,44 @@ export const FloatingChat = ({ initialOpen = false } = {}) => {
                                         )}
                                         <div ref={messagesEndRef} />
                                     </div>
-                                    <div className="p-3 border-t shrink-0 bg-white">
+                                    <div className="p-3 border-t border-line shrink-0 bg-surface">
+                                        {!isConnected && (
+                                            <div role="status" className="mb-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                                                실시간 연결 재시도 중...
+                                            </div>
+                                        )}
                                         {uploadingFileName && (
-                                            <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-primary-50 px-3 py-2 text-[10px] font-black text-primary-700">
+                                            <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-primary-500/10 px-3 py-2 text-[10px] font-black text-primary-700 dark:text-primary-300">
                                                 <span className="truncate">업로드 중: {uploadingFileName}</span>
                                                 <span>{uploadProgress}%</span>
                                             </div>
                                         )}
                                         <form onSubmit={handleSendMessage} className="flex items-center gap-2">
-                                            <button type="button" aria-label="파일 첨부" onClick={() => fileInputRef.current.click()} className="p-2.5 text-slate-300 hover:text-primary-600 hover:bg-primary-50 rounded-xl transition-all"><FileIcon className="h-5 w-5" /></button>
+                                            <button type="button" aria-label="파일 첨부" onClick={() => fileInputRef.current.click()} className="p-2.5 text-ink-subtle hover:text-primary-600 hover:bg-primary-500/10 rounded-xl transition-all"><FileIcon className="h-5 w-5" /></button>
                                             <input type="file" className="hidden" ref={fileInputRef} onChange={handleFileUpload} accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip,.rar,.7z" />
                                             <div className="min-w-0 flex-1">
-                                                <input value={newMessage} onChange={(e) => setNewMessage(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendMessage(); } }} placeholder={isAiRoom(currentRoom) ? "질문 입력 후 전송" : "메시지를 입력하세요."} maxLength={CHAT_MESSAGE_MAX_LENGTH} className="input-base h-11 border-0 bg-slate-50 font-medium" />
-                                                <div className="mt-1 text-right text-[10px] font-bold text-slate-400">
+                                                <input
+                                                    value={newMessage}
+                                                    onChange={(e) => setNewMessage(e.target.value)}
+                                                    onKeyDown={(e) => {
+                                                        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                                                        if (e.key === "Enter" && !e.shiftKey) {
+                                                            e.preventDefault();
+                                                            handleSendMessage();
+                                                        }
+                                                    }}
+                                                    placeholder={isAiRoom(currentRoom) ? "질문 입력 후 전송" : "메시지를 입력하세요."}
+                                                    maxLength={CHAT_MESSAGE_MAX_LENGTH}
+                                                    className="input-base h-11 border-0 bg-control font-medium"
+                                                />
+                                                <div className="mt-1 text-right text-[10px] font-bold text-ink-subtle">
                                                     {newMessage.length.toLocaleString("ko-KR")} / {CHAT_MESSAGE_MAX_LENGTH.toLocaleString("ko-KR")}
                                                 </div>
                                             </div>
-                                            <button type="submit" aria-label="메시지 보내기" disabled={!newMessage.trim() || !isConnected} className="p-2.5 bg-primary-600 text-white rounded-xl shadow-lg shadow-primary-100 disabled:opacity-20 transition-all active:scale-90"><Send className="h-5 w-5" /></button>
+                                            <button type="submit" aria-label="메시지 보내기" disabled={!newMessage.trim() || !isConnected} className="p-2.5 bg-primary-600 text-white rounded-xl shadow-lg shadow-primary-500/20 disabled:opacity-20 transition-all active:scale-90"><Send className="h-5 w-5" /></button>
                                         </form>
                                         {isAiRoom(currentRoom) && (
-                                            <p className="mt-2 text-[10px] font-bold text-slate-400">
+                                            <p className="mt-2 text-[10px] font-bold text-ink-subtle">
                                                 AI 방은 서버 기본 모델만 사용하며, 최근 첨부 이미지도 함께 전달합니다.
                                             </p>
                                         )}

@@ -134,8 +134,12 @@ export const normalizePlayInfo = (response) => {
 export const formatDuration = (seconds) => {
     const value = toNumber(seconds);
     if (!value) return "재생시간 확인 중";
-    const minutes = Math.floor(value / 60);
+    const hours = Math.floor(value / 3600);
+    const minutes = Math.floor((value % 3600) / 60);
     const rest = value % 60;
+    if (hours > 0) {
+        return minutes > 0 ? `${hours}시간 ${minutes}분` : `${hours}시간`;
+    }
     if (minutes <= 0) return `${rest}초`;
     return `${minutes}분 ${String(rest).padStart(2, "0")}초`;
 };

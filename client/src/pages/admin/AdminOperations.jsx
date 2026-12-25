@@ -164,6 +164,13 @@ export const AdminOperations = () => {
             notifyError("항목을 하나 이상 선택하세요.");
             return;
         }
+        const confirmed = await confirmAction({
+            title: `선택한 ${ids.length}건을 ${actionType === "HIDE" ? "숨김" : "공개"} 처리할까요?`,
+            description: "선택된 모든 게시글/댓글의 노출 상태가 즉시 변경됩니다.",
+            confirmText: actionType === "HIDE" ? "일괄 숨김" : "일괄 공개",
+            tone: actionType === "HIDE" ? "danger" : "primary",
+        });
+        if (!confirmed) return;
 
         setBatchLoading(true);
         setBatchError("");

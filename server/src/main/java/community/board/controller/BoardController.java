@@ -113,7 +113,7 @@ public class BoardController {
                 kind,
                 SearchType.from(searchType),
                 normalizeSearchValue(searchValue),
-                clampPageable(pageable, BOARD_LIST_PAGE_SIZE_MAX, BOARD_LIST_SORT)
+                clampPageable(pageable, BOARD_LIST_PAGE_SIZE_MAX, resolveBoardListSort(pageable))
         );
         List<Board> boards = boardPage.getContent();
 
@@ -203,6 +203,19 @@ public class BoardController {
         headers.add("X-Page-Number", String.valueOf(page.getNumber() + 1));
         headers.add("X-Page-Size", String.valueOf(page.getSize()));
         return headers;
+    }
+
+    private Sort resolveBoardListSort(Pageable pageable) {
+        if (pageable == null || pageable.getSort().isUnsorted()) {
+            return BOARD_LIST_SORT;
+        }
+        Sort.Order first = pageable.getSort().iterator().next();
+        String property = first.getProperty();
+        if ("viewCount".equals(property) || "likeCount".equals(property) || "createdAt".equals(property)) {
+            Sort.Direction direction = first.getDirection() == null ? Sort.Direction.DESC : first.getDirection();
+            return Sort.by(new Sort.Order(direction, property), Sort.Order.desc("boardId"));
+        }
+        return BOARD_LIST_SORT;
     }
 
     private Pageable clampPageable(Pageable pageable, int maxSize, Sort fixedSort) {

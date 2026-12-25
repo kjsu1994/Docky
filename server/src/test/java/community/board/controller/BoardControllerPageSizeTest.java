@@ -45,6 +45,25 @@ class BoardControllerPageSizeTest {
     }
 
     @Test
+    void boardListHonorsWhitelistedViewAndLikeSorts() throws Exception {
+        BoardService boardService = mock(BoardService.class);
+        BoardMapper boardMapper = mock(BoardMapper.class);
+        BoardController controller = controller(boardService, boardMapper);
+        when(boardService.findBoards(eq(Board.KindOfBoard.FREE_BOARD), eq(SearchType.ALL), eq(null), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+        when(boardMapper.boardToBoardListResponse(List.of())).thenReturn(List.of());
+
+        controller.searchFreeBoards(Board.KindOfBoard.FREE_BOARD, null, null, PageRequest.of(0, 10, Sort.by("viewCount").descending()));
+        controller.searchFreeBoards(Board.KindOfBoard.FREE_BOARD, null, null, PageRequest.of(0, 10, Sort.by("likeCount").descending()));
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(boardService, org.mockito.Mockito.times(2))
+                .findBoards(eq(Board.KindOfBoard.FREE_BOARD), eq(SearchType.ALL), eq(null), captor.capture());
+        assertDescendingSort(captor.getAllValues().get(0), "viewCount", "boardId");
+        assertDescendingSort(captor.getAllValues().get(1), "likeCount", "boardId");
+    }
+
+    @Test
     void boardListNormalizesSearchValueBeforeRepositorySearch() throws Exception {
         BoardService boardService = mock(BoardService.class);
         BoardMapper boardMapper = mock(BoardMapper.class);
@@ -71,14 +90,13 @@ class BoardControllerPageSizeTest {
         BoardService boardService = mock(BoardService.class);
         BoardMapper boardMapper = mock(BoardMapper.class);
         BoardController controller = controller(boardService, boardMapper);
-        when(boardService.rankBoards(eq(Board.KindOfBoard.FREE_BOARD), any(Pageable.class)))
+        when(boardService.rankBoardDtos(eq(Board.KindOfBoard.FREE_BOARD), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of()));
-        when(boardMapper.boardToBoardRankListResponse(List.of())).thenReturn(List.of());
 
         controller.rankBoards(Board.KindOfBoard.FREE_BOARD, PageRequest.of(0, 200, Sort.by("title").ascending()));
 
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
-        verify(boardService).rankBoards(eq(Board.KindOfBoard.FREE_BOARD), captor.capture());
+        verify(boardService).rankBoardDtos(eq(Board.KindOfBoard.FREE_BOARD), captor.capture());
         assertThat(captor.getValue().getPageSize()).isEqualTo(20);
         assertDescendingSort(captor.getValue(), "likeCount", "viewCount", "createdAt", "boardId");
     }

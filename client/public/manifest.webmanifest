@@ -1,0 +1,19 @@
+{
+  "name": "Docky",
+  "short_name": "Docky",
+  "description": "소소한 일상을 공유하고 보드·비디오 게임을 즐기는 공간",
+  "start_url": "/app",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f8fb",
+  "theme_color": "#2563eb",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "/docky.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

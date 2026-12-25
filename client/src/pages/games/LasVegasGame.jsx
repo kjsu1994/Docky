@@ -15,6 +15,7 @@ import { realtimeReplayAdapter } from "../../adapters/realtimeReplayAdapter.js";
 import { GameActionCueBar, GameChatEmptyState, GameFlowMeter, GameResultSpotlight, GameUxGlyph } from "./GameUxAssets.jsx";
 import { useGameGsapMotion } from "../../hooks/useGameGsapMotion.js";
 import { playFoleySound, triggerGameHaptic } from "../../hooks/useGameSound.js";
+import { useGameInviteCodeParam } from "../../hooks/useGameInviteCodeParam.js";
 import {
     AnimatedNumber,
     GameMotionControls,
@@ -3776,9 +3777,8 @@ export const LasVegasGame = () => {
         }
     };
 
-    const joinRoomByCode = async (e) => {
-        e.preventDefault();
-        const normalizedCode = joinCode.trim().toUpperCase();
+    const joinRoomByCodeValue = async (rawCode) => {
+        const normalizedCode = String(rawCode || "").trim().toUpperCase();
         if (!normalizedCode) {
             notifyError("방코드를 입력해 주세요.");
             return;
@@ -3796,6 +3796,16 @@ export const LasVegasGame = () => {
             setLoading(false);
         }
     };
+
+    const joinRoomByCode = async (e) => {
+        e.preventDefault();
+        await joinRoomByCodeValue(joinCode);
+    };
+
+    useGameInviteCodeParam({
+        hasActiveRoom: Boolean(selectedRoom),
+        onJoinCode: joinRoomByCodeValue,
+    });
 
     const playActionSound = (type) => {
         if (type === "ROLL_DICE") {
@@ -4220,9 +4230,13 @@ export const LasVegasGame = () => {
                         const playersCount = toPlainInt(room.memberCount, roomPlayersList.length);
                         const maxPlayers = toPlainInt(room.maxPlayers, 6);
                         const status = String(room.roomStatus || "WAITING").toUpperCase();
+                        const alreadyInListedRoom = Boolean(
+                            myMemberId &&
+                            roomPlayersList.some((player) => Number(getLasVegasPlayerId(player) || 0) === Number(myMemberId))
+                        );
                         const roomFull = maxPlayers > 0 && playersCount >= maxPlayers;
                         const joinable = status === "WAITING" && !roomFull;
-                        const joinDisabled = loading || !joinable;
+                        const joinDisabled = loading || (!alreadyInListedRoom && !joinable);
                         return (
                             <div
                                 key={roomId}
@@ -4240,6 +4254,11 @@ export const LasVegasGame = () => {
                                             <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-black ${lasVegasRoomStatusTone(status)}`}>
                                                 {lasVegasRoomStatusLabel(status)}
                                             </span>
+                                            {alreadyInListedRoom && (
+                                                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-black text-emerald-700 dark:text-emerald-300">
+                                                    참가 중
+                                                </span>
+                                            )}
                                         </div>
                                         <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] font-bold text-ink-muted">
                                             <span
@@ -4263,11 +4282,11 @@ export const LasVegasGame = () => {
                                         type="button"
                                         className="min-h-11 w-full shrink-0 rounded-xl bg-ink px-4 py-2 text-sm font-black text-ink-inverse transition hover:bg-primary-600 touch-manipulation disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto sm:min-w-[96px]"
                                         disabled={joinDisabled}
-                                        onClick={() => joinRoom(roomId)}
-                                        aria-label={`${room.title} ${playersCount}/${maxPlayers || "-"}명 ${roomFull ? "가득 참" : status !== "WAITING" ? "진행 중" : "입장"}`}
+                                        onClick={() => (alreadyInListedRoom ? hydrateRoomContext(room) : joinRoom(roomId))}
+                                        aria-label={`${room.title} ${playersCount}/${maxPlayers || "-"}명 ${alreadyInListedRoom ? "열기" : roomFull ? "가득 참" : status !== "WAITING" ? "진행 중" : "입장"}`}
                                         data-smoke="las-vegas-lobby-room-primary"
                                     >
-                                        {roomFull ? "가득 참" : status !== "WAITING" ? "진행 중" : "입장"}
+                                        {alreadyInListedRoom ? "열기" : roomFull ? "가득 참" : status !== "WAITING" ? "진행 중" : "입장"}
                                     </button>
                                 </div>
                             </div>
@@ -4298,7 +4317,7 @@ export const LasVegasGame = () => {
                     onToggleReady={toggleReady}
                     readyBusy={loading}
                     botCount={effectiveStartBotCount}
-                    botMin={0}
+                    botMin={Math.max(0, 2 - players.length)}
                     botMax={startBotMax}
                     botOptions={startBotOptions}
                     onBotCountChange={(nextCount) => setStartBotCount(toPlainInt(nextCount, 0))}

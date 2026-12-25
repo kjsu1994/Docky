@@ -3,6 +3,10 @@ import { Toaster } from "react-hot-toast";
 export const ToastViewport = () => (
     <Toaster
         position="bottom-left"
+        containerStyle={{
+            bottom: 88,
+            zIndex: 130,
+        }}
         toastOptions={{
             duration: 3000,
             style: {

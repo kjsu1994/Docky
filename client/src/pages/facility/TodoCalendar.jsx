@@ -644,6 +644,7 @@ export const TodoCalendar = () => {
                             value={draftTitle}
                             onChange={(event) => setDraftTitle(event.target.value)}
                             onKeyDown={(event) => {
+                                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                                 if (event.key === "Enter" && !event.shiftKey) {
                                     event.preventDefault();
                                     handleCreateTodo();
@@ -813,15 +814,16 @@ export const TodoCalendar = () => {
                                     <button
                                         key={key}
                                         type="button"
-                                        onClick={() => {
+                                        onClick={() => setAnchorDate(date)}
+                                        onDoubleClick={() => {
                                             setAnchorDate(date);
                                             setViewMode(VIEW_MODE.DAY);
                                         }}
                                         className={`aspect-square rounded-[1.25rem] border p-2.5 text-left transition-all sm:min-h-[94px] sm:aspect-auto sm:rounded-[1.5rem] sm:p-3 ${
                                             isSameMonth(date, anchorDate)
-                                                ? "border-slate-200 bg-white hover:border-primary-300 hover:shadow-sm"
-                                                : "border-transparent bg-slate-50/70 text-slate-300"
-                                        } ${isToday(date) ? "ring-2 ring-primary-300" : ""}`}
+                                                ? "border-line bg-surface hover:border-primary-400 hover:shadow-sm"
+                                                : "border-transparent bg-control/50 text-ink-subtle opacity-60"
+                                        } ${isSameDay(date, anchorDate) ? "border-primary-500 ring-2 ring-primary-500/25" : isToday(date) ? "ring-2 ring-primary-300" : ""}`}
                                     >
                                         <div className="flex items-center justify-between">
                                             <span className={`text-sm font-black ${

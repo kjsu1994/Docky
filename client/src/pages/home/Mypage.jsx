@@ -27,6 +27,7 @@ import { useTheme } from "../../contexts/ThemeContext.jsx";
 import { LoadingSpinner } from "../../components/LoadingSpinner.jsx";
 import { ErrorMessage } from "../../components/ErrorMessage.jsx";
 import { EmptyState } from "../../components/EmptyState.jsx";
+import { confirmAction } from "../../common/confirmAction.jsx";
 import UserAvatar from "../../common/UserAvatar.jsx";
 import { formatNumber, formatRelativeTime } from "../../utils/helpers.js";
 import { trapFocus } from "../../utils/focusTrap.js";
@@ -154,7 +155,7 @@ export const Mypage = () => {
         try {
             setSessions(await authAdapter.fetchLoginSessions());
         } catch (err) {
-            notifyError(extractAuthErrorMessage(err, "Login sessions could not be loaded."));
+            notifyError(extractAuthErrorMessage(err, "로그인 세션을 불러오지 못했습니다."));
             setSessions([]);
         } finally {
             setSessionsLoading(false);
@@ -203,6 +204,7 @@ export const Mypage = () => {
             try {
                 await mypageAdapter.grantWithdrawReauth();
                 setOauthWithdrawVerified(true);
+                setDeleteModalOpen(true);
                 notifySuccess("Google 재인증이 확인되었습니다. 이제 탈퇴를 진행할 수 있습니다.");
             } catch (err) {
                 setOauthWithdrawVerified(false);
@@ -286,14 +288,20 @@ export const Mypage = () => {
 
     const handleLogoutOtherSessions = async () => {
         if (sessionBusyKey) return;
+        const confirmed = await confirmAction({
+            title: "다른 기기의 로그인 세션을 모두 종료할까요?",
+            description: "현재 기기를 제외한 모든 로그인 세션이 즉시 로그아웃됩니다.",
+            confirmText: "모두 로그아웃",
+        });
+        if (!confirmed) return;
         setSessionBusyKey("others");
         try {
             const response = await authAdapter.logoutOtherSessions();
             const revokedCount = Number(response?.revoked_count ?? response?.revokedCount ?? 0);
-            notifySuccess(revokedCount > 0 ? `${revokedCount} other sessions logged out.` : "No other active sessions.");
+            notifySuccess(revokedCount > 0 ? `다른 기기 ${revokedCount}개를 로그아웃했습니다.` : "종료할 다른 활성 세션이 없습니다.");
             await fetchSessions();
         } catch (err) {
-            notifyError(extractAuthErrorMessage(err, "Other sessions could not be logged out."));
+            notifyError(extractAuthErrorMessage(err, "다른 세션을 로그아웃하지 못했습니다."));
         } finally {
             setSessionBusyKey("");
         }
@@ -301,16 +309,34 @@ export const Mypage = () => {
 
     const handleRevokeSession = async (sessionId) => {
         if (!sessionId || sessionBusyKey) return;
+        const confirmed = await confirmAction({
+            title: "선택한 세션을 로그아웃할까요?",
+            description: "해당 기기에서 다시 로그인해야 서비스를 이용할 수 있습니다.",
+            confirmText: "로그아웃",
+        });
+        if (!confirmed) return;
         setSessionBusyKey(sessionId);
         try {
             await authAdapter.revokeLoginSession(sessionId);
-            notifySuccess("Session logged out.");
+            notifySuccess("선택한 세션을 로그아웃했습니다.");
             await fetchSessions();
         } catch (err) {
-            notifyError(extractAuthErrorMessage(err, "Session could not be logged out."));
+            notifyError(extractAuthErrorMessage(err, "세션을 로그아웃하지 못했습니다."));
         } finally {
             setSessionBusyKey("");
         }
+    };
+
+    const handleSelectTab = (nextTab) => {
+        setActiveTab(nextTab);
+        const params = new URLSearchParams(location.search);
+        if (nextTab === "profile") {
+            params.delete("tab");
+        } else {
+            params.set("tab", nextTab);
+        }
+        const query = params.toString();
+        navigate(`/app/mypage${query ? `?${query}` : ""}`, { replace: true });
     };
 
     const handleUpdatePrivacyConsent = async (consentType, granted) => {
@@ -421,13 +447,13 @@ export const Mypage = () => {
             </section>
 
             <div className="rounded-2xl border border-line bg-surface p-2 shadow-sm">
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
-                    <TabButton active={activeTab === "profile"} onClick={() => setActiveTab("profile")}>프로필</TabButton>
-                    <TabButton active={activeTab === "posts"} onClick={() => setActiveTab("posts")}>작성 글</TabButton>
-                    <TabButton active={activeTab === "stats"} onClick={() => setActiveTab("stats")}>활동 통계</TabButton>
-                    <TabButton active={activeTab === "security"} onClick={() => setActiveTab("security")}>보안</TabButton>
-                    <TabButton active={activeTab === "privacy"} onClick={() => setActiveTab("privacy")}>개인정보</TabButton>
-                    <TabButton active={activeTab === "settings"} onClick={() => setActiveTab("settings")}>설정</TabButton>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-6" role="tablist" aria-label="마이페이지 탭">
+                    <TabButton active={activeTab === "profile"} onClick={() => handleSelectTab("profile")}>프로필</TabButton>
+                    <TabButton active={activeTab === "posts"} onClick={() => handleSelectTab("posts")}>작성 글</TabButton>
+                    <TabButton active={activeTab === "stats"} onClick={() => handleSelectTab("stats")}>활동 통계</TabButton>
+                    <TabButton active={activeTab === "security"} onClick={() => handleSelectTab("security")}>보안</TabButton>
+                    <TabButton active={activeTab === "privacy"} onClick={() => handleSelectTab("privacy")}>개인정보</TabButton>
+                    <TabButton active={activeTab === "settings"} onClick={() => handleSelectTab("settings")}>설정</TabButton>
                 </div>
             </div>
 

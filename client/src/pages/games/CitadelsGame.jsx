@@ -15,6 +15,7 @@ import {
 } from "../../adapters/tabletopGameAdapter.js";
 import { buildStompConnectHeaders, createStompClient, notifyRealtimeError } from "../../adapters/realtimeAdapter.js";
 import { useGameSound } from "../../hooks/useGameSound.js";
+import { useGameInviteCodeParam } from "../../hooks/useGameInviteCodeParam.js";
 import { confirmAction } from "../../common/confirmAction.jsx";
 import GameRoomChatPanel from "../../common/GameRoomChatPanel.jsx";
 import GameRoomPlayersPanel from "../../common/GameRoomPlayersPanel.jsx";
@@ -4822,9 +4823,8 @@ export const CitadelsGame = () => {
     }, "방 생성에 실패했습니다.");
   };
 
-  const joinByCode = (event) => {
-    event.preventDefault();
-    const code = joinCode.trim().toUpperCase();
+  const joinByCodeValue = (rawCode) => {
+    const code = String(rawCode || "").trim().toUpperCase();
     if (!code) {
       notifyError("방 코드를 입력해주세요.");
       return;
@@ -4837,6 +4837,16 @@ export const CitadelsGame = () => {
       notifySuccess("방에 입장했습니다.");
     }, "방 코드 입장에 실패했습니다.");
   };
+
+  const joinByCode = (event) => {
+    event.preventDefault();
+    joinByCodeValue(joinCode);
+  };
+
+  useGameInviteCodeParam({
+    hasActiveRoom: Boolean(selectedRoom),
+    onJoinCode: joinByCodeValue,
+  });
 
   const joinRoom = (roomId) => withBusy(async () => {
     const room = await tabletopGameAdapter.joinRoom(GAME_CODE, roomId);

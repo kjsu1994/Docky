@@ -22,6 +22,7 @@ import {
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { formatRelativeTime, debounce, resolveChatAttachmentUrl, formatFileSize } from "../../utils/helpers.js";
 import { LoadingSpinner } from "../../components/LoadingSpinner.jsx";
+import { ChatMessageBody } from "../../common/ChatMessageBody.jsx";
 import {
     buildFilePayload,
     buildTalkPayload,
@@ -304,12 +305,23 @@ export const Chat = () => {
             }
             client = nextClient;
 
+            client.beforeConnect = () => {
+                const latestHeaders = buildStompConnectHeaders();
+                if (latestHeaders.Authorization) {
+                    client.connectHeaders = latestHeaders;
+                }
+            };
+
             client.onConnect = () => {
                 stompClientRef.current = client;
                 setIsConnected(true);
             };
 
             client.onDisconnect = () => {
+                setIsConnected(false);
+            };
+
+            client.onWebSocketClose = () => {
                 setIsConnected(false);
             };
 
@@ -347,7 +359,20 @@ export const Chat = () => {
 
         fetchMessages(roomId);
         fetchCurrentMembers(roomId);
-        chatAdapter.markRoomRead(roomId).catch(() => undefined);
+        setRooms((prev) =>
+            prev.map((room) =>
+                String(getRoomId(room)) === String(roomId)
+                    ? { ...room, unreadCount: 0, unread_count: 0 }
+                    : room
+            )
+        );
+        chatAdapter.markRoomRead(roomId)
+            .then(() => {
+                if (typeof window !== "undefined") {
+                    window.dispatchEvent(new CustomEvent("chat-room-read", { detail: { roomId } }));
+                }
+            })
+            .catch(() => undefined);
     }, [currentRoom]);
 
     // 특정 채팅방의 신규 실시간 메시지만 구독한다.
@@ -895,7 +920,13 @@ export const Chat = () => {
                                                                         </div>
                                                                     </button>
                                                                 )
-                                                            ) : normalized.message}
+                                                            ) : (
+                                                                <ChatMessageBody
+                                                                    text={normalized.message}
+                                                                    isMe={isMe}
+                                                                    enableMarkdown={isAiRoom(currentRoom) && !isMe}
+                                                                />
+                                                            )}
                                                         </div>
                                                     </div>
                                                     <span className="pb-1 text-[10px] text-ink-subtle">{formatRelativeTime(new Date(normalized.createdAt))}</span>
@@ -908,8 +939,13 @@ export const Chat = () => {
                                     <div ref={messagesEndRef} />
                                 </div>
                                 <div className="border-t border-line bg-surface p-3 sm:p-4">
+                                    {!isConnected && (
+                                        <div role="status" className="mb-2.5 flex items-center justify-between rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-800 dark:text-amber-300">
+                                            <span>실시간 채팅 연결이 끊겨 재연결 중입니다...</span>
+                                        </div>
+                                    )}
                                     {uploadingFileName && (
-                                        <div className="mb-3 flex items-center justify-between gap-3 rounded-2xl bg-primary-500/10 px-4 py-2 text-xs font-bold text-primary-700">
+                                        <div className="mb-3 flex items-center justify-between gap-3 rounded-2xl bg-primary-500/10 px-4 py-2 text-xs font-bold text-primary-700 dark:text-primary-300">
                                             <span className="truncate">업로드 중: {uploadingFileName}</span>
                                             <span>{uploadProgress}%</span>
                                         </div>
@@ -917,9 +953,34 @@ export const Chat = () => {
                                     <form onSubmit={handleSendMessage} className="flex items-end gap-2">
                                         <button type="button" aria-label="파일 첨부" onClick={() => fileInputRef.current.click()} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-control text-ink-muted transition-colors hover:bg-control-hover"><FileIcon className="h-5 w-5" /></button>
                                         <input type="file" className="hidden" ref={fileInputRef} onChange={handleFileUpload} accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip,.rar,.7z" />
-                                        <div className="relative min-w-0 flex-1">
-                                            <textarea value={newMessage} onChange={(e) => setNewMessage(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendMessage(); } }} placeholder={isAiRoom(currentRoom) ? "질문을 입력하세요. 이미지는 먼저 첨부한 뒤 질문하면 됩니다." : "메시지를 입력해 주세요."} maxLength={CHAT_MESSAGE_MAX_LENGTH} className="max-h-32 min-h-11 w-full resize-none rounded-2xl border-none bg-control py-3 pl-4 pr-12 text-sm text-ink placeholder:text-ink-subtle focus:ring-2 focus:ring-primary-500" rows="1" />
-                                            <button type="submit" aria-label="메시지 보내기" disabled={!newMessage.trim() || !isConnected} className={`absolute bottom-2 right-2 flex h-8 w-8 items-center justify-center rounded-lg transition-all ${ (newMessage.trim() && isConnected) ? "bg-primary-600 text-white shadow-md" : "bg-control-hover text-ink-subtle" }`}><Send className="h-4 w-4" /></button>
+                                        <div className="min-w-0 flex-1">
+                                            <div className="relative">
+                                                <textarea
+                                                    value={newMessage}
+                                                    onChange={(e) => setNewMessage(e.target.value)}
+                                                    onKeyDown={(e) => {
+                                                        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                                                        if (e.key === "Enter" && !e.shiftKey) {
+                                                            e.preventDefault();
+                                                            handleSendMessage();
+                                                        }
+                                                    }}
+                                                    onPaste={(e) => {
+                                                        const items = Array.from(e.clipboardData?.items || []);
+                                                        const imageItem = items.find((item) => item.type.startsWith("image/"));
+                                                        if (!imageItem) return;
+                                                        const pastedFile = imageItem.getAsFile();
+                                                        if (!pastedFile) return;
+                                                        e.preventDefault();
+                                                        handleFileUpload({ target: { files: [pastedFile], value: "" } });
+                                                    }}
+                                                    placeholder={isAiRoom(currentRoom) ? "질문을 입력하세요. 이미지는 붙여넣기(Ctrl+V) 또는 첨부할 수 있습니다." : "메시지를 입력해 주세요."}
+                                                    maxLength={CHAT_MESSAGE_MAX_LENGTH}
+                                                    className="max-h-32 min-h-11 w-full resize-none rounded-2xl border-none bg-control py-3 pl-4 pr-12 text-sm text-ink placeholder:text-ink-subtle focus:ring-2 focus:ring-primary-500"
+                                                    rows="1"
+                                                />
+                                                <button type="submit" aria-label="메시지 보내기" disabled={!newMessage.trim() || !isConnected} className={`absolute bottom-1.5 right-1.5 flex h-8 w-8 items-center justify-center rounded-lg transition-all ${ (newMessage.trim() && isConnected) ? "bg-primary-600 text-white shadow-md" : "bg-control-hover text-ink-subtle" }`}><Send className="h-4 w-4" /></button>
+                                            </div>
                                             <div className="mt-1 text-right text-[11px] font-bold text-ink-subtle">
                                                 {newMessage.length.toLocaleString("ko-KR")} / {CHAT_MESSAGE_MAX_LENGTH.toLocaleString("ko-KR")}
                                             </div>

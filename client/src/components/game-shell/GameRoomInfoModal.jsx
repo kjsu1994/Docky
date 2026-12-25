@@ -1,5 +1,7 @@
 import { useEffect } from "react";
-import { Copy, Flag, RotateCcw, Settings2, X } from "lucide-react";
+import { Copy, Flag, Link2, RefreshCw, RotateCcw, Settings2, X } from "lucide-react";
+import { GameMotionControls } from "../../game-motion/index.js";
+import { notifySuccess } from "../../utils/toast.js";
 
 export const GameRoomInfoModal = ({
   open,
@@ -7,6 +9,7 @@ export const GameRoomInfoModal = ({
   roomTitle = "",
   roomCode = "",
   onCopyCode,
+  onResync,
   metaItems = [],
   canForceFinish = false,
   onForceFinish,
@@ -15,6 +18,16 @@ export const GameRoomInfoModal = ({
   onRematch,
   playersSlot = null,
 }) => {
+  const handleCopyInviteLink = async () => {
+    if (!roomCode || typeof window === "undefined") return;
+    const url = `${window.location.origin}${window.location.pathname}?code=${encodeURIComponent(roomCode)}`;
+    try {
+      await navigator.clipboard?.writeText?.(url);
+      notifySuccess("초대 링크를 복사했습니다.");
+    } catch {
+      notifySuccess(`초대 링크: ${url}`);
+    }
+  };
   useEffect(() => {
     if (!open) return undefined;
     const onKeyDown = (event) => {
@@ -70,18 +83,52 @@ export const GameRoomInfoModal = ({
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] sm:px-5">
-          {roomCode && onCopyCode && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-control/75 px-3.5 py-2.5">
+            <span className="text-xs font-black text-ink-muted">소리 · 연출 설정</span>
+            <GameMotionControls />
+          </div>
+
+          {onResync && (
             <button
               type="button"
-              onClick={onCopyCode}
-              className="flex min-h-11 w-full items-center justify-between rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm font-black text-amber-800 transition hover:bg-amber-500/20 dark:text-amber-300 touch-manipulation"
+              onClick={() => {
+                onResync();
+                onClose?.();
+              }}
+              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-line bg-control px-4 py-2.5 text-sm font-black text-ink transition hover:bg-surface touch-manipulation"
             >
-              <span>초대 코드 · {roomCode}</span>
-              <span className="inline-flex items-center gap-1.5 text-xs">
-                <Copy className="h-4 w-4" />
-                코드 복사
-              </span>
+              <RefreshCw className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+              <span>게임 상태 다시 동기화</span>
             </button>
+          )}
+
+          {roomCode && (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {onCopyCode && (
+                <button
+                  type="button"
+                  onClick={onCopyCode}
+                  className="flex min-h-11 w-full items-center justify-between rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm font-black text-amber-800 transition hover:bg-amber-500/20 dark:text-amber-300 touch-manipulation"
+                >
+                  <span>코드 · {roomCode}</span>
+                  <span className="inline-flex items-center gap-1 text-xs">
+                    <Copy className="h-4 w-4" />
+                    복사
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleCopyInviteLink}
+                className="flex min-h-11 w-full items-center justify-between rounded-2xl border border-primary-500/30 bg-primary-500/10 px-4 py-2.5 text-sm font-black text-primary-700 transition hover:bg-primary-500/20 dark:text-primary-300 touch-manipulation"
+              >
+                <span>초대 링크</span>
+                <span className="inline-flex items-center gap-1 text-xs">
+                  <Link2 className="h-4 w-4" />
+                  링크 복사
+                </span>
+              </button>
+            </div>
           )}
 
           {metaItems.length > 0 && (

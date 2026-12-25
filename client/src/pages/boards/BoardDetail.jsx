@@ -32,9 +32,9 @@ import { notifyError, notifySuccess } from "../../utils/toast.js";
 const getBoardFileId = (file) => file?.file_id || file?.fileId;
 
 const BoardBody = memo(({ html, files, downloadingFileIds, onDownload }) => (
-    <div className="p-6">
+    <div className="p-4 sm:p-6">
         <div
-            className="prose max-w-none min-h-[200px] board-contents"
+            className="prose max-w-none min-h-[200px] overflow-x-auto break-words board-contents"
             dangerouslySetInnerHTML={{ __html: html }}
         />
 
@@ -53,6 +53,7 @@ const BoardBody = memo(({ html, files, downloadingFileIds, onDownload }) => (
                             <div key={fileId} className="flex items-center justify-between rounded-lg border border-line bg-control p-3">
                                 <span className="mr-4 truncate text-sm text-ink-muted">{fileName}</span>
                                 <button
+                                    type="button"
                                     onClick={() => onDownload(fileId, fileName)}
                                     disabled={downloading}
                                     aria-busy={downloading}
@@ -80,6 +81,7 @@ export const BoardDetail = () => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [liking, setLiking] = useState(false);
+    const [likedByMe, setLikedByMe] = useState(false);
     const [deleting, setDeleting] = useState(false);
     const [downloadingFileIds, setDownloadingFileIds] = useState({});
     const [reportOpen, setReportOpen] = useState(false);
@@ -118,12 +120,6 @@ export const BoardDetail = () => {
         setLiking(true);
         const prevLikeCount = getBoardLikeCount(board);
 
-        setBoard((prev) => ({
-            ...prev,
-            like_count: prevLikeCount + 1,
-            likeCount: prevLikeCount + 1,
-        }));
-
         try {
             const updatedData = await boardAdapter.likeBoard(boardId) || {};
             const nextLikeCount = getBoardLikeCount(updatedData);
@@ -133,18 +129,22 @@ export const BoardDetail = () => {
                 like_count: nextLikeCount,
                 likeCount: nextLikeCount,
             }));
-            notifySuccess("좋아요 상태가 반영되었습니다.");
+            setLikedByMe(nextLikeCount > prevLikeCount);
+            notifySuccess(nextLikeCount > prevLikeCount ? "좋아요를 눌렀습니다." : "좋아요를 취소했습니다.");
         } catch (likeError) {
-            setBoard((prev) => ({
-                ...prev,
-                like_count: prevLikeCount,
-                likeCount: prevLikeCount,
-            }));
             logClientError("boards.detail.like", likeError);
             notifyError(boardErrorMessage(likeError, "좋아요 처리에 실패했습니다."));
         } finally {
             setLiking(false);
         }
+    };
+
+    const handleGoBackToList = () => {
+        if (typeof window !== "undefined" && window.history.state?.idx > 0) {
+            navigate(-1);
+            return;
+        }
+        navigate(`/app/boards/${kind || "FREE_BOARD"}`);
     };
 
     const handleDelete = async () => {
@@ -228,16 +228,17 @@ export const BoardDetail = () => {
     return (
         <div className="space-y-6">
             <div className="flex items-center justify-between">
-                <button onClick={() => navigate(-1)} className="btn-secondary flex items-center gap-2">
+                <button type="button" onClick={handleGoBackToList} className="btn-secondary flex items-center gap-2">
                     <ArrowLeft className="h-4 w-4" /> 목록으로
                 </button>
 
                 {canManageBoard && (
                     <div className="flex items-center gap-2">
-                        <button onClick={() => navigate(`/app/boards/${kind}/${boardId}/edit`)} className="btn-secondary flex items-center gap-2">
+                        <button type="button" onClick={() => navigate(`/app/boards/${kind}/${boardId}/edit`)} className="btn-secondary flex items-center gap-2">
                             <Edit className="h-4 w-4" /> 수정
                         </button>
                         <button
+                            type="button"
                             onClick={handleDelete}
                             disabled={deleting}
                             aria-busy={deleting}
@@ -286,13 +287,23 @@ export const BoardDetail = () => {
                     onDownload={handleDownload}
                 />
 
-                <div className="border-t border-line bg-control/40 p-6">
+                <div className="border-t border-line bg-control/40 p-4 sm:p-6">
                     <div className="flex flex-wrap gap-2">
-                        <button onClick={handleLike} disabled={liking} className="btn-secondary text-red-600 border-red-100 hover:bg-red-50">
-                            <Heart className={`h-4 w-4 mr-2 ${liking ? "animate-ping" : ""}`} />
+                        <button
+                            type="button"
+                            onClick={handleLike}
+                            disabled={liking}
+                            aria-pressed={likedByMe}
+                            className={`btn-secondary ${
+                                likedByMe
+                                    ? "border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-300"
+                                    : "text-red-600 border-red-500/20 hover:bg-red-500/10 dark:text-red-300"
+                            }`}
+                        >
+                            <Heart className={`h-4 w-4 mr-2 ${likedByMe ? "fill-current" : ""} ${liking ? "animate-ping" : ""}`} />
                             좋아요 {formatNumber(currentLikeCount)}
                         </button>
-                        <button onClick={() => setReportOpen(true)} className="btn-secondary text-amber-700 border-amber-200 hover:bg-amber-50">
+                        <button type="button" onClick={() => setReportOpen(true)} className="btn-secondary text-amber-700 border-amber-500/30 hover:bg-amber-500/10 dark:text-amber-300">
                             <Flag className="h-4 w-4 mr-2" /> 게시글 신고
                         </button>
                     </div>

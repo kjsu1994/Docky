@@ -31,6 +31,7 @@ import { buildStompConnectHeaders, createStompClient, notifyRealtimeError } from
 import { realtimeReplayAdapter } from "../../adapters/realtimeReplayAdapter.js";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useGameSound } from "../../hooks/useGameSound.js";
+import { useGameInviteCodeParam } from "../../hooks/useGameInviteCodeParam.js";
 import { confirmAction } from "../../common/confirmAction.jsx";
 import GameRoomChatPanel from "../../common/GameRoomChatPanel.jsx";
 import GameRoomPlayersPanel from "../../common/GameRoomPlayersPanel.jsx";
@@ -6294,6 +6295,7 @@ export const TabletopGame = ({ game }) => {
   const [actionBusy, setActionBusy] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [roomsRefreshing, setRoomsRefreshing] = useState(false);
+  const [realtimeReconnecting, setRealtimeReconnecting] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [createForm, setCreateForm] = useState({ title: "", variantCode: "BASE", turnTimeSeconds: "30" });
   const [settingsForm, setSettingsForm] = useState({ variantCode: "BASE", turnTimeSeconds: "30" });
@@ -6814,12 +6816,23 @@ export const TabletopGame = ({ game }) => {
         client.connectHeaders = buildStompConnectHeaders();
       };
       client.onConnect = () => {
+        if (mountedRef.current) setRealtimeReconnecting(false);
         bindLatestRealtimeRoom(client).catch((error) => {
           const target = realtimeRoomRef.current;
           if (target && isLatestRoomOpen(target.roomSeq)) {
             handleStateLoadError(error, target.roomId, "방 정보를 불러오지 못했습니다.");
           }
         });
+      };
+      client.onWebSocketClose = () => {
+        if (mountedRef.current && realtimeRoomRef.current) {
+          setRealtimeReconnecting(true);
+        }
+      };
+      client.onDisconnect = () => {
+        if (mountedRef.current && realtimeRoomRef.current) {
+          setRealtimeReconnecting(true);
+        }
       };
       client.onStompError = (frame) => {
         void notifyRealtimeError({
@@ -6978,13 +6991,12 @@ export const TabletopGame = ({ game }) => {
     }
   };
 
-  const joinByCode = async (event) => {
-    event.preventDefault();
+  const joinByCodeValue = async (rawCode) => {
     if (busyRef.current) {
       notify("이전 방 요청을 처리하는 중입니다.");
       return;
     }
-    const code = joinCode.trim().toUpperCase();
+    const code = String(rawCode || "").trim().toUpperCase();
     if (!code) {
       notifyError("방 코드를 입력해주세요.");
       return;
@@ -7004,6 +7016,17 @@ export const TabletopGame = ({ game }) => {
       setBusy(false);
     }
   };
+
+  const joinByCode = async (event) => {
+    event.preventDefault();
+    await joinByCodeValue(joinCode);
+  };
+
+  useGameInviteCodeParam({
+    enabled: Boolean(config),
+    hasActiveRoom: Boolean(selectedRoom),
+    onJoinCode: joinByCodeValue,
+  });
 
   const saveSettings = async () => {
     if (!selectedRoom) return;
@@ -7560,6 +7583,7 @@ export const TabletopGame = ({ game }) => {
             gameTitle={config.title}
             roomTitle={selectedRoom.title}
             statusBadge={statusLabels[status] || status}
+            connectionStatus={realtimeReconnecting ? "reconnecting" : "connected"}
             canRematch={Boolean(isHost && status === "FINISHED")}
             rematchLabel="다시 하기"
             onRematch={rematch}
@@ -7647,6 +7671,14 @@ export const TabletopGame = ({ game }) => {
             roomTitle={selectedRoom.title}
             roomCode={codeOf(selectedRoom)}
             onCopyCode={copySelectedRoomCode}
+            onResync={() => {
+              const roomId = idOf(selectedRoom);
+              if (roomId) {
+                fetchState(roomId, roomOpenSeqRef.current)
+                  .then(() => notifySuccess("게임 상태를 최신으로 동기화했습니다."))
+                  .catch(() => notifyError("상태 동기화에 실패했습니다."));
+              }
+            }}
             metaItems={[
               { label: "상태", value: statusLabels[status] || status },
               { label: "규칙", value: variantNameOf(selectedRoom) || variantGroupLabel(game, selectedRoomVariant) },

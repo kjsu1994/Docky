@@ -27,8 +27,8 @@ export const PageGuideButton = () => {
             <button
                 ref={triggerRef}
                 type="button"
-                className={`fixed z-40 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/80 bg-white/95 text-slate-700 shadow-lg shadow-slate-900/10 transition-all duration-300 hover:scale-105 hover:bg-slate-900 hover:text-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-200 sm:h-11 sm:w-11 sm:right-5 ${
-                    appRoute ? "bottom-24 left-4 sm:bottom-auto sm:left-auto sm:top-24" : "right-3 top-4"
+                className={`fixed z-40 inline-flex h-10 w-10 items-center justify-center rounded-full border border-line bg-surface/95 text-ink-muted shadow-lg backdrop-blur-md transition-all duration-300 hover:scale-105 hover:bg-ink hover:text-ink-inverse focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-focus/25 sm:h-11 sm:w-11 ${
+                    appRoute ? "bottom-24 left-4 lg:bottom-6 lg:left-6" : "right-3 top-4"
                 } ${
                     hiddenWithBottomNav ? "pointer-events-none translate-y-8 opacity-0" : "translate-y-0 opacity-100"
                 }`}
