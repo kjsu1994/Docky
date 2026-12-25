@@ -15,6 +15,7 @@ export const ROOM_RESUME_STORAGE_KEYS = [
     "six_nimmt_last_room_id",
     "telestrations_last_room_id",
     "mafia_last_room_id",
+    "splendor_last_room_id",
     "citadels_last_room_id",
     "good_etc_video_arena_last_room_id",
     "good_etc_video_fortress_last_room_id",

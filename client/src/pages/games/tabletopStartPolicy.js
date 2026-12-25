@@ -7,6 +7,7 @@ const soloAiStartGames = new Set([
   "six-nimmt",
   "telestrations",
   "mafia",
+  "splendor",
 ]);
 
 const intrinsicSoloAiStartGames = new Set([

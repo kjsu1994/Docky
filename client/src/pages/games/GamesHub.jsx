@@ -132,6 +132,7 @@ const STUDIO_GAME_COVERS = {
   "six-nimmt": "/images/studio/cover-six-nimmt.jpg",
   telestrations: "/images/studio/cover-telestrations.jpg",
   mafia: "/images/studio/cover-mafia.jpg",
+  splendor: "/images/studio/cover-splendor.jpg",
   citadels: "/images/studio/cover-citadels.jpg",
 };
 
@@ -145,6 +146,21 @@ const boardGameManual = (game, tags = [], options = {}) => {
 };
 
 const boardGames = [
+  {
+    title: "스플렌더",
+    description: "(2~4인) 3D 보석 토큰과 개발 카드 할인 엔진을 키워 귀족과 승점을 선점하는 전략 보드게임입니다.",
+    to: "/app/games/splendor",
+    tone: "from-emerald-900 via-slate-900 to-amber-700",
+    players: "2~4인",
+    minPlayers: 2,
+    maxPlayers: 4,
+    mode: "엔진 빌딩 · AI 봇",
+    preview: "splendor",
+    resumeStorageKey: "splendor_last_room_id",
+    highlights: ["신규", "3D 카드·보석", "AI 봇"],
+    manual: boardGameManual("splendor", ["2~4인", "보석 엔진", "귀족 방문"]),
+    featured: true,
+  },
   {
     title: "포커",
     description: "(1~8인) 텍사스 홀덤과 5장 드로우 / 족보 보조와 AI 봇을 지원합니다.",
@@ -546,6 +562,7 @@ const gameRoutePreloads = {
   "/app/games/six-nimmt": () => import("./TabletopGame.jsx"),
   "/app/games/telestrations": () => import("./TabletopGame.jsx"),
   "/app/games/mafia": () => import("./TabletopGame.jsx"),
+  "/app/games/splendor": () => import("./TabletopGame.jsx"),
   "/app/games/citadels": () => import("./CitadelsGame.jsx"),
   "/app/games/video/arena": () => import("./GoodEtcVideoGame.jsx"),
   "/app/games/video/fortress": () => import("./GoodEtcVideoGame.jsx"),
@@ -587,6 +604,7 @@ const gameExperienceProfiles = {
   "six-nimmt": { genre: "벌점 예측", focus: "행 끝 카드와 여섯 번째 위험 확인", pace: "동시", feel: "작은 숫자 차이의 긴장감" },
   telestrations: { genre: "그림 릴레이", focus: "이전 문장/그림을 빠르게 해석", pace: "동시", feel: "결과 공개의 웃음" },
   mafia: { genre: "사회 추리", focus: "밤 결과와 투표 흐름 파악", pace: "단계형", feel: "숨은 역할을 읽는 압박" },
+  splendor: { genre: "보석 엔진 전략", focus: "할인 엔진과 귀족 보너스 경로 설계", pace: "중간", feel: "엔진이 가속되는 쾌감" },
   citadels: { genre: "비밀 역할", focus: "캐릭터 순서와 도시 가치 판단", pace: "턴제", feel: "정체를 숨기는 심리전" },
   arena: { genre: "아레나 액션", focus: "위치, 회피, 발사 타이밍", pace: "실시간", feel: "즉각 반응하는 전투감" },
   fortress: { genre: "포격 대전", focus: "각도와 파워를 차례마다 조정", pace: "턴제", feel: "한 발을 맞히는 손맛" },
@@ -907,7 +925,7 @@ const choiceMapProfiles = {
     yLabel: "전략 압력",
     lanes: [
       { key: "quick", label: "가볍게 시작", detail: "주사위·짧은 카드 판단", picks: ["mahe", "cards", "dice"], tone: "emerald" },
-      { key: "strategy", label: "깊은 전략", detail: "자원·배치·도시 성장", picks: ["catan", "blokus", "citadels"], tone: "amber" },
+      { key: "strategy", label: "깊은 전략", detail: "자원·보석·도시 성장", picks: ["splendor", "catan", "blokus", "citadels"], tone: "amber" },
       { key: "party", label: "파티 흐름", detail: "웃음·토론·동시 진행", picks: ["telestrations", "mafia", "six-nimmt"], tone: "sky" },
       { key: "cards", label: "카드 심리전", detail: "베팅·트릭·순점수", picks: ["poker", "dalmuti", "cards"], tone: "rose" },
     ],
@@ -2406,6 +2424,7 @@ const gameCardMotionKinds = {
   "six-nimmt": "six-row",
   telestrations: "sketch-pass",
   mafia: "mafia-night",
+  splendor: "splendor-gems",
   citadels: "citadels-build",
   arena: "arena-target",
   fortress: "fortress-siege",
@@ -2469,6 +2488,23 @@ const GameCardMotionPreview = ({ game, selected = false, variant = "panel", data
           ))}
           {[0, 1, 2].map((index) => (
             <div key={index} className="game-card-motion-chip absolute bottom-4 h-7 w-7 rounded-full border-4 border-emerald-100 bg-emerald-400 shadow-lg" style={{ left: `${30 + index * 12}%`, "--motion-index": index }} />
+          ))}
+        </div>
+      )}
+
+      {kind === "splendor-gems" && (
+        <div className="absolute inset-0 flex items-center justify-center">
+          {[
+            { bg: "bg-emerald-500", border: "border-emerald-200", left: "26%" },
+            { bg: "bg-blue-500", border: "border-sky-200", left: "40%" },
+            { bg: "bg-rose-500", border: "border-rose-200", left: "54%" },
+            { bg: "bg-amber-400", border: "border-amber-100", left: "68%" },
+          ].map((gem, index) => (
+            <div
+              key={gem.bg}
+              className={`game-card-motion-chip absolute bottom-5 h-7 w-7 rounded-full border-4 ${gem.border} ${gem.bg} shadow-lg`}
+              style={{ left: gem.left, "--motion-index": index }}
+            />
           ))}
         </div>
       )}

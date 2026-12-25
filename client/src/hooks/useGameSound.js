@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef } from "react";
 
 let sharedAudioContext = null;
+let sharedAudioOutput = null;
 let audioUnlocked = false;
 let lastPlayMs = 0;
+
+// 전체 게임 효과음 출력 배율 (+50% 볼륨 업 + 소프트 리미터로 클리핑 방지)
+const SFX_MASTER_GAIN = 1.5;
 
 const HAPTIC_PATTERNS = {
   tap: 10,
@@ -22,6 +26,29 @@ const getSharedAudioContext = () => {
     sharedAudioContext = AudioContextCtor ? new AudioContextCtor() : null;
   }
   return sharedAudioContext;
+};
+
+const getSharedAudioOutput = (ctx) => {
+  if (!ctx) return null;
+  if (sharedAudioOutput && sharedAudioOutput.context === ctx) {
+    return sharedAudioOutput;
+  }
+  const masterGain = ctx.createGain();
+  masterGain.gain.setValueAtTime(SFX_MASTER_GAIN, ctx.currentTime);
+  if (typeof ctx.createDynamicsCompressor === "function") {
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.setValueAtTime(-3, ctx.currentTime);
+    limiter.knee.setValueAtTime(12, ctx.currentTime);
+    limiter.ratio.setValueAtTime(12, ctx.currentTime);
+    limiter.attack.setValueAtTime(0.003, ctx.currentTime);
+    limiter.release.setValueAtTime(0.12, ctx.currentTime);
+    masterGain.connect(limiter);
+    limiter.connect(ctx.destination);
+  } else {
+    masterGain.connect(ctx.destination);
+  }
+  sharedAudioOutput = masterGain;
+  return sharedAudioOutput;
 };
 
 export const unlockGameAudio = () => {
@@ -74,7 +101,7 @@ const playNoiseBurst = (ctx, { start, duration, filterFreq, q = 1.4, gainPeak = 
 
   src.connect(filter);
   filter.connect(gain);
-  gain.connect(ctx.destination);
+  gain.connect(getSharedAudioOutput(ctx) || ctx.destination);
   src.start(start);
   src.stop(start + duration + 0.01);
 };
@@ -91,7 +118,7 @@ const playTone = (ctx, { start, duration, freqFrom, freqTo = freqFrom, type = "s
   gain.gain.exponentialRampToValueAtTime(gainPeak, start + 0.012);
   gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
   osc.connect(gain);
-  gain.connect(ctx.destination);
+  gain.connect(getSharedAudioOutput(ctx) || ctx.destination);
   osc.start(start);
   osc.stop(start + duration + 0.01);
 };
@@ -419,6 +446,50 @@ export const playFoleySound = (kind = "action", options = {}) => {
           freqFrom: freq,
           type: idx === 3 ? "triangle" : "sine",
           gainPeak: 0.095 - idx * 0.008,
+        });
+      });
+      return;
+    }
+    if (kind === "gemClink") {
+      // 스플렌더 묵직한 보석 세라믹 칩 클링크 (선택 개수 1~3에 따라 음정 상승)
+      const scale = [1760, 2093, 2349.32, 2637.02];
+      const idx = Math.max(0, Number(options?.pitchIndex || 0)) % scale.length;
+      const base = scale[idx];
+      playTone(ctx, { start: now, duration: 0.11, freqFrom: base, freqTo: base * 0.94, type: "sine", gainPeak: 0.095 });
+      playTone(ctx, { start: now + 0.018, duration: 0.09, freqFrom: base * 1.48, freqTo: base * 1.38, type: "triangle", gainPeak: 0.05 });
+      playNoiseBurst(ctx, { start: now, duration: 0.022, filterFreq: 3100, q: 2.4, gainPeak: 0.045 });
+      return;
+    }
+    if (kind === "gemReturn") {
+      // 스플렌더 보석 반납 (낮은 역순 차임)
+      playTone(ctx, { start: now, duration: 0.1, freqFrom: 1320, freqTo: 980, type: "sine", gainPeak: 0.08 });
+      playNoiseBurst(ctx, { start: now + 0.01, duration: 0.024, filterFreq: 2100, q: 2.0, gainPeak: 0.04 });
+      return;
+    }
+    if (kind === "splendorBuy") {
+      // 스플렌더 카드 구매: 세라믹 칩 지불 + 크리스탈 3화음
+      playNoiseBurst(ctx, { start: now, duration: 0.055, filterFreq: 2500, q: 1.5, gainPeak: 0.11 });
+      [587.33, 880.0, 1174.66].forEach((freq, i) => {
+        playTone(ctx, { start: now + 0.03 + i * 0.048, duration: 0.24, freqFrom: freq, type: i === 2 ? "triangle" : "sine", gainPeak: 0.095 });
+      });
+      return;
+    }
+    if (kind === "splendorReserve") {
+      // 스플렌더 카드 예약 + 황금 인장 스냅
+      playNoiseBurst(ctx, { start: now, duration: 0.042, filterFreq: 1900, q: 1.8, gainPeak: 0.1 });
+      playTone(ctx, { start: now, duration: 0.14, freqFrom: 440, freqTo: 659.25, type: "triangle", gainPeak: 0.085 });
+      playTone(ctx, { start: now + 0.07, duration: 0.18, freqFrom: 1318.5, type: "sine", gainPeak: 0.075 });
+      return;
+    }
+    if (kind === "nobleVisit") {
+      // 스플렌더 귀족 방문: 르네상스 하프 & 팡파르 아르페지오
+      [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((freq, i) => {
+        playTone(ctx, {
+          start: now + i * 0.058,
+          duration: 0.34,
+          freqFrom: freq,
+          type: i >= 3 ? "triangle" : "sine",
+          gainPeak: 0.11 - i * 0.01,
         });
       });
       return;

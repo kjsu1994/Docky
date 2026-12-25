@@ -244,6 +244,28 @@ const citadelsGuide = (code, variant) => guide({
   ],
 });
 
+const splendorGuide = (code, variant) => {
+  const goal = code === "QUICK_12" ? 12 : code === "ROYAL_18" ? 18 : 15;
+  return guide({
+    title: `스플렌더 · ${variantLabel(variant, code === "BASE" ? "본게임" : code)}`,
+    summary: `보석 토큰을 모아 개발 카드를 구매하고 영구 할인 엔진을 키워 목표 승점 ${goal}점을 먼저 달성하는 전략 보드게임입니다.`,
+    sections: [
+      section("차례에 할 수 있는 4가지 행동 중 1개", [
+        "서로 다른 색 보석 토큰 3개를 은행에서 가져옵니다.",
+        "은행에 4개 이상 남아 있는 같은 색 보석 토큰 2개를 가져옵니다.",
+        "공개 카드 1장 또는 덱 맨 위 카드 1장을 예약하고(최대 3장), 은행에 황금이 있으면 황금 조커 토큰 1개를 받습니다.",
+        "공개된 카드나 내가 예약해둔 카드 1장을 비용만큼 지불해 구매합니다.",
+      ]),
+      section("영구 보너스·토큰 상한·귀족 방문", [
+        "구매한 카드의 보석 보너스는 영구 할인으로 적용되어 이후 카드 구매 비용을 계속 줄여줍니다.",
+        "턴이 끝날 때 보유 토큰이 10개를 넘으면 10개가 될 때까지 원하는 토큰을 은행에 반납해야 합니다.",
+        "영구 보너스 개수가 귀족 타일 조건을 충족하면 턴 종료 시 귀족이 방문해 승점 +3점을 얻습니다 (한 턴에 최대 1명).",
+        `누군가 ${goal}점에 도달하면 마지막 라운드가 진행되어 모두가 같은 차례 수를 마친 뒤 최고 승점(동점 시 구매 카드 수가 적은 플레이어)이 승리합니다.`,
+      ]),
+    ],
+  });
+};
+
 export const getBoardGameRuleGuide = ({ game, variantCode, mode, variant } = {}) => {
   const code = normalizeCode(mode === "FIVE_CARD_DRAW" ? "FIVE_CARD_DRAW" : variantCode);
 
@@ -258,6 +280,7 @@ export const getBoardGameRuleGuide = ({ game, variantCode, mode, variant } = {})
   if (game === "no-thanks") return noThanksGuide(code, variant);
   if (game === "las-vegas") return lasVegasGuide(code, variant);
   if (game === "citadels") return citadelsGuide(code, variant);
+  if (game === "splendor") return splendorGuide(code, variant);
 
   return guide({
     title: "게임 규칙",

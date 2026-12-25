@@ -15,6 +15,7 @@ export const tabletopGameArtProfiles = {
   "six-nimmt": { label: "젝스님트", accent: "text-rose-100", backdrop: "from-rose-600 via-amber-600 to-lime-600" },
   telestrations: { label: "텔레스트레이션", accent: "text-sky-100", backdrop: "from-sky-600 via-fuchsia-600 to-amber-500" },
   mafia: { label: "마피아", accent: "text-indigo-100", backdrop: "from-zinc-950 via-indigo-950 to-rose-950" },
+  splendor: { label: "스플렌더", accent: "text-amber-100", backdrop: "from-emerald-950 via-slate-900 to-amber-900" },
   citadels: { label: "시티델", accent: "text-amber-100", backdrop: "from-zinc-950 via-red-950 to-amber-700" },
 };
 
@@ -186,6 +187,25 @@ const NoThanksCard = () => (
   </g>
 );
 
+const SplendorAtelier = () => (
+  <g transform="translate(102 68)">
+    {[
+      [-34, -6, -12, "#064e3b", "#10b981", "3"],
+      [0, -14, 0, "#1e3a8a", "#3b82f6", "5"],
+      [34, -4, 12, "#881337", "#f43f5e", "4"],
+    ].map(([x, y, r, bg, gem, pts]) => (
+      <g key={pts} transform={`translate(${x} ${y}) rotate(${r})`}>
+        <rect x="-22" y="-34" width="44" height="62" rx="8" fill={bg} stroke="#f5d078" strokeWidth="2" />
+        <text x="-14" y="-16" fill="#fef3c7" fontSize="13" fontWeight="900">{pts}</text>
+        <polygon points="0,-6 10,4 0,14 -10,4" fill={gem} stroke="#ffffff" strokeWidth="1.2" />
+      </g>
+    ))}
+    {["#f8fafc", "#2563eb", "#10b981", "#e11d48", "#27272a", "#f59e0b"].map((fill, idx) => (
+      <circle key={fill} cx={-50 + idx * 20} cy="40" r="8.5" fill={fill} stroke="#fde68a" strokeWidth="2" />
+    ))}
+  </g>
+);
+
 export const TabletopGameArtwork = ({ type, compact = false, className = "" }) => {
   const profile = tabletopGameArtProfiles[type] || tabletopGameArtProfiles.cards;
   const content = {
@@ -199,6 +219,7 @@ export const TabletopGameArtwork = ({ type, compact = false, className = "" }) =
     "six-nimmt": <SixNimmtRows />,
     telestrations: <TelestrationsBook />,
     mafia: <MafiaNight />,
+    splendor: <SplendorAtelier />,
     citadels: <CitadelsCity />,
   }[type] || <NoThanksCard />;
 

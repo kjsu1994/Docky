@@ -137,6 +137,8 @@ public class GameResumeService {
                 return "mafia_last_room_id";
             case CITADELS:
                 return "citadels_last_room_id";
+            case SPLENDOR:
+                return "splendor_last_room_id";
             default:
                 return null;
         }

@@ -337,6 +337,14 @@ const guides = [
         ]),
     },
     {
+        test: (path) => path === "/app/games/splendor",
+        ...gameRoomGuide("스플렌더", [
+            "은행에서 서로 다른 보석 3개 또는 4개 이상 남은 같은 색 보석 2개를 가져옵니다.",
+            "카드를 눌러 할인·황금 지불 내역을 확인한 뒤 구매하거나 황금 토큰과 함께 예약할 수 있습니다.",
+            "영구 보너스로 귀족 조건을 채우고 목표 승점에 도달해 마지막 라운드 우승을 노립니다.",
+        ]),
+    },
+    {
         test: (path) => path === "/app/games/citadels",
         ...gameRoomGuide("시티델", [
             "캐릭터는 비공개로 선택하고 공개 제외 캐릭터만 화면에 표시됩니다.",
@@ -502,6 +510,7 @@ const boardGameGuideRoutes = {
     "/app/games/six-nimmt": "six-nimmt",
     "/app/games/telestrations": "telestrations",
     "/app/games/mafia": "mafia",
+    "/app/games/splendor": "splendor",
     "/app/games/citadels": "citadels",
 };
 

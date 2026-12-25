@@ -54,7 +54,7 @@ import {
 const ROOM_STORAGE_KEY = "no_thanks_last_room_id";
 const ROOM_TITLE_STORAGE_KEY = "no_thanks_last_room_title";
 const CHAT_ROOM_READ_EVENT = "chat-room-read";
-const NO_THANKS_SOUND_VOLUME_MULTIPLIER = 16;
+const NO_THANKS_SOUND_VOLUME_MULTIPLIER = 24;
 const NO_THANKS_GSAP_SELECTORS = [
   '[data-gsap="no-thanks-card-stage"]',
   '[data-smoke="no-thanks-current-card-art"]',

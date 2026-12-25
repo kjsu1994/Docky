@@ -60,6 +60,7 @@ const DalmutiBoard = lazy(() => import("./DalmutiBoard.jsx").then((module) => ({
 const SixNimmtBoard = lazy(() => import("./SixNimmtBoard.jsx").then((module) => ({ default: module.SixNimmtBoard })));
 const TelestrationsBoard = lazy(() => import("./TelestrationsBoard.jsx").then((module) => ({ default: module.TelestrationsBoard })));
 const MafiaBoard = lazy(() => import("./MafiaBoard.jsx").then((module) => ({ default: module.MafiaBoard })));
+const SplendorBoard = lazy(() => import("./SplendorBoard.jsx").then((module) => ({ default: module.SplendorBoard })));
 
 const TabletopBoardFallback = () => (
   <div className="surface-panel p-6 text-center text-sm font-black text-ink-muted" role="status" aria-live="polite">
@@ -76,6 +77,7 @@ const TABLETOP_STUDIO_COVERS = {
   telestrations: "/images/studio/cover-telestrations.jpg",
   mafia: "/images/studio/cover-mafia.jpg",
   poker: "/images/studio/cover-poker.jpg",
+  splendor: "/images/studio/cover-splendor.jpg",
 };
 
 const gameConfigs = {
@@ -142,6 +144,14 @@ const gameConfigs = {
     storageKey: "poker_last_room_id",
     accent: "from-emerald-700 via-zinc-900 to-rose-700",
     board: "poker",
+  },
+  splendor: {
+    title: "스플렌더",
+    eyebrow: "보석 토큰 · 할인 엔진 · 귀족 방문 · 3D 아틀리에",
+    description: "보석 토큰을 모아 개발 카드를 구매하고 영구 보너스 엔진을 키워 귀족과 목표 승점을 선점하는 전략 보드게임입니다.",
+    storageKey: "splendor_last_room_id",
+    accent: "from-emerald-800 via-slate-900 to-amber-600",
+    board: "splendor",
   },
 };
 
@@ -2503,6 +2513,12 @@ const tabletopPhaseLabel = (game, gameState, status) => {
   if (game === "telestrations") return telestrationsPhaseLabels[phase] || phase;
   if (game === "mafia") return mafiaPhaseLabels[phase] || phase;
   if (game === "poker") return pokerPhaseLabels[phase] || phase;
+  if (game === "splendor") {
+    if (phase === "ACTION") return "행동 선택";
+    if (phase === "RETURN_TOKENS") return "초과 토큰 반납";
+    if (phase === "CHOOSE_NOBLE") return "귀족 선택";
+    if (phase === "FINISHED") return "게임 종료";
+  }
   if (game === "mahe") {
     if (phase === "ROLLING") return "주사위 굴림";
     if (phase === "CHOOSE_DICE_COUNT") return "주사위 개수 선택";
@@ -2911,6 +2927,19 @@ const buildTabletopScoreSignal = (game, gameState, players) => {
     };
   }
 
+  if (game === "splendor") {
+    const goal = tabletopNumber(get(gameState, "target_points", "targetPoints", 15));
+    const statePlayers = listOf(get(gameState, "players", "players", []));
+    const leader = [...statePlayers].sort((a, b) => Number(b.prestige || 0) - Number(a.prestige || 0))[0];
+    const leaderSeat = tabletopStateSeatNo(leader);
+    return {
+      value: leaderSeat ? `${tabletopPlayerName(players, leaderSeat)} ${Number(leader?.prestige || 0)}/${goal}점` : `목표 ${goal}점`,
+      detail: Boolean(get(gameState, "final_round_triggered", "finalRoundTriggered", false))
+        ? "마지막 라운드 진행 중 · 동점 시 구매 카드 수가 적은 플레이어 승리"
+        : `귀족 ${listOf(get(gameState, "nobles", "nobles", [])).length}명 대기 · 영구 할인 엔진 확장`,
+    };
+  }
+
   return {
     value: tabletopPhaseLabel(game, gameState, "PLAYING"),
     detail: "현재 서버 상태를 기준으로 판세를 확인하세요.",
@@ -3115,6 +3144,12 @@ const tabletopOutcomeBriefs = {
     basis: "서버 결과 설명을 우선하고, 없으면 공개 카드와 족보 비교로 승리 근거를 해석합니다.",
     review: "쇼다운 해설과 비교 카드를 보면 누가 어떤 족보로 팟을 가져갔는지 확인할 수 있습니다.",
     tone: "slate",
+  },
+  splendor: {
+    condition: "목표 승점 돌파 및 마지막 라운드 정산",
+    basis: "개발 카드 승점과 귀족 방문(+3점) 합산이 가장 높은 플레이어가 우승하며 동점 시 구매 카드 수가 적은 쪽이 승리합니다.",
+    review: "보유 보너스 엔진과 귀족 방문 기록을 보면 승점 역전 지점이 한눈에 보입니다.",
+    tone: "amber",
   },
 };
 
@@ -4001,6 +4036,11 @@ const tabletopRoomBriefs = {
     objective: "칩을 지키면서 강한 족보나 좋은 교체/베팅 기회를 노립니다.",
     firstDecision: "현재 패, 콜 금액, 팟 크기를 비교해 참여할지 정합니다.",
     winSignal: "쇼다운에서는 족보와 키커, 중도에는 폴드 유도가 승리 이유가 됩니다.",
+  },
+  splendor: {
+    objective: "보석 토큰과 영구 보너스 엔진을 키워 귀족과 목표 승점을 먼저 달성합니다.",
+    firstDecision: "은행에서 서로 다른 보석 3개를 모으거나 핵심 1단계 할인 카드를 선점합니다.",
+    winSignal: "목표 승점에 도달하면 마지막 라운드가 열리고, 최고 승점(동점 시 적은 카드 수)이 우승합니다.",
   },
 };
 
@@ -5870,17 +5910,17 @@ const VariantChoiceGrid = ({ game, variants, value, onChange, compact = false, d
     ? "space-y-3 overflow-visible pr-0 md:max-h-[min(54vh,360px)] md:overflow-auto md:overscroll-contain md:pr-1"
     : "space-y-3 overflow-visible pr-0";
   const groupHeaderClassName = compact
-    ? "md:sticky md:top-0 z-10 -mx-1 flex items-center justify-between gap-2 bg-white/95 px-1 py-1 backdrop-blur"
-    : "-mx-1 flex items-center justify-between gap-2 bg-white px-1 py-1";
+    ? "md:sticky md:top-0 z-10 -mx-1 flex items-center justify-between gap-2 bg-surface/95 px-1 py-1 backdrop-blur"
+    : "-mx-1 flex items-center justify-between gap-2 bg-surface px-1 py-1";
 
   return (
     <div className={wrapperClassName} role="radiogroup" aria-label={`${gameConfigs[game]?.title || "보드게임"} 규칙과 확장 선택`} data-smoke="variant-choice-grid" data-compact={compact ? "true" : "false"}>
       {groups.map((group) => (
         <div key={group.key} className="space-y-2">
           <div className={groupHeaderClassName}>
-            <div className="text-[11px] font-black text-slate-500">{group.label}</div>
-            <div className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-black text-slate-500">{group.variants.length}개</div>
-            <div className="h-px flex-1 bg-slate-100" />
+            <div className="text-[11px] font-black text-ink-muted">{group.label}</div>
+            <div className="rounded-full bg-control px-2 py-0.5 text-[10px] font-black text-ink-muted">{group.variants.length}개</div>
+            <div className="h-px flex-1 bg-line" />
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
             {group.variants.map((variant) => {
@@ -5904,12 +5944,12 @@ const VariantChoiceGrid = ({ game, variants, value, onChange, compact = false, d
                   className={[
                     "min-h-[112px] rounded-xl border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-200/70",
                     selected && disabled
-                      ? "border-rose-200 bg-rose-50 text-rose-700"
+                      ? "border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-500/40 dark:bg-rose-950/50 dark:text-rose-200"
                       : selected
-                      ? "border-slate-900 bg-slate-900 text-white shadow-lg"
+                      ? "border-primary-500 bg-slate-900 text-white shadow-lg dark:border-amber-400/70 dark:bg-slate-800"
                       : disabled
-                      ? "cursor-not-allowed border-slate-100 bg-slate-50 text-slate-300"
-                      : "border-slate-200 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50",
+                      ? "cursor-not-allowed border-line bg-control/40 text-ink-muted opacity-50"
+                      : "border-line bg-surface text-ink hover:border-primary-400 hover:bg-control/60",
                   ].join(" ")}
                   onClick={() => {
                     if (!disabled) onChange(variant.code);
@@ -5919,28 +5959,28 @@ const VariantChoiceGrid = ({ game, variants, value, onChange, compact = false, d
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="break-words text-xs font-black">{variantDisplayName(variant)}</span>
-                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${selected && !disabled ? "bg-white/15 text-white" : variantExpansion(variant) ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-600"}`}>
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${selected && !disabled ? "bg-white/15 text-white" : variantExpansion(variant) ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : "bg-control text-ink-muted"}`}>
                           {variantExpansion(variant) ? "확장" : "본게임"}
                         </span>
-                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${selected && !disabled ? "bg-white/15 text-white" : "bg-sky-50 text-sky-700"}`}>
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${selected && !disabled ? "bg-white/15 text-white" : "bg-sky-500/15 text-sky-700 dark:text-sky-300"}`}>
                           {minPlayers === maxPlayers ? `${minPlayers}인` : `${minPlayers}~${maxPlayers}명`}
                         </span>
                       </div>
                     </div>
-                    <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[10px] font-black ${selected && !disabled ? "bg-emerald-400/20 text-emerald-100" : selected ? "bg-rose-100 text-rose-700" : "bg-white/70 text-slate-400"}`}>
+                    <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[10px] font-black ${selected && !disabled ? "bg-emerald-400/20 text-emerald-100" : selected ? "bg-rose-100 text-rose-700" : "bg-control text-ink-muted"}`}>
                       {selected && <CheckCircle2 className="h-3 w-3" />}
                       {selected ? "선택됨" : group.label}
                     </span>
                   </div>
-                  <div className={`mt-2 text-[11px] font-bold leading-relaxed ${selected && !disabled ? "text-white/75" : disabled ? "text-slate-400" : "text-slate-500"}`}>
+                  <div className={`mt-2 text-[11px] font-bold leading-relaxed ${selected && !disabled ? "text-white/80" : disabled ? "text-ink-muted" : "text-ink-muted"}`}>
                     {variantSummary(variant)}
                   </div>
                   <div className="mt-2 grid grid-cols-2 gap-1.5">
-                    <span className={`inline-flex min-h-7 items-center justify-center gap-1 rounded-lg px-2 py-1 text-[10px] font-black ${selected && !disabled ? "bg-white/15 text-white" : "bg-slate-100 text-slate-600"}`}>
+                    <span className={`inline-flex min-h-7 items-center justify-center gap-1 rounded-lg px-2 py-1 text-[10px] font-black ${selected && !disabled ? "bg-white/15 text-white" : "bg-control text-ink-muted"}`}>
                       <Users className="h-3 w-3" />
                       {variantPlayerLabel(variant)}
                     </span>
-                    <span className={`inline-flex min-h-7 items-center justify-center rounded-lg px-2 py-1 text-[10px] font-black ${selected && !disabled ? "bg-white/15 text-white" : variantExpansion(variant) ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-600"}`}>
+                    <span className={`inline-flex min-h-7 items-center justify-center rounded-lg px-2 py-1 text-[10px] font-black ${selected && !disabled ? "bg-white/15 text-white" : variantExpansion(variant) ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : "bg-control text-ink-muted"}`}>
                       {variantKindLabel(variant)}
                     </span>
                   </div>
@@ -6742,7 +6782,7 @@ export const TabletopGame = ({ game }) => {
         && !viewerRefreshRequested) {
         requestViewerRefresh();
       }
-    } else if ((game === "dalmuti" || game === "catan" || game === "poker" || game === "telestrations" || game === "mafia") && payload.gameState) {
+    } else if ((game === "splendor" || game === "dalmuti" || game === "catan" || game === "poker" || game === "telestrations" || game === "mafia") && payload.gameState) {
       fetchState(roomId, roomSeq).catch((error) => {
         if (isLatestRoomOpen(roomSeq)) handleStateLoadError(error, roomId, "Failed to refresh private game state.");
       });
@@ -7651,6 +7691,10 @@ export const TabletopGame = ({ game }) => {
                 <Suspense fallback={<TabletopBoardFallback />}>
                   <PokerBoard gameState={gameState} players={displayPlayers} mySeatNo={mySeatNo} onAction={sendAction} />
                 </Suspense>
+              ) : game === "splendor" ? (
+                <Suspense fallback={<TabletopBoardFallback />}>
+                  <SplendorBoard gameState={gameState} players={displayPlayers} mySeatNo={mySeatNo} onAction={sendAction} />
+                </Suspense>
               ) : null}
             </div>
           )}
@@ -7741,6 +7785,10 @@ const tabletopPlayerPanelScore = (game, gameState, seatNo) => {
     const rank = get(statePlayer, "rank", "rank", "");
     if (Number.isFinite(cardCount)) return `${cardCount}장`;
     if (rank) return dalmutiRankLabel(rank);
+  }
+  if (game === "splendor" && statePlayer) {
+    const prestige = tabletopNumber(get(statePlayer, "prestige", "prestige", NaN), NaN);
+    return Number.isFinite(prestige) ? `${prestige}점` : "";
   }
   const genericScore = tabletopNumber(get(statePlayer, "score", "score", get(scoreRow, "score", "score", NaN)), NaN);
   return Number.isFinite(genericScore) ? `${genericScore}점` : "";
@@ -7990,5 +8038,6 @@ export const SixNimmtGame = () => <TabletopGame game="six-nimmt" />;
 export const TelestrationsGame = () => <TabletopGame game="telestrations" />;
 export const MafiaGame = () => <TabletopGame game="mafia" />;
 export const PokerGame = () => <TabletopGame game="poker" />;
+export const SplendorGame = () => <TabletopGame game="splendor" />;
 
 export default TabletopGame;

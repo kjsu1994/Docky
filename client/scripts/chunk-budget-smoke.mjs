@@ -39,6 +39,7 @@ const expectedChunks = [
   { label: "MafiaBoard", pattern: /^MafiaBoard-.*\.js$/, maxRawKb: 90, maxGzipKb: 25 },
   { label: "MaheBoard", pattern: /^MaheBoard-.*\.js$/, maxRawKb: 90, maxGzipKb: 25 },
   { label: "PokerBoard", pattern: /^PokerBoard-.*\.js$/, maxRawKb: 90, maxGzipKb: 25 },
+  { label: "SplendorBoard", pattern: /^SplendorBoard-.*\.js$/, maxRawKb: 90, maxGzipKb: 25 },
   { label: "GamesHub", pattern: /^GamesHub-.*\.js$/, maxRawKb: 75, maxGzipKb: 24 },
 ];
 

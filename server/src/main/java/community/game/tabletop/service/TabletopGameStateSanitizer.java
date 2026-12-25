@@ -33,6 +33,7 @@ public class TabletopGameStateSanitizer {
     private final TelestrationsRules telestrationsRules;
     private final MafiaRules mafiaRules;
     private final PokerRules pokerRules;
+    private final SplendorRules splendorRules;
 
     public CatanRules.State sanitizeCatanState(TabletopGameRoom room,
                                                CatanRules.State source,
@@ -329,6 +330,12 @@ public class TabletopGameStateSanitizer {
                                                MafiaRules.State source,
                                                Long viewerMemberId) {
         return mafiaRules.sanitize(source, resolveViewerSeatNo(room, viewerMemberId));
+    }
+
+    public SplendorRules.State sanitizeSplendorState(TabletopGameRoom room,
+                                                     SplendorRules.State source,
+                                                     Long viewerMemberId) {
+        return splendorRules.sanitize(source, resolveViewerSeatNo(room, viewerMemberId));
     }
 
     private Integer resolveViewerSeatNo(TabletopGameRoom room, Long viewerMemberId) {

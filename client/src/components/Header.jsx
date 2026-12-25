@@ -41,6 +41,7 @@ const ACTIVE_GAME_ROUTES = {
     six_nimmt_last_room_id: { label: "6 nimmt!", to: "/app/games/six-nimmt" },
     telestrations_last_room_id: { label: "텔레스트레이션", to: "/app/games/telestrations" },
     mafia_last_room_id: { label: "마피아", to: "/app/games/mafia" },
+    splendor_last_room_id: { label: "스플렌더", to: "/app/games/splendor" },
     citadels_last_room_id: { label: "시티델", to: "/app/games/citadels" },
     good_etc_video_arena_last_room_id: { label: "LAN Arena", to: "/app/games/video/arena" },
     good_etc_video_fortress_last_room_id: { label: "Fortress", to: "/app/games/video/fortress" },

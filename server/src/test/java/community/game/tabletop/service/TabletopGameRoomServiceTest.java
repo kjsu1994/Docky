@@ -71,7 +71,8 @@ class TabletopGameRoomServiceTest {
             new SixNimmtRules(),
             new TelestrationsRules(),
             new MafiaRules(),
-            new PokerRules()
+            new PokerRules(),
+            new SplendorRules()
     );
 
     @Test

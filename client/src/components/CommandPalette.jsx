@@ -46,6 +46,7 @@ const RESUME_KEY_META = {
     six_nimmt_last_room_id: { title: "6 nimmt!", to: "/app/games/six-nimmt" },
     telestrations_last_room_id: { title: "텔레스트레이션", to: "/app/games/telestrations" },
     mafia_last_room_id: { title: "마피아", to: "/app/games/mafia" },
+    splendor_last_room_id: { title: "스플렌더", to: "/app/games/splendor" },
     citadels_last_room_id: { title: "시티델", to: "/app/games/citadels" },
     good_etc_video_arena_last_room_id: { title: "LAN Arena", to: "/app/games/video/arena" },
     good_etc_video_fortress_last_room_id: { title: "Fortress", to: "/app/games/video/fortress" },
@@ -78,6 +79,7 @@ const CORE_ITEMS = [
 
 const GAME_ITEMS = [
     { id: "game-telestrations", label: "텔레스트레이션", keywords: "telestrations 그림 그리기 AI 파티", to: "/app/games/telestrations" },
+    { id: "game-splendor", label: "스플렌더 (Splendor)", keywords: "splendor 보석 귀족 카드 엔진 전략", to: "/app/games/splendor" },
     { id: "game-poker", label: "포커", keywords: "poker 홀덤 드로우 카드", to: "/app/poker" },
     { id: "game-catan", label: "카탄", keywords: "catan 전략 자원 건설", to: "/app/games/catan" },
     { id: "game-blokus", label: "블로커스", keywords: "blokus 퍼즐 타일", to: "/app/games/blokus" },

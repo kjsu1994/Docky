@@ -52,7 +52,11 @@ public enum TabletopGameVariant {
     POKER_SHORT(TabletopGameCode.POKER, "SHORT", "빠른판 100칩", false, 1, 8, "리밋 텍사스 홀덤, 100칩, 블라인드 1/2"),
     POKER_BASE(TabletopGameCode.POKER, "BASE", "표준 200칩", false, 1, 8, "리밋 텍사스 홀덤, 200칩, 블라인드 2/4"),
     POKER_FIVE_CARD_DRAW(TabletopGameCode.POKER, "FIVE_CARD_DRAW", "5장 드로우 포커", false, 1, 6, "5장 손패, 1회 교체, 공식 드로우 포커"),
-    POKER_DEEP(TabletopGameCode.POKER, "DEEP", "딥스택 500칩", false, 1, 8, "리밋 텍사스 홀덤, 500칩, 블라인드 5/10");
+    POKER_DEEP(TabletopGameCode.POKER, "DEEP", "딥스택 500칩", false, 1, 8, "리밋 텍사스 홀덤, 500칩, 블라인드 5/10"),
+
+    SPLENDOR_BASE(TabletopGameCode.SPLENDOR, "BASE", "본게임", false, 2, 4, "공식 90장 덱·귀족 타일·승점 15점 달성"),
+    SPLENDOR_QUICK(TabletopGameCode.SPLENDOR, "QUICK_12", "스피드 12점", false, 2, 4, "빠른 엔진 템포, 승점 12점 달성"),
+    SPLENDOR_ROYAL(TabletopGameCode.SPLENDOR, "ROYAL_18", "로열 18점", true, 2, 4, "고티어·귀족 중심 장기전, 승점 18점 달성");
 
     private final TabletopGameCode gameCode;
     private final String code;
@@ -151,6 +155,11 @@ public enum TabletopGameVariant {
             if ("FIVE_CARD_DRAW".equals(code)) return List.of("1~6명", "5장 손패", "1회 교체");
             if ("DEEP".equals(code)) return List.of("1~8명", "500칩", "긴 승부");
             return List.of("1~8명", "200칩", "AI 봇 지원");
+        }
+        if (gameCode == TabletopGameCode.SPLENDOR) {
+            if ("QUICK_12".equals(code)) return List.of("2~4인", "승점 12점", "빠른 엔진");
+            if ("ROYAL_18".equals(code)) return List.of("2~4인", "승점 18점", "귀족 장기전");
+            return List.of("2~4인", "승점 15점", "AI 봇 지원");
         }
         return List.of();
     }

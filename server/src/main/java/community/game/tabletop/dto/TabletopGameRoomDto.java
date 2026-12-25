@@ -64,6 +64,7 @@ public class TabletopGameRoomDto {
     }
 
     @Getter
+    @Builder
     @NoArgsConstructor
     @AllArgsConstructor
     public static class ActionRequest {

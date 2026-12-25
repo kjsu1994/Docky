@@ -74,6 +74,7 @@ public class TabletopGameRoomService {
     private final TelestrationsRules telestrationsRules;
     private final MafiaRules mafiaRules;
     private final PokerRules pokerRules;
+    private final SplendorRules splendorRules;
 
     // 기존 생성자 시그니처(단위 테스트 포함)를 유지하면서 멀티 노드 동시 액션 갱신 손실을 막는다.
     @Autowired(required = false)
@@ -342,6 +343,10 @@ public class TabletopGameRoomService {
                         : pokerRules.newGame(room.getVariantCode(), members.size(), botCount);
                 startedState = state;
                 room.updateGameStateJson(writePokerState(state));
+            } else if (gameCode == TabletopGameCode.SPLENDOR) {
+                SplendorRules.State state = splendorRules.newGame(room.getVariantCode(), playerCount, botSeatNos);
+                startedState = state;
+                room.updateGameStateJson(writeSplendorState(state));
             } else {
                 room.updateGameStateJson(null);
             }
@@ -383,7 +388,8 @@ public class TabletopGameRoomService {
                 || gameCode == TabletopGameCode.SIX_NIMMT
                 || gameCode == TabletopGameCode.TELESTRATIONS
                 || gameCode == TabletopGameCode.MAFIA
-                || gameCode == TabletopGameCode.POKER;
+                || gameCode == TabletopGameCode.POKER
+                || gameCode == TabletopGameCode.SPLENDOR;
     }
 
     private List<Integer> botSeatNos(List<TabletopGameRoomMember> members, int playerCount) {
@@ -444,7 +450,8 @@ public class TabletopGameRoomService {
                 && gameCode != TabletopGameCode.SIX_NIMMT
                 && gameCode != TabletopGameCode.TELESTRATIONS
                 && gameCode != TabletopGameCode.MAFIA
-                && gameCode != TabletopGameCode.POKER) {
+                && gameCode != TabletopGameCode.POKER
+                && gameCode != TabletopGameCode.SPLENDOR) {
             throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
         }
         Member me = memberService.loginMemberFindByToken();
@@ -536,6 +543,21 @@ public class TabletopGameRoomService {
                 message = "FINISHED".equals(pokerState.phase) ? "Poker game finished." : "Poker action applied.";
                 if ("FINISHED".equals(pokerState.phase)) {
                     finishedState = pokerState;
+                    room.markFinished();
+                    resetReadyStates(roomId);
+                }
+            } else if (gameCode == TabletopGameCode.SPLENDOR) {
+                SplendorRules.State splendorState = readSplendorState(room);
+                splendorRules.applyAction(splendorState, roomMember.getSeatNo(), request);
+                room.updateGameStateJson(writeSplendorState(splendorState));
+                currentState = splendorState;
+                message = "FINISHED".equals(splendorState.phase)
+                        ? "스플렌더 게임이 종료되었습니다."
+                        : (splendorState.lastEvent != null && splendorState.lastEvent.message != null
+                        ? splendorState.lastEvent.message
+                        : "스플렌더 행동이 적용되었습니다.");
+                if ("FINISHED".equals(splendorState.phase)) {
+                    finishedState = splendorState;
                     room.markFinished();
                     resetReadyStates(roomId);
                 }
@@ -634,6 +656,12 @@ public class TabletopGameRoomService {
             PokerRules.State pokerState = (PokerRules.State) state;
             pokerState.winners.forEach(seatNo -> addSeatIfPresent(winnerSeatNos, seatNo));
             addSeatIfPresent(winnerSeatNos, pokerState.winnerSeatNo);
+        } else if (gameCode == TabletopGameCode.SPLENDOR && state instanceof SplendorRules.State) {
+            SplendorRules.State splendorState = (SplendorRules.State) state;
+            if (splendorState.winnerSeatNos != null) {
+                splendorState.winnerSeatNos.forEach(seatNo -> addSeatIfPresent(winnerSeatNos, seatNo));
+            }
+            addSeatIfPresent(winnerSeatNos, splendorState.winnerSeatNo);
         } else if (gameCode == TabletopGameCode.MAFIA && state instanceof MafiaRules.State) {
             ((MafiaRules.State) state).players.stream()
                     .filter(player -> player.winner)
@@ -1016,6 +1044,9 @@ public class TabletopGameRoomService {
         if (room.getGameCode() == TabletopGameCode.POKER && preloadedState instanceof PokerRules.State) {
             return sanitizer.sanitizePokerState(room, (PokerRules.State) preloadedState, viewerMemberId);
         }
+        if (room.getGameCode() == TabletopGameCode.SPLENDOR && preloadedState instanceof SplendorRules.State) {
+            return sanitizer.sanitizeSplendorState(room, (SplendorRules.State) preloadedState, viewerMemberId);
+        }
         return gameState(room, viewerMemberId);
     }
 
@@ -1035,7 +1066,8 @@ public class TabletopGameRoomService {
                     sixNimmtRules,
                     telestrationsRules,
                     mafiaRules,
-                    pokerRules
+                    pokerRules,
+                    splendorRules
             );
         }
         return stateSanitizer;
@@ -1065,6 +1097,8 @@ public class TabletopGameRoomService {
                 return sanitizer.sanitizeMafiaState(room, readMafiaState(room), viewerMemberId);
             case POKER:
                 return sanitizer.sanitizePokerState(room, readPokerState(room), viewerMemberId);
+            case SPLENDOR:
+                return sanitizer.sanitizeSplendorState(room, readSplendorState(room), viewerMemberId);
             default:
                 return null;
         }
@@ -1187,6 +1221,14 @@ public class TabletopGameRoomService {
 
     private String writePokerState(PokerRules.State pokerState) {
         return writeState(pokerState);
+    }
+
+    private SplendorRules.State readSplendorState(TabletopGameRoom room) {
+        return readState(room, SplendorRules.State.class);
+    }
+
+    private String writeSplendorState(SplendorRules.State splendorState) {
+        return writeState(splendorState);
     }
 
     private List<TabletopGameRoomDto.RoomSummary> summaries(List<TabletopGameRoom> rooms) {

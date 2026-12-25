@@ -14,7 +14,8 @@ public enum TabletopGameCode {
     SIX_NIMMT("six-nimmt", "6 nimmt!"),
     TELESTRATIONS("telestrations", "텔레스트레이션"),
     MAFIA("mafia", "마피아"),
-    POKER("poker", "포커");
+    POKER("poker", "포커"),
+    SPLENDOR("splendor", "스플렌더");
 
     private final String path;
     private final String displayName;

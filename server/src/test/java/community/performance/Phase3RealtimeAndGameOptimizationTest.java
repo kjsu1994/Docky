@@ -33,6 +33,7 @@ import community.game.tabletop.service.DalmutiRules;
 import community.game.tabletop.service.MafiaRules;
 import community.game.tabletop.service.MaheRules;
 import community.game.tabletop.service.PokerRules;
+import community.game.tabletop.service.SplendorRules;
 import community.game.tabletop.service.SixNimmtRules;
 import community.game.tabletop.service.TabletopGameRoomService;
 import community.game.tabletop.service.TelestrationsRules;
@@ -193,7 +194,8 @@ class Phase3RealtimeAndGameOptimizationTest {
                 mock(SixNimmtRules.class),
                 mock(TelestrationsRules.class),
                 mock(MafiaRules.class),
-                mock(PokerRules.class)
+                mock(PokerRules.class),
+                mock(SplendorRules.class)
         );
 
         TabletopGameRoom r1 = TabletopGameRoom.builder()

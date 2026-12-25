@@ -50,7 +50,7 @@ import {
 const ROOM_STORAGE_KEY = "las_vegas_last_room_id";
 const ROOM_TITLE_STORAGE_KEY = "las_vegas_last_room_title";
 const CHAT_ROOM_READ_EVENT = "chat-room-read";
-const LAS_VEGAS_SOUND_VOLUME_MULTIPLIER = 16;
+const LAS_VEGAS_SOUND_VOLUME_MULTIPLIER = 24;
 const LAS_VEGAS_GSAP_SELECTORS = [
     '[data-gsap="las-vegas-recent-action"]',
     '[data-smoke="las-vegas-action-availability-die"]',
