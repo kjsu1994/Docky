@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, m } from "motion/react";
-import { Crown, FastForward, Sparkles, TimerReset, X, Zap } from "lucide-react";
-import { AnimatedNumber, GamePhaseBanner, useGameFx } from "../../../game-motion/index.js";
+import { Crown, FastForward, LayoutGrid, Rows3, Sparkles, TimerReset, X, Zap } from "lucide-react";
+import { AnimatedNumber, GamePhaseBanner, TactileDice3D, useGameFx } from "../../../game-motion/index.js";
 import { useReactiveTheme } from "../shared/useReactiveTheme.js";
 import { GameActionSheet } from "../shared/GameActionSheet.jsx";
 import { GameBottomDockSpacer } from "../../../components/game-shell/index.js";
@@ -17,6 +17,23 @@ import {
 import { evaluateCasinoStandings } from "./lasVegasRulesPreview.js";
 
 const formatWon = (value) => `${Number(value || 0).toLocaleString("ko-KR")}원`;
+const MOBILE_VIEW_STORAGE_KEY = "docky.las_vegas.mobile_view_v1";
+
+const readStoredMobileCompact = () => {
+    if (typeof window === "undefined") return true;
+    try {
+        const raw = window.localStorage?.getItem(MOBILE_VIEW_STORAGE_KEY);
+        if (raw === "detailed") return false;
+        return true;
+    } catch {
+        return true;
+    }
+};
+
+const isSmallMobileViewport = () => {
+    if (typeof window === "undefined" || !window.matchMedia) return false;
+    return window.matchMedia("(max-width: 639px)").matches;
+};
 
 /**
  * 벨라지오 그랜드 스트립 카지노 플로어 시네마틱 메인 스테이지.
@@ -53,6 +70,31 @@ export const LasVegasCasinoFloor = ({
     const fxCanvasRef = useRef(null);
     const [hoveredBetFace, setHoveredBetFace] = useState(null);
     const [inspectedCasinoNo, setInspectedCasinoNo] = useState(null);
+    const [mobileCompactPref, setMobileCompactPref] = useState(readStoredMobileCompact);
+    const [isMobileScreen, setIsMobileScreen] = useState(isSmallMobileViewport);
+
+    useEffect(() => {
+        if (typeof window === "undefined" || !window.matchMedia) return undefined;
+        const mq = window.matchMedia("(max-width: 639px)");
+        const sync = () => setIsMobileScreen(mq.matches);
+        sync();
+        mq.addEventListener?.("change", sync);
+        return () => mq.removeEventListener?.("change", sync);
+    }, []);
+
+    const isCompactMobile = isMobileScreen && mobileCompactPref && !isFinished;
+
+    const toggleMobileCompact = () => {
+        setMobileCompactPref((prev) => {
+            const next = !prev;
+            try {
+                window.localStorage?.setItem(MOBILE_VIEW_STORAGE_KEY, next ? "compact" : "detailed");
+            } catch {
+                // Ignore storage errors
+            }
+            return next;
+        });
+    };
 
     const { playFoley, haptic, confetti, reducedMotion } = useGameFx();
     const statePlayers = useMemo(() => (Array.isArray(state?.players) ? state.players : []), [state?.players]);
@@ -147,7 +189,12 @@ export const LasVegasCasinoFloor = ({
             <div
                 ref={resolvedBoardRef}
                 data-las-vegas-stage="grand-strip-floor"
-                className={`relative overflow-hidden rounded-[1.8rem] border p-3 text-white transition-all duration-500 sm:p-4 ${stageFrameClass}`}
+                data-mobile-compact={isCompactMobile ? "true" : "false"}
+                className={`relative overflow-hidden border text-white transition-all duration-500 ${
+                    isCompactMobile
+                        ? "rounded-[1.35rem] p-2"
+                        : "rounded-[1.8rem] p-3 sm:p-4"
+                } ${stageFrameClass}`}
                 style={{
                     backgroundImage: `url(${stripMatUrl})`,
                     backgroundSize: "cover",
@@ -170,62 +217,87 @@ export const LasVegasCasinoFloor = ({
                     isFinalRound={isFinalRound}
                 />
 
-                {/* 스트립 마퀴 상단 헤더 바 */}
-                <div className="relative z-10 mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-black">
-                        <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 ${
+                {/* 스트립 마퀴 상단 헤더 바 (모바일 컴팩트 시 1줄 초슬림 HUD) */}
+                <div className={`relative z-10 flex items-center justify-between gap-1.5 ${isCompactMobile ? "mb-1.5" : "mb-3 flex-wrap gap-2"}`}>
+                    <div className={`flex min-w-0 items-center font-black ${isCompactMobile ? "gap-1 text-[11px] overflow-x-auto" : "flex-wrap gap-1.5 text-xs"}`}>
+                        <span className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border ${
+                            isCompactMobile ? "px-2 py-0.5" : "px-2.5 py-1"
+                        } ${
                             isFinalRound
                                 ? "border-amber-300/70 bg-amber-400/20 text-amber-200"
                                 : "border-white/20 bg-white/10 text-emerald-50"
                         }`}>
-                            {isFinalRound && <Crown className="h-3.5 w-3.5 text-amber-300" />}
-                            라운드 {roundNo} / {roundCount}
-                            {isFinalRound ? " · 파이널" : ""}
+                            {isFinalRound && <Crown className="h-3 w-3 text-amber-300" />}
+                            {isCompactMobile ? `R${roundNo}/${roundCount}` : `라운드 ${roundNo} / ${roundCount}`}
+                            {!isCompactMobile && isFinalRound ? " · 파이널" : ""}
                         </span>
 
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-white">
-                            {turnPlayer && (
-                                <span
-                                    className="inline-block h-2.5 w-2.5 rounded-full ring-1 ring-white/75"
-                                    style={{ backgroundColor: getLasVegasPlayerPalette(turnPlayer.seatNo).fill }}
-                                />
-                            )}
-                            차례 {turnPlayer?.nickname || "-"}
-                        </span>
+                        {!(isCompactMobile && myTurn && !isFinished) && (
+                            <span className={`inline-flex min-w-0 items-center gap-1 rounded-full border border-white/15 bg-white/10 text-white ${
+                                isCompactMobile ? "px-2 py-0.5" : "px-2.5 py-1"
+                            }`}>
+                                {turnPlayer && (
+                                    <span
+                                        className="inline-block h-2 w-2 shrink-0 rounded-full ring-1 ring-white/75 sm:h-2.5 sm:w-2.5"
+                                        style={{ backgroundColor: getLasVegasPlayerPalette(turnPlayer.seatNo).fill }}
+                                    />
+                                )}
+                                <span className="max-w-[74px] truncate sm:max-w-none">
+                                    {isCompactMobile ? (turnPlayer?.nickname || "-") : `차례 ${turnPlayer?.nickname || "-"}`}
+                                </span>
+                            </span>
+                        )}
 
                         {myTurn && !isFinished && (
-                            <span className="animate-pulse rounded-full bg-amber-400 px-2.5 py-1 text-slate-950 shadow-sm">
+                            <span className={`shrink-0 animate-pulse whitespace-nowrap rounded-full bg-amber-400 text-slate-950 shadow-sm ${
+                                isCompactMobile ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-1"
+                            }`}>
                                 내 차례
                             </span>
                         )}
 
                         {secondsLeft !== null && !isFinished && (
-                            <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 tabular-nums ${
+                            <span className={`inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full tabular-nums ${
+                                isCompactMobile ? "px-1.5 py-0.5 text-[10px]" : "gap-1 px-2.5 py-1"
+                            } ${
                                 secondsLeft <= 5
                                     ? "animate-pulse bg-rose-500/85 text-white ring-2 ring-rose-300/70"
                                     : "border border-amber-300/35 bg-amber-400/15 text-amber-100"
                             }`}>
-                                <TimerReset className="h-3.5 w-3.5" />
+                                <TimerReset className="h-3 w-3" />
                                 {secondsLeft}s
                             </span>
                         )}
                     </div>
 
-                    {/* 연출 속도 토글 & 스킵 컨트롤 */}
-                    <div className="flex items-center gap-1.5">
+                    {/* 모바일 한눈에/상세 토글 + 연출 속도/스킵 컨트롤 */}
+                    <div className="flex shrink-0 items-center gap-1">
                         {choreography.isPlayingChoreography && (
                             <button
                                 type="button"
                                 onClick={choreography.skipChoreography}
-                                className="inline-flex min-h-7 items-center rounded-full bg-amber-400 px-2.5 py-0.5 text-[11px] font-black text-slate-950 shadow-sm transition hover:bg-amber-300"
+                                className="inline-flex min-h-6 items-center whitespace-nowrap rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950 shadow-sm transition hover:bg-amber-300 sm:min-h-7 sm:px-2.5 sm:text-[11px]"
                             >
-                                연출 스킵
+                                스킵
+                            </button>
+                        )}
+                        {!isFinished && (
+                            <button
+                                type="button"
+                                onClick={toggleMobileCompact}
+                                data-smoke="las-vegas-mobile-view-toggle"
+                                aria-pressed={mobileCompactPref}
+                                title={mobileCompactPref ? "상세 카드로 전환" : "한 화면 컴팩트 모드로 전환"}
+                                className="inline-flex min-h-6 items-center gap-1 whitespace-nowrap rounded-full border border-white/25 bg-white/12 px-2 py-0.5 text-[10px] font-black text-white transition hover:bg-white/20 sm:hidden"
+                            >
+                                {mobileCompactPref ? <Rows3 className="h-3 w-3 text-amber-300" /> : <LayoutGrid className="h-3 w-3 text-amber-300" />}
+                                {mobileCompactPref ? "상세" : "한눈에"}
                             </button>
                         )}
                         <button
                             type="button"
                             onClick={choreography.toggleSpeed}
-                            className="inline-flex min-h-7 items-center gap-1 rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] font-black text-amber-100 transition hover:bg-white/20"
+                            className="inline-flex min-h-6 items-center gap-0.5 rounded-full border border-white/20 bg-white/10 px-2 py-0.5 text-[10px] font-black text-amber-100 transition hover:bg-white/20 sm:min-h-7 sm:gap-1 sm:px-2.5 sm:text-[11px]"
                             title="라스베가스 연출 속도 전환"
                             aria-label={`연출 속도 ${choreography.speedMultiplier}배`}
                         >
@@ -248,15 +320,59 @@ export const LasVegasCasinoFloor = ({
                     </div>
                 )}
 
-                {/* 직전 행동 / AI 행동 로그 바 (Zero-CLS 고정 1줄 슬롯) */}
+                {/* 직전 행동 / AI 행동 로그 바 (모바일 컴팩트 모드에서는 하단 독에 통합해 세로 공간 확보) */}
                 <div
                     data-gsap="las-vegas-recent-action"
-                    className="relative z-10 mb-2.5 flex h-8 items-center overflow-hidden rounded-xl border border-amber-300/30 bg-amber-400/12 px-3 text-xs font-black text-amber-100"
+                    className={`relative z-10 mb-2.5 h-8 items-center overflow-hidden rounded-xl border border-amber-300/30 bg-amber-400/12 px-3 text-xs font-black text-amber-100 ${
+                        isCompactMobile ? "hidden sm:flex" : "flex"
+                    }`}
                 >
                     <span className="truncate">
                         {lastPlacedText || "주사위를 굴려 6개 카지노의 지폐 보상을 노려보세요."}
                     </span>
                 </div>
+
+                {/* 모바일 컴팩트 모드: 1줄 가로 스크롤 플레이어 칩 바 (카지노 바로 위에서 색·보유금·남은주사위 즉시 확인) */}
+                {isCompactMobile && sortedLegendPlayers.length > 0 && (
+                    <div
+                        className="relative z-10 mb-1.5 flex items-center gap-1 overflow-x-auto pb-0.5"
+                        data-smoke="las-vegas-player-legend"
+                    >
+                        {sortedLegendPlayers.map((player) => {
+                            const mId = Number(player.memberId || 0);
+                            const isMe = mId === Number(myMemberId || 0);
+                            const isTurn = mId === Number(state?.turnMemberId || 0) && !isFinished;
+                            const isSpot = highlightedMemberId !== null && Number(highlightedMemberId) === mId;
+                            const palette = getLasVegasPlayerPalette(player.seatNo);
+                            return (
+                                <button
+                                    key={`lv-compact-legend-${mId || player.seatNo}`}
+                                    type="button"
+                                    onClick={() => onHighlightMember((prev) => (prev === mId ? null : mId))}
+                                    className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-full border px-2 text-[10px] font-black transition ${
+                                        isSpot
+                                            ? "border-amber-300 bg-amber-400/30 text-white ring-1 ring-amber-300"
+                                            : isTurn
+                                                ? "border-emerald-400/70 bg-emerald-500/25 text-white"
+                                                : isMe
+                                                    ? "border-sky-400/60 bg-sky-500/20 text-white"
+                                                    : "border-white/15 bg-black/30 text-slate-100"
+                                    }`}
+                                >
+                                    <span
+                                        className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded text-[9px] font-black text-white ring-1 ring-white/70"
+                                        style={{ backgroundColor: palette.fill }}
+                                    >
+                                        {player.seatNo || "?"}
+                                    </span>
+                                    <span className="max-w-[52px] truncate">{isMe ? "나" : player.nickname}</span>
+                                    <span className="tabular-nums text-amber-200">{formatCompactWon(player.totalMoney || 0)}</span>
+                                    <span className="tabular-nums text-white/70">·{Number(player.remainingDice ?? 0)}</span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                )}
 
                 {/* 주사위 딜러 트레이 & 배팅 액션 */}
                 {!isFinished && (
@@ -266,6 +382,8 @@ export const LasVegasCasinoFloor = ({
                             myTurn={myTurn}
                             canRoll={canRoll}
                             canBet={canBet}
+                            compactMobile={isCompactMobile}
+                            lastPlacedText={lastPlacedText}
                             currentRoll={currentRoll}
                             currentRollCountByFace={currentRollCountByFace}
                             casinos={casinoRows}
@@ -280,7 +398,7 @@ export const LasVegasCasinoFloor = ({
                 )}
 
                 {/* 6개 그랜드 스트립 벨벳 카지노 테이블 그리드 */}
-                <div className="relative z-10 grid grid-cols-2 gap-2.5 md:gap-3 xl:grid-cols-3">
+                <div className={`relative z-10 grid grid-cols-2 md:gap-3 xl:grid-cols-3 ${isCompactMobile ? "gap-1.5" : "gap-2.5"}`}>
                     {casinoRows.map((casino) => {
                         const cNo = Number(casino.casinoNo || 0);
                         const betCount = Number(currentRollCountByFace?.[cNo] || currentRollCountByFace?.[String(cNo)] || 0);
@@ -291,6 +409,8 @@ export const LasVegasCasinoFloor = ({
                                 casino={casino}
                                 statePlayers={statePlayers}
                                 myMemberId={myMemberId}
+                                compactMobile={isCompactMobile}
+                                dimmedByBetChoice={canBet && !canBetHere}
                                 isHot={cNo === Number(hotCasinoNo)}
                                 isLastPlaced={cNo === Number(lastPlacedCasinoNo)}
                                 canBetThisCasino={canBetHere}
@@ -311,8 +431,8 @@ export const LasVegasCasinoFloor = ({
                     })}
                 </div>
 
-                {/* 한눈에 보는 플레이어 컬러 주사위 퀵-스포터 범례 (누르면 해당 플레이어 카지노만 황금 강조) */}
-                {sortedLegendPlayers.length > 0 && (
+                {/* 한눈에 보는 플레이어 컬러 주사위 퀵-스포터 범례 (상세 모드 / 데스크톱) */}
+                {!isCompactMobile && sortedLegendPlayers.length > 0 && (
                     <div
                         className="relative z-10 mt-3 rounded-2xl border border-white/15 bg-black/30 px-2.5 py-2"
                         data-smoke="las-vegas-player-legend"
@@ -438,9 +558,53 @@ export const LasVegasCasinoFloor = ({
                     )}
                 </GameActionSheet>
 
-                {/* 시네마틱 컷인 레이어 (Act 2: 전술 컷인 / Act 3: 라운드 정산 쇼타임) */}
+                {/* 시네마틱 컷인 레이어 (Act 1: 모바일 3D 주사위 쇼 / Act 2: 전술 컷인 / Act 3: 라운드 정산 쇼타임) */}
                 <AnimatePresence>
-                    {choreography.tacticalCutIn && !choreography.settlementShowtime && (
+                    {isCompactMobile && choreography.rollShowcase && !choreography.settlementShowtime && (
+                        <m.div
+                            key={choreography.rollShowcase.key}
+                            initial={{ opacity: 0, scale: 0.9, y: 12 }}
+                            animate={{ opacity: 1, scale: 1, y: 0 }}
+                            exit={{ opacity: 0, scale: 0.92, y: 16 }}
+                            transition={{ type: "spring", stiffness: 360, damping: 26 }}
+                            className="pointer-events-none absolute inset-x-3 top-1/2 z-40 -translate-y-1/2 flex justify-center"
+                            data-smoke="las-vegas-mobile-roll-showcase"
+                        >
+                            <div className="w-full max-w-[330px] rounded-2xl border border-amber-300/75 bg-slate-950/95 px-3.5 py-3 shadow-[0_24px_60px_rgba(0,0,0,0.75)] backdrop-blur-xl">
+                                <div className="mb-2.5 flex items-center justify-between gap-2 text-[11px] font-black">
+                                    <span className="inline-flex min-w-0 items-center gap-1.5 text-amber-200">
+                                        {turnPlayer && (
+                                            <span
+                                                className="inline-block h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-white/80"
+                                                style={{ backgroundColor: getLasVegasPlayerPalette(turnPlayer.seatNo).fill }}
+                                            />
+                                        )}
+                                        <span className="truncate">
+                                            {myTurn ? "내 주사위 굴림" : `${turnPlayer?.nickname || "플레이어"} 굴림`}
+                                        </span>
+                                    </span>
+                                    <span className="shrink-0 rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-black text-amber-200">
+                                        {choreography.rollShowcase.dice.length}개
+                                    </span>
+                                </div>
+                                <div className="flex flex-wrap items-center justify-center gap-2.5 py-1">
+                                    {choreography.rollShowcase.dice.map((face, idx) => (
+                                        <TactileDice3D
+                                            key={`${choreography.rollShowcase.rollKey}-${idx}`}
+                                            value={face}
+                                            size={42}
+                                            tone={myTurn ? "gold" : "ivory"}
+                                            rollKey={choreography.rollShowcase.rollKey}
+                                            index={idx}
+                                            dataSmoke="las-vegas-mobile-roll-die"
+                                        />
+                                    ))}
+                                </div>
+                            </div>
+                        </m.div>
+                    )}
+
+                    {choreography.tacticalCutIn && !choreography.settlementShowtime && !choreography.rollShowcase && (
                         <m.div
                             key={choreography.tacticalCutIn.key}
                             initial={{ opacity: 0, y: 14, scale: 0.92 }}

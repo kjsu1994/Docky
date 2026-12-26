@@ -58,6 +58,7 @@ export const useLasVegasChoreography = ({
     const [tieShakeCasinoNo, setTieShakeCasinoNo] = useState(null);
     const [tacticalCutIn, setTacticalCutIn] = useState(null);
     const [settlementShowtime, setSettlementShowtime] = useState(null);
+    const [rollShowcase, setRollShowcase] = useState(null);
 
     const timersRef = useRef([]);
     const prevRollSigRef = useRef("");
@@ -96,6 +97,7 @@ export const useLasVegasChoreography = ({
         setTieShakeCasinoNo(null);
         setTacticalCutIn(null);
         setSettlementShowtime(null);
+        setRollShowcase(null);
     }, [clearTimers]);
 
     useEffect(() => () => clearTimers(), [clearTimers]);
@@ -113,16 +115,33 @@ export const useLasVegasChoreography = ({
         }
     }, [currentRoll, isFinished, lastPlacedAt, lastPlacedCasinoNo, lastPlacedDiceCount, lastPlacedMemberId, lastRoundSettlement]);
 
-    // Act 1: 주사위 컵 스캐터
+    // Act 1: 주사위 컵 스캐터 + 모바일 3D 주사위 굴림 쇼케이스 트리거
     const rollSig = Array.isArray(currentRoll) ? currentRoll.join(",") : "";
     useEffect(() => {
         if (!mountedRef.current) return;
-        if (rollSig && rollSig !== prevRollSigRef.current && String(roomStatus).toUpperCase() === "PLAYING") {
+        if (!rollSig) {
+            setRollShowcase(null);
+            prevRollSigRef.current = "";
+            return;
+        }
+        if (rollSig !== prevRollSigRef.current && String(roomStatus).toUpperCase() === "PLAYING") {
             playFoley("diceCup");
             haptic("dice");
+            const sortedDice = [...currentRoll].map(Number).filter((n) => n >= 1 && n <= 6).sort((a, b) => a - b);
+            if (sortedDice.length > 0 && !reducedMotion) {
+                const showcaseKey = `roll-${Date.now()}-${rollSig}`;
+                setRollShowcase({
+                    key: showcaseKey,
+                    rollKey: `${roundNo}-${rollSig}-${Date.now()}`,
+                    dice: sortedDice,
+                });
+                schedule(() => {
+                    setRollShowcase((prev) => (prev?.key === showcaseKey ? null : prev));
+                }, 1150);
+            }
         }
         prevRollSigRef.current = rollSig;
-    }, [haptic, playFoley, rollSig, roomStatus]);
+    }, [currentRoll, haptic, playFoley, reducedMotion, rollSig, roomStatus, roundNo, schedule]);
 
     // Act 2: 카지노 착지 충격파 + 동점 상쇄 / 1위 탈환 전술 컷인
     const placedSig = `${lastPlacedAt || ""}:${lastPlacedMemberId || 0}:${lastPlacedCasinoNo || 0}:${lastPlacedDiceCount || 0}`;
@@ -223,7 +242,7 @@ export const useLasVegasChoreography = ({
         prevFinishedRef.current = isFinished;
     }, [confetti, fxCanvasRef, haptic, isFinished, playFoley]);
 
-    const isPlayingChoreography = Boolean(slamCasinoNo || tacticalCutIn || settlementShowtime);
+    const isPlayingChoreography = Boolean(slamCasinoNo || tacticalCutIn || settlementShowtime || rollShowcase);
 
     return {
         speedMultiplier,
@@ -234,6 +253,7 @@ export const useLasVegasChoreography = ({
         tieShakeCasinoNo,
         tacticalCutIn,
         settlementShowtime,
+        rollShowcase,
         roundNo,
     };
 };

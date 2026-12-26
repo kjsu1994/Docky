@@ -16,6 +16,8 @@ export const LasVegasDiceTray = ({
     myTurn = false,
     canRoll = false,
     canBet = false,
+    compactMobile = false,
+    lastPlacedText = "",
     currentRoll = [],
     currentRollCountByFace = {},
     casinos = [],
@@ -105,9 +107,9 @@ export const LasVegasDiceTray = ({
 
     return (
         <>
-            {/* 데스크톱 상단 딜러 트레이 (고정 최소 높이로 6개 카지노 점프 방지) + 모바일 굴림 결과 미니 스트립 */}
+            {/* 데스크톱 상단 딜러 트레이 (고정 최소 높이로 6개 카지노 점프 방지) + 모바일 컴팩트 시 하단 독에 통합 */}
             <div
-                className={`mb-2.5 rounded-2xl border p-2.5 transition-colors duration-300 sm:p-3 xl:min-h-[118px] ${
+                className={`${compactMobile ? "hidden sm:block" : ""} mb-2.5 rounded-2xl border p-2.5 transition-colors duration-300 sm:p-3 xl:min-h-[118px] ${
                     myTurn && normalizedStatus === "PLAYING"
                         ? "game-turn-spotlight border-amber-300/65 bg-slate-950/65 shadow-lg backdrop-blur-md"
                         : "border-white/15 bg-slate-950/45 backdrop-blur-sm"
@@ -186,18 +188,37 @@ export const LasVegasDiceTray = ({
                 tone={canBet ? "amber" : canRoll ? "turn" : "default"}
                 dataSmoke="las-vegas-mobile-action-dock"
                 statusSlot={
-                    <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-                        <span
-                            className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: turnPalette.fill }}
-                        />
-                        <span className="truncate text-xs font-black text-ink">
-                            {canRoll
-                                ? "내 차례 · 주사위 굴리기"
-                                : canBet
-                                    ? `배팅 선택 · 굴림 ${rolledDiceCount}개`
-                                    : `${turnPlayer?.nickname || "상대"} 차례`}
-                        </span>
+                    <div className="flex min-w-0 flex-1 items-center justify-between gap-2 overflow-hidden">
+                        <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+                            <span
+                                className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                                style={{ backgroundColor: turnPalette.fill }}
+                            />
+                            <span className="truncate text-xs font-black text-ink">
+                                {canRoll
+                                    ? "내 차례 · 주사위 굴리기"
+                                    : canBet
+                                        ? `배팅 선택 · 굴림 ${rolledDiceCount}개`
+                                        : compactMobile && lastPlacedText
+                                            ? lastPlacedText
+                                            : `${turnPlayer?.nickname || "상대"} 차례`}
+                            </span>
+                        </div>
+                        {compactMobile && sortedRoll.length > 0 && (
+                            <div className="flex shrink-0 items-center gap-1.5 pr-0.5" data-smoke="las-vegas-mobile-dock-dice">
+                                {sortedRoll.map((face, idx) => (
+                                    <TactileDice3D
+                                        key={`dock-die-${rollKey}-${idx}`}
+                                        value={face}
+                                        size={22}
+                                        tone={myTurn ? "gold" : "ivory"}
+                                        rollKey={rollKey}
+                                        index={idx}
+                                        dataSmoke="las-vegas-mobile-dock-die"
+                                    />
+                                ))}
+                            </div>
+                        )}
                     </div>
                 }
             >
