@@ -68,7 +68,7 @@ export const CsvImportPanel = ({
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={importing || disabled}
-                    className="flex min-w-0 flex-1 items-center gap-2 text-left text-xs font-black text-slate-700 disabled:opacity-60"
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left text-xs font-black text-ink disabled:opacity-60"
                 >
                     <FileSpreadsheet className="h-4 w-4 shrink-0 text-amber-600" />
                     <span className="truncate">{fileLabel(selectedFile)}</span>
@@ -77,7 +77,7 @@ export const CsvImportPanel = ({
                     <button
                         type="button"
                         onClick={() => setSelectedFile(null)}
-                        className="rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        className="rounded-full p-1 text-ink-subtle hover:bg-control hover:text-ink"
                         aria-label="선택 해제"
                     >
                         <X className="h-3.5 w-3.5" />
@@ -94,12 +94,12 @@ export const CsvImportPanel = ({
                         className="hidden"
                         onChange={handleLocationFileChange}
                     />
-                    <div className="mt-2 flex w-full items-center gap-2 rounded-xl border border-amber-200 bg-white px-3 py-2.5">
+                    <div className="mt-2 flex w-full items-center gap-2 rounded-xl border border-amber-500/30 bg-surface px-3 py-2.5">
                         <button
                             type="button"
                             onClick={() => locationFileInputRef.current?.click()}
                             disabled={importing || disabled}
-                            className="min-w-0 flex-1 truncate text-left text-xs font-bold text-slate-600 disabled:opacity-60"
+                            className="min-w-0 flex-1 truncate text-left text-xs font-bold text-ink-muted disabled:opacity-60"
                         >
                             위치 CSV: {locationFile ? fileLabel(locationFile) : "기본 파일 사용"}
                         </button>
@@ -107,7 +107,7 @@ export const CsvImportPanel = ({
                             <button
                                 type="button"
                                 onClick={() => setLocationFile(null)}
-                                className="rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                                className="rounded-full p-1 text-ink-subtle hover:bg-control hover:text-ink"
                                 aria-label="위치 CSV 선택 해제"
                             >
                                 <X className="h-3.5 w-3.5" />
@@ -141,14 +141,14 @@ export const CsvImportPanel = ({
                     <input
                         value={csvPath}
                         onChange={(event) => onCsvPathChange?.(event.target.value)}
-                        className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+                        className="w-full rounded-xl border border-amber-500/30 bg-surface px-3 py-2 text-xs font-semibold text-ink"
                         placeholder="CSV 경로"
                     />
                     <button
                         type="button"
                         onClick={onPathImport}
                         disabled={importing || disabled}
-                        className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-amber-200 bg-white px-3 py-2.5 text-xs font-black text-amber-800 disabled:opacity-60"
+                        className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-amber-500/30 bg-surface px-3 py-2.5 text-xs font-black text-amber-800 disabled:opacity-60"
                     >
                         {importing ? <LoadingSpinner size="sm" text="" /> : <RefreshCw className="h-3.5 w-3.5" />}
                         CSV 다시 적재

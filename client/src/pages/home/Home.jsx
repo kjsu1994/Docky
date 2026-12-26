@@ -1149,20 +1149,20 @@ const DockySignalArtwork = ({ boardCount, totalMembers, resumeCount = 0 }) => {
                 />
 
                 {/* 상단 좌측 플로팅 글래스 상태 필 */}
-                <div className="absolute left-4 top-4 inline-flex items-center gap-2 rounded-full border border-white/60 bg-white/95 px-3 py-1.5 text-[11px] font-extrabold text-slate-900 shadow-lg backdrop-blur-xl dark:border-white/15 dark:bg-slate-950/90 dark:text-white">
+                <div className="absolute left-4 top-4 inline-flex items-center gap-2 rounded-full border border-line/70 bg-surface/95 px-3 py-1.5 text-[11px] font-bold text-ink shadow-sm backdrop-blur-xl">
                     <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
                     <span>Docky 스튜디오 플랫폼</span>
                 </div>
 
                 {/* 하단 에디토리얼 라이브 오버레이 카드 */}
-                <div className="absolute inset-x-3.5 bottom-3.5 flex items-center justify-between gap-3 rounded-2xl border border-white/50 bg-white/95 px-4 py-3 text-slate-900 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-slate-950/90 dark:text-white">
+                <div className="absolute inset-x-3.5 bottom-3.5 flex items-center justify-between gap-3 rounded-2xl border border-line/70 bg-surface/95 px-4 py-3 text-ink shadow-panel backdrop-blur-xl">
                     <div className="min-w-0">
-                        <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">실시간 연결 커뮤니티</p>
-                        <p className="mt-0.5 truncate text-sm font-black tabular-nums">
+                        <p className="text-[11px] font-semibold text-ink-muted">실시간 연결 커뮤니티</p>
+                        <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-ink">
                             {totalMembers}명 연결 · 최신 글 {boardCount || 0}건
                         </p>
                     </div>
-                    <span className="shrink-0 rounded-full bg-blue-600 px-3 py-1 text-[11px] font-black text-white shadow-sm">
+                    <span className="shrink-0 rounded-full bg-[#3182f6] px-3 py-1 text-[11px] font-bold text-white shadow-sm">
                         {resumeCount ? `진행 중 ${resumeCount}` : "11종 보드게임"}
                     </span>
                 </div>

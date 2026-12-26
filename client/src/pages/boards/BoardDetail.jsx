@@ -226,15 +226,15 @@ export const BoardDetail = () => {
     const authorLevelValue = authorLevel.level ?? board.creatorLevel ?? board.creator_level;
 
     return (
-        <div className="space-y-6">
-            <div className="flex items-center justify-between">
-                <button type="button" onClick={handleGoBackToList} className="btn-secondary flex items-center gap-2">
+        <div className="mx-auto max-w-4xl space-y-6">
+            <div className="flex items-center justify-between gap-3">
+                <button type="button" onClick={handleGoBackToList} className="btn-secondary">
                     <ArrowLeft className="h-4 w-4" /> 목록으로
                 </button>
 
                 {canManageBoard && (
                     <div className="flex items-center gap-2">
-                        <button type="button" onClick={() => navigate(`/app/boards/${kind}/${boardId}/edit`)} className="btn-secondary flex items-center gap-2">
+                        <button type="button" onClick={() => navigate(`/app/boards/${kind}/${boardId}/edit`)} className="btn-secondary">
                             <Edit className="h-4 w-4" /> 수정
                         </button>
                         <button
@@ -243,7 +243,7 @@ export const BoardDetail = () => {
                             disabled={deleting}
                             aria-busy={deleting}
                             data-busy-indicator="true"
-                            className="btn-secondary text-red-600 flex items-center gap-2 disabled:opacity-60"
+                            className="btn-secondary text-rose-600 hover:border-rose-500/30 hover:bg-rose-500/10 dark:text-rose-400"
                         >
                             <Trash2 className="h-4 w-4" /> {deleting ? "삭제 중..." : "삭제"}
                         </button>
@@ -251,20 +251,20 @@ export const BoardDetail = () => {
                 )}
             </div>
 
-            <div className="surface-card overflow-hidden">
-                <div className="border-b border-line bg-control/60 p-6">
-                    <div className="flex items-center gap-2 mb-3">
-                        <span className="badge-primary">
+            <article className="surface-panel overflow-hidden">
+                <header className="border-b border-line bg-surface p-5 sm:p-7">
+                    <div className="mb-3 flex flex-wrap items-center gap-2.5">
+                        <span className="inline-flex items-center rounded-full border border-primary-500/20 bg-primary-500/10 px-2.5 py-0.5 text-xs font-semibold text-primary-600 dark:text-primary-300">
                             {getBoardKindLabel(board.kind_of_board || board.kindOfBoard || kind)}
                         </span>
-                        <div className="ml-2 flex items-center gap-3 text-sm text-ink-muted">
-                            <span className="flex items-center gap-1"><Eye className="h-4 w-4" /> {formatNumber(currentViewCount)}</span>
-                            <span className="flex items-center gap-1"><Heart className="h-4 w-4" /> {formatNumber(currentLikeCount)}</span>
+                        <div className="flex items-center gap-3 text-xs font-medium tabular-nums text-ink-subtle">
+                            <span className="flex items-center gap-1"><Eye className="h-3.5 w-3.5" /> {formatNumber(currentViewCount)}</span>
+                            <span className="flex items-center gap-1"><Heart className="h-3.5 w-3.5" /> {formatNumber(currentLikeCount)}</span>
                         </div>
                     </div>
-                    <h1 className="text-2xl font-bold text-ink">{board.title}</h1>
+                    <h1 className="text-xl font-bold leading-snug tracking-tight text-ink sm:text-2xl">{board.title}</h1>
 
-                    <div className="flex items-center gap-3 mt-4">
+                    <div className="mt-5 flex items-center gap-3">
                         <UserAvatar
                             name={board.member?.name || board.board_creator || "익명"}
                             profileUrl={board.member?.profileUrl || board.member?.profile_url}
@@ -278,7 +278,7 @@ export const BoardDetail = () => {
                             <div className="text-xs text-ink-muted">{formatRelativeTime(new Date(board.created_at || board.createdAt))}</div>
                         </div>
                     </div>
-                </div>
+                </header>
 
                 <BoardBody
                     html={boardBodyHtml}
@@ -287,7 +287,7 @@ export const BoardDetail = () => {
                     onDownload={handleDownload}
                 />
 
-                <div className="border-t border-line bg-control/40 p-4 sm:p-6">
+                <div className="border-t border-line bg-control/40 px-5 py-4 sm:px-7">
                     <div className="flex flex-wrap gap-2">
                         <button
                             type="button"
@@ -297,18 +297,18 @@ export const BoardDetail = () => {
                             className={`btn-secondary ${
                                 likedByMe
                                     ? "border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-300"
-                                    : "text-red-600 border-red-500/20 hover:bg-red-500/10 dark:text-red-300"
+                                    : "text-rose-600 hover:border-rose-500/30 hover:bg-rose-500/10 dark:text-rose-300"
                             }`}
                         >
-                            <Heart className={`h-4 w-4 mr-2 ${likedByMe ? "fill-current" : ""} ${liking ? "animate-ping" : ""}`} />
-                            좋아요 {formatNumber(currentLikeCount)}
+                            <Heart className={`h-4 w-4 ${likedByMe ? "fill-current" : ""} ${liking ? "animate-ping" : ""}`} />
+                            좋아요 <span className="tabular-nums">{formatNumber(currentLikeCount)}</span>
                         </button>
-                        <button type="button" onClick={() => setReportOpen(true)} className="btn-secondary text-amber-700 border-amber-500/30 hover:bg-amber-500/10 dark:text-amber-300">
-                            <Flag className="h-4 w-4 mr-2" /> 게시글 신고
+                        <button type="button" onClick={() => setReportOpen(true)} className="btn-secondary text-amber-700 hover:border-amber-500/35 hover:bg-amber-500/10 dark:text-amber-300">
+                            <Flag className="h-4 w-4" /> 게시글 신고
                         </button>
                     </div>
                 </div>
-            </div>
+            </article>
 
             <Comments
                 boardId={boardId}

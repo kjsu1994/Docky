@@ -1021,7 +1021,7 @@ export const Chat = () => {
                             )}
                         </div>
                     </>
-                ) : <div className="flex h-full flex-col items-center justify-center bg-control/60 p-8 text-center"><MessageSquare className="mb-4 h-16 w-16 text-primary-100" /><h2 className="text-xl font-bold text-ink">대화방을 선택해주세요.</h2></div>}
+                ) : <div className="flex h-full flex-col items-center justify-center bg-control/45 p-8 text-center"><MessageSquare className="mb-4 h-12 w-12 text-ink-subtle/40" /><h2 className="text-base font-bold text-ink">대화방을 선택해주세요</h2><p className="mt-1 text-xs text-ink-muted">좌측 목록에서 대화방을 고르거나 새 채팅방을 시작하세요.</p></div>}
             </div>
 
             {roomActionTarget && !showRenameModal && (
@@ -1054,9 +1054,9 @@ export const Chat = () => {
                             <button
                                 type="button"
                                 onClick={leaveSelectedRoom}
-                                className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-bold text-rose-600 hover:bg-rose-50"
+                                className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold text-rose-600 transition hover:bg-rose-500/10 dark:text-rose-400"
                             >
-                                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/10 text-rose-600"><LogOut className="h-5 w-5" /></span>
+                                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400"><LogOut className="h-5 w-5" /></span>
                                 채팅방 나가기
                             </button>
                         </div>

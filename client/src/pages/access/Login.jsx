@@ -315,39 +315,39 @@ export const Login = () => {
         <div className="min-h-screen bg-transparent flex items-center justify-center p-6 relative overflow-hidden">
             <div className="bg-vibe" />
             <div className="w-full max-w-md relative z-10">
-                <div className="text-center mb-10">
-                    <BrandMark className="mx-auto mb-6 h-24 max-w-[18rem] transition-transform duration-500 hover:scale-105" />
-                    <h1 className="text-4xl font-black text-ink tracking-tight mb-3">
-                        로그인
+                <div className="text-center mb-8">
+                    <BrandMark className="mx-auto mb-5 h-16 max-w-[14rem] transition-transform duration-300 hover:scale-[1.02]" />
+                    <h1 className="text-2xl font-bold text-ink tracking-tight sm:text-3xl">
+                        Docky 로그인
                     </h1>
-                    <p className="text-ink-subtle font-bold uppercase text-[11px] tracking-[0.3em]">
-                        Docky community
+                    <p className="mt-1.5 text-sm font-medium text-ink-muted">
+                        계정으로 로그인하고 모든 서비스를 바로 이용하세요.
                     </p>
                 </div>
 
                 {/* 로그인 폼 */}
-                <div className="surface-panel motion-panel-in p-8 sm:p-10">
+                <div className="surface-panel motion-panel-in p-6 sm:p-8">
                     {oauthErrorMessage && (
                         <div
                             role="alert"
-                            className="mb-5 rounded-2xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700"
+                            className="mb-5 rounded-xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-sm font-semibold text-rose-700 dark:text-rose-300"
                         >
                             {oauthErrorMessage}
                         </div>
                     )}
-                    <form onSubmit={handleSubmit} className="space-y-6">
-                        <div className="space-y-2">
-                            <label className="text-[11px] font-black text-ink-subtle uppercase tracking-widest ml-1">
+                    <form onSubmit={handleSubmit} className="space-y-5">
+                        <div className="space-y-1.5">
+                            <label className="text-xs font-semibold text-ink-muted ml-0.5">
                                 이메일
                             </label>
                             <div className="relative group">
-                                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-ink-subtle group-focus-within:text-primary-500 transition-colors" />
+                                <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-ink-subtle group-focus-within:text-primary-500 transition-colors" />
                                 <input
                                     type="email"
                                     value={email}
                                     onChange={(e) => setEmail(e.target.value)}
-                                    className="input-base pl-12 h-14 font-bold"
-                                    placeholder="이메일 주소"
+                                    className="input-base pl-10 h-12 font-medium"
+                                    placeholder="name@example.com"
                                     autoComplete="email"
                                     spellCheck={false}
                                     required

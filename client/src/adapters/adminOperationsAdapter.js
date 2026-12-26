@@ -92,10 +92,18 @@ const SANCTION_STATUS_LABELS = {
     CANCELLED: "취소",
 };
 
+const toBooleanFlag = (value, fallback = false) => {
+    if (value === true || value === "Y" || value === "y" || value === "true" || value === 1) return true;
+    if (value === false || value === "N" || value === "n" || value === "false" || value === 0) return false;
+    return fallback;
+};
+
 const REPORT_STATUS_LABELS = {
+    OPEN: "접수",
+    IN_REVIEW: "검토 중",
     PENDING: "대기",
     REVIEWING: "검토 중",
-    RESOLVED: "처리 완료",
+    RESOLVED: "해결",
     REJECTED: "반려",
     DISMISSED: "기각",
 };
@@ -125,7 +133,7 @@ export const normalizeModerationItem = (item, targetType) => {
         targetType,
         primaryText,
         secondaryText,
-        hiddenYn: Boolean(pick(item, "hiddenYn", "hidden_yn", false)),
+        hiddenYn: toBooleanFlag(pick(item, "hiddenYn", "hidden_yn", false), false),
         moderatedBy: pick(item, "moderatedBy", "moderated_by", ""),
         moderatedAt: pick(item, "moderatedAt", "moderated_at", ""),
         moderateReason: pick(item, "moderateReason", "moderate_reason", ""),
@@ -162,7 +170,7 @@ export const normalizeBanner = (banner) => ({
     endAt: pick(banner, "endAt", "end_at", ""),
     targetAudience: pick(banner, "targetAudience", "target_audience", "ALL"),
     targetAudienceLabel: labelFrom(pick(banner, "targetAudience", "target_audience", "ALL"), TARGET_AUDIENCE_LABELS),
-    activeYn: Boolean(pick(banner, "activeYn", "active_yn", true)),
+    activeYn: toBooleanFlag(pick(banner, "activeYn", "active_yn", true), true),
     createdAt: pick(banner, "createdAt", "created_at", ""),
     modifiedAt: pick(banner, "modifiedAt", "modified_at", ""),
 });
@@ -218,7 +226,7 @@ export const normalizeMemberCandidate = (member) => ({
 const normalizeBoardSummary = (board) => ({
     boardId: toPositiveNumber(pick(board, "boardId", "board_id")),
     title: pick(board, "title", "title", "-"),
-    hiddenYn: Boolean(pick(board, "hiddenYn", "hidden_yn", false)),
+    hiddenYn: toBooleanFlag(pick(board, "hiddenYn", "hidden_yn", false), false),
     createdAt: pick(board, "createdAt", "created_at", ""),
 });
 
@@ -226,7 +234,7 @@ const normalizeCommentSummary = (comment) => ({
     commentId: toPositiveNumber(pick(comment, "commentId", "comment_id")),
     boardId: toPositiveNumber(pick(comment, "boardId", "board_id")),
     contents: pick(comment, "contents", "contents", "-"),
-    hiddenYn: Boolean(pick(comment, "hiddenYn", "hidden_yn", false)),
+    hiddenYn: toBooleanFlag(pick(comment, "hiddenYn", "hidden_yn", false), false),
     createdAt: pick(comment, "createdAt", "created_at", ""),
 });
 

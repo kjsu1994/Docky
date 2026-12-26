@@ -413,8 +413,8 @@ export const TodoCalendar = () => {
                 key={todoId}
                 className={`${isCompact ? "rounded-[1.25rem] px-3 py-3" : "rounded-[1.75rem] px-4 py-4"} border transition-all ${
                     isDone
-                        ? "border-slate-100 bg-slate-50/80 text-slate-400"
-                        : "border-slate-200 bg-white text-slate-800 shadow-sm"
+                        ? "border-line bg-control/60 text-ink-subtle"
+                        : "border-line bg-surface text-ink shadow-sm"
                 }`}
             >
                 <div className={`flex ${isCompact ? "items-start gap-2.5" : "items-start gap-3"}`}>
@@ -426,7 +426,7 @@ export const TodoCalendar = () => {
                         className={`${isCompact ? "mt-0.5 h-5 w-5" : "mt-0.5 h-6 w-6"} flex flex-shrink-0 items-center justify-center rounded-full border transition-colors disabled:cursor-not-allowed ${
                             isDone
                                 ? "border-emerald-400 bg-emerald-500 text-white"
-                                : "border-slate-300 bg-white text-transparent hover:border-primary-400"
+                                : "border-line-strong bg-surface text-transparent hover:border-primary-400"
                         }`}
                         aria-label={isToggling ? "완료 상태 변경 중" : "완료 상태 변경"}
                     >
@@ -441,19 +441,19 @@ export const TodoCalendar = () => {
                                 <input
                                     value={editTitle}
                                     onChange={(event) => setEditTitle(event.target.value)}
-                                    className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-900 outline-none focus:border-primary-400"
+                                    className="w-full rounded-2xl border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink outline-none focus:border-primary-400"
                                     placeholder="할 일 제목"
                                     maxLength={TODO_TITLE_MAX_LENGTH}
                                     disabled={isPending}
                                 />
-                                <div className="text-right text-[11px] font-bold text-slate-400">
+                                <div className="text-right text-[11px] font-bold text-ink-subtle">
                                     {editTitle.length} / {TODO_TITLE_MAX_LENGTH}
                                 </div>
                                 <input
                                     type="date"
                                     value={editDueDate}
                                     onChange={(event) => setEditDueDate(event.target.value)}
-                                    className="rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 outline-none focus:border-primary-400"
+                                    className="rounded-2xl border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink outline-none focus:border-primary-400"
                                     disabled={isPending}
                                 />
                             </div>
@@ -464,7 +464,7 @@ export const TodoCalendar = () => {
                                 </div>
                                 {!isCompact && (
                                     <div className="mt-2 flex flex-wrap items-center gap-2">
-                                        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-black uppercase tracking-[0.18em] text-slate-500">
+                                        <span className="rounded-full bg-control px-2.5 py-1 text-[11px] font-black uppercase tracking-[0.18em] text-ink-muted">
                                             {format(parseISO(todo.due_date), "M월 d일")}
                                         </span>
                                         {isToday(parseISO(todo.due_date)) && (
@@ -494,7 +494,7 @@ export const TodoCalendar = () => {
                                     type="button"
                                     onClick={cancelEditTodo}
                                     disabled={isPending}
-                                    className="rounded-xl border border-slate-200 bg-white p-2 text-slate-400 transition-colors hover:text-slate-700"
+                                    className="rounded-xl border border-line bg-surface p-2 text-ink-subtle transition-colors hover:text-ink"
                                     aria-label="편집 취소"
                                 >
                                     <X className="h-4 w-4" />
@@ -506,7 +506,7 @@ export const TodoCalendar = () => {
                                     type="button"
                                     onClick={() => beginEditTodo(todo)}
                                     disabled={isPending}
-                                    className="rounded-xl border border-slate-200 bg-white p-2 text-slate-400 transition-colors hover:text-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="rounded-xl border border-line bg-surface p-2 text-ink-subtle transition-colors hover:text-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
                                     aria-label="할 일 수정"
                                 >
                                     <Pencil className="h-4 w-4" />
@@ -516,7 +516,7 @@ export const TodoCalendar = () => {
                                     onClick={() => handleDeleteTodo(todoId)}
                                     disabled={isPending}
                                     aria-busy={isPending}
-                                    className="rounded-xl border border-slate-200 bg-white p-2 text-slate-400 transition-colors hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="rounded-xl border border-line bg-surface p-2 text-ink-subtle transition-colors hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
                                     aria-label={isDeleting ? "할 일 삭제 중" : "할 일 삭제"}
                                 >
                                     {isDeleting ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
@@ -534,7 +534,7 @@ export const TodoCalendar = () => {
         return items.length ? (
             <div className={variant === "week" ? "space-y-2.5" : "space-y-3"}>{items.map((todo) => renderTodoRow(todo, variant))}</div>
         ) : variant === "week" ? (
-            <div className="rounded-[1.25rem] border border-dashed border-slate-200 bg-slate-50/80 px-3 py-3 text-center text-xs font-semibold text-slate-400">
+            <div className="rounded-[1.25rem] border border-dashed border-line bg-control/60 px-3 py-3 text-center text-xs font-semibold text-ink-subtle">
                 등록된 할 일이 없습니다.
             </div>
         ) : (
@@ -558,21 +558,21 @@ export const TodoCalendar = () => {
                                 <CalendarRange className="h-3.5 w-3.5" />
                                 할 일
                             </div>
-                            <h1 className="mt-4 text-3xl font-black tracking-tight text-slate-900">할 일 목록</h1>
-                            <p className="mt-2 text-sm font-medium text-slate-500">
+                            <h1 className="mt-4 text-3xl font-black tracking-tight text-ink">할 일 목록</h1>
+                            <p className="mt-2 text-sm font-medium text-ink-muted">
                                 일간, 주간, 월간으로 다양한 목표를 실천하세요.
                             </p>
                         </div>
                         <div className="grid gap-3 sm:grid-cols-2">
-                            <div className="surface-card bg-white/80 px-4 py-3">
-                                <div className="text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">현재 보기</div>
-                                <div className="mt-1 text-base font-black text-slate-900">
+                            <div className="surface-card bg-surface/85 px-4 py-3">
+                                <div className="text-[11px] font-black uppercase tracking-[0.18em] text-ink-subtle">현재 보기</div>
+                                <div className="mt-1 text-base font-black text-ink">
                                     {viewMode === VIEW_MODE.WEEK ? "주간 리스트" : viewMode === VIEW_MODE.MONTH ? "월간 캘린더" : "일간 리스트"}
                                 </div>
                             </div>
-                            <div className="surface-card bg-white/80 px-4 py-3">
-                                <div className="text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">남은 할 일</div>
-                                <div className="mt-1 text-base font-black text-slate-900">
+                            <div className="surface-card bg-surface/85 px-4 py-3">
+                                <div className="text-[11px] font-black uppercase tracking-[0.18em] text-ink-subtle">남은 할 일</div>
+                                <div className="mt-1 text-base font-black text-ink">
                                     {todos.filter((todo) => todo.status !== TODO_STATUS.DONE).length} 개
                                 </div>
                             </div>
@@ -595,7 +595,7 @@ export const TodoCalendar = () => {
                                     type="button"
                                     onClick={() => setViewMode(key)}
                                     className={`inline-flex items-center justify-center gap-2 rounded-control px-3 py-2 text-sm font-black transition-all sm:px-4 ${
-                                        viewMode === key ? "bg-surface text-primary-700 shadow-card" : "text-slate-500 hover:bg-control-hover"
+                                        viewMode === key ? "bg-surface text-primary-700 shadow-card" : "text-ink-muted hover:bg-control-hover"
                                     }`}
                                 >
                                     <Icon className="h-4 w-4" />
@@ -632,7 +632,7 @@ export const TodoCalendar = () => {
                                 {formatPeriodLabel(viewMode, anchorDate)}
                             </div>
                             {refreshing && (
-                                <div className="rounded-2xl bg-primary-50 px-3 py-2 text-xs font-black text-primary-700" role="status">
+                                <div className="rounded-2xl bg-primary-500/10 px-3 py-2 text-xs font-black text-primary-700" role="status">
                                     동기화 중...
                                 </div>
                             )}
@@ -666,7 +666,7 @@ export const TodoCalendar = () => {
                             {creating ? "추가 중..." : "추가"}
                         </button>
                     </div>
-                    <div className="-mt-2 text-right text-xs font-bold text-slate-400">
+                    <div className="-mt-2 text-right text-xs font-bold text-ink-subtle">
                         {draftTitle.length} / {TODO_TITLE_MAX_LENGTH}
                     </div>
 
@@ -676,7 +676,7 @@ export const TodoCalendar = () => {
                                 type="button"
                                 onClick={() => setDateChoice("today")}
                                 className={`rounded-control px-4 py-2 text-sm font-black transition-all ${
-                                    dateChoice === "today" ? "bg-primary-600 text-white" : "bg-slate-100 text-slate-600"
+                                    dateChoice === "today" ? "bg-primary-600 text-white" : "bg-control text-ink-muted"
                                 }`}
                             >
                                 오늘
@@ -685,7 +685,7 @@ export const TodoCalendar = () => {
                                 type="button"
                                 onClick={() => setDateChoice("tomorrow")}
                                 className={`rounded-control px-4 py-2 text-sm font-black transition-all ${
-                                    dateChoice === "tomorrow" ? "bg-primary-600 text-white" : "bg-slate-100 text-slate-600"
+                                    dateChoice === "tomorrow" ? "bg-primary-600 text-white" : "bg-control text-ink-muted"
                                 }`}
                             >
                                 내일
@@ -697,7 +697,7 @@ export const TodoCalendar = () => {
                                     setDraftDueDate(selectedDate);
                                 }}
                                 className={`rounded-control px-4 py-2 text-sm font-black transition-all ${
-                                    dateChoice === "custom" ? "bg-primary-600 text-white" : "bg-slate-100 text-slate-600"
+                                    dateChoice === "custom" ? "bg-primary-600 text-white" : "bg-control text-ink-muted"
                                 }`}
                             >
                                 날짜 선택
@@ -716,7 +716,7 @@ export const TodoCalendar = () => {
                         />
                     </div>
                     {rangeMeta.truncated && (
-                        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-800" role="status">
+                        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm font-bold text-amber-800" role="status">
                             표시 한도 {rangeMeta.itemLimit.toLocaleString()}개까지만 불러왔습니다. 기간을 좁히면 나머지 할 일을 확인할 수 있습니다.
                         </div>
                     )}
@@ -741,10 +741,10 @@ export const TodoCalendar = () => {
                                 <div className="mb-3 flex items-start justify-between gap-2">
                                     <div className="min-w-0 flex-1">
                                         <div className="flex flex-wrap items-center gap-1.5">
-                                            <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-black text-slate-500">
+                                            <span className="rounded-full bg-control px-2 py-1 text-[10px] font-black text-ink-muted">
                                                 {DAY_LABELS[date.getDay()]}
                                             </span>
-                                            <span className="whitespace-nowrap text-base font-black tracking-tight text-slate-900">
+                                            <span className="whitespace-nowrap text-base font-black tracking-tight text-ink">
                                                 {format(date, "M월 d일")}
                                             </span>
                                             {isCurrentDay && (
@@ -760,7 +760,7 @@ export const TodoCalendar = () => {
                                             setAnchorDate(date);
                                             setViewMode(VIEW_MODE.DAY);
                                         }}
-                                        className="flex-shrink-0 rounded-control border border-line bg-surface px-2.5 py-1.5 text-[11px] font-black text-slate-600 transition-colors hover:border-primary-200 hover:text-primary-700"
+                                        className="flex-shrink-0 rounded-control border border-line bg-surface px-2.5 py-1.5 text-[11px] font-black text-ink-muted transition-colors hover:border-primary-500/30 hover:text-primary-700"
                                     >
                                         하루 보기
                                     </button>
@@ -775,8 +775,8 @@ export const TodoCalendar = () => {
                 <section className="surface-panel p-5 sm:p-6">
                     <div className="mb-5 flex items-center justify-between">
                         <div>
-                            <div className="text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">선택한 날짜</div>
-                            <div className="mt-1 text-2xl font-black text-slate-900">{format(anchorDate, "yyyy.MM.dd")}</div>
+                            <div className="text-[11px] font-black uppercase tracking-[0.18em] text-ink-subtle">선택한 날짜</div>
+                            <div className="mt-1 text-2xl font-black text-ink">{format(anchorDate, "yyyy.MM.dd")}</div>
                         </div>
                         <button
                             type="button"
@@ -795,7 +795,7 @@ export const TodoCalendar = () => {
                     <div className="surface-panel p-4 sm:p-5">
                         <div className="mb-4 grid grid-cols-7 gap-2 text-center">
                             {DAY_LABELS.map((label) => (
-                                <div key={label} className="py-2 text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">
+                                <div key={label} className="py-2 text-[11px] font-black uppercase tracking-[0.18em] text-ink-subtle">
                                     {label}
                                 </div>
                             ))}
@@ -835,7 +835,7 @@ export const TodoCalendar = () => {
                                                             ? "text-red-400"
                                                             : isWeekend
                                                                 ? "text-rose-400"
-                                                                : "text-slate-700"
+                                                                : "text-ink"
                                             }`}>
                                                 {format(date, "d")}
                                             </span>
@@ -851,7 +851,7 @@ export const TodoCalendar = () => {
                                                     key={getTodoId(todo)}
                                                     className={`truncate rounded-full px-2 py-1 text-[10px] font-bold ${
                                                         todo.status === TODO_STATUS.DONE
-                                                            ? "bg-slate-100 text-slate-400 line-through"
+                                                            ? "bg-control text-ink-subtle line-through"
                                                             : "bg-slate-900 text-white"
                                                     }`}
                                                 >
@@ -870,9 +870,9 @@ export const TodoCalendar = () => {
 
                     <div className="surface-panel p-4 sm:p-5">
                         <div className="mb-4">
-                            <div className="text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">날짜 미리보기</div>
-                            <div className="mt-1 text-xl font-black text-slate-900">{format(anchorDate, "M월 d일")}</div>
-                            <p className="mt-1 text-sm font-medium text-slate-500">날짜를 누르면 해당 날짜의 일간 보기로 바로 이동합니다.</p>
+                            <div className="text-[11px] font-black uppercase tracking-[0.18em] text-ink-subtle">날짜 미리보기</div>
+                            <div className="mt-1 text-xl font-black text-ink">{format(anchorDate, "M월 d일")}</div>
+                            <p className="mt-1 text-sm font-medium text-ink-muted">날짜를 누르면 해당 날짜의 일간 보기로 바로 이동합니다.</p>
                         </div>
                         {renderDailyList(anchorDate)}
                     </div>

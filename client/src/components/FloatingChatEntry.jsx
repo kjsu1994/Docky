@@ -38,11 +38,11 @@ export const FloatingChatEntry = () => {
         <button
             type="button"
             onClick={() => setActivated(true)}
-            className="fixed bottom-24 right-4 z-[100] flex h-12 w-12 translate-y-0 items-center justify-center rounded-2xl bg-primary-600 text-white opacity-100 shadow-xl shadow-primary-200 transition-all duration-300 hover:scale-105 active:scale-95 lg:bottom-6 lg:right-6 lg:h-16 lg:w-16 lg:rounded-[2rem] lg:shadow-2xl"
+            className="fixed bottom-6 right-6 z-[100] flex h-12 w-12 items-center justify-center rounded-2xl border border-line bg-surface text-ink shadow-panel transition-all duration-200 hover:-translate-y-0.5 hover:border-line-strong hover:bg-control active:scale-95"
             aria-label="채팅창 열기"
             data-floating-chat-launcher="true"
         >
-            <MessageCircle className="h-5 w-5 lg:h-7 lg:w-7" />
+            <MessageCircle className="h-5 w-5 text-primary-600 dark:text-primary-400" />
         </button>
     );
 };

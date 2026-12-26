@@ -122,6 +122,41 @@ const readActiveResumeCommands = () => {
     return results;
 };
 
+const RECENT_ROUTES_STORAGE_KEY = "docky.command_palette.recent_v1";
+
+const readRecentCommands = () => {
+    if (typeof window === "undefined" || !window.localStorage) return [];
+    try {
+        const raw = window.localStorage.getItem(RECENT_ROUTES_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(parsed)) return [];
+        return parsed
+            .filter((entry) => entry && typeof entry.to === "string" && typeof entry.label === "string")
+            .slice(0, 4)
+            .map((entry) => ({
+                id: `recent-${entry.to}`,
+                group: "최근 방문",
+                label: entry.label,
+                keywords: `recent 최근 ${entry.label}`,
+                to: entry.to,
+                icon: CornerDownLeft,
+            }));
+    } catch {
+        return [];
+    }
+};
+
+const rememberCommandRoute = (item) => {
+    if (typeof window === "undefined" || !window.localStorage || !item?.to || !item?.label) return;
+    try {
+        const existing = readRecentCommands().filter((entry) => entry.to !== item.to);
+        const next = [{ to: item.to, label: item.label }, ...existing.map(({ to, label }) => ({ to, label }))].slice(0, 4);
+        window.localStorage.setItem(RECENT_ROUTES_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+        // Ignore storage errors
+    }
+};
+
 export const CommandPalette = ({ open, onClose, isAdmin = false }) => {
     const [query, setQuery] = useState("");
     const [activeIndex, setActiveIndex] = useState(0);
@@ -133,6 +168,7 @@ export const CommandPalette = ({ open, onClose, isAdmin = false }) => {
     const allItems = useMemo(() => {
         if (!open) return [];
         const resumeItems = readActiveResumeCommands();
+        const recentItems = readRecentCommands();
         const nextTheme = resolvedTheme === "dark" ? "light" : "dark";
         const quickThemeAction = {
             id: "action-toggle-theme",
@@ -149,6 +185,7 @@ export const CommandPalette = ({ open, onClose, isAdmin = false }) => {
         }));
         return [
             ...resumeItems,
+            ...recentItems,
             quickThemeAction,
             ...CORE_ITEMS,
             ...gameEntries,
@@ -208,6 +245,7 @@ export const CommandPalette = ({ open, onClose, isAdmin = false }) => {
             return;
         }
         if (item.to) {
+            rememberCommandRoute(item);
             navigate(item.to);
         }
     };

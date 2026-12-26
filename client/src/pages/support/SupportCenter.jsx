@@ -34,22 +34,22 @@ const STATUS_META = {
     OPEN: {
         label: "접수",
         icon: Clock3,
-        className: "border-sky-100 bg-sky-50 text-sky-700",
+        className: "border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-300",
     },
     IN_REVIEW: {
         label: "검토 중",
         icon: SearchCheck,
-        className: "border-amber-100 bg-amber-50 text-amber-700",
+        className: "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300",
     },
     RESOLVED: {
         label: "처리 완료",
         icon: CheckCircle2,
-        className: "border-emerald-100 bg-emerald-50 text-emerald-700",
+        className: "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
     },
     REJECTED: {
         label: "반려",
         icon: XCircle,
-        className: "border-rose-100 bg-rose-50 text-rose-700",
+        className: "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300",
     },
 };
 
@@ -124,12 +124,12 @@ const ReportCard = ({ report }) => {
             ) : null}
 
             {report.adminNote ? (
-                <div className="mt-3 rounded-xl border border-emerald-100 bg-emerald-50 p-3">
-                    <div className="mb-1 flex items-center gap-2 text-xs font-black text-emerald-700">
+                <div className="mt-3 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3.5">
+                    <div className="mb-1 flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">
                         <CheckCircle2 className="h-4 w-4" />
                         운영 답변
                     </div>
-                    <p className="break-words text-sm font-semibold leading-6 text-emerald-900">
+                    <p className="break-words text-sm font-medium leading-6 text-ink">
                         {report.adminNote}
                     </p>
                 </div>
@@ -198,11 +198,11 @@ export const SupportCenter = () => {
             <section className="surface-card p-5 sm:p-6">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
-                        <div className="mb-2 inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-sky-50 text-sky-700">
+                        <div className="mb-2 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/12 text-sky-600 dark:text-sky-300">
                             <LifeBuoy className="h-5 w-5" />
                         </div>
-                        <h1 className="text-2xl font-black text-ink">신고/문의 상태</h1>
-                        <p className="mt-2 text-sm font-semibold leading-6 text-ink-muted">
+                        <h1 className="text-2xl font-bold tracking-tight text-ink">신고/문의 상태</h1>
+                        <p className="mt-1.5 text-sm font-normal leading-6 text-ink-muted">
                             접수한 신고의 처리 상태와 운영 답변을 확인할 수 있습니다.
                         </p>
                     </div>
@@ -300,8 +300,8 @@ export const SupportCenter = () => {
                 </>
             )}
 
-            <section className="rounded-2xl border border-amber-100 bg-amber-50 p-4 text-sm font-semibold leading-6 text-amber-900">
-                <div className="mb-1 flex items-center gap-2 font-black">
+            <section className="rounded-2xl border border-amber-500/25 bg-amber-500/10 p-4 text-sm font-medium leading-6 text-amber-800 dark:text-amber-200">
+                <div className="mb-1 flex items-center gap-2 font-bold">
                     <AlertCircle className="h-4 w-4" />
                     접수 기록
                 </div>

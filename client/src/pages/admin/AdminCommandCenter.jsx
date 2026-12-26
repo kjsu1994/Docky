@@ -33,6 +33,16 @@ import { streamingAdapter, streamingErrorMessage } from "../../adapters/streamin
 import { confirmAction } from "../../common/confirmAction.jsx";
 import { promptAction } from "../../common/promptAction.jsx";
 import { notifyError, notifyLoading, notifySuccess } from "../../utils/toast.js";
+import { AdminWorkspaceShell } from "../../components/admin/AdminWorkspaceShell.jsx";
+import {
+    ActionFormModal,
+    KpiStatCard,
+    PlatformEmptyState,
+    SegmentedTabs,
+    SkeletonBlock,
+    SlideOverDrawer,
+    StatusBadge,
+} from "../../components/ui/PlatformPrimitives.jsx";
 
 const REPORT_STATUS_LABELS = {
     OPEN: "접수",
@@ -123,10 +133,8 @@ const toPositiveId = (value) => {
     return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 };
 
-const itemsOf = (page) => Array.isArray(page?.items) ? page.items : [];
-
+const itemsOf = (page) => (Array.isArray(page?.items) ? page.items : []);
 const totalOf = (page) => Math.max(itemsOf(page).length, toNumber(page?.totalElements ?? page?.total_elements));
-
 const formatNumber = (value) => toNumber(value).toLocaleString("ko-KR");
 
 const formatDateTime = (value) => {
@@ -218,12 +226,11 @@ const getReportId = (report) => toPositiveId(pick(report, "reportId", "report_id
 const getBoardId = (board) => toPositiveId(pick(board, "boardId", "board_id", "id"));
 const getCommentId = (comment) => toPositiveId(pick(comment, "commentId", "comment_id", "id"));
 const getNotificationId = (notification) => toPositiveId(pick(notification, "notificationId", "notification_id", "id"));
-const getMemberId = (member) => toPositiveId(pick(member, "memberId", "member_id", "id", "memberNo", "member_no"));
 const getSanctionId = (sanction) => toPositiveId(pick(sanction, "sanctionId", "sanction_id", "id"));
 
 const isHidden = (target) => {
     const value = pick(target, "hiddenYn", "hidden_yn");
-    return value === true || value === "Y";
+    return value === true || value === "Y" || value === "true";
 };
 
 const roleLabels = (roles) => {
@@ -231,93 +238,25 @@ const roleLabels = (roles) => {
     return roles.map((role) => ROLE_LABELS[role] || role).filter(Boolean);
 };
 
-const queueTone = {
-    critical: "border-rose-200 bg-rose-50 text-rose-800",
-    high: "border-amber-200 bg-amber-50 text-amber-800",
-    medium: "border-sky-200 bg-sky-50 text-sky-800",
-    low: "border-slate-200 bg-slate-50 text-slate-700",
+const queueBadgeTone = {
+    critical: "rose",
+    high: "amber",
+    medium: "blue",
+    low: "neutral",
 };
 
 const sourceStatusClass = (source) => {
-    if (source?.skipped) return "border-slate-200 bg-slate-50 text-slate-500";
-    if (source?.ok) return "border-emerald-200 bg-emerald-50 text-emerald-700";
-    return "border-rose-200 bg-rose-50 text-rose-700";
+    if (source?.skipped) return "border-line bg-control text-ink-subtle";
+    if (source?.ok) return "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
+    return "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300";
 };
 
-const iconButtonClass = "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-control border border-line bg-surface/85 px-3 text-xs font-black text-ink shadow-card backdrop-blur-md transition hover:border-primary-200 hover:bg-control hover:text-primary-700 disabled:opacity-50";
-const primaryButtonClass = "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-control bg-primary-600 px-3 text-xs font-black text-white shadow-card transition hover:bg-primary-700 disabled:opacity-50";
-const dangerButtonClass = "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-control bg-rose-600 px-3 text-xs font-black text-white shadow-card transition hover:bg-rose-700 disabled:opacity-50";
-
-const SectionHeader = ({ icon: Icon, title, count, action }) => (
-    <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2">
-            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
-                <Icon className="h-4 w-4" />
-            </span>
-            <div className="min-w-0">
-                <h2 className="truncate text-base font-black text-slate-950">{title}</h2>
-                {count !== undefined ? <p className="text-xs font-bold text-slate-500">{formatNumber(count)}건</p> : null}
-            </div>
-        </div>
-        {action}
-    </div>
-);
-
-const MetricTile = ({ icon: Icon, label, value, tone = "slate", title, hint = "" }) => {
-    const tones = {
-        slate: "border-slate-200 bg-white text-slate-900",
-        sky: "border-sky-200 bg-sky-50 text-sky-900",
-        emerald: "border-emerald-200 bg-emerald-50 text-emerald-900",
-        amber: "border-amber-200 bg-amber-50 text-amber-900",
-        rose: "border-rose-200 bg-rose-50 text-rose-900",
-        violet: "border-violet-200 bg-violet-50 text-violet-900",
-    };
-
-    return (
-        <div className={`rounded-card border p-4 shadow-card ${tones[tone] || tones.slate}`} title={title || label}>
-            <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-black uppercase text-slate-500">{label}</span>
-                <Icon className="h-4 w-4 opacity-70" />
-            </div>
-            <div className="mt-2 text-2xl font-black tracking-tight">{value}</div>
-            {hint ? <div className="mt-1 text-[10px] font-black uppercase tracking-wide opacity-70">{hint}</div> : null}
-        </div>
-    );
-};
-
-const EmptyState = ({ icon: Icon = CheckCircle2, title, text }) => (
-    <div className="flex min-h-28 flex-col items-center justify-center rounded-card border border-dashed border-line bg-control/70 p-5 text-center">
-        <Icon className="h-6 w-6 text-slate-400" />
-        <div className="mt-2 text-sm font-black text-slate-700">{title}</div>
-        {text ? <div className="mt-1 text-xs font-bold text-slate-500">{text}</div> : null}
-    </div>
-);
-
-const SourceHealth = ({ sources }) => {
-    const entries = Object.entries(SOURCE_LABELS).map(([key, fallbackLabel]) => ({
-        key,
-        label: sources?.[key]?.label || fallbackLabel,
-        source: sources?.[key],
-    }));
-
-    return (
-        <div className="surface-panel p-4">
-            <SectionHeader icon={Activity} title="데이터 상태" />
-            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
-                {entries.map(({ key, label, source }) => (
-                    <span
-                        key={key}
-                        className={`inline-flex min-h-9 items-center justify-center rounded-lg border px-2 text-center text-[11px] font-black ${sourceStatusClass(source)}`}
-                        title={source?.message || (source?.ok ? "정상 조회" : "아직 조회되지 않음")}
-                    >
-                        {source?.skipped ? "권한 밖 " : source?.ok ? "정상 " : "실패 "}
-                        {label}
-                    </span>
-                ))}
-            </div>
-        </div>
-    );
-};
+const actionGhostBtn =
+    "inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs font-semibold text-ink transition hover:border-line-strong hover:bg-control disabled:opacity-50";
+const actionPrimaryBtn =
+    "inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg bg-[#3182f6] px-2.5 text-xs font-semibold text-white transition hover:bg-[#1b64da] disabled:opacity-50";
+const actionDangerBtn =
+    "inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-2.5 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:opacity-50";
 
 export const AdminCommandCenter = () => {
     const { user } = useAuth();
@@ -342,6 +281,13 @@ export const AdminCommandCenter = () => {
     const [error, setError] = useState("");
     const [lastRefreshAt, setLastRefreshAt] = useState(null);
     const [actionKey, setActionKey] = useState("");
+    const [queueFilter, setQueueFilter] = useState("ALL");
+    const [healthDrawerOpen, setHealthDrawerOpen] = useState(false);
+
+    // 단일 폼 모달로 제재 등록 (기존 2연속 promptAction 불편 해소)
+    const [sanctionModalOpen, setSanctionModalOpen] = useState(false);
+    const [sanctionReason, setSanctionReason] = useState("");
+    const [sanctionDays, setSanctionDays] = useState("7");
 
     const [memberKeyword, setMemberKeyword] = useState("");
     const [memberCandidates, setMemberCandidates] = useState([]);
@@ -428,6 +374,7 @@ export const AdminCommandCenter = () => {
     }, [isAdmin, isMaster]);
 
     useEffect(() => {
+        if (!isAdmin) return undefined;
         const keyword = memberKeyword.trim();
         if (!keyword) {
             setMemberCandidates([]);
@@ -449,7 +396,7 @@ export const AdminCommandCenter = () => {
             }
         }, 250);
         return () => window.clearTimeout(timer);
-    }, [memberKeyword]);
+    }, [isAdmin, memberKeyword]);
 
     const reloadMemberDetail = async (memberId) => {
         const normalizedMemberId = toPositiveId(memberId);
@@ -488,7 +435,7 @@ export const AdminCommandCenter = () => {
         }
     };
 
-    const handleIncidentStatus = async (incident, incidentStatus) => {
+    const handleIncidentStatus = async (incident, incidentStatus, queueKey) => {
         const incidentId = getIncidentId(incident);
         if (!incidentId) {
             notifyError("사건 ID가 올바르지 않습니다.");
@@ -503,7 +450,7 @@ export const AdminCommandCenter = () => {
         });
         if (note === null) return;
 
-        await runAction(`incident:${incidentId}:${incidentStatus}`, async () => {
+        await runAction(queueKey || `incident:${incidentId}`, async () => {
             try {
                 await adminAnomaliesAdapter.updateIncident(incidentId, {
                     incidentStatus,
@@ -518,7 +465,7 @@ export const AdminCommandCenter = () => {
         });
     };
 
-    const handleIncidentAction = async (incident, actionType) => {
+    const handleIncidentAction = async (incident, actionType, queueKey) => {
         const incidentId = getIncidentId(incident);
         if (!incidentId) {
             notifyError("사건 ID가 올바르지 않습니다.");
@@ -549,7 +496,7 @@ export const AdminCommandCenter = () => {
             payload.blockMinutes = Math.max(1, Math.min(1440, Number(blockMinutesInput) || 30));
         }
 
-        await runAction(`incident-action:${incidentId}:${actionType}`, async () => {
+        await runAction(queueKey || `incident:${incidentId}`, async () => {
             try {
                 await adminAnomaliesAdapter.applyIncidentAction(incidentId, payload);
                 notifySuccess("사건 조치를 실행했습니다.");
@@ -560,7 +507,7 @@ export const AdminCommandCenter = () => {
         });
     };
 
-    const handleReportStatus = async (report, reportStatus) => {
+    const handleReportStatus = async (report, reportStatus, queueKey) => {
         const reportId = getReportId(report);
         if (!reportId) {
             notifyError("신고 ID가 올바르지 않습니다.");
@@ -575,7 +522,7 @@ export const AdminCommandCenter = () => {
         });
         if (adminNote === null) return;
 
-        await runAction(`report:${reportId}:${reportStatus}`, async () => {
+        await runAction(queueKey || `report:${reportId}`, async () => {
             try {
                 await adminAnomaliesAdapter.updateReportStatus(reportId, { reportStatus, adminNote });
                 notifySuccess("신고 상태를 변경했습니다.");
@@ -586,14 +533,14 @@ export const AdminCommandCenter = () => {
         });
     };
 
-    const handleNotificationRead = async (notification) => {
+    const handleNotificationRead = async (notification, queueKey) => {
         const notificationId = getNotificationId(notification);
         if (!notificationId) {
             notifyError("알림 ID가 올바르지 않습니다.");
             return;
         }
 
-        await runAction(`notification:${notificationId}`, async () => {
+        await runAction(queueKey || `notification:${notificationId}`, async () => {
             try {
                 await adminAnomaliesAdapter.markNotificationRead(notificationId);
                 notifySuccess("알림을 읽음 처리했습니다.");
@@ -610,7 +557,7 @@ export const AdminCommandCenter = () => {
         });
     };
 
-    const handleReleaseRequest = async (request) => {
+    const handleReleaseRequest = async (request, queueKey) => {
         const parsed = parseReleaseRequest(request);
         if (!parsed.sanctionId) {
             notifyError("제재 해제 요청에서 제재 ID를 찾지 못했습니다.");
@@ -626,7 +573,7 @@ export const AdminCommandCenter = () => {
         });
         if (reason === null) return;
 
-        await runAction(`release:${parsed.sanctionId}`, async () => {
+        await runAction(queueKey || `release:${parsed.sanctionId}`, async () => {
             const loadingToast = await notifyLoading("제재를 해제하는 중입니다...");
             try {
                 await adminAnomaliesAdapter.releaseSanction(parsed.sanctionId, {
@@ -644,7 +591,7 @@ export const AdminCommandCenter = () => {
         });
     };
 
-    const handleModeration = async ({ targetType, item, hiddenYn }) => {
+    const handleModeration = async ({ targetType, item, hiddenYn, queueKey }) => {
         const id = targetType === "BOARD" ? getBoardId(item) : getCommentId(item);
         if (!id) {
             notifyError(targetType === "BOARD" ? "게시글 ID가 올바르지 않습니다." : "댓글 ID가 올바르지 않습니다.");
@@ -659,7 +606,8 @@ export const AdminCommandCenter = () => {
         });
         if (reason === null) return;
 
-        await runAction(`moderation:${targetType}:${id}`, async () => {
+        const key = queueKey || `${targetType === "BOARD" ? "board" : "comment"}:${id}`;
+        await runAction(key, async () => {
             try {
                 if (targetType === "BOARD") {
                     await adminAnomaliesAdapter.updateBoardHidden(id, { hiddenYn, reason });
@@ -718,7 +666,7 @@ export const AdminCommandCenter = () => {
         });
     };
 
-    const handleCreateMemberSanction = async () => {
+    const openSanctionModal = () => {
         const memberId = memberDetail?.memberInfo?.memberId;
         if (!memberId) {
             notifyError("제재할 회원을 먼저 선택하세요.");
@@ -729,31 +677,39 @@ export const AdminCommandCenter = () => {
             notifyError("이미 진행 중인 제재가 있는 회원입니다.");
             return;
         }
-        const reason = await promptAction({
-            title: "회원 제재 사유",
-            description: `${memberDetail.memberInfo.email} 회원에게 제재를 등록합니다.`,
-            label: "제재 사유",
-            placeholder: "정책 위반 내용과 근거를 입력하세요.",
-            required: true,
-            maxLength: ADMIN_ANOMALY_TEXT_LIMITS.sanctionReason,
-        });
-        if (reason === null) return;
-        const daysInput = await promptAction({
-            title: "제재 기간",
-            label: "일수",
-            initialValue: "7",
-            placeholder: "비워두면 서버 기본값",
-            inputMode: "numeric",
-            maxLength: 4,
-        });
-        if (daysInput === null) return;
-        const days = Number(daysInput);
+        setSanctionReason("");
+        setSanctionDays("7");
+        setSanctionModalOpen(true);
+    };
+
+    const handleCreateMemberSanction = async () => {
+        const memberId = memberDetail?.memberInfo?.memberId;
+        if (!memberId) {
+            notifyError("제재할 회원을 먼저 선택하세요.");
+            return;
+        }
+        const trimmedReason = sanctionReason.trim();
+        if (!trimmedReason) {
+            notifyError("제재 사유를 입력하세요.");
+            return;
+        }
+        const trimmedDays = sanctionDays.trim();
+        let days;
+        if (trimmedDays) {
+            const parsedDays = Number(trimmedDays);
+            if (!Number.isFinite(parsedDays) || parsedDays <= 0) {
+                notifyError("제재 일수는 1 이상의 숫자이거나 비워두어야 합니다.");
+                return;
+            }
+            days = Math.trunc(parsedDays);
+        }
 
         await runAction(`member-sanction:${memberId}`, async () => {
             const loadingToast = await notifyLoading("회원 제재를 등록하는 중입니다...");
             try {
-                await adminAnomaliesAdapter.createSanction({ memberId, reason, days });
+                await adminAnomaliesAdapter.createSanction({ memberId, reason: trimmedReason, days });
                 loadingToast.success("회원 제재를 등록했습니다.");
+                setSanctionModalOpen(false);
                 await refreshAfterAction();
             } catch (err) {
                 loadingToast.error(adminAnomaliesErrorMessage(err, "회원 제재 등록에 실패했습니다."));
@@ -827,13 +783,13 @@ export const AdminCommandCenter = () => {
 
     const activeSanctions = useMemo(
         () => itemsOf(dashboard.sanctions).filter((sanction) => String(pick(sanction, "sanctionStatus", "sanction_status")).toUpperCase() === "ACTIVE"),
-        [dashboard.sanctions]
+        [dashboard.sanctions],
     );
 
     const readyInboxFiles = useMemo(() => inboxFiles.filter((file) => file.ready), [inboxFiles]);
     const processingVideos = useMemo(
         () => videos.filter((video) => ["UPLOADING", "PROCESSING"].includes(String(video.status).toUpperCase())),
-        [videos]
+        [videos],
     );
 
     const queueItems = useMemo(() => {
@@ -844,6 +800,7 @@ export const AdminCommandCenter = () => {
             items.push({
                 key: `release:${parsed.sanctionId || getNotificationId(request) || items.length}`,
                 type: "release",
+                category: "URGENT",
                 priority: 1,
                 urgency: "즉시",
                 tone: "critical",
@@ -861,6 +818,7 @@ export const AdminCommandCenter = () => {
             items.push({
                 key: `incident:${getIncidentId(incident) || items.length}`,
                 type: "incident",
+                category: "URGENT",
                 priority: status === "NEW" ? 2 : 4,
                 urgency: status === "NEW" ? "즉시" : "오늘",
                 tone: status === "NEW" ? "critical" : "high",
@@ -878,11 +836,12 @@ export const AdminCommandCenter = () => {
             items.push({
                 key: `report:${getReportId(report) || items.length}`,
                 type: "report",
+                category: "REPORT",
                 priority: 3,
                 urgency: "오늘",
                 tone: "high",
                 icon: Flag,
-                title: `${targetType} 신고`,
+                title: `${targetType === "BOARD" ? "게시글" : targetType === "COMMENT" ? "댓글" : targetType} 신고`,
                 subtitle: reason,
                 meta: formatDateTime(pick(report, "createdAt", "created_at")),
                 raw: report,
@@ -893,6 +852,7 @@ export const AdminCommandCenter = () => {
             items.push({
                 key: `board:${getBoardId(board) || items.length}`,
                 type: "board",
+                category: "CONTENT",
                 priority: isHidden(board) ? 7 : 5,
                 urgency: isHidden(board) ? "복구 검토" : "표시 검토",
                 tone: isHidden(board) ? "low" : "medium",
@@ -908,6 +868,7 @@ export const AdminCommandCenter = () => {
             items.push({
                 key: `comment:${getCommentId(comment) || items.length}`,
                 type: "comment",
+                category: "CONTENT",
                 priority: isHidden(comment) ? 8 : 6,
                 urgency: isHidden(comment) ? "복구 검토" : "표시 검토",
                 tone: isHidden(comment) ? "low" : "medium",
@@ -923,6 +884,7 @@ export const AdminCommandCenter = () => {
             items.push({
                 key: `notification:${getNotificationId(notification) || items.length}`,
                 type: "notification",
+                category: "NOTICE",
                 priority: 9,
                 urgency: "확인",
                 tone: "low",
@@ -934,10 +896,24 @@ export const AdminCommandCenter = () => {
             });
         });
 
-        return items
-            .sort((a, b) => a.priority - b.priority)
-            .slice(0, 18);
+        return items.sort((a, b) => a.priority - b.priority).slice(0, 24);
     }, [dashboard]);
+
+    const filteredQueueItems = useMemo(() => {
+        if (queueFilter === "ALL") return queueItems;
+        return queueItems.filter((item) => item.category === queueFilter);
+    }, [queueFilter, queueItems]);
+
+    const sourceSummary = useMemo(() => {
+        const entries = Object.entries(SOURCE_LABELS).map(([key, fallbackLabel]) => ({
+            key,
+            label: sources?.[key]?.label || fallbackLabel,
+            source: sources?.[key],
+        }));
+        const failed = entries.filter((entry) => entry.source && !entry.source.ok && !entry.source.skipped).length;
+        const ok = entries.filter((entry) => entry.source?.ok && !entry.source?.skipped).length;
+        return { entries, failed, ok, total: entries.length };
+    }, [sources]);
 
     const metricTiles = useMemo(() => {
         const summary = dashboard.summary || {};
@@ -967,33 +943,58 @@ export const AdminCommandCenter = () => {
         const realtimeRecoveryHint = realtimeFullSyncEvents > 0 ? "needs review" : realtimeUnavailableHint;
         const realtimeSourceTitle = realtimeSource?.message
             || (!realtimeRedisAvailable ? "Realtime operations Redis unavailable" : "Realtime operations source is unavailable");
-        return [
-            { icon: Activity, label: "Realtime", value: formatNumber(realtimeFailures), tone: realtimeSourceUnavailable || realtimeFailures > 0 ? "rose" : "emerald", title: realtimeSourceUnavailable ? realtimeSourceTitle : "Realtime operations non-success events in the last 60 minutes", hint: realtimeUnavailableHint },
-            { icon: RefreshCw, label: "Resync", value: formatNumber(realtimeFullSyncEvents), tone: realtimeSourceUnavailable ? "rose" : realtimeFullSyncEvents > 0 ? "amber" : "slate", title: realtimeSourceUnavailable ? realtimeSourceTitle : "Realtime replay full-sync recoveries in the last 60 minutes", hint: realtimeRecoveryHint },
-            { icon: Users, label: "회원", value: formatNumber(pick(summary, "totalMembers", "total_members") || 0), tone: "sky", title: "전체 회원 수" },
-            { icon: Activity, label: "오늘 방문", value: formatNumber(pick(summary, "todayVisitors", "today_visitors") || 0), tone: "emerald", title: "오늘 방문자 수" },
-            { icon: AlertTriangle, label: "처리 큐", value: formatNumber(queueItems.length), tone: queueItems.length ? "rose" : "slate", title: "현재 커맨드 센터에 표시된 처리 항목" },
-            { icon: Flag, label: "접수 신고", value: formatNumber(totalOf(dashboard.reports)), tone: totalOf(dashboard.reports) ? "amber" : "slate", title: "OPEN 상태 신고" },
-            { icon: Ban, label: "진행 제재", value: formatNumber(activeSanctions.length || totalOf(dashboard.sanctions)), tone: activeSanctions.length ? "rose" : "slate", title: "ACTIVE 상태 제재" },
-            { icon: SlidersHorizontal, label: "활성 규칙", value: formatNumber((dashboard.rules || []).filter((rule) => Boolean(pick(rule, "enabled"))).length), tone: "violet", title: "활성화된 이상징후 규칙" },
-            { icon: Activity, label: "KPI", value: formatNumber(pick(kpi, "incidentCount", "incident_count", "totalIncidents", "total_incidents") || totalOf(dashboard.incidents)), tone: "sky", title: "최근 7일 이상징후 사건" },
-            { icon: Film, label: "변환 중", value: formatNumber(processingVideos.length), tone: processingVideos.length ? "amber" : "slate", title: "업로드 또는 변환 중인 영상" },
-        ];
+        return {
+            primary: [
+                {
+                    icon: AlertTriangle,
+                    label: "오늘의 처리 큐",
+                    value: formatNumber(queueItems.length),
+                    tone: queueItems.length ? "rose" : "emerald",
+                    hint: `신고 ${formatNumber(totalOf(dashboard.reports))}건 · 제재 ${formatNumber(activeSanctions.length || totalOf(dashboard.sanctions))}건`,
+                    title: "현재 커맨드 센터에 표시된 처리 항목",
+                },
+                {
+                    icon: Users,
+                    label: "회원 / 오늘 방문",
+                    value: formatNumber(pick(summary, "totalMembers", "total_members") || 0),
+                    tone: "blue",
+                    hint: `오늘 방문 ${formatNumber(pick(summary, "todayVisitors", "today_visitors") || 0)}명`,
+                    title: "전체 회원 수 및 오늘 방문자 수",
+                },
+                {
+                    icon: Activity,
+                    label: "Realtime",
+                    value: formatNumber(realtimeFailures),
+                    tone: realtimeSourceUnavailable || realtimeFailures > 0 ? "rose" : "emerald",
+                    title: realtimeSourceUnavailable ? realtimeSourceTitle : "Realtime operations non-success events in the last 60 minutes",
+                    hint: realtimeUnavailableHint || `최근 7일 사건 ${formatNumber(pick(kpi, "incidentCount", "incident_count", "totalIncidents", "total_incidents") || totalOf(dashboard.incidents))}건`,
+                },
+                {
+                    icon: RefreshCw,
+                    label: "Resync",
+                    value: formatNumber(realtimeFullSyncEvents),
+                    tone: realtimeSourceUnavailable ? "rose" : realtimeFullSyncEvents > 0 ? "amber" : "neutral",
+                    title: realtimeSourceUnavailable ? realtimeSourceTitle : "Realtime replay full-sync recoveries in the last 60 minutes",
+                    hint: realtimeRecoveryHint || `활성 규칙 ${formatNumber((dashboard.rules || []).filter((rule) => Boolean(pick(rule, "enabled"))).length)}개 · 변환 ${formatNumber(processingVideos.length)}건`,
+                },
+            ],
+        };
     }, [activeSanctions.length, dashboard, processingVideos.length, queueItems.length, sources]);
 
     const renderQueueActions = (item) => {
-        const busy = actionKey.startsWith(`${item.type}:`) || actionKey.includes(item.key);
+        // 정확한 항목 단위 잠금 (버그 #9 해결: 한 사건 처리 시 다른 사건 버튼이 잠기지 않음)
+        const busy = actionKey === item.key;
         if (item.type === "incident") {
             const incidentId = getIncidentId(item.raw);
             return (
-                <div className="flex flex-wrap gap-2">
-                    <button className={iconButtonClass} disabled={busy} onClick={() => handleIncidentStatus(item.raw, "REVIEWING")} title="담당자로 지정하고 검토 중 상태로 변경">
+                <div className="flex flex-wrap gap-1.5">
+                    <button type="button" className={actionGhostBtn} disabled={busy} onClick={() => handleIncidentStatus(item.raw, "REVIEWING", item.key)}>
                         <Clock className="h-3.5 w-3.5" /> 검토
                     </button>
-                    <button className={primaryButtonClass} disabled={busy} onClick={() => handleIncidentStatus(item.raw, "RESOLVED")} title="확인이 끝난 사건을 해결 상태로 변경">
+                    <button type="button" className={actionPrimaryBtn} disabled={busy} onClick={() => handleIncidentStatus(item.raw, "RESOLVED", item.key)}>
                         <CheckCircle2 className="h-3.5 w-3.5" /> 해결
                     </button>
-                    <button className={dangerButtonClass} disabled={busy || !incidentId} onClick={() => handleIncidentAction(item.raw, "BLOCK_QUEUE_USER")} title="대기열 악성 사용자를 일정 시간 차단">
+                    <button type="button" className={actionDangerBtn} disabled={busy || !incidentId} onClick={() => handleIncidentAction(item.raw, "BLOCK_QUEUE_USER", item.key)}>
                         <Ban className="h-3.5 w-3.5" /> 차단
                     </button>
                 </div>
@@ -1001,14 +1002,14 @@ export const AdminCommandCenter = () => {
         }
         if (item.type === "report") {
             return (
-                <div className="flex flex-wrap gap-2">
-                    <button className={iconButtonClass} disabled={busy} onClick={() => handleReportStatus(item.raw, "IN_REVIEW")} title="신고를 검토 중으로 전환">
+                <div className="flex flex-wrap gap-1.5">
+                    <button type="button" className={actionGhostBtn} disabled={busy} onClick={() => handleReportStatus(item.raw, "IN_REVIEW", item.key)}>
                         <Clock className="h-3.5 w-3.5" /> 검토
                     </button>
-                    <button className={primaryButtonClass} disabled={busy} onClick={() => handleReportStatus(item.raw, "RESOLVED")} title="신고를 해결로 처리">
+                    <button type="button" className={actionPrimaryBtn} disabled={busy} onClick={() => handleReportStatus(item.raw, "RESOLVED", item.key)}>
                         <CheckCircle2 className="h-3.5 w-3.5" /> 해결
                     </button>
-                    <button className={iconButtonClass} disabled={busy} onClick={() => handleReportStatus(item.raw, "REJECTED")} title="근거 부족 또는 미대상 신고를 반려">
+                    <button type="button" className={actionGhostBtn} disabled={busy} onClick={() => handleReportStatus(item.raw, "REJECTED", item.key)}>
                         <XCircle className="h-3.5 w-3.5" /> 반려
                     </button>
                 </div>
@@ -1016,7 +1017,7 @@ export const AdminCommandCenter = () => {
         }
         if (item.type === "release") {
             return (
-                <button className={primaryButtonClass} disabled={busy} onClick={() => handleReleaseRequest(item.raw)} title="해제 요청을 승인하고 제재를 해제">
+                <button type="button" className={actionPrimaryBtn} disabled={busy} onClick={() => handleReleaseRequest(item.raw, item.key)}>
                     <RotateCcw className="h-3.5 w-3.5" /> 해제 승인
                 </button>
             );
@@ -1025,7 +1026,12 @@ export const AdminCommandCenter = () => {
             const targetType = item.type === "board" ? "BOARD" : "COMMENT";
             const hidden = isHidden(item.raw);
             return (
-                <button className={hidden ? primaryButtonClass : dangerButtonClass} disabled={busy} onClick={() => handleModeration({ targetType, item: item.raw, hiddenYn: !hidden })} title={hidden ? "숨김 항목을 다시 공개" : "정책 위반 항목을 숨김 처리"}>
+                <button
+                    type="button"
+                    className={hidden ? actionPrimaryBtn : actionDangerBtn}
+                    disabled={busy}
+                    onClick={() => handleModeration({ targetType, item: item.raw, hiddenYn: !hidden, queueKey: item.key })}
+                >
                     {hidden ? <RotateCcw className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
                     {hidden ? "복구" : "숨김"}
                 </button>
@@ -1033,13 +1039,13 @@ export const AdminCommandCenter = () => {
         }
         const link = safeInternalLink(pick(item.raw, "linkUrl", "link_url"));
         return (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
                 {link ? (
-                    <Link className={iconButtonClass} to={link} title="알림과 연결된 내부 화면으로 이동">
+                    <Link className={actionGhostBtn} to={link}>
                         <ChevronRight className="h-3.5 w-3.5" /> 열기
                     </Link>
                 ) : null}
-                <button className={iconButtonClass} disabled={busy} onClick={() => handleNotificationRead(item.raw)} title="처리한 알림을 읽음으로 정리">
+                <button type="button" className={actionGhostBtn} disabled={busy} onClick={() => handleNotificationRead(item.raw, item.key)}>
                     <CheckCircle2 className="h-3.5 w-3.5" /> 읽음
                 </button>
             </div>
@@ -1051,9 +1057,9 @@ export const AdminCommandCenter = () => {
             <div className="flex min-h-[60vh] items-center justify-center px-4">
                 <div className="surface-panel w-full max-w-md p-6 text-center sm:p-8">
                     <ShieldCheck className="mx-auto h-10 w-10 text-rose-500" />
-                    <h1 className="mt-4 text-xl font-black text-slate-950">관리자 권한이 필요합니다</h1>
-                    <p className="mt-2 text-sm font-bold leading-relaxed text-slate-500">운영 커맨드 센터는 관리자 또는 마스터 권한에서만 열립니다.</p>
-                    <Link className="btn-primary mt-5 inline-flex px-4 py-2 text-sm" to="/app">
+                    <h1 className="mt-4 text-lg font-bold text-ink">관리자 권한이 필요합니다</h1>
+                    <p className="mt-2 text-sm text-ink-muted">운영 커맨드 센터는 관리자 또는 마스터 권한에서만 열립니다.</p>
+                    <Link className="btn-primary mt-5 inline-flex" to="/app">
                         홈으로 이동
                     </Link>
                 </div>
@@ -1062,282 +1068,453 @@ export const AdminCommandCenter = () => {
     }
 
     return (
-        <div className="min-h-screen px-3 pb-24 pt-5 text-ink sm:px-6 lg:px-8">
-            <div className="mx-auto max-w-[1600px] space-y-5">
-                <header className="surface-panel p-5">
-                    <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                        <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                                <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-black text-emerald-700" title="관리자 권한 확인 완료">
-                                    <ShieldCheck className="h-3.5 w-3.5" />
-                                    {isMaster ? "마스터" : "관리자"}
-                                </span>
-                                {lastRefreshAt ? (
-                                    <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-black text-slate-600" title="마지막으로 모든 섹션을 조회한 시각">
-                                        {formatDateTime(lastRefreshAt)}
-                                    </span>
-                                ) : null}
-                                {refreshing ? <span className="rounded-lg bg-sky-50 px-2.5 py-1 text-xs font-black text-sky-700">갱신 중</span> : null}
-                            </div>
-                            <h1 className="mt-3 text-2xl font-black tracking-tight text-slate-950 sm:text-3xl">운영 커맨드 센터</h1>
-                            <div className="mt-2 flex flex-wrap gap-2 text-xs font-black text-slate-500">
-                                <span className="rounded-lg bg-rose-50 px-2.5 py-1 text-rose-700">즉시: 제재/사건</span>
-                                <span className="rounded-lg bg-amber-50 px-2.5 py-1 text-amber-700">오늘: 신고/검토</span>
-                                <span className="rounded-lg bg-sky-50 px-2.5 py-1 text-sky-700">상시: 콘텐츠/시스템</span>
-                            </div>
-                        </div>
-                        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                            <button
-                                className={primaryButtonClass}
-                                onClick={() => loadCommandCenter({ silent: true })}
-                                disabled={loading || refreshing}
-                                title="모든 관리자 섹션을 다시 조회"
-                            >
-                                <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
-                                새로고침
-                            </button>
-                            <Link className={iconButtonClass} to="/app/admin/anomalies" title="이상징후, 신고, 제재, 권한 상세 관리">
-                                <AlertTriangle className="h-4 w-4" /> 대시보드
-                            </Link>
-                            <Link className={iconButtonClass} to="/app/admin/operations" title="일괄 검토, 회원 상세, 배너 편집">
-                                <Gavel className="h-4 w-4" /> 운영 도구
-                            </Link>
-                            <Link className={iconButtonClass} to="/app/admin/streaming" title="영상 업로드와 변환 큐 관리">
-                                <Film className="h-4 w-4" /> 스트리밍
-                            </Link>
-                        </div>
-                    </div>
-                    {error ? (
-                        <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700">
-                            {error}
-                        </div>
+        <AdminWorkspaceShell
+            title="운영 커맨드 센터"
+            description="긴급 제재·이상징후·신고를 우선순위대로 처리하고 핵심 서비스 상태를 한눈에 확인합니다."
+            isMaster={isMaster}
+            metaBadge={
+                <>
+                    {lastRefreshAt ? (
+                        <StatusBadge tone="neutral">갱신 {formatDateTime(lastRefreshAt)}</StatusBadge>
                     ) : null}
-                </header>
+                    <button
+                        type="button"
+                        onClick={() => setHealthDrawerOpen(true)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-line bg-control px-2.5 py-0.5 text-[11px] font-semibold text-ink-muted transition hover:border-line-strong hover:text-ink"
+                    >
+                        <span className={`h-1.5 w-1.5 rounded-full ${sourceSummary.failed > 0 ? "bg-rose-500" : "bg-emerald-500"}`} />
+                        데이터 상태 {sourceSummary.failed > 0 ? `주의 ${sourceSummary.failed}` : `정상 ${sourceSummary.ok}/${sourceSummary.total}`}
+                    </button>
+                </>
+            }
+            actions={
+                <>
+                    <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={() => loadCommandCenter({ silent: true })}
+                        disabled={loading || refreshing}
+                    >
+                        <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
+                        새로고침
+                    </button>
+                    <Link className="btn-secondary" to="/app/admin/anomalies">
+                        <AlertTriangle className="h-4 w-4" /> 신뢰·안전
+                    </Link>
+                    <Link className="btn-secondary" to="/app/admin/operations">
+                        <Gavel className="h-4 w-4" /> 운영 관리
+                    </Link>
+                </>
+            }
+        >
+            {error ? (
+                <div role="alert" className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-sm font-semibold text-rose-700 dark:text-rose-300">
+                    {error}
+                </div>
+            ) : null}
 
-                {loading ? (
-                    <div className="grid gap-3 md:grid-cols-4">
-                        {Array.from({ length: 8 }).map((_, index) => (
-                            <div key={index} className="h-28 animate-pulse rounded-card border border-line bg-surface/80" />
-                        ))}
+            {loading ? (
+                <div className="space-y-5">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                        {[0, 1, 2, 3].map((idx) => <SkeletonBlock key={idx} className="h-28" />)}
                     </div>
-                ) : (
-                    <>
-                        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                            {metricTiles.map((tile) => <MetricTile key={tile.label} {...tile} />)}
-                        </section>
+                    <div className="grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(340px,0.95fr)]">
+                        <SkeletonBlock className="h-96" />
+                        <SkeletonBlock className="h-96" />
+                    </div>
+                </div>
+            ) : (
+                <>
+                    <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                        {metricTiles.primary.map((tile) => (
+                            <KpiStatCard key={tile.label} {...tile} />
+                        ))}
+                    </section>
 
-                        <main className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(360px,0.9fr)]">
-                            <section className="space-y-5">
-                                <div className="surface-panel p-4">
-                                    <SectionHeader
-                                        icon={ClipboardCheck}
-                                        title="통합 처리 큐"
-                                        count={queueItems.length}
-                                        action={<Link className={iconButtonClass} to="/app/admin/anomalies">전체 보기</Link>}
+                    <div className="grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(340px,0.95fr)]">
+                        {/* Left: Unified Priority Inbox */}
+                        <section className="space-y-5">
+                            <div className="surface-panel p-5 sm:p-6">
+                                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                    <div className="flex items-center gap-2.5">
+                                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-control text-ink-muted">
+                                            <ClipboardCheck className="h-4 w-4" />
+                                        </span>
+                                        <div>
+                                            <h2 className="text-base font-bold text-ink">통합 처리 큐</h2>
+                                            <p className="text-xs font-medium text-ink-muted">총 {formatNumber(queueItems.length)}건 대기</p>
+                                        </div>
+                                    </div>
+                                    <Link className={actionGhostBtn} to="/app/admin/anomalies">
+                                        전체 보기 <ChevronRight className="h-3.5 w-3.5" />
+                                    </Link>
+                                </div>
+
+                                <div className="mt-4">
+                                    <SegmentedTabs
+                                        ariaLabel="처리 큐 분류"
+                                        value={queueFilter}
+                                        onChange={setQueueFilter}
+                                        items={[
+                                            { value: "ALL", label: "전체", count: queueItems.length },
+                                            { value: "URGENT", label: "긴급", count: queueItems.filter((i) => i.category === "URGENT").length },
+                                            { value: "REPORT", label: "신고", count: queueItems.filter((i) => i.category === "REPORT").length },
+                                            { value: "CONTENT", label: "콘텐츠", count: queueItems.filter((i) => i.category === "CONTENT").length },
+                                            { value: "NOTICE", label: "알림", count: queueItems.filter((i) => i.category === "NOTICE").length },
+                                        ]}
                                     />
-                                    <div className="mt-4 space-y-3">
-                                        {queueItems.length ? queueItems.map((item) => {
-                                            const Icon = item.icon;
-                                            return (
-                                                <article key={item.key} className="surface-card p-4">
-                                                    <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                                                        <div className="min-w-0 flex-1">
-                                                            <div className="flex flex-wrap items-center gap-2">
-                                                                <span className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-black ${queueTone[item.tone] || queueTone.low}`} title="운영 우선순위">
-                                                                    <Icon className="h-3.5 w-3.5" />
-                                                                    {item.urgency}
-                                                                </span>
-                                                                {item.meta ? <span className="text-xs font-bold text-slate-400">{item.meta}</span> : null}
-                                                            </div>
-                                                            <h3 className="mt-2 truncate text-sm font-black text-slate-950">{item.title}</h3>
-                                                            <p className="mt-1 line-clamp-2 text-xs font-bold leading-relaxed text-slate-500">{item.subtitle}</p>
-                                                        </div>
-                                                        <div className="shrink-0">{renderQueueActions(item)}</div>
-                                                    </div>
-                                                </article>
-                                            );
-                                        }) : (
-                                            <EmptyState title="현재 즉시 처리할 항목이 없습니다" text="신규 신고나 사건이 들어오면 이 큐에 먼저 표시됩니다." />
-                                        )}
-                                    </div>
                                 </div>
 
-                                <div className="grid gap-5 lg:grid-cols-2">
-                                    <div className="surface-panel p-4">
-                                        <SectionHeader icon={Megaphone} title="배너 노출" count={banners.length} action={<Link className={iconButtonClass} to="/app/admin/operations">편집</Link>} />
-                                        <div className="mt-4 space-y-2">
-                                            {banners.length ? banners.slice(0, 6).map((banner) => (
-                                                <div key={banner.bannerId} className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 p-3">
-                                                    <div className="min-w-0">
-                                                        <div className="flex items-center gap-2">
-                                                            <span className={`h-2 w-2 shrink-0 rounded-full ${banner.activeYn ? "bg-emerald-500" : "bg-slate-300"}`} />
-                                                            <p className="truncate text-sm font-black text-slate-900">{banner.title}</p>
-                                                        </div>
-                                                        <p className="mt-1 truncate text-xs font-bold text-slate-500">{banner.placement} · 우선순위 {banner.priority}</p>
-                                                    </div>
-                                                    <button className={banner.activeYn ? iconButtonClass : primaryButtonClass} disabled={actionKey === `banner:${banner.bannerId}`} onClick={() => handleBannerActive(banner)} title={banner.activeYn ? "배너 노출을 중지" : "배너 노출을 시작"}>
-                                                        {banner.activeYn ? "끄기" : "켜기"}
-                                                    </button>
-                                                </div>
-                                            )) : (
-                                                <EmptyState icon={Megaphone} title="등록된 배너가 없습니다" text="운영 도구에서 첫 배너를 등록하세요." />
-                                            )}
-                                        </div>
-                                    </div>
-
-                                    <div className="surface-panel p-4">
-                                        <SectionHeader icon={Film} title="스트리밍 큐" count={videos.length} action={<Link className={iconButtonClass} to="/app/admin/streaming">스튜디오</Link>} />
-                                        <div className="mt-4 grid gap-3 md:grid-cols-2">
-                                            <MetricTile icon={Clock} label="변환 중" value={formatNumber(processingVideos.length)} tone={processingVideos.length ? "amber" : "slate"} />
-                                            <MetricTile icon={Inbox} label="반입 가능" value={formatNumber(readyInboxFiles.length)} tone={readyInboxFiles.length ? "sky" : "slate"} />
-                                        </div>
-                                        <div className="mt-4 space-y-2">
-                                            {readyInboxFiles.slice(0, 4).map((file) => (
-                                                <div key={file.fileName} className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 p-3">
-                                                    <div className="min-w-0">
-                                                        <p className="truncate text-sm font-black text-slate-900">{file.title || file.fileName}</p>
-                                                        <p className="mt-1 text-xs font-bold text-slate-500">{formatFileSize(file.fileSize)} · {formatDateTime(file.modifiedAt)}</p>
-                                                    </div>
-                                                    <button className={primaryButtonClass} disabled={actionKey === `inbox:${file.fileName}`} onClick={() => handleInboxImport(file)} title="선택한 인박스 파일을 변환 큐로 반입">
-                                                        반입
-                                                    </button>
-                                                </div>
-                                            ))}
-                                            {!readyInboxFiles.length ? <EmptyState icon={Inbox} title="반입 가능한 파일이 없습니다" text="인박스에 준비 완료 파일이 생기면 표시됩니다." /> : null}
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <SourceHealth sources={sources} />
-                            </section>
-
-                            <aside className="space-y-5">
-                                <div className="surface-panel p-4">
-                                    <SectionHeader icon={UserRound} title="회원 360" />
-                                    <div className="mt-4 flex gap-2">
-                                        <label className="relative flex-1">
-                                            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                                            <input
-                                                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm font-bold text-slate-900 outline-none focus:border-primary-400 focus:bg-white focus:ring-4 focus:ring-primary-100"
-                                                value={memberKeyword}
-                                                maxLength={MEMBER_SEARCH_KEYWORD_MAX_LENGTH}
-                                                onChange={(event) => setMemberKeyword(event.target.value)}
-                                                placeholder="이름, 이메일, ID"
-                                            />
-                                        </label>
-                                        <button className={iconButtonClass} disabled={!memberDetail?.memberInfo?.memberId || memberLoading} onClick={() => reloadMemberDetail(memberDetail.memberInfo.memberId)} title="선택한 회원 상세 새로고침">
-                                            <RefreshCw className={`h-4 w-4 ${memberLoading ? "animate-spin" : ""}`} />
-                                        </button>
-                                    </div>
-                                    {memberSearchLoading ? <p className="mt-2 text-xs font-bold text-slate-500">회원 후보를 찾는 중입니다.</p> : null}
-                                    {memberSearchError ? <p className="mt-2 text-xs font-bold text-rose-600">{memberSearchError}</p> : null}
-                                    {memberCandidates.length ? (
-                                        <div className="mt-3 max-h-48 space-y-2 overflow-auto pr-1">
-                                            {memberCandidates.map((member) => (
-                                                <button
-                                                    key={member.memberId}
-                                                    className="w-full rounded-card border border-line bg-surface/80 p-3 text-left hover:border-primary-200 hover:bg-control"
-                                                    onClick={() => reloadMemberDetail(member.memberId)}
-                                                >
-                                                    <div className="text-sm font-black text-slate-900">{member.name || "이름 없음"}</div>
-                                                    <div className="mt-1 text-xs font-bold text-slate-500">{member.email}</div>
-                                                </button>
-                                            ))}
-                                        </div>
-                                    ) : null}
-
-                                    <div className="mt-4">
-                                        {memberLoading ? (
-                                            <div className="h-48 animate-pulse rounded-lg border border-slate-200 bg-slate-50" />
-                                        ) : memberDetail ? (
-                                            <div className="space-y-4">
-                                                <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-                                                    <div className="flex items-start justify-between gap-3">
-                                                        <div className="min-w-0">
-                                                            <h3 className="truncate text-lg font-black text-slate-950">{memberDetail.memberInfo.name}</h3>
-                                                            <p className="truncate text-sm font-bold text-slate-500">{memberDetail.memberInfo.email}</p>
-                                                        </div>
-                                                        <span className="rounded-lg bg-white px-2.5 py-1 text-xs font-black text-slate-700">ID {memberDetail.memberInfo.memberId}</span>
-                                                    </div>
-                                                    <div className="mt-3 flex flex-wrap gap-2">
-                                                        {roleLabels(memberDetail.memberInfo.roles).map((role) => (
-                                                            <span key={role} className="rounded-control border border-line bg-surface/80 px-2.5 py-1 text-xs font-black text-ink">{role}</span>
-                                                        ))}
-                                                        <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-black text-emerald-700">{memberDetail.memberInfo.memberStatusLabel}</span>
-                                                    </div>
-                                                    <div className="mt-4 grid grid-cols-3 gap-2">
-                                                        <MetricTile icon={FileText} label="게시글" value={formatNumber(memberDetail.memberInfo.boardCount)} />
-                                                        <MetricTile icon={ClipboardCheck} label="댓글" value={formatNumber(memberDetail.memberInfo.commentCount)} />
-                                                        <MetricTile icon={Activity} label="레벨" value={formatNumber(memberDetail.memberInfo.level)} />
-                                                    </div>
-                                                    <div className="mt-4 flex flex-wrap gap-2">
-                                                        <button className={dangerButtonClass} disabled={Boolean(actionKey)} onClick={handleCreateMemberSanction} title="선택 회원에게 제재 등록">
-                                                            <Ban className="h-3.5 w-3.5" /> 제재
-                                                        </button>
-                                                        <button className={iconButtonClass} disabled={!isMaster || Boolean(actionKey)} onClick={handleMemberRoleToggle} title={isMaster ? "관리자 권한 토글" : "마스터 전용 작업"}>
-                                                            <ShieldCheck className="h-3.5 w-3.5" /> 권한
-                                                        </button>
-                                                    </div>
-                                                </div>
-
-                                                <div className="rounded-lg border border-slate-200 p-3">
-                                                    <div className="mb-2 text-xs font-black uppercase text-slate-500">제재 이력</div>
-                                                    {memberDetail.sanctions?.length ? memberDetail.sanctions.slice(0, 4).map((sanction) => (
-                                                        <div key={sanction.sanctionId} className="flex items-center justify-between gap-2 border-t border-slate-100 py-2 first:border-t-0">
-                                                            <div className="min-w-0">
-                                                                <p className="truncate text-xs font-black text-slate-800">{sanction.reason || "사유 없음"}</p>
-                                                                <p className="text-[11px] font-bold text-slate-500">{SANCTION_STATUS_LABELS[sanction.sanctionStatus] || sanction.sanctionStatus} · {formatDateTime(sanction.createdAt)}</p>
-                                                            </div>
-                                                            {String(sanction.sanctionStatus).toUpperCase() === "ACTIVE" ? (
-                                                                <button className={iconButtonClass} disabled={Boolean(actionKey)} onClick={() => handleReleaseMemberSanction(sanction)}>해제</button>
+                                <div className="mt-4 space-y-2.5">
+                                    {filteredQueueItems.length ? filteredQueueItems.map((item) => {
+                                        const Icon = item.icon;
+                                        return (
+                                            <article
+                                                key={item.key}
+                                                className="rounded-xl border border-line/85 bg-surface p-4 transition hover:border-line-strong"
+                                            >
+                                                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                            <StatusBadge tone={queueBadgeTone[item.tone] || "neutral"}>
+                                                                <Icon className="h-3 w-3" />
+                                                                {item.urgency}
+                                                            </StatusBadge>
+                                                            {item.meta ? (
+                                                                <span className="text-[11px] font-medium text-ink-subtle">{item.meta}</span>
                                                             ) : null}
                                                         </div>
-                                                    )) : <EmptyState icon={CheckCircle2} title="제재 이력이 없습니다" />}
+                                                        <h3 className="mt-1.5 truncate text-sm font-bold text-ink">{item.title}</h3>
+                                                        <p className="mt-0.5 line-clamp-2 text-xs font-normal leading-relaxed text-ink-muted">{item.subtitle}</p>
+                                                    </div>
+                                                    <div className="shrink-0">{renderQueueActions(item)}</div>
                                                 </div>
+                                            </article>
+                                        );
+                                    }) : (
+                                        <PlatformEmptyState
+                                            compact
+                                            icon={CheckCircle2}
+                                            title="현재 즉시 처리할 항목이 없습니다"
+                                            description="신규 신고나 이상징후가 접수되면 이 인박스에 우선순위로 표시됩니다."
+                                        />
+                                    )}
+                                </div>
+                            </div>
 
-                                                <div className="rounded-lg border border-slate-200 p-3">
-                                                    <div className="mb-2 text-xs font-black uppercase text-slate-500">최근 활동</div>
-                                                    {[...(memberDetail.recentBoards || []).slice(0, 2).map((item) => ({ ...item, kind: "BOARD" })), ...(memberDetail.recentComments || []).slice(0, 2).map((item) => ({ ...item, kind: "COMMENT" }))].map((item) => (
-                                                        <div key={`${item.kind}:${item.boardId || item.commentId}`} className="flex items-center justify-between gap-2 border-t border-slate-100 py-2 first:border-t-0">
-                                                            <div className="min-w-0">
-                                                                <p className="truncate text-xs font-black text-slate-800">{item.title || item.contents}</p>
-                                                                <p className="text-[11px] font-bold text-slate-500">{item.kind === "BOARD" ? "게시글" : "댓글"} · {formatDateTime(item.createdAt)}</p>
-                                                            </div>
-                                                            <button className={item.hiddenYn ? iconButtonClass : dangerButtonClass} disabled={Boolean(actionKey)} onClick={() => handleModeration({ targetType: item.kind, item, hiddenYn: !item.hiddenYn })}>
-                                                                {item.hiddenYn ? "복구" : "숨김"}
-                                                            </button>
-                                                        </div>
-                                                    ))}
+                            <div className="grid gap-5 md:grid-cols-2">
+                                <div className="surface-panel p-5">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2">
+                                            <Megaphone className="h-4 w-4 text-ink-muted" />
+                                            <h2 className="text-sm font-bold text-ink">배너 노출</h2>
+                                            <StatusBadge tone="neutral">{banners.length}</StatusBadge>
+                                        </div>
+                                        <Link className={actionGhostBtn} to="/app/admin/operations?tab=banners">편집</Link>
+                                    </div>
+                                    <div className="mt-4 space-y-2">
+                                        {banners.length ? banners.slice(0, 5).map((banner) => (
+                                            <div key={banner.bannerId} className="flex items-center justify-between gap-3 rounded-xl border border-line/80 bg-control/40 px-3.5 py-2.5">
+                                                <div className="min-w-0">
+                                                    <div className="flex items-center gap-2">
+                                                        <span className={`h-2 w-2 shrink-0 rounded-full ${banner.activeYn ? "bg-emerald-500" : "bg-ink-subtle"}`} />
+                                                        <p className="truncate text-xs font-bold text-ink">{banner.title}</p>
+                                                    </div>
+                                                    <p className="mt-0.5 truncate text-[11px] text-ink-muted">{banner.placement} · 우선순위 {banner.priority}</p>
                                                 </div>
+                                                <button
+                                                    type="button"
+                                                    className={banner.activeYn ? actionGhostBtn : actionPrimaryBtn}
+                                                    disabled={actionKey === `banner:${banner.bannerId}`}
+                                                    onClick={() => handleBannerActive(banner)}
+                                                >
+                                                    {banner.activeYn ? "끄기" : "켜기"}
+                                                </button>
                                             </div>
-                                        ) : (
-                                            <EmptyState icon={UserRound} title="회원을 선택하세요" text="신고·제재 판단 전 회원 활동을 한 번에 확인합니다." />
+                                        )) : (
+                                            <PlatformEmptyState compact icon={Megaphone} title="등록된 배너가 없습니다" />
                                         )}
-                                        {memberError ? <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">{memberError}</p> : null}
                                     </div>
                                 </div>
 
-                                <div className="surface-panel p-4">
-                                    <SectionHeader icon={Clock} title="최근 감사 이력" count={totalOf(dashboard.audits)} action={<Link className={iconButtonClass} to="/app/admin/anomalies">감사</Link>} />
+                                <div className="surface-panel p-5">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2">
+                                            <Film className="h-4 w-4 text-ink-muted" />
+                                            <h2 className="text-sm font-bold text-ink">스트리밍 인박스</h2>
+                                            <StatusBadge tone={readyInboxFiles.length ? "blue" : "neutral"}>{readyInboxFiles.length}</StatusBadge>
+                                        </div>
+                                        <Link className={actionGhostBtn} to="/app/admin/streaming">스튜디오</Link>
+                                    </div>
                                     <div className="mt-4 space-y-2">
-                                        {itemsOf(dashboard.audits).slice(0, 8).map((audit, index) => (
-                                            <div key={pick(audit, "auditId", "audit_id", "id") || `${pick(audit, "createdAt", "created_at")}:${index}`} className="rounded-lg border border-slate-200 p-3">
-                                                <div className="flex items-center justify-between gap-2">
-                                                    <span className="rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-black text-slate-700">{pick(audit, "auditType", "audit_type", "type") || "감사"}</span>
-                                                    <span className="text-[11px] font-bold text-slate-400">{formatDateTime(pick(audit, "createdAt", "created_at"))}</span>
+                                        {readyInboxFiles.slice(0, 4).map((file) => (
+                                            <div key={file.fileName} className="flex items-center justify-between gap-3 rounded-xl border border-line/80 bg-control/40 px-3.5 py-2.5">
+                                                <div className="min-w-0">
+                                                    <p className="truncate text-xs font-bold text-ink">{file.title || file.fileName}</p>
+                                                    <p className="mt-0.5 text-[11px] text-ink-muted">{formatFileSize(file.fileSize)} · {formatDateTime(file.modifiedAt)}</p>
                                                 </div>
-                                                <p className="mt-2 line-clamp-2 text-xs font-bold leading-relaxed text-slate-600">{pick(audit, "message", "description", "reason", "action") || "감사 내용 확인"}</p>
+                                                <button
+                                                    type="button"
+                                                    className={actionPrimaryBtn}
+                                                    disabled={actionKey === `inbox:${file.fileName}`}
+                                                    onClick={() => handleInboxImport(file)}
+                                                >
+                                                    반입
+                                                </button>
                                             </div>
                                         ))}
-                                        {!itemsOf(dashboard.audits).length ? <EmptyState icon={Clock} title="표시할 감사 이력이 없습니다" /> : null}
+                                        {!readyInboxFiles.length ? (
+                                            <PlatformEmptyState compact icon={Inbox} title="반입 가능한 파일이 없습니다" />
+                                        ) : null}
                                     </div>
                                 </div>
-                            </aside>
-                        </main>
+                            </div>
+                        </section>
+
+                        {/* Right: Quick Member 360 Lookup + Recent Audits */}
+                        <aside className="space-y-5">
+                            <div className="surface-panel p-5">
+                                <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                        <UserRound className="h-4 w-4 text-ink-muted" />
+                                        <h2 className="text-base font-bold text-ink">회원 360</h2>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        className={actionGhostBtn}
+                                        disabled={!memberDetail?.memberInfo?.memberId || memberLoading}
+                                        onClick={() => reloadMemberDetail(memberDetail.memberInfo.memberId)}
+                                        title="선택한 회원 상세 새로고침"
+                                    >
+                                        <RefreshCw className={`h-3.5 w-3.5 ${memberLoading ? "animate-spin" : ""}`} />
+                                    </button>
+                                </div>
+
+                                <div className="relative mt-3.5">
+                                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle" />
+                                    <input
+                                        className="input-base pl-9"
+                                        value={memberKeyword}
+                                        maxLength={MEMBER_SEARCH_KEYWORD_MAX_LENGTH}
+                                        onChange={(event) => setMemberKeyword(event.target.value)}
+                                        placeholder="이름, 이메일로 회원 빠른 검색"
+                                    />
+                                </div>
+                                {memberSearchLoading ? <p className="mt-2 text-xs font-medium text-ink-muted">회원 후보를 찾는 중입니다...</p> : null}
+                                {memberSearchError ? <p className="mt-2 text-xs font-semibold text-rose-600 dark:text-rose-400">{memberSearchError}</p> : null}
+                                {memberCandidates.length ? (
+                                    <div className="mt-2.5 max-h-44 space-y-1.5 overflow-auto pr-1">
+                                        {memberCandidates.map((member) => (
+                                            <button
+                                                key={member.memberId}
+                                                type="button"
+                                                className="w-full rounded-xl border border-line bg-control/50 px-3 py-2 text-left transition hover:border-line-strong hover:bg-control"
+                                                onClick={() => reloadMemberDetail(member.memberId)}
+                                            >
+                                                <div className="truncate text-xs font-bold text-ink">{member.name || "이름 없음"}</div>
+                                                <div className="truncate text-[11px] text-ink-muted">{member.email} · #{member.memberId}</div>
+                                            </button>
+                                        ))}
+                                    </div>
+                                ) : null}
+
+                                <div className="mt-4">
+                                    {memberLoading ? (
+                                        <SkeletonBlock className="h-44" />
+                                    ) : memberDetail ? (
+                                        <div className="space-y-3.5">
+                                            <div className="rounded-xl border border-line bg-control/45 p-4">
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <div className="min-w-0">
+                                                        <h3 className="truncate text-base font-bold text-ink">{memberDetail.memberInfo.name}</h3>
+                                                        <p className="truncate text-xs text-ink-muted">{memberDetail.memberInfo.email}</p>
+                                                    </div>
+                                                    <StatusBadge tone="neutral">#{memberDetail.memberInfo.memberId}</StatusBadge>
+                                                </div>
+                                                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                                    {roleLabels(memberDetail.memberInfo.roles).map((role) => (
+                                                        <StatusBadge key={role} tone="blue">{role}</StatusBadge>
+                                                    ))}
+                                                    <StatusBadge tone="emerald">{memberDetail.memberInfo.memberStatusLabel}</StatusBadge>
+                                                </div>
+                                                <dl className="mt-3.5 grid grid-cols-3 gap-2 text-center">
+                                                    <div className="rounded-lg border border-line/70 bg-surface px-2 py-2">
+                                                        <dt className="text-[10px] font-medium text-ink-subtle">게시글</dt>
+                                                        <dd className="mt-0.5 text-sm font-bold tabular-nums text-ink">{formatNumber(memberDetail.memberInfo.boardCount)}</dd>
+                                                    </div>
+                                                    <div className="rounded-lg border border-line/70 bg-surface px-2 py-2">
+                                                        <dt className="text-[10px] font-medium text-ink-subtle">댓글</dt>
+                                                        <dd className="mt-0.5 text-sm font-bold tabular-nums text-ink">{formatNumber(memberDetail.memberInfo.commentCount)}</dd>
+                                                    </div>
+                                                    <div className="rounded-lg border border-line/70 bg-surface px-2 py-2">
+                                                        <dt className="text-[10px] font-medium text-ink-subtle">레벨</dt>
+                                                        <dd className="mt-0.5 text-sm font-bold tabular-nums text-ink">Lv.{formatNumber(memberDetail.memberInfo.level)}</dd>
+                                                    </div>
+                                                </dl>
+                                                <div className="mt-3.5 flex flex-wrap gap-2">
+                                                    <button type="button" className={actionDangerBtn} disabled={Boolean(actionKey)} onClick={openSanctionModal}>
+                                                        <Ban className="h-3.5 w-3.5" /> 제재 등록
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className={actionGhostBtn}
+                                                        disabled={!isMaster || Boolean(actionKey)}
+                                                        onClick={handleMemberRoleToggle}
+                                                        title={isMaster ? "관리자 권한 토글" : "마스터 전용 작업"}
+                                                    >
+                                                        <ShieldCheck className="h-3.5 w-3.5" /> 권한 변경
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            <div className="rounded-xl border border-line p-3.5">
+                                                <div className="mb-2 text-xs font-semibold text-ink-muted">제재 이력</div>
+                                                {memberDetail.sanctions?.length ? memberDetail.sanctions.slice(0, 4).map((sanction) => (
+                                                    <div key={sanction.sanctionId} className="flex items-center justify-between gap-2 border-t border-line/70 py-2 first:border-t-0">
+                                                        <div className="min-w-0">
+                                                            <p className="truncate text-xs font-semibold text-ink">{sanction.reason || "사유 없음"}</p>
+                                                            <p className="text-[11px] text-ink-muted">{SANCTION_STATUS_LABELS[sanction.sanctionStatus] || sanction.sanctionStatus} · {formatDateTime(sanction.createdAt)}</p>
+                                                        </div>
+                                                        {String(sanction.sanctionStatus).toUpperCase() === "ACTIVE" ? (
+                                                            <button type="button" className={actionGhostBtn} disabled={Boolean(actionKey)} onClick={() => handleReleaseMemberSanction(sanction)}>해제</button>
+                                                        ) : null}
+                                                    </div>
+                                                )) : <p className="text-xs text-ink-subtle">제재 이력이 없습니다.</p>}
+                                            </div>
+
+                                            <div className="rounded-xl border border-line p-3.5">
+                                                <div className="mb-2 text-xs font-semibold text-ink-muted">최근 활동</div>
+                                                {[...(memberDetail.recentBoards || []).slice(0, 2).map((item) => ({ ...item, kind: "BOARD" })), ...(memberDetail.recentComments || []).slice(0, 2).map((item) => ({ ...item, kind: "COMMENT" }))].map((item) => (
+                                                    <div key={`${item.kind}:${item.boardId || item.commentId}`} className="flex items-center justify-between gap-2 border-t border-line/70 py-2 first:border-t-0">
+                                                        <div className="min-w-0">
+                                                            <p className="truncate text-xs font-semibold text-ink">{item.title || item.contents}</p>
+                                                            <p className="text-[11px] text-ink-muted">{item.kind === "BOARD" ? "게시글" : "댓글"} · {formatDateTime(item.createdAt)}</p>
+                                                        </div>
+                                                        <button
+                                                            type="button"
+                                                            className={item.hiddenYn ? actionGhostBtn : actionDangerBtn}
+                                                            disabled={Boolean(actionKey)}
+                                                            onClick={() => handleModeration({ targetType: item.kind, item, hiddenYn: !item.hiddenYn })}
+                                                        >
+                                                            {item.hiddenYn ? "복구" : "숨김"}
+                                                        </button>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <PlatformEmptyState
+                                            compact
+                                            icon={UserRound}
+                                            title="회원을 선택하세요"
+                                            description="회원 검색 후 활동·제재·권한을 즉시 확인할 수 있습니다."
+                                        />
+                                    )}
+                                    {memberError ? <p className="mt-3 rounded-xl bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400">{memberError}</p> : null}
+                                </div>
+                            </div>
+
+                            <div className="surface-panel p-5">
+                                <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                        <Clock className="h-4 w-4 text-ink-muted" />
+                                        <h2 className="text-sm font-bold text-ink">최근 감사 이력</h2>
+                                        <StatusBadge tone="neutral">{formatNumber(totalOf(dashboard.audits))}</StatusBadge>
+                                    </div>
+                                    <Link className={actionGhostBtn} to="/app/admin/anomalies?tab=audits">전체</Link>
+                                </div>
+                                <div className="mt-3.5 space-y-2">
+                                    {itemsOf(dashboard.audits).slice(0, 6).map((audit, index) => (
+                                        <div key={pick(audit, "auditId", "audit_id", "id") || `${pick(audit, "createdAt", "created_at")}:${index}`} className="rounded-xl border border-line/80 bg-control/35 p-3">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <StatusBadge tone="neutral">{pick(audit, "auditType", "audit_type", "type") || "감사"}</StatusBadge>
+                                                <span className="text-[11px] text-ink-subtle">{formatDateTime(pick(audit, "createdAt", "created_at"))}</span>
+                                            </div>
+                                            <p className="mt-1.5 line-clamp-2 text-xs font-medium text-ink-muted">
+                                                {pick(audit, "message", "description", "reason", "action") || "감사 내용 확인"}
+                                            </p>
+                                        </div>
+                                    ))}
+                                    {!itemsOf(dashboard.audits).length ? (
+                                        <PlatformEmptyState compact icon={Clock} title="표시할 감사 이력이 없습니다" />
+                                    ) : null}
+                                </div>
+                            </div>
+                        </aside>
+                    </div>
+                </>
+            )}
+
+            {/* 데이터 상태 상세 슬라이드오버 드로어 */}
+            <SlideOverDrawer
+                open={healthDrawerOpen}
+                onClose={() => setHealthDrawerOpen(false)}
+                title="데이터 상태"
+                subtitle="커맨드 센터에 연동된 18개 백엔드 소스의 실시간 조회 결과입니다."
+                widthClass="max-w-md"
+            >
+                <div className="grid grid-cols-2 gap-2.5">
+                    {sourceSummary.entries.map(({ key, label, source }) => (
+                        <div
+                            key={key}
+                            className={`rounded-xl border px-3 py-2.5 text-xs font-semibold ${sourceStatusClass(source)}`}
+                            title={source?.message || (source?.ok ? "정상 조회" : "아직 조회되지 않음")}
+                        >
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="truncate">{label}</span>
+                                <span className="shrink-0 text-[10px] font-bold">
+                                    {source?.skipped ? "권한 밖" : source?.ok ? "정상" : "실패"}
+                                </span>
+                            </div>
+                            {source?.message ? (
+                                <p className="mt-1 line-clamp-2 text-[10px] opacity-80">{source.message}</p>
+                            ) : null}
+                        </div>
+                    ))}
+                </div>
+            </SlideOverDrawer>
+
+            {/* 단일 폼 모달: 회원 제재 등록 */}
+            <ActionFormModal
+                open={sanctionModalOpen}
+                onClose={() => !actionKey && setSanctionModalOpen(false)}
+                title="회원 제재 등록"
+                description={memberDetail?.memberInfo?.email ? `${memberDetail.memberInfo.email} 회원에게 제재를 적용합니다.` : ""}
+                footer={
+                    <>
+                        <button type="button" className="btn-secondary" disabled={Boolean(actionKey)} onClick={() => setSanctionModalOpen(false)}>취소</button>
+                        <button type="button" className="btn-primary bg-rose-600 hover:bg-rose-700" disabled={Boolean(actionKey)} onClick={handleCreateMemberSanction}>
+                            {actionKey.startsWith("member-sanction:") ? "등록 중..." : "제재 적용"}
+                        </button>
                     </>
-                )}
-            </div>
-        </div>
+                }
+            >
+                <div className="space-y-4">
+                    <label className="block space-y-1.5">
+                        <span className="text-xs font-semibold text-ink-muted">제재 사유 (필수)</span>
+                        <textarea
+                            className="input-base min-h-[96px]"
+                            value={sanctionReason}
+                            maxLength={ADMIN_ANOMALY_TEXT_LIMITS.sanctionReason}
+                            onChange={(e) => setSanctionReason(e.target.value)}
+                            placeholder="정책 위반 내용과 근거를 구체적으로 입력하세요."
+                        />
+                    </label>
+                    <label className="block space-y-1.5">
+                        <span className="text-xs font-semibold text-ink-muted">제재 기간 (일수, 비워두면 영구/기본값)</span>
+                        <input
+                            type="number"
+                            min={1}
+                            max={3650}
+                            className="input-base"
+                            value={sanctionDays}
+                            onChange={(e) => setSanctionDays(e.target.value)}
+                            placeholder="예: 7"
+                        />
+                    </label>
+                </div>
+            </ActionFormModal>
+        </AdminWorkspaceShell>
     );
 };
 

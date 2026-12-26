@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { Dices, LayoutGrid, Menu, MessageCircle } from "lucide-react";
+import { Dices, Home, LayoutGrid, Menu, MessageCircle } from "lucide-react";
 import { publishBottomNavVisibility } from "../hooks/useBottomNavVisibility.js";
 
 const shouldRenderBottomNav = () => {
@@ -118,15 +118,16 @@ export const BottomNav = () => {
             aria-hidden={!visible}
             data-bottom-nav="true"
             data-bottom-nav-visible={visible ? "true" : "false"}
-            className={`fixed bottom-0 left-0 right-0 z-50 h-20 border-t border-line/60 px-4 pb-safe transition-transform duration-300 lg:hidden ${
+            className={`fixed bottom-0 left-0 right-0 z-50 h-[4.5rem] border-t border-line bg-surface/95 px-2 pb-safe backdrop-blur-xl transition-transform duration-300 lg:hidden ${
                 visible ? "translate-y-0" : "translate-y-full"
-            } glass`}
+            }`}
         >
-            <div className="mx-auto grid h-full max-w-lg grid-cols-4 items-center gap-1.5">
+            <div className="mx-auto grid h-full max-w-lg grid-cols-5 items-center gap-1">
+                <NavItem to="/app/home" icon={Home} hiddenFromA11y={!visible}>홈</NavItem>
                 <NavItem to="/app" icon={Dices} end forceActive={isGamesPath} hiddenFromA11y={!visible}>게임</NavItem>
                 <NavItem to="/app/boards/FREE_BOARD" icon={LayoutGrid} hiddenFromA11y={!visible}>게시판</NavItem>
                 <NavItem to="/app/chat" icon={MessageCircle} hiddenFromA11y={!visible}>채팅</NavItem>
-                <NavItem to="/app/all-menu" icon={Menu} hiddenFromA11y={!visible}>메뉴</NavItem>
+                <NavItem to="/app/all-menu" icon={Menu} hiddenFromA11y={!visible}>전체</NavItem>
             </div>
         </nav>
     );

@@ -331,19 +331,19 @@ export const LibraryFinder = () => {
 
     return (
         <div className="space-y-6">
-            <div className="rounded-3xl border border-slate-100 bg-white p-6 shadow-sm">
+            <div className="rounded-3xl border border-line bg-surface p-6 shadow-sm">
                 <div className="flex items-center gap-3">
-                    <div className="rounded-2xl bg-emerald-50 p-3 text-emerald-700"><Library className="h-6 w-6" /></div>
+                    <div className="rounded-2xl bg-emerald-500/10 p-3 text-emerald-700"><Library className="h-6 w-6" /></div>
                     <div>
-                        <h1 className="text-xl font-black text-slate-900">도서관 찾기</h1>
-                        <p className="text-sm text-slate-500">내주변 도서관을 찾아보세요.</p>
+                        <h1 className="text-xl font-black text-ink">도서관 찾기</h1>
+                        <p className="text-sm text-ink-muted">내주변 도서관을 찾아보세요.</p>
                     </div>
                 </div>
             </div>
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
                 <div className="lg:col-span-4 space-y-4">
-                    <div className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm space-y-3">
+                    <div className="rounded-3xl border border-line bg-surface p-5 shadow-sm space-y-3">
                         <AddressSearchBox
                             onResolved={handleAddressResolved}
                             placeholder="예: 서울시청, 강남역, 판교역"
@@ -353,29 +353,29 @@ export const LibraryFinder = () => {
                             secondaryAction="resolve"
                         />
                         <div className="grid grid-cols-2 gap-2">
-                            <button onClick={handleLocate} disabled={locatingCurrent} className="flex items-center justify-center gap-1 rounded-xl bg-slate-100 px-3 py-2.5 text-xs font-black text-slate-700 disabled:opacity-60"><LocateFixed className="h-3.5 w-3.5" />내 위치</button>
+                            <button onClick={handleLocate} disabled={locatingCurrent} className="flex items-center justify-center gap-1 rounded-xl bg-control px-3 py-2.5 text-xs font-black text-ink disabled:opacity-60"><LocateFixed className="h-3.5 w-3.5" />내 위치</button>
                             <button onClick={fetchLots} disabled={loading} className="flex items-center justify-center gap-1 rounded-xl bg-primary-600 px-3 py-2.5 text-xs font-black text-white disabled:opacity-60">{loading ? <LoadingSpinner size="sm" text="" /> : <Search className="h-3.5 w-3.5" />}검색</button>
                         </div>
-                        <input value={keyword} onChange={(e) => setKeyword(e.target.value.slice(0, FACILITY_KEYWORD_MAX_LENGTH))} maxLength={FACILITY_KEYWORD_MAX_LENGTH} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm" placeholder="키워드(도서관명)" />
-                        <p className="text-right text-[11px] font-semibold text-slate-400">검색어 {keyword.length}/{FACILITY_KEYWORD_MAX_LENGTH}자</p>
+                        <input value={keyword} onChange={(e) => setKeyword(e.target.value.slice(0, FACILITY_KEYWORD_MAX_LENGTH))} maxLength={FACILITY_KEYWORD_MAX_LENGTH} className="w-full rounded-xl border border-line bg-control px-3 py-2.5 text-sm" placeholder="키워드(도서관명)" />
+                        <p className="text-right text-[11px] font-semibold text-ink-subtle">검색어 {keyword.length}/{FACILITY_KEYWORD_MAX_LENGTH}자</p>
                         <div className="grid grid-cols-2 gap-2">
-                            <input value={radiusKmInput} onChange={(e) => setRadiusKmInput(e.target.value)} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm" placeholder="반경(km)" />
-                            <input value={limitInput} onChange={(e) => setLimitInput(e.target.value)} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm" placeholder="최대개수" />
+                            <input value={radiusKmInput} onChange={(e) => setRadiusKmInput(e.target.value)} className="rounded-xl border border-line bg-control px-3 py-2.5 text-sm" placeholder="반경(km)" />
+                            <input value={limitInput} onChange={(e) => setLimitInput(e.target.value)} className="rounded-xl border border-line bg-control px-3 py-2.5 text-sm" placeholder="최대개수" />
                         </div>
-                        <select value={libraryType} onChange={(e) => setLibraryType(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm">
+                        <select value={libraryType} onChange={(e) => setLibraryType(e.target.value)} className="w-full rounded-xl border border-line bg-control px-3 py-2.5 text-sm">
                             <option value="all">도서관유형: 전체</option>
                             <option value="공공도서관">도서관유형: 공공도서관</option>
                             <option value="작은도서관">도서관유형: 작은도서관</option>
                             <option value="대학도서관">도서관유형: 대학도서관</option>
                             <option value="전문도서관">도서관유형: 전문도서관</option>
                         </select>
-                        <select value={sort} onChange={(e) => setSort(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm">
+                        <select value={sort} onChange={(e) => setSort(e.target.value)} className="w-full rounded-xl border border-line bg-control px-3 py-2.5 text-sm">
                             <option value="distance">거리순</option>
                             <option value="book_count">도서수순</option>
                         </select>
                     </div>
 
-                    <div className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm text-sm font-bold text-slate-800">총 {items.length}건 / 좌석 합계 {summary.seatTotal.toLocaleString("ko-KR")} / 도서 합계 {summary.bookTotal.toLocaleString("ko-KR")}</div>
+                    <div className="rounded-3xl border border-line bg-surface p-5 shadow-sm text-sm font-bold text-ink">총 {items.length}건 / 좌석 합계 {summary.seatTotal.toLocaleString("ko-KR")} / 도서 합계 {summary.bookTotal.toLocaleString("ko-KR")}</div>
 
                     {adminMode && (
                         <CsvImportPanel
@@ -389,9 +389,9 @@ export const LibraryFinder = () => {
                 </div>
 
                 <div className="lg:col-span-8 space-y-4">
-                    <div className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm">
-                        <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-black text-slate-900">네이버 지도</h2><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-black text-emerald-700">결과 {items.length}건</span></div>
-                        <div className="relative h-[360px] overflow-hidden rounded-2xl bg-slate-100">
+                    <div className="rounded-3xl border border-line bg-surface p-5 shadow-sm">
+                        <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-black text-ink">네이버 지도</h2><span className="rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-black text-emerald-700">결과 {items.length}건</span></div>
+                        <div className="relative h-[360px] overflow-hidden rounded-2xl bg-control">
                             <div ref={mapContainerRef} className="h-full w-full" onContextMenu={(e) => e.preventDefault()} />
                             {!mapLoaded && !mapError && <div className="absolute inset-0 flex items-center justify-center bg-slate-900/40 text-white"><LoadingSpinner text="지도를 준비하는 중..." /></div>}
                             {mapError && <div className="absolute inset-0 flex items-center justify-center bg-slate-900/70 text-sm font-bold text-white">지도 SDK 로드 실패</div>}
@@ -399,35 +399,35 @@ export const LibraryFinder = () => {
                     </div>
 
                     {selectedItem && (
-                        <div className="rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50/50 to-white p-5 shadow-sm">
-                            <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-black text-slate-900">선택 도서관 상세</h2><span className="rounded-full bg-white px-3 py-1 text-xs font-black text-emerald-700">ID {getLotId(selectedItem)}</span></div>
-                            <div className="text-base font-black text-slate-900">{selectedItem?.library_name ?? selectedItem?.libraryName ?? "-"}</div>
-                            <div className="mt-1 text-sm text-slate-600">{selectedItem?.road_address ?? selectedItem?.roadAddress ?? "-"}</div>
+                        <div className="rounded-3xl border border-emerald-500/25 bg-gradient-to-br from-emerald-50/50 to-white p-5 shadow-sm">
+                            <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-black text-ink">선택 도서관 상세</h2><span className="rounded-full bg-surface px-3 py-1 text-xs font-black text-emerald-700">ID {getLotId(selectedItem)}</span></div>
+                            <div className="text-base font-black text-ink">{selectedItem?.library_name ?? selectedItem?.libraryName ?? "-"}</div>
+                            <div className="mt-1 text-sm text-ink-muted">{selectedItem?.road_address ?? selectedItem?.roadAddress ?? "-"}</div>
                             <div className="mt-3 grid grid-cols-1 gap-2 text-sm md:grid-cols-2">
-                                <div className="rounded-xl bg-white p-3">
-                                    <div className="text-xs font-black text-slate-400">운영 정보</div>
-                                    <div className="mt-1 text-slate-800">유형: {selectedItem?.library_type ?? selectedItem?.libraryType ?? "-"}</div>
-                                    <div className="text-slate-800">휴관: {selectedItem?.closed_day ?? selectedItem?.closedDay ?? "-"}</div>
-                                    <div className="text-slate-800">평일 {selectedItem?.weekday_start ?? selectedItem?.weekdayStart ?? "-"} ~ {selectedItem?.weekday_end ?? selectedItem?.weekdayEnd ?? "-"}</div>
+                                <div className="rounded-xl bg-surface p-3">
+                                    <div className="text-xs font-black text-ink-subtle">운영 정보</div>
+                                    <div className="mt-1 text-ink">유형: {selectedItem?.library_type ?? selectedItem?.libraryType ?? "-"}</div>
+                                    <div className="text-ink">휴관: {selectedItem?.closed_day ?? selectedItem?.closedDay ?? "-"}</div>
+                                    <div className="text-ink">평일 {selectedItem?.weekday_start ?? selectedItem?.weekdayStart ?? "-"} ~ {selectedItem?.weekday_end ?? selectedItem?.weekdayEnd ?? "-"}</div>
                                 </div>
-                                <div className="rounded-xl bg-white p-3">
-                                    <div className="text-xs font-black text-slate-400">자료/대출</div>
-                                    <div className="mt-1 text-slate-800">열람좌석: {toNumber(selectedItem?.reading_seat_count ?? selectedItem?.readingSeatCount).toLocaleString("ko-KR")}</div>
-                                    <div className="text-slate-800">도서수: {toNumber(selectedItem?.book_count ?? selectedItem?.bookCount).toLocaleString("ko-KR")}</div>
-                                    <div className="text-slate-800">대출권수: {toNumber(selectedItem?.lendable_count ?? selectedItem?.lendableCount)}권 / {toNumber(selectedItem?.lendable_days ?? selectedItem?.lendableDays)}일</div>
+                                <div className="rounded-xl bg-surface p-3">
+                                    <div className="text-xs font-black text-ink-subtle">자료/대출</div>
+                                    <div className="mt-1 text-ink">열람좌석: {toNumber(selectedItem?.reading_seat_count ?? selectedItem?.readingSeatCount).toLocaleString("ko-KR")}</div>
+                                    <div className="text-ink">도서수: {toNumber(selectedItem?.book_count ?? selectedItem?.bookCount).toLocaleString("ko-KR")}</div>
+                                    <div className="text-ink">대출권수: {toNumber(selectedItem?.lendable_count ?? selectedItem?.lendableCount)}권 / {toNumber(selectedItem?.lendable_days ?? selectedItem?.lendableDays)}일</div>
                                 </div>
-                                <div className="rounded-xl bg-white p-3">
-                                    <div className="text-xs font-black text-slate-400">연락/운영기관</div>
-                                    <div className="mt-1 text-slate-800">전화: {selectedItem?.phone_number ?? selectedItem?.phoneNumber ?? "-"}</div>
-                                    <div className="text-slate-800">운영기관: {selectedItem?.operator_name ?? selectedItem?.operatorName ?? "-"}</div>
+                                <div className="rounded-xl bg-surface p-3">
+                                    <div className="text-xs font-black text-ink-subtle">연락/운영기관</div>
+                                    <div className="mt-1 text-ink">전화: {selectedItem?.phone_number ?? selectedItem?.phoneNumber ?? "-"}</div>
+                                    <div className="text-ink">운영기관: {selectedItem?.operator_name ?? selectedItem?.operatorName ?? "-"}</div>
                                 </div>
-                                <div className="rounded-xl bg-white p-3">
-                                    <div className="text-xs font-black text-slate-400">홈페이지</div>
+                                <div className="rounded-xl bg-surface p-3">
+                                    <div className="text-xs font-black text-ink-subtle">홈페이지</div>
                                     {selectedHomepageUrl ? (
                                         <a className="mt-1 inline-flex items-center gap-1 text-emerald-700 hover:underline" href={selectedHomepageUrl} target="_blank" rel="noopener noreferrer">
                                             바로가기<ExternalLink className="h-3.5 w-3.5" />
                                         </a>
-                                    ) : <div className="mt-1 text-slate-500">홈페이지 정보 없음</div>}
+                                    ) : <div className="mt-1 text-ink-muted">홈페이지 정보 없음</div>}
                                 </div>
                             </div>
                         </div>
@@ -435,23 +435,23 @@ export const LibraryFinder = () => {
 
                     <div className="space-y-3">
                         {loading ? (
-                            <div className="rounded-3xl border border-slate-100 bg-white p-8 text-center"><LoadingSpinner text="도서관 데이터를 불러오는 중..." /></div>
+                            <div className="rounded-3xl border border-line bg-surface p-8 text-center"><LoadingSpinner text="도서관 데이터를 불러오는 중..." /></div>
                         ) : items.length === 0 ? (
-                            <div className="rounded-3xl border border-slate-100 bg-white p-8 text-center text-sm font-bold text-slate-400">검색 결과가 없습니다.</div>
+                            <div className="rounded-3xl border border-line bg-surface p-8 text-center text-sm font-bold text-ink-subtle">검색 결과가 없습니다.</div>
                         ) : (
                             items.map((item) => {
                                 const id = getLotId(item);
                                 const selected = String(id) === String(selectedLotId);
                                 return (
-                                    <button key={id} onClick={() => { setSelectedLotId(id); setMobileDetailOpen(true); }} className={`w-full rounded-3xl border p-5 text-left shadow-sm transition-all ${selected ? "border-emerald-300 bg-emerald-50/30" : "border-slate-100 bg-white hover:border-emerald-100"}`}>
+                                    <button key={id} onClick={() => { setSelectedLotId(id); setMobileDetailOpen(true); }} className={`w-full rounded-3xl border p-5 text-left shadow-sm transition-all ${selected ? "border-emerald-300 bg-emerald-500/10/30" : "border-line bg-surface hover:border-emerald-500/25"}`}>
                                         <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                                             <div>
-                                                <h3 className="text-base font-black text-slate-900">{item?.library_name ?? item?.libraryName}</h3>
-                                                <p className="mt-1 text-sm text-slate-500">{item?.road_address ?? item?.roadAddress ?? "-"}</p>
+                                                <h3 className="text-base font-black text-ink">{item?.library_name ?? item?.libraryName}</h3>
+                                                <p className="mt-1 text-sm text-ink-muted">{item?.road_address ?? item?.roadAddress ?? "-"}</p>
                                             </div>
                                             <div className="flex flex-wrap gap-2 text-xs font-black">
-                                                <span className="rounded-xl bg-sky-50 px-2.5 py-1 text-sky-700">거리 {toNumber(item?.distance_km ?? item?.distanceKm).toFixed(2)}km</span>
-                                                <span className="rounded-xl bg-emerald-50 px-2.5 py-1 text-emerald-700">{item?.library_type ?? item?.libraryType ?? "구분없음"}</span>
+                                                <span className="rounded-xl bg-sky-500/10 px-2.5 py-1 text-sky-700">거리 {toNumber(item?.distance_km ?? item?.distanceKm).toFixed(2)}km</span>
+                                                <span className="rounded-xl bg-emerald-500/10 px-2.5 py-1 text-emerald-700">{item?.library_type ?? item?.libraryType ?? "구분없음"}</span>
                                             </div>
                                         </div>
                                     </button>
@@ -464,24 +464,24 @@ export const LibraryFinder = () => {
 
             {mobileDetailOpen && selectedItem && (
                 <div className="fixed inset-0 z-[9999] bg-slate-900/55 p-3 lg:hidden">
-                    <div className="h-full w-full overflow-auto rounded-3xl bg-white p-5 shadow-2xl">
+                    <div className="h-full w-full overflow-auto rounded-3xl bg-surface p-5 shadow-2xl">
                         <div className="mb-4 flex items-center justify-between">
-                            <h2 className="text-lg font-black text-slate-900">도서관 상세</h2>
-                            <button type="button" className="rounded-xl bg-slate-100 p-2 text-slate-600" onClick={() => setMobileDetailOpen(false)} aria-label="상세 닫기"><X className="h-4 w-4" /></button>
+                            <h2 className="text-lg font-black text-ink">도서관 상세</h2>
+                            <button type="button" className="rounded-xl bg-control p-2 text-ink-muted" onClick={() => setMobileDetailOpen(false)} aria-label="상세 닫기"><X className="h-4 w-4" /></button>
                         </div>
-                        <div className="mb-3 text-base font-black text-slate-900">{selectedItem?.library_name ?? selectedItem?.libraryName ?? "-"}</div>
-                        <div className="mb-4 text-sm text-slate-600">{selectedItem?.road_address ?? selectedItem?.roadAddress ?? "-"}</div>
+                        <div className="mb-3 text-base font-black text-ink">{selectedItem?.library_name ?? selectedItem?.libraryName ?? "-"}</div>
+                        <div className="mb-4 text-sm text-ink-muted">{selectedItem?.road_address ?? selectedItem?.roadAddress ?? "-"}</div>
                         <div className="space-y-2 text-sm">
-                            <div className="rounded-xl bg-slate-50 p-3">
-                                <div className="text-xs font-black text-slate-400">운영/연락</div>
-                                <div className="mt-1 text-slate-800">유형: {selectedItem?.library_type ?? selectedItem?.libraryType ?? "-"}</div>
-                                <div className="text-slate-800">휴관: {selectedItem?.closed_day ?? selectedItem?.closedDay ?? "-"}</div>
-                                <div className="text-slate-800">전화: {selectedItem?.phone_number ?? selectedItem?.phoneNumber ?? "-"}</div>
+                            <div className="rounded-xl bg-control p-3">
+                                <div className="text-xs font-black text-ink-subtle">운영/연락</div>
+                                <div className="mt-1 text-ink">유형: {selectedItem?.library_type ?? selectedItem?.libraryType ?? "-"}</div>
+                                <div className="text-ink">휴관: {selectedItem?.closed_day ?? selectedItem?.closedDay ?? "-"}</div>
+                                <div className="text-ink">전화: {selectedItem?.phone_number ?? selectedItem?.phoneNumber ?? "-"}</div>
                             </div>
-                            <div className="rounded-xl bg-slate-50 p-3">
-                                <div className="text-xs font-black text-slate-400">자료</div>
-                                <div className="mt-1 text-slate-800">열람좌석: {toNumber(selectedItem?.reading_seat_count ?? selectedItem?.readingSeatCount)}</div>
-                                <div className="text-slate-800">도서수: {toNumber(selectedItem?.book_count ?? selectedItem?.bookCount)}</div>
+                            <div className="rounded-xl bg-control p-3">
+                                <div className="text-xs font-black text-ink-subtle">자료</div>
+                                <div className="mt-1 text-ink">열람좌석: {toNumber(selectedItem?.reading_seat_count ?? selectedItem?.readingSeatCount)}</div>
+                                <div className="text-ink">도서수: {toNumber(selectedItem?.book_count ?? selectedItem?.bookCount)}</div>
                             </div>
                         </div>
                     </div>

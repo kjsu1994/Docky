@@ -1,26 +1,27 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
-    AlertTriangle,
-    RefreshCw,
-    ShieldAlert,
-    Users,
-    MessageSquare,
-    Eye,
     Activity,
-    Download,
-    Settings,
-    ClipboardList,
-    BellRing,
-    PlusCircle,
-    Save,
-    UserCog,
-    History,
-    UserX,
-    EyeOff,
-    RotateCcw,
-    ScrollText,
+    AlertTriangle,
     ArrowRight,
+    BellRing,
+    ClipboardList,
+    Download,
+    Eye,
+    EyeOff,
+    Flag,
+    History,
+    MessageSquare,
+    PlusCircle,
+    RefreshCw,
+    RotateCcw,
+    Save,
+    ScrollText,
+    Settings,
+    ShieldAlert,
+    UserCog,
+    Users,
+    UserX,
     X,
 } from "lucide-react";
 import {
@@ -33,29 +34,44 @@ import { useAuth } from "../../contexts/AuthContext.jsx";
 import { hasRole, isAdminUser } from "../../utils/authorization.js";
 import { logClientError } from "../../utils/clientDiagnostics.js";
 import { notify, notifyError, notifyLoading, notifySuccess } from "../../utils/toast.js";
-import { LoadingSpinner } from "../../components/LoadingSpinner.jsx";
 import { promptAction } from "../../common/promptAction.jsx";
-import { trapFocus } from "../../utils/focusTrap.js";
+import { AdminWorkspaceShell } from "../../components/admin/AdminWorkspaceShell.jsx";
+import {
+    ActionFormModal,
+    KpiStatCard,
+    PlatformEmptyState,
+    SegmentedTabs,
+    SkeletonBlock,
+    SlideOverDrawer,
+    StatusBadge,
+} from "../../components/ui/PlatformPrimitives.jsx";
 
 const toNumber = (value) => {
     const parsed = Number(value);
-    if (Number.isNaN(parsed) || !Number.isFinite(parsed)) return 0;
-    return parsed;
+    return Number.isNaN(parsed) || !Number.isFinite(parsed) ? 0 : parsed;
 };
 
 const getMemberIdValue = (member) => {
-    const raw = member?.memberId ?? member?.member_id ?? member?.id ?? member?.memberNo ?? member?.member_no ?? member?.member?.memberId ?? member?.member?.member_id ?? null;
+    const raw =
+        member?.memberId ??
+        member?.member_id ??
+        member?.id ??
+        member?.memberNo ??
+        member?.member_no ??
+        member?.member?.memberId ??
+        member?.member?.member_id ??
+        null;
     const parsed = Number(raw);
-    if (!Number.isFinite(parsed) || parsed <= 0) return null;
-    return parsed;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 };
+
 const getBoardIdValue = (board) => board?.boardId ?? board?.board_id ?? null;
 const getCommentIdValue = (comment) => comment?.commentId ?? comment?.comment_id ?? null;
-const getBoardCreatorValue = (board) => board?.boardCreator ?? board?.board_creator ?? '';
-const getWriterNameValue = (comment) => comment?.writerName ?? comment?.writer_name ?? '';
+const getBoardCreatorValue = (board) => board?.boardCreator ?? board?.board_creator ?? "";
+const getWriterNameValue = (comment) => comment?.writerName ?? comment?.writer_name ?? "";
 const getHiddenYnValue = (target) => {
     const value = target?.hiddenYn ?? target?.hidden_yn;
-    return value === "Y" || value === true;
+    return value === "Y" || value === true || value === "true";
 };
 const toHiddenYnBoolean = (value) => {
     if (value === "Y" || value === true) return true;
@@ -89,6 +105,10 @@ const parseReleaseRequestFromMessage = (message) => {
 
 const STATUS_OPTIONS = ["ALL", "NEW", "REVIEWING", "RESOLVED", "FALSE_POSITIVE"];
 const EDITABLE_STATUS_OPTIONS = ["NEW", "REVIEWING", "RESOLVED", "FALSE_POSITIVE"];
+const REPORT_STATUS_OPTIONS = ["ALL", "OPEN", "IN_REVIEW", "RESOLVED", "REJECTED"];
+const SANCTION_STATUS_OPTIONS = ["ALL", "ACTIVE", "RELEASED"];
+const AUDIT_TYPE_OPTIONS = ["ALL", "ROLE", "REPORT", "MODERATION", "SANCTION", "ANOMALY", "BANNER"];
+
 const INCIDENT_STATUS_LABELS = {
     ALL: "전체",
     NEW: "신규",
@@ -121,10 +141,6 @@ const TARGET_TYPE_LABELS = {
     BOARD: "게시글",
     COMMENT: "댓글",
 };
-const ROLE_ACCESS_LABELS = {
-    MASTER: "마스터 권한",
-    ADMIN: "관리자 권한",
-};
 const ROLE_LABELS = {
     ROLE_MASTER: "마스터",
     ROLE_ADMIN: "관리자",
@@ -136,6 +152,7 @@ const MEMBER_STATUS_LABELS = {
     WITHDRAWN: "탈퇴",
     BANNED: "차단",
 };
+
 const labelOf = (labels, value, fallback = "-") => labels?.[value] || value || fallback;
 const roleLabelOf = (role) => ROLE_LABELS[role] || "알 수 없는 권한";
 const roleListLabelOf = (roles) => {
@@ -152,48 +169,20 @@ const roleListLabelOf = (roles) => {
         .map((role) => roleLabelOf(role.trim()))
         .join(", ");
 };
+
 const normalizeNotificationLink = (notification) => {
     const value = String(notification?.linkUrl ?? notification?.link_url ?? "").trim();
     if (!value || value.length > 300) return "";
     if (value !== "/app" && !value.startsWith("/app/")) return "";
-    if (
-        value.startsWith("//") ||
-        /[\\\r\n"'<>]/.test(value)
-    ) {
-        return "";
-    }
+    if (value.startsWith("//") || /[\\\r\n"'<>]/.test(value)) return "";
     return value;
 };
+
 const toIncidentActionKey = (incidentId, actionType) => `${Number(incidentId) || 0}:${actionType || ""}`;
 const compactKeyPart = (value) => String(value ?? "").trim().replace(/\s+/g, " ").slice(0, 120);
 const fallbackKey = (prefix, ...parts) => `${prefix}-${parts.map(compactKeyPart).join("-")}`;
 
-const StatCard = ({ icon: Icon, label, value, tone = "slate", hint = "", title = "" }) => {
-    const toneClass = {
-        slate: "text-slate-600 bg-slate-50/50 border-slate-100",
-        blue: "text-primary-600 bg-primary-50/50 border-primary-100",
-        emerald: "text-emerald-600 bg-emerald-50/50 border-emerald-100",
-        amber: "text-amber-600 bg-amber-50/50 border-amber-100",
-        rose: "text-rose-600 bg-rose-50/50 border-rose-100",
-    };
-
-    return (
-        <div className={`surface-card flex flex-col items-center justify-center p-5 text-center sm:p-6 ${toneClass[tone] || toneClass.slate}`} title={title || undefined}>
-            <div className="mb-3 p-3 rounded-2xl bg-white shadow-sm">
-                <Icon className="h-6 w-6" />
-            </div>
-            <div className="text-[11px] font-black uppercase tracking-widest opacity-70 mb-1">
-                {label}
-            </div>
-            <div className="text-3xl font-black tracking-tight text-slate-900">{value.toLocaleString()}</div>
-            {hint ? (
-                <div className="mt-2 text-[11px] font-black uppercase tracking-widest opacity-70">
-                    {hint}
-                </div>
-            ) : null}
-        </div>
-    );
-};
+const VALID_TABS = new Set(["incidents", "reports", "sanctions", "moderation", "audits", "rules"]);
 
 export const AdminAnomalies = () => {
     const navigate = useNavigate();
@@ -209,10 +198,21 @@ export const AdminAnomalies = () => {
         );
     }, [user]);
 
+    const [searchParams, setSearchParams] = useSearchParams();
+    const initialTab = VALID_TABS.has(searchParams.get("tab")) ? searchParams.get("tab") : "incidents";
+    const [activeTab, setActiveTab] = useState(initialTab);
+
+    const handleTabChange = (nextTab) => {
+        setActiveTab(nextTab);
+        setSearchParams({ tab: nextTab }, { replace: true });
+    };
+
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [savingIncidentId, setSavingIncidentId] = useState(null);
     const [applyingIncidentActionKey, setApplyingIncidentActionKey] = useState("");
+    const [savingRuleMetric, setSavingRuleMetric] = useState("");
+    const [creatingRule, setCreatingRule] = useState(false);
 
     const [summary, setSummary] = useState(null);
     const [events, setEvents] = useState([]);
@@ -253,10 +253,6 @@ export const AdminAnomalies = () => {
     const [releasingSanctionId, setReleasingSanctionId] = useState(null);
     const [releaseDialog, setReleaseDialog] = useState({ open: false, sanctionId: null, memberEmail: "", notificationId: null });
     const [releaseReasonInput, setReleaseReasonInput] = useState("");
-    const releaseDialogRef = useRef(null);
-    const releaseDialogCloseRef = useRef(null);
-    const releaseDialogTitleId = useId();
-    const releaseDialogDescriptionId = useId();
     const releaseReasonInputId = useId();
     const [moderationBoards, setModerationBoards] = useState({ items: [], page: 1, size: 8, totalElements: 0, totalPages: 0 });
     const [moderationComments, setModerationComments] = useState({ items: [], page: 1, size: 8, totalElements: 0, totalPages: 0 });
@@ -274,14 +270,13 @@ export const AdminAnomalies = () => {
     const [statusFilter, setStatusFilter] = useState("ALL");
     const [page, setPage] = useState(1);
     const [incidentList, setIncidentList] = useState({ items: [], page: 1, size: 20, totalElements: 0, totalPages: 0 });
+    const [incidentLoading, setIncidentLoading] = useState(false);
     const [selectedDetail, setSelectedDetail] = useState(null);
+    const [detailLoading, setDetailLoading] = useState(false);
     const [ruleDrafts, setRuleDrafts] = useState({});
     const [incidentDrafts, setIncidentDrafts] = useState({});
     const [newRule, setNewRule] = useState({ metric: "", hardLimitPerMinute: 60, zScoreThreshold: 3.0, enabled: true });
 
-    const REPORT_STATUS_OPTIONS = ["ALL", "OPEN", "IN_REVIEW", "RESOLVED", "REJECTED"];
-    const SANCTION_STATUS_OPTIONS = ["ALL", "ACTIVE", "RELEASED"];
-    const AUDIT_TYPE_OPTIONS = ["ALL", "ROLE", "REPORT", "MODERATION", "SANCTION", "ANOMALY", "BANNER"];
     const activeSanctionMemberIds = useMemo(() => {
         const ids = new Set();
         (sanctions.items || []).forEach((item) => {
@@ -293,29 +288,48 @@ export const AdminAnomalies = () => {
         });
         return ids;
     }, [sanctions]);
+
     const fetchIncidents = async (nextStatus = statusFilter, nextPage = page) => {
-        const payload = await adminAnomaliesAdapter.fetchIncidents(nextStatus, nextPage, 20);
-        setIncidentList(payload);
-        setIncidentDrafts(
-            (payload.items || []).reduce((acc, item) => {
-                acc[item.incidentId] = {
-                    incidentStatus: item.incidentStatus,
-                    assignee: item.assignee || "",
-                    note: item.note || "",
-                };
-                return acc;
-            }, {})
-        );
+        setIncidentLoading(true);
+        try {
+            const payload = await adminAnomaliesAdapter.fetchIncidents(nextStatus, nextPage, 20);
+            setIncidentList(payload);
+            setIncidentDrafts(
+                (payload.items || []).reduce((acc, item) => {
+                    acc[item.incidentId] = {
+                        incidentStatus: item.incidentStatus,
+                        assignee: item.assignee || "",
+                        note: item.note || "",
+                    };
+                    return acc;
+                }, {}),
+            );
+        } catch (err) {
+            notifyError(adminAnomaliesErrorMessage(err, "이상징후 사건 목록을 불러오지 못했습니다."));
+        } finally {
+            setIncidentLoading(false);
+        }
     };
 
     const fetchDetail = async (incidentId) => {
-        setSelectedDetail(await adminAnomaliesAdapter.fetchIncidentDetail(incidentId));
+        setDetailLoading(true);
+        try {
+            setSelectedDetail(await adminAnomaliesAdapter.fetchIncidentDetail(incidentId));
+        } catch (err) {
+            notifyError(adminAnomaliesErrorMessage(err, "사건 상세 정보를 불러오지 못했습니다."));
+        } finally {
+            setDetailLoading(false);
+        }
     };
 
     const fetchNotifications = async () => {
-        const payload = await adminAnomaliesAdapter.fetchNotifications({ readYn: false, page: 1, size: 8 });
-        setNotifications(payload?.items || []);
-        setNotificationUnreadCount(payload?.unreadCount || 0);
+        try {
+            const payload = await adminAnomaliesAdapter.fetchNotifications({ readYn: false, page: 1, size: 8 });
+            setNotifications(payload?.items || []);
+            setNotificationUnreadCount(payload?.unreadCount || 0);
+        } catch {
+            // Non-blocking refresh
+        }
     };
 
     const fetchReports = async (status = reportStatusFilter) => {
@@ -376,7 +390,6 @@ export const AdminAnomalies = () => {
             setSanctionSearchError("");
             return;
         }
-
         setSanctionMemberLoading(true);
         setSanctionSearchError("");
         try {
@@ -398,7 +411,7 @@ export const AdminAnomalies = () => {
         try {
             await navigator.clipboard.writeText(String(memberId));
             notifySuccess(`회원 ID #${memberId}를 복사했습니다.`);
-        } catch (err) {
+        } catch {
             notifyError("회원 ID를 복사하지 못했습니다.");
         }
     };
@@ -416,10 +429,7 @@ export const AdminAnomalies = () => {
         setModerationLoading(true);
         setModerationError("");
         try {
-            await Promise.all([
-                fetchModerationBoards(hidden),
-                fetchModerationComments(hidden),
-            ]);
+            await Promise.all([fetchModerationBoards(hidden), fetchModerationComments(hidden)]);
             return true;
         } catch (err) {
             const message = adminAnomaliesErrorMessage(err, "콘텐츠 검토 목록을 불러오지 못했습니다.");
@@ -516,33 +526,24 @@ export const AdminAnomalies = () => {
             setRules(nextRules);
             setIncidentList(nextIncidents);
             const nextNotifications = dashboard.notifications || { items: [], unreadCount: 0 };
-            const nextReports = dashboard.reports || { items: [], page: 1, size: 10, totalElements: 0, totalPages: 0 };
-            const nextSanctions = dashboard.sanctions || { items: [], page: 1, size: 10, totalElements: 0, totalPages: 0 };
-            const nextReleaseRequests = dashboard.releaseRequests || { items: [], page: 1, size: 50, totalElements: 0, totalPages: 0 };
-            const nextModerationBoards = dashboard.moderationBoards || { items: [], page: 1, size: 8, totalElements: 0, totalPages: 0 };
-            const nextModerationComments = dashboard.moderationComments || { items: [], page: 1, size: 8, totalElements: 0, totalPages: 0 };
-            const nextAudits = dashboard.audits || { items: [], page: 1, size: 10, totalElements: 0, totalPages: 0 };
-            const nextRoleMembers = dashboard.roleMembers || { items: [], page: 1, size: 10, totalElements: 0, totalPages: 0 };
-            const nextRoleAudits = dashboard.roleAudits || { items: [], page: 1, size: 10, totalElements: 0, totalPages: 0 };
-            const nextRealtimeOperations = dashboard.realtimeOperations || null;
             setNotifications(nextNotifications.items || []);
             setNotificationUnreadCount(nextNotifications.unreadCount || 0);
-            setRealtimeOperations(nextRealtimeOperations);
+            setRealtimeOperations(dashboard.realtimeOperations || null);
             setRealtimeOperationsError(sectionError("realtimeOperations"));
-            setReportList(nextReports);
+            setReportList(dashboard.reports || { items: [], page: 1, size: 10, totalElements: 0, totalPages: 0 });
             setReportError(sectionError("reports"));
-            setSanctions(nextSanctions);
+            setSanctions(dashboard.sanctions || { items: [], page: 1, size: 10, totalElements: 0, totalPages: 0 });
             setSanctionError(sectionError("sanctions"));
-            setReleaseRequests(nextReleaseRequests);
+            setReleaseRequests(dashboard.releaseRequests || { items: [], page: 1, size: 50, totalElements: 0, totalPages: 0 });
             setReleaseRequestError(sectionError("releaseRequests"));
-            setModerationBoards(nextModerationBoards);
-            setModerationComments(nextModerationComments);
+            setModerationBoards(dashboard.moderationBoards || { items: [], page: 1, size: 8, totalElements: 0, totalPages: 0 });
+            setModerationComments(dashboard.moderationComments || { items: [], page: 1, size: 8, totalElements: 0, totalPages: 0 });
             setModerationError([sectionError("moderationBoards"), sectionError("moderationComments")].filter(Boolean).join(" "));
-            setAuditItems(nextAudits);
+            setAuditItems(dashboard.audits || { items: [], page: 1, size: 10, totalElements: 0, totalPages: 0 });
             setAuditError(sectionError("audits"));
             if (isMaster) {
-                setRoleMembers(nextRoleMembers);
-                setRoleAudits(nextRoleAudits);
+                setRoleMembers(dashboard.roleMembers || { items: [], page: 1, size: 10, totalElements: 0, totalPages: 0 });
+                setRoleAudits(dashboard.roleAudits || { items: [], page: 1, size: 10, totalElements: 0, totalPages: 0 });
                 setRoleMemberError(sectionError("roleMembers"));
                 setRoleAuditError(sectionError("roleAudits"));
             } else {
@@ -557,7 +558,7 @@ export const AdminAnomalies = () => {
                         enabled: rule.enabled,
                     };
                     return acc;
-                }, {})
+                }, {}),
             );
             setIncidentDrafts(
                 (nextIncidents.items || []).reduce((acc, item) => {
@@ -567,7 +568,7 @@ export const AdminAnomalies = () => {
                         note: item.note || "",
                     };
                     return acc;
-                }, {})
+                }, {}),
             );
         } catch (err) {
             setError(adminAnomaliesErrorMessage(err, "관리자 대시보드를 불러오지 못했습니다."));
@@ -576,50 +577,28 @@ export const AdminAnomalies = () => {
         }
     };
 
+    // 버그 #7 수정: isMaster 변경 시에도 권한 섹션 정상 동기화
     useEffect(() => {
         if (!isAdmin) {
             setLoading(false);
             return;
         }
         fetchDashboard("ALL", 1);
-    }, [isAdmin]);
+    }, [isAdmin, isMaster]);
 
     useEffect(() => {
-        const timer = setTimeout(() => {
+        if (!isAdmin) return undefined;
+        const timer = window.setTimeout(() => {
             fetchSanctionMembers(sanctionKeyword);
         }, 250);
-        return () => clearTimeout(timer);
-    }, [sanctionKeyword]);
+        return () => window.clearTimeout(timer);
+    }, [isAdmin, sanctionKeyword]);
 
-    useEffect(() => {
-        if (!releaseDialog.open) return undefined;
-        const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        const previousOverflow = document.body.style.overflow;
-        const onKeyDown = (event) => {
-            if (event.key === "Escape") {
-                closeReleaseDialog();
-                return;
-            }
-            trapFocus(event, releaseDialogRef.current);
-        };
-
-        document.body.style.overflow = "hidden";
-        window.addEventListener("keydown", onKeyDown);
-        window.setTimeout(() => releaseDialogCloseRef.current?.focus(), 0);
-
-        return () => {
-            document.body.style.overflow = previousOverflow;
-            window.removeEventListener("keydown", onKeyDown);
-            if (previousFocus?.isConnected && typeof previousFocus.focus === "function") {
-                previousFocus.focus();
-            }
-        };
-    }, [releaseDialog.open, releasingSanctionId]);
-
+    // 버그 #6 수정: 사건 필터 변경 시 15개 전체 API 대신 사건 목록만 선택 갱신
     const changeFilter = async (nextStatus) => {
         setStatusFilter(nextStatus);
         setPage(1);
-        await fetchDashboard(nextStatus, 1);
+        await fetchIncidents(nextStatus, 1);
     };
 
     const changePage = async (nextPage) => {
@@ -639,6 +618,7 @@ export const AdminAnomalies = () => {
         await fetchReports(nextStatus);
     };
 
+    // 버그 #6 수정: 에러 핸들링·토스트 추가 + 불필요한 15개 API 재호출 제거
     const saveIncidentInline = async (incidentId) => {
         const draft = incidentDrafts[incidentId];
         if (!draft) return;
@@ -646,11 +626,13 @@ export const AdminAnomalies = () => {
         setSavingIncidentId(incidentId);
         try {
             await adminAnomaliesAdapter.updateIncident(incidentId, draft);
+            notifySuccess(`사건 #${incidentId} 변경사항을 저장했습니다.`);
             await fetchIncidents(statusFilter, page);
             if (selectedDetail?.incident?.incidentId === incidentId) {
                 await fetchDetail(incidentId);
             }
-            await fetchDashboard(statusFilter, page);
+        } catch (err) {
+            notifyError(adminAnomaliesErrorMessage(err, "사건 상태를 저장하지 못했습니다."));
         } finally {
             setSavingIncidentId(null);
         }
@@ -662,9 +644,7 @@ export const AdminAnomalies = () => {
             notifyError("사건 ID가 올바르지 않습니다.");
             return false;
         }
-        if (applyingIncidentActionKey) {
-            return false;
-        }
+        if (applyingIncidentActionKey) return false;
 
         const actionKey = toIncidentActionKey(normalizedIncidentId, actionType);
         setApplyingIncidentActionKey(actionKey);
@@ -696,7 +676,6 @@ export const AdminAnomalies = () => {
             notifySuccess("조치를 실행했습니다.");
             await fetchIncidents(statusFilter, page);
             await fetchDetail(normalizedIncidentId);
-            await fetchDashboard(statusFilter, page);
             return true;
         } catch (err) {
             notifyError(adminAnomaliesErrorMessage(err, "이상징후 조치를 실행하지 못했습니다."));
@@ -708,7 +687,7 @@ export const AdminAnomalies = () => {
 
     const removeNotificationLocally = (normalizedId) => {
         setNotifications((prev) =>
-            (prev || []).filter((item) => Number(item?.notificationId ?? item?.notification_id) !== normalizedId)
+            (prev || []).filter((item) => Number(item?.notificationId ?? item?.notification_id) !== normalizedId),
         );
         setReleaseRequests((prev) => ({
             ...prev,
@@ -724,9 +703,7 @@ export const AdminAnomalies = () => {
             notifyError("알림 ID가 올바르지 않습니다.");
             return false;
         }
-        if (markingNotificationIds.has(normalizedId)) {
-            return false;
-        }
+        if (markingNotificationIds.has(normalizedId)) return false;
 
         setMarkingNotificationIds((prev) => new Set(prev).add(normalizedId));
         try {
@@ -735,13 +712,10 @@ export const AdminAnomalies = () => {
             return true;
         } catch (err) {
             const missingNotification =
-                err?.response?.status === 404 ||
-                err?.response?.data?.code === "ADMIN_NOTIFICATION_NOT_FOUND";
+                err?.response?.status === 404 || err?.response?.data?.code === "ADMIN_NOTIFICATION_NOT_FOUND";
             if (missingNotification) {
                 removeNotificationLocally(normalizedId);
-                if (!quietMissing) {
-                    notify("이미 처리되었거나 삭제된 알림입니다.");
-                }
+                if (!quietMissing) notify("이미 처리되었거나 삭제된 알림입니다.");
                 return true;
             }
             notifyError(adminAnomaliesErrorMessage(err, "알림을 읽음 처리하지 못했습니다."));
@@ -756,20 +730,13 @@ export const AdminAnomalies = () => {
     };
 
     const markAllNotificationsRead = async () => {
-        if (markingAllNotifications || (!notifications.length && toNumber(notificationUnreadCount) <= 0)) {
-            return;
-        }
+        if (markingAllNotifications || (!notifications.length && toNumber(notificationUnreadCount) <= 0)) return;
         setMarkingAllNotifications(true);
         try {
             await adminAnomaliesAdapter.markAllNotificationsRead();
             setNotifications([]);
             setNotificationUnreadCount(0);
-            setReleaseRequests((prev) => ({
-                ...prev,
-                items: [],
-                totalElements: 0,
-                totalPages: 0,
-            }));
+            setReleaseRequests({ items: [], page: 1, size: 50, totalElements: 0, totalPages: 0 });
             setReleaseRequestError("");
             notifySuccess("모든 알림을 읽음 처리했습니다.");
         } catch (err) {
@@ -787,8 +754,7 @@ export const AdminAnomalies = () => {
         }
         if (reportLoading || updatingReportKey) return;
 
-        const actionKey = `${normalizedReportId}:${reportStatus}`;
-        setUpdatingReportKey(actionKey);
+        setUpdatingReportKey(`${normalizedReportId}:${reportStatus}`);
         try {
             const adminNote = await promptAction({
                 title: "신고 처리 메모",
@@ -807,9 +773,9 @@ export const AdminAnomalies = () => {
             setUpdatingReportKey("");
         }
     };
+
     const createSanction = async () => {
         if (creatingSanction) return;
-
         const selectedMemberId = getMemberIdValue(selectedSanctionMember);
         if (!selectedMemberId) {
             notifyError("제재할 회원을 선택하세요.");
@@ -853,9 +819,7 @@ export const AdminAnomalies = () => {
             return false;
         }
         if (releasingSanctionId !== null) return false;
-
-        const providedReason = typeof options.reason === "string" ? options.reason : "";
-        const reason = providedReason.trim();
+        const reason = typeof options.reason === "string" ? options.reason.trim() : "";
         if (!reason) {
             notifyError("제재 해제 사유를 입력하세요.");
             return false;
@@ -865,10 +829,7 @@ export const AdminAnomalies = () => {
         const loadingToast = await notifyLoading("제재를 해제하는 중입니다...");
         try {
             const notificationId = Number(options.notificationId);
-            await adminAnomaliesAdapter.releaseSanction(normalizedSanctionId, {
-                reason,
-                notificationId,
-            });
+            await adminAnomaliesAdapter.releaseSanction(normalizedSanctionId, { reason, notificationId });
             if (Number.isFinite(notificationId) && notificationId > 0) {
                 await markNotificationRead(notificationId, { quietMissing: true });
             }
@@ -899,17 +860,11 @@ export const AdminAnomalies = () => {
 
     const confirmReleaseDialog = async () => {
         if (releasingSanctionId !== null) return;
-        if (!Number.isFinite(Number(releaseDialog.sanctionId)) || Number(releaseDialog.sanctionId) <= 0) {
-            notifyError("제재 ID가 올바르지 않습니다.");
-            return;
-        }
         const released = await releaseSanction(Number(releaseDialog.sanctionId), {
             reason: releaseReasonInput,
             notificationId: releaseDialog.notificationId,
         });
-        if (released) {
-            closeReleaseDialog();
-        }
+        if (released) closeReleaseDialog();
     };
 
     const updateBoardHidden = async (boardId, hiddenYn) => {
@@ -920,10 +875,7 @@ export const AdminAnomalies = () => {
         }
         if (moderationLoading || moderationActionKey) return;
         const normalizedHiddenYn = toHiddenYnBoolean(hiddenYn);
-        if (normalizedHiddenYn === null) {
-            notifyError("숨김 상태 값이 올바르지 않습니다.");
-            return;
-        }
+        if (normalizedHiddenYn === null) return;
 
         setModerationActionKey(`board:${normalizedBoardId}`);
         setModerationError("");
@@ -956,10 +908,7 @@ export const AdminAnomalies = () => {
         }
         if (moderationLoading || moderationActionKey) return;
         const normalizedHiddenYn = toHiddenYnBoolean(hiddenYn);
-        if (normalizedHiddenYn === null) {
-            notifyError("숨김 상태 값이 올바르지 않습니다.");
-            return;
-        }
+        if (normalizedHiddenYn === null) return;
 
         setModerationActionKey(`comment:${normalizedCommentId}`);
         setModerationError("");
@@ -984,24 +933,6 @@ export const AdminAnomalies = () => {
         }
     };
 
-    const changeSanctionFilter = async (status) => {
-        if (sanctionLoading || creatingSanction || releasingSanctionId !== null) return;
-        setSanctionStatusFilter(status);
-        await fetchSanctions(status);
-    };
-
-    const changeModerationFilter = async (hiddenFilter) => {
-        if (moderationLoading || moderationActionKey) return;
-        setModerationHiddenFilter(hiddenFilter);
-        await refreshModerationItems(hiddenFilter);
-    };
-
-    const changeAuditFilter = async (type) => {
-        if (auditLoading) return;
-        setAuditTypeFilter(type);
-        await fetchAudits(type);
-    };
-
     const hasAdminRole = (roles) => Array.isArray(roles) && roles.includes("ROLE_ADMIN");
 
     const updateMemberAdminRole = async (member) => {
@@ -1012,7 +943,6 @@ export const AdminAnomalies = () => {
         }
         const currentRoles = Array.isArray(member.roles) ? member.roles : [];
         const hasAdmin = hasAdminRole(currentRoles);
-        // ROLE_USER는 유지하고 ROLE_ADMIN만 토글한다.
         const nextRoles = hasAdmin
             ? currentRoles.filter((role) => role !== "ROLE_ADMIN")
             : Array.from(new Set([...currentRoles, "ROLE_ADMIN"]));
@@ -1038,10 +968,6 @@ export const AdminAnomalies = () => {
         }
     };
 
-    const searchRoleMembers = async () => {
-        await refreshRoleMembers();
-    };
-
     const refreshRules = async () => {
         const nextRules = await adminAnomaliesAdapter.fetchRules();
         setRules(nextRules);
@@ -1053,34 +979,48 @@ export const AdminAnomalies = () => {
                     enabled: rule.enabled,
                 };
                 return acc;
-            }, {})
+            }, {}),
         );
     };
 
+    // 버그 #6 수정: 규칙 수정/생성에 try/catch + 로딩 + 토스트 피드백 추가
     const saveRule = async (metric) => {
         const draft = ruleDrafts[metric];
-        if (!draft) return;
-
-        await adminAnomaliesAdapter.saveRule(metric, draft);
-
-        await refreshRules();
+        if (!draft || savingRuleMetric) return;
+        setSavingRuleMetric(metric);
+        try {
+            await adminAnomaliesAdapter.saveRule(metric, draft);
+            await refreshRules();
+            notifySuccess(`탐지 규칙 '${metric}'을 저장했습니다.`);
+        } catch (err) {
+            notifyError(adminAnomaliesErrorMessage(err, "탐지 규칙 저장에 실패했습니다."));
+        } finally {
+            setSavingRuleMetric("");
+        }
     };
 
     const createRule = async () => {
+        if (creatingRule) return;
         if (!newRule.metric.trim()) {
             notifyError("지표 이름을 입력하세요.");
             return;
         }
-
-        await adminAnomaliesAdapter.createRule({
-            metric: newRule.metric.trim(),
-            hardLimitPerMinute: Number(newRule.hardLimitPerMinute) || 1,
-            zScoreThreshold: Number(newRule.zScoreThreshold) || 1,
-            enabled: Boolean(newRule.enabled),
-        });
-
-        setNewRule({ metric: "", hardLimitPerMinute: 60, zScoreThreshold: 3.0, enabled: true });
-        await refreshRules();
+        setCreatingRule(true);
+        try {
+            await adminAnomaliesAdapter.createRule({
+                metric: newRule.metric.trim(),
+                hardLimitPerMinute: Number(newRule.hardLimitPerMinute) || 1,
+                zScoreThreshold: Number(newRule.zScoreThreshold) || 1,
+                enabled: Boolean(newRule.enabled),
+            });
+            setNewRule({ metric: "", hardLimitPerMinute: 60, zScoreThreshold: 3.0, enabled: true });
+            await refreshRules();
+            notifySuccess("새 탐지 규칙을 생성했습니다.");
+        } catch (err) {
+            notifyError(adminAnomaliesErrorMessage(err, "탐지 규칙 생성에 실패했습니다."));
+        } finally {
+            setCreatingRule(false);
+        }
     };
 
     const downloadReport = async () => {
@@ -1108,1294 +1048,1101 @@ export const AdminAnomalies = () => {
 
     const realtimeCounters = Array.isArray(realtimeOperations?.counters) ? realtimeOperations.counters : [];
     const realtimeFullSyncFromCounters = realtimeCounters
-        .filter((counter) => String(counter?.operation || "") === "replay_sync"
-            && String(counter?.outcome || "") === "full_sync_required")
+        .filter((counter) => String(counter?.operation || "") === "replay_sync" && String(counter?.outcome || "") === "full_sync_required")
         .reduce((sum, counter) => sum + toNumber(counter?.count), 0);
     const realtimeFullSyncValue = realtimeOperations?.fullSyncRequiredEvents ?? realtimeOperations?.full_sync_required_events;
-    const realtimeFullSyncEvents = realtimeFullSyncValue === undefined
-        ? realtimeFullSyncFromCounters
-        : toNumber(realtimeFullSyncValue);
-    const realtimeRedisAvailable = !realtimeOperations
-        || (realtimeOperations.redisAvailable ?? realtimeOperations.redis_available) !== false;
+    const realtimeFullSyncEvents = realtimeFullSyncValue === undefined ? realtimeFullSyncFromCounters : toNumber(realtimeFullSyncValue);
+    const realtimeRedisAvailable = !realtimeOperations || (realtimeOperations.redisAvailable ?? realtimeOperations.redis_available) !== false;
     const realtimeOperationsUnavailable = Boolean(realtimeOperationsError) || !realtimeRedisAvailable;
-    const realtimeOperationsHint = realtimeOperationsUnavailable
-        ? "source unavailable"
-        : realtimeFullSyncEvents > 0 ? "needs review" : "";
-    const realtimeOperationsTitle = realtimeOperationsError
-        || (!realtimeRedisAvailable ? "Realtime operations Redis unavailable" : "Realtime replay full-sync recoveries in the last 60 minutes");
+    const realtimeOperationsHint = realtimeOperationsUnavailable ? "source unavailable" : realtimeFullSyncEvents > 0 ? "needs review" : "";
+    const realtimeOperationsTitle =
+        realtimeOperationsError ||
+        (!realtimeRedisAvailable ? "Realtime operations Redis unavailable" : "Realtime replay full-sync recoveries in the last 60 minutes");
 
     if (!isAdmin) {
         return (
-            <div className="surface-panel space-y-4 p-6 text-center text-rose-800 sm:p-10">
-                <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-white shadow-sm">
-                    <ShieldAlert className="h-8 w-8 text-rose-500" />
+            <div className="surface-panel mx-auto max-w-md space-y-4 p-8 text-center">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/12 text-rose-600 dark:text-rose-400">
+                    <ShieldAlert className="h-6 w-6" />
                 </div>
-                <h1 className="text-xl font-black">관리자 전용</h1>
-                <p className="text-sm font-medium opacity-70">관리자 권한이 필요한 대시보드입니다.</p>
-            </div>
-        );
-    }
-
-    if (loading) return <LoadingSpinner text="관리자 대시보드를 불러오는 중입니다..." />;
-
-    if (error) {
-        return (
-            <div className="surface-panel space-y-4 p-6 text-center text-rose-800 sm:p-10">
-                <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-white shadow-sm">
-                    <AlertTriangle className="h-8 w-8 text-rose-500" />
-                </div>
-                <h1 className="text-xl font-black">불러오기 실패</h1>
-                <p className="text-sm font-medium opacity-70 mb-4">{error}</p>
-                <button
-                    onClick={() => fetchDashboard(statusFilter, page)}
-                    className="btn-primary"
-                >
-                    <RefreshCw className="mr-2 h-4 w-4" /> 다시 시도
-                </button>
+                <h1 className="text-lg font-bold text-ink">관리자 전용</h1>
+                <p className="text-sm text-ink-muted">관리자 권한이 필요한 대시보드입니다.</p>
             </div>
         );
     }
 
     return (
-        <section className="space-y-8 animate-fade-in pb-10">
-            <div className="flex flex-wrap items-center justify-between gap-6 px-2">
-                <div className="space-y-1">
-                    <h1 className="text-3xl font-black tracking-tight text-slate-900">관리자 대시보드</h1>
-                    <p className="text-sm font-medium text-slate-400">운영, 보안, 신고, 제재 상태를 한 화면에서 확인합니다.</p>
-                </div>
-                <div className="flex items-center gap-3">
+        <AdminWorkspaceShell
+            title="신뢰 · 안전 센터"
+            description="이상징후 사건, 사용자 신고, 회원 제재, 콘텐츠 검토, 권한 및 탐지 규칙을 업무별 탭으로 집중 관리합니다."
+            isMaster={isMaster}
+            actions={
+                <>
                     <button
+                        type="button"
                         onClick={() => fetchDashboard(statusFilter, page)}
-                        className="btn-secondary py-2.5 px-4"
+                        disabled={loading}
+                        className="btn-secondary"
                     >
-                        <RefreshCw className="h-4 w-4" />
+                        <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+                        새로고침
                     </button>
                     <button
+                        type="button"
                         onClick={downloadReport}
                         disabled={reportDownloading}
                         className="btn-primary"
                     >
-                        {reportDownloading ? <LoadingSpinner size="sm" text="" /> : <Download className="mr-2 h-4 w-4" />}
+                        <Download className="h-4 w-4" />
                         {reportDownloading ? "준비 중..." : "보고서 다운로드"}
                     </button>
-                </div>
-            </div>
-
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 sm:gap-6">
-                <StatCard icon={Users} label="전체 회원" value={toNumber(summary?.total_members ?? summary?.totalMembers)} tone="blue" />
-                <StatCard icon={MessageSquare} label="전체 게시글" value={toNumber(summary?.total_boards ?? summary?.totalBoards)} tone="emerald" />
-                <StatCard icon={Eye} label="오늘 방문자" value={toNumber(summary?.today_visitors ?? summary?.todayVisitors)} tone="amber" />
-                <StatCard icon={Activity} label="이상징후 이벤트" value={events.length} tone="slate" />
-                <StatCard
-                    icon={RefreshCw}
-                    label="Realtime resync"
-                    value={realtimeFullSyncEvents}
-                    tone={realtimeOperationsUnavailable ? "rose" : realtimeFullSyncEvents > 0 ? "amber" : "slate"}
-                    hint={realtimeOperationsHint}
-                    title={realtimeOperationsTitle}
-                />
-            </div>
-
-            <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-                <div className="surface-panel p-5 sm:p-8">
-                    <h2 className="mb-6 flex items-center gap-2 text-lg font-black text-slate-900 tracking-tight">
-                        <div className="p-2 rounded-xl bg-primary-50 text-primary-600">
-                            <ClipboardList className="h-5 w-5" />
-                        </div>
-                        이상징후 KPI (7일)
-                    </h2>
-                    <div className="space-y-4 text-sm">
-                        {[
-                            { label: "전체 사건", val: toNumber(kpi?.totalIncidents) },
-                            { label: "신규", val: toNumber(kpi?.newCount), color: "text-primary-600" },
-                            { label: "검토 중", val: toNumber(kpi?.reviewingCount), color: "text-amber-600" },
-                            { label: "해결", val: toNumber(kpi?.resolvedCount), color: "text-emerald-600" },
-                            { label: "오탐", val: toNumber(kpi?.falsePositiveCount), color: "text-slate-400" },
-                        ].map(item => (
-                            <div key={item.label} className="flex justify-between items-center py-1 border-b border-slate-50 last:border-0">
-                                <span className="font-bold text-slate-500">{item.label}</span>
-                                <b className={`text-base font-black ${item.color || "text-slate-900"}`}>{item.val}</b>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-
-                <div className="surface-panel p-5 sm:p-8 xl:col-span-2">
-                    <h2 className="mb-6 flex items-center gap-2 text-lg font-black text-slate-900 tracking-tight">
-                        <div className="p-2 rounded-xl bg-primary-50 text-primary-600">
-                            <BellRing className="h-5 w-5" />
-                        </div>
-                        실시간 이상징후 이벤트
-                    </h2>
-                    {!events.length ? (
-                        <div className="flex flex-col items-center justify-center h-48 rounded-[2rem] bg-slate-50/50 text-slate-400 font-bold">
-                            최근 이상징후 이벤트가 없습니다.
-                        </div>
-                    ) : (
-                        <div className="max-h-72 overflow-auto rounded-2xl border border-slate-50">
-                            <table className="min-w-full text-sm">
-                                <thead className="bg-slate-50/50 text-slate-400 font-black uppercase text-[10px] tracking-widest">
-                                    <tr>
-                                        <th className="px-4 py-4 text-left">감지 시각</th>
-                                        <th className="px-4 py-4 text-left">지표</th>
-                                        <th className="px-4 py-4 text-left">대상</th>
-                                        <th className="px-4 py-4 text-right">Z 점수</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="font-bold text-slate-600">
-                                    {events.map((event, idx) => (
-                                        <tr key={`${event.metric}-${event.actorId}-${event.detectedAt}-${idx}`} className="border-t border-slate-50 hover:bg-slate-50 transition-colors">
-                                            <td className="px-4 py-4 text-[11px] font-medium">{event.detectedAt}</td>
-                                            <td className="px-4 py-4"><span className="px-2 py-1 rounded-lg bg-slate-100 text-[10px] uppercase">{event.metric}</span></td>
-                                            <td className="px-4 py-4 text-slate-900">{event.actorId}</td>
-                                            <td className="px-4 py-4 text-right text-primary-600 font-black">{toNumber(event.zScore).toFixed(2)}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-                    )}
-                </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-                <div className="surface-panel p-5 sm:p-8">
-                    <div className="mb-8 flex items-center justify-between">
-                        <h2 className="flex items-center gap-2 text-lg font-black text-slate-900 tracking-tight">
-                            <div className="p-2 rounded-xl bg-rose-50 text-rose-600">
-                                <UserX className="h-5 w-5" />
-                            </div>
-                            회원 제재
-                        </h2>
-                        <div className="flex items-center gap-2">
-                            <select
-                                value={sanctionStatusFilter}
-                                onChange={(e) => changeSanctionFilter(e.target.value)}
-                                disabled={sanctionLoading || creatingSanction || releasingSanctionId !== null}
-                                className="input-base py-1.5 px-3 w-auto rounded-xl text-xs font-bold border-0 bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300"
-                            >
-                                {SANCTION_STATUS_OPTIONS.map((status) => (
-                                    <option key={status} value={status}>{labelOf(SANCTION_STATUS_LABELS, status)}</option>
-                                ))}
-                            </select>
-                            <button
-                                className="inline-flex items-center gap-2 rounded-xl bg-primary-600 px-3 py-2 text-xs font-black text-white shadow-lg shadow-primary-100 disabled:opacity-60"
-                                onClick={createSanction}
-                                disabled={sanctionLoading || creatingSanction || (selectedSanctionMember && activeSanctionMemberIds.has(getMemberIdValue(selectedSanctionMember)))}
-                            >
-                                {creatingSanction ? <RefreshCw className="h-4 w-4 animate-spin" /> : <PlusCircle className="h-4 w-4" />} {creatingSanction ? "등록 중..." : "등록"}
-                            </button>
-                        </div>
-                    </div>
-                    {sanctionError ? (
-                        <div role="alert" className="mb-4 rounded-2xl bg-rose-50 px-4 py-3 text-xs font-bold text-rose-600">
-                            {sanctionError}
-                        </div>
-                    ) : null}
-                    <div className="mb-6 space-y-3">
-                        <input
-                            value={sanctionKeyword}
-                            onChange={(e) => setSanctionKeyword(e.target.value.slice(0, MEMBER_SEARCH_KEYWORD_MAX_LENGTH))}
-                            maxLength={MEMBER_SEARCH_KEYWORD_MAX_LENGTH}
-                            placeholder="회원 검색 (이름/이메일)"
-                            className="input-base w-full"
-                        />
-                        <p className="-mt-2 text-right text-[11px] font-semibold text-slate-400">
-                            검색어 {sanctionKeyword.length}/{MEMBER_SEARCH_KEYWORD_MAX_LENGTH}자
-                        </p>
-                        {sanctionMemberLoading ? (
-                            <div className="rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold text-slate-400">검색 중...</div>
-                        ) : null}
-                        {sanctionSearchError ? (
-                            <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">{sanctionSearchError}</div>
-                        ) : null}
-                        {sanctionMemberResults.length ? (
-                            <div className="max-h-40 overflow-auto rounded-2xl border border-slate-100 bg-slate-50/40 p-2 space-y-2">
-                                {sanctionMemberResults.map((member) => {
-                                    const memberId = getMemberIdValue(member);
-                                    const isSelected = selectedSanctionMember && getMemberIdValue(selectedSanctionMember) === memberId;
-                                    return (
-                                        <div
-                                            key={memberId}
-                                            className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold transition-all ${isSelected ? "bg-primary-100 text-primary-700" : "bg-white text-slate-600 hover:bg-primary-50"}`}
-                                        >
-                                            <button
-                                                type="button"
-                                                onClick={() => setSelectedSanctionMember(member)}
-                                                className="min-w-0 flex-1 text-left"
-                                            >
-                                                <div className="truncate">{member?.name || "(이름 없음)"} ({member?.email || "-"})</div>
-                                                <div className="text-[10px] opacity-70">#{memberId}</div>
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => copyMemberId(member)}
-                                                className="shrink-0 rounded-lg bg-white/80 p-2 text-slate-500 hover:text-primary-700"
-                                                title="회원 ID 복사"
-                                                aria-label={`회원 ID ${memberId} 복사`}
-                                            >
-                                                <ClipboardList className="h-3.5 w-3.5" />
-                                            </button>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        ) : sanctionKeyword.trim() ? (
-                            <div className="rounded-xl bg-slate-50 px-3 py-2 text-xs font-bold text-slate-400">검색 결과가 없습니다.</div>
-                        ) : null}
-                        <input
-                            value={sanctionReasonInput}
-                            onChange={(e) => setSanctionReasonInput(e.target.value.slice(0, ADMIN_ANOMALY_TEXT_LIMITS.sanctionReason))}
-                            placeholder="제재 사유"
-                            className="input-base w-full"
-                            maxLength={ADMIN_ANOMALY_TEXT_LIMITS.sanctionReason}
-                        />
-                        <input
-                            value={sanctionDaysInput}
-                            onChange={(e) => setSanctionDaysInput(e.target.value)}
-                            placeholder="제재 일수 (비우면 영구)"
-                            className="input-base w-full"
-                        />
-                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-500">
-                            <span>
-                                선택 회원: {selectedSanctionMember ? `${selectedSanctionMember?.name || selectedSanctionMember?.email || "회원"} (#${getMemberIdValue(selectedSanctionMember) || "-"})` : "없음"}
-                            </span>
-                            {selectedSanctionMember ? (
-                                <button
-                                    type="button"
-                                    onClick={() => copyMemberId(selectedSanctionMember)}
-                                    className="rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-black text-slate-600 hover:bg-primary-50 hover:text-primary-700"
-                                >
-                                    ID 복사
-                                </button>
-                            ) : null}
-                        </div>
-                        {selectedSanctionMember && activeSanctionMemberIds.has(getMemberIdValue(selectedSanctionMember)) ? (
-                            <div className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-bold text-amber-700">
-                                이미 제재 중인 회원입니다. 중복 제재는 차단됩니다.
-                            </div>
-                        ) : null}
-                    </div>
-                    <div className="mb-6 rounded-2xl border border-amber-100 bg-amber-50/60 p-4">
-                        <div className="mb-3 text-xs font-black uppercase tracking-widest text-amber-700">
-                            제재 해제 요청 ({releaseRequests.items?.length || 0})
-                        </div>
-                        {releaseRequestError ? (
-                            <div role="alert" className="mb-3 rounded-xl bg-rose-50 px-3 py-2 text-xs font-bold text-rose-600">
-                                {releaseRequestError}
-                            </div>
-                        ) : null}
-                        {releaseRequestLoading ? (
-                            <div className="rounded-xl bg-white px-3 py-4 text-xs font-bold text-slate-400">해제 요청을 불러오는 중입니다...</div>
-                        ) : !releaseRequests.items?.length ? (
-                            <div className="rounded-xl bg-white px-3 py-4 text-xs font-bold text-slate-400">대기 중인 해제 요청이 없습니다.</div>
-                        ) : (
-                            <div className="space-y-2 max-h-44 overflow-auto pr-1">
-                                {releaseRequests.items.map((item) => {
-                                    const payload = parseJsonSafe(item?.payloadJson ?? item?.payload_json);
-                                    const parsedFromMessage = parseReleaseRequestFromMessage(item?.rawMessage ?? item?.raw_message ?? item?.message);
-                                    const sanctionId = Number(
-                                        item?.sanctionId
-                                        ?? item?.sanction_id
-                                        ?? payload?.sanctionId
-                                        ?? payload?.sanction_id
-                                        ?? parsedFromMessage.sanctionId
-                                    );
-                                    const memberEmail = (
-                                        item?.memberEmail
-                                        ?? item?.member_email
-                                        ?? payload?.memberEmail
-                                        ?? payload?.member_email
-                                        ?? parsedFromMessage.memberEmail
-                                        ?? "-"
-                                    );
-                                    const sanctionReason = (
-                                        item?.sanctionReason
-                                        ?? item?.sanction_reason
-                                        ?? payload?.sanctionReason
-                                        ?? payload?.sanction_reason
-                                        ?? parsedFromMessage.sanctionReason
-                                        ?? ""
-                                    );
-                                    const requestReason = (
-                                        item?.requestReason
-                                        ?? item?.request_reason
-                                        ?? payload?.requestReason
-                                        ?? payload?.request_reason
-                                        ?? parsedFromMessage.requestReason
-                                        ?? ""
-                                    );
-                                    const notificationId = Number(item?.notificationId ?? item?.notification_id);
-                                    const markingNotification = Number.isFinite(notificationId) && markingNotificationIds.has(notificationId);
-                                    const releaseActionInProgress = Number.isFinite(sanctionId) && releasingSanctionId === sanctionId;
-                                    return (
-                                        <div key={Number.isFinite(notificationId) ? `release-request-${notificationId}` : fallbackKey("release-request", sanctionId, memberEmail, sanctionReason, requestReason, item?.createdAt ?? item?.created_at)} className="rounded-xl bg-white p-3 text-xs">
-                                            <div className="font-bold text-slate-700">{memberEmail}</div>
-                                            <div className="mt-1 text-[11px] font-semibold text-slate-500">제재 #{Number.isFinite(sanctionId) ? sanctionId : "-"}</div>
-                                            <div className="mt-1 text-[11px] text-slate-500">제재 사유: {sanctionReason || "-"}</div>
-                                            <div className="mt-1 text-[11px] text-slate-600">요청 메시지: {requestReason || "(비어 있음)"}</div>
-                                            <div className="mt-1 text-[10px] font-semibold text-slate-400">{item?.createdAt ?? item?.created_at}</div>
-                                            <div className="mt-2 flex gap-2">
-                                                <button
-                                                    type="button"
-                                                    className="rounded-lg bg-primary-600 px-3 py-1.5 font-black text-white disabled:opacity-60"
-                                                    disabled={!Number.isFinite(sanctionId) || sanctionId <= 0 || releaseRequestLoading || releasingSanctionId !== null}
-                                                    onClick={() => {
-                                                        if (!Number.isFinite(sanctionId) || sanctionId <= 0) {
-                                                            notifyError("제재 해제 요청 데이터가 올바르지 않습니다.");
-                                                            return;
-                                                        }
-                                                        openReleaseDialog({
-                                                            sanctionId,
-                                                            memberEmail,
-                                                            notificationId,
-                                                        });
-                                                    }}
-                                                >
-                                                    {releaseActionInProgress ? "해제 중..." : "지금 해제"}
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className="rounded-lg bg-slate-100 px-3 py-1.5 font-black text-slate-600"
-                                                    disabled={!Number.isFinite(notificationId) || notificationId <= 0 || markingNotification || markingAllNotifications}
-                                                    onClick={() => {
-                                                        if (!Number.isFinite(notificationId) || notificationId <= 0) {
-                                                            notifyError("알림 ID가 올바르지 않습니다.");
-                                                            return;
-                                                        }
-                                                        markNotificationRead(notificationId);
-                                                    }}
-                                                >
-                                                    {markingNotification ? "처리 중..." : "읽음 처리"}
-                                                </button>
-                                            </div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        )}
-                    </div>
-                    {!sanctions.items?.length ? (
-                        <div className="flex flex-col items-center justify-center h-48 rounded-[2rem] bg-slate-50/50 text-slate-400 font-bold text-sm">
-                            {sanctionLoading ? "제재 내역을 불러오는 중입니다." : "제재 내역이 없습니다."}
-                        </div>
-                    ) : (
-                        <div className="space-y-4 max-h-[400px] overflow-auto pr-2">
-                            {sanctions.items.map((sanction, idx) => {
-                                const sanctionId = Number(sanction?.sanctionId ?? sanction?.sanction_id);
-                                const sanctionStatus = sanction?.sanctionStatus ?? sanction?.sanction_status;
-                                const memberEmail = sanction?.memberEmail ?? sanction?.member_email ?? "-";
-                                const reason = sanction?.reason ?? "-";
-                                const createdAt = sanction?.createdAt ?? sanction?.created_at;
-                                const sanctionReleaseInProgress = releasingSanctionId === sanctionId;
-                                return (
-                                <div key={Number.isFinite(sanctionId) ? sanctionId : `sanction-${idx}`} className="p-5 rounded-2xl bg-slate-50/50 border border-slate-100 hover:border-rose-100 transition-colors">
-                                    <div className="flex items-start justify-between mb-3">
-                                        <div className="font-black text-slate-900 text-sm">#{Number.isFinite(sanctionId) ? sanctionId : "-"}</div>
-                                        <span className={`px-2 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-wider ${sanctionStatus === 'ACTIVE' ? 'bg-rose-100 text-rose-700' : 'bg-slate-200 text-slate-600'}`}>
-                                            {labelOf(SANCTION_STATUS_LABELS, sanctionStatus)}
-                                        </span>
-                                    </div>
-                                    <div className="text-[13px] font-bold text-slate-600 mb-1">{memberEmail}</div>
-                                    <div className="text-[12px] font-medium text-slate-400 mb-4">{reason}</div>
-                                    <div className="flex items-center justify-between text-[10px] font-bold text-slate-300">
-                                        <span>{createdAt}</span>
-                                        {sanctionStatus === "ACTIVE" && (
-                                            <div className="flex items-center gap-2">
-                                                <button
-                                                    className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-rose-50 text-rose-600 hover:bg-rose-100 disabled:opacity-60"
-                                                    onClick={() => openReleaseDialog({ sanctionId, memberEmail })}
-                                                    disabled={sanctionLoading || releasingSanctionId !== null || !Number.isFinite(sanctionId)}
-                                                    title="제재 해제"
-                                                >
-                                                    <X className="h-3.5 w-3.5" />
-                                                </button>
-                                                <button
-                                                    className="text-primary-600 hover:underline disabled:opacity-60"
-                                                    onClick={() => openReleaseDialog({ sanctionId, memberEmail })}
-                                                    disabled={sanctionLoading || releasingSanctionId !== null || !Number.isFinite(sanctionId)}
-                                                >
-                                                    {sanctionReleaseInProgress ? "해제 중..." : "해제"}
-                                                </button>
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-                            )})}
-                        </div>
-                    )}
-                </div>
-
-                <div className="surface-panel p-5 sm:p-8 xl:col-span-2">
-                    <div className="mb-8 flex items-center justify-between">
-                        <h2 className="flex items-center gap-2 text-lg font-black text-slate-900 tracking-tight">
-                            <div className="p-2 rounded-xl bg-primary-50 text-primary-600">
-                                <EyeOff className="h-5 w-5" />
-                            </div>
-                            콘텐츠 검토
-                        </h2>
-                        <div className="flex items-center gap-3">
-                            {moderationLoading ? (
-                                <span role="status" className="inline-flex items-center gap-1.5 rounded-full bg-primary-50 px-3 py-1 text-[10px] font-black text-primary-600">
-                                    <RefreshCw className="h-3 w-3 animate-spin" />
-                                    불러오는 중
-                                </span>
-                            ) : null}
-                            <select
-                                value={moderationHiddenFilter}
-                                onChange={(e) => changeModerationFilter(e.target.value)}
-                                disabled={moderationLoading || Boolean(moderationActionKey)}
-                                className="input-base py-1.5 px-4 w-auto rounded-xl text-xs font-bold border-0 bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300"
-                            >
-                                <option value="ALL">전체 보기</option>
-                                <option value="HIDDEN">숨김만</option>
-                                <option value="VISIBLE">공개만</option>
-                            </select>
-                        </div>
-                    </div>
-                    {moderationError ? (
-                        <div role="alert" className="mb-4 rounded-2xl bg-rose-50 px-4 py-3 text-xs font-bold text-rose-600">
-                            {moderationError}
-                        </div>
-                    ) : null}
-                    <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
-                        <div className="space-y-4">
-                            <h3 className="px-2 text-xs font-black text-slate-400 tracking-widest">게시글</h3>
-                            <div className="space-y-3">
-                                {!(moderationBoards.items || []).length ? (
-                                    <div className="flex h-40 items-center justify-center rounded-2xl bg-slate-50/50 text-sm font-bold text-slate-400">
-                                        {moderationLoading ? "게시글 검토 목록을 불러오는 중입니다." : "게시글 검토 항목이 없습니다."}
-                                    </div>
-                                ) : (moderationBoards.items || []).map((board) => {
-                                    const boardId = Number(getBoardIdValue(board));
-                                    const boardActionLoading = moderationActionKey === `board:${boardId}`;
-                                    const boardActionDisabled = moderationLoading || Boolean(moderationActionKey) || !Number.isFinite(boardId) || boardId <= 0;
-                                    return (
-                                    <div key={Number.isFinite(boardId) ? boardId : fallbackKey("board", getBoardCreatorValue(board), board?.title, board?.createdAt ?? board?.created_at)} className="group p-5 rounded-2xl border border-slate-50 bg-slate-50/30 hover:bg-white hover:shadow-xl transition-all duration-300">
-                                        <div className="flex items-start justify-between gap-3 mb-2">
-                                            <div className="font-bold text-slate-900 text-sm line-clamp-1 group-hover:text-primary-600 transition-colors">#{getBoardIdValue(board)} {board.title}</div>
-                                            <span className={`flex-shrink-0 px-2 py-0.5 rounded-lg text-[9px] font-black tracking-wider ${getHiddenYnValue(board) ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>
-                                                {getHiddenYnValue(board) ? "숨김" : "공개"}
-                                            </span>
-                                        </div>
-                                        <div className="flex items-center justify-between">
-                                            <span className="text-[11px] font-bold text-slate-400">{getBoardCreatorValue(board)}</span>
-                                            <button
-                                                className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-black transition-all disabled:cursor-not-allowed disabled:opacity-60 ${getHiddenYnValue(board) ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'}`}
-                                                disabled={boardActionDisabled}
-                                                onClick={() => updateBoardHidden(boardId, !getHiddenYnValue(board))}
-                                            >
-                                                {boardActionLoading ? <RefreshCw className="h-3 w-3 animate-spin" /> : getHiddenYnValue(board) ? <RotateCcw className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
-                                                {boardActionLoading ? "처리 중..." : getHiddenYnValue(board) ? "복구" : "숨김"}
-                                            </button>
-                                        </div>
-                                    </div>
-                                )})}
-                            </div>
-                        </div>
-                        <div className="space-y-4">
-                            <h3 className="px-2 text-xs font-black text-slate-400 tracking-widest">댓글</h3>
-                            <div className="space-y-3">
-                                {!(moderationComments.items || []).length ? (
-                                    <div className="flex h-40 items-center justify-center rounded-2xl bg-slate-50/50 text-sm font-bold text-slate-400">
-                                        {moderationLoading ? "댓글 검토 목록을 불러오는 중입니다." : "댓글 검토 항목이 없습니다."}
-                                    </div>
-                                ) : (moderationComments.items || []).map((comment) => {
-                                    const commentId = Number(getCommentIdValue(comment));
-                                    const commentActionLoading = moderationActionKey === `comment:${commentId}`;
-                                    const commentActionDisabled = moderationLoading || Boolean(moderationActionKey) || !Number.isFinite(commentId) || commentId <= 0;
-                                    return (
-                                    <div key={Number.isFinite(commentId) ? commentId : fallbackKey("comment", getBoardIdValue(comment), getWriterNameValue(comment), comment?.createdAt ?? comment?.created_at)} className="group p-5 rounded-2xl border border-slate-50 bg-slate-50/30 hover:bg-white hover:shadow-xl transition-all duration-300">
-                                        <div className="flex items-start justify-between gap-3 mb-2">
-                                            <div className="font-bold text-slate-900 text-sm line-clamp-1 group-hover:text-primary-600 transition-colors">#{getCommentIdValue(comment)} (게시글 #{getBoardIdValue(comment)})</div>
-                                            <span className={`flex-shrink-0 px-2 py-0.5 rounded-lg text-[9px] font-black tracking-wider ${getHiddenYnValue(comment) ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>
-                                                {getHiddenYnValue(comment) ? "숨김" : "공개"}
-                                            </span>
-                                        </div>
-                                        <div className="flex items-center justify-between">
-                                            <span className="text-[11px] font-bold text-slate-400">{getWriterNameValue(comment)}</span>
-                                            <button
-                                                className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-black transition-all disabled:cursor-not-allowed disabled:opacity-60 ${getHiddenYnValue(comment) ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'}`}
-                                                disabled={commentActionDisabled}
-                                                onClick={() => updateCommentHidden(commentId, !getHiddenYnValue(comment))}
-                                            >
-                                                {commentActionLoading ? <RefreshCw className="h-3 w-3 animate-spin" /> : getHiddenYnValue(comment) ? <RotateCcw className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
-                                                {commentActionLoading ? "처리 중..." : getHiddenYnValue(comment) ? "복구" : "숨김"}
-                                            </button>
-                                        </div>
-                                    </div>
-                                )})}
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div className="surface-panel p-5 sm:p-8">
-                <div className="mb-8 flex items-center justify-between">
-                    <h2 className="flex items-center gap-2 text-lg font-black text-slate-900 tracking-tight">
-                        <div className="p-2 rounded-xl bg-primary-50 text-primary-600">
-                            <ScrollText className="h-5 w-5" />
-                        </div>
-                        통합 감사 로그
-                    </h2>
+                </>
+            }
+        >
+            {error ? (
+                <div role="alert" className="surface-panel flex flex-wrap items-center justify-between gap-4 border-rose-500/25 bg-rose-500/10 p-5 text-rose-700 dark:text-rose-300">
                     <div className="flex items-center gap-3">
-                        {auditLoading ? (
-                            <span role="status" className="inline-flex items-center gap-1.5 rounded-full bg-primary-50 px-3 py-1 text-[10px] font-black text-primary-600">
-                                <RefreshCw className="h-3 w-3 animate-spin" />
-                                불러오는 중
-                            </span>
-                        ) : null}
-                        <select
-                            value={auditTypeFilter}
-                            onChange={(e) => changeAuditFilter(e.target.value)}
-                            disabled={auditLoading}
-                            className="input-base py-1.5 px-4 w-auto rounded-xl text-xs font-bold border-0 bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300"
-                        >
-                            {AUDIT_TYPE_OPTIONS.map((type) => (
-                                <option key={type} value={type}>{labelOf(AUDIT_TYPE_LABELS, type)}</option>
-                            ))}
-                        </select>
+                        <AlertTriangle className="h-5 w-5 shrink-0" />
+                        <p className="text-sm font-semibold">{error}</p>
                     </div>
+                    <button type="button" onClick={() => fetchDashboard(statusFilter, page)} className="btn-primary">
+                        다시 시도
+                    </button>
                 </div>
-                {auditError ? (
-                    <div role="alert" className="mb-4 rounded-2xl bg-rose-50 px-4 py-3 text-xs font-bold text-rose-600">
-                        {auditError}
-                    </div>
-                ) : null}
-                {!auditItems.items?.length ? (
-                    <div className="flex flex-col items-center justify-center h-48 rounded-[2rem] bg-slate-50/50 text-slate-400 font-bold text-sm">
-                        {auditLoading ? "감사 이력을 불러오는 중입니다." : "감사 이력이 없습니다."}
-                    </div>
-                ) : (
-                    <div className="space-y-3">
-                        {auditItems.items.map((audit, idx) => (
-                            <div key={`${audit.auditType}-${audit.createdAt}-${idx}`} className="flex flex-wrap items-center justify-between p-5 rounded-2xl bg-slate-50/30 border border-slate-50 hover:bg-white transition-all">
-                                <div className="space-y-1">
-                                    <div className="flex items-center gap-2">
-                                        <span className="text-[10px] font-black text-primary-600 uppercase tracking-widest">{audit.auditType}</span>
-                                        <div className="h-1 w-1 rounded-full bg-slate-200" />
-                                        <span className="text-sm font-bold text-slate-900">{audit.actionType}</span>
-                                    </div>
-                                    <p className="text-[13px] font-medium text-slate-500">{audit.summary}</p>
-                                </div>
-                                <div className="text-right">
-                                    <div className="text-[11px] font-black text-slate-900">{audit.actor}</div>
-                                    <div className="text-[10px] font-bold text-slate-300">{audit.createdAt}</div>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                )}
-            </div>
+            ) : null}
 
-            <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-                <div className="surface-panel p-5 sm:p-8">
-                    <div className="mb-8 flex items-center justify-between">
-                        <h2 className="text-lg font-black text-slate-900 tracking-tight">관리자 알림</h2>
-                        <div className="flex items-center gap-3">
-                            <div className="flex items-center gap-1.5 rounded-full bg-rose-50 px-3 py-1 text-[10px] font-black text-rose-600 uppercase">
-                                <BellRing className="h-3 w-3" /> {toNumber(notificationUnreadCount)}개 미확인
-                            </div>
-                            <button
-                                type="button"
-                                className="text-[11px] font-bold text-slate-400 hover:text-primary-600 disabled:cursor-not-allowed disabled:text-slate-300"
-                                onClick={markAllNotificationsRead}
-                                disabled={markingAllNotifications || (!notifications.length && toNumber(notificationUnreadCount) <= 0)}
-                            >
-                                {markingAllNotifications ? "처리 중..." : "모두 읽음"}
-                            </button>
-                        </div>
-                    </div>
-
-                    {!notifications.length ? (
-                        <div className="flex flex-col items-center justify-center h-64 rounded-[2rem] bg-slate-50/50 text-slate-400 font-bold text-sm">읽지 않은 알림이 없습니다.</div>
-                    ) : (
-                        <div className="space-y-4 max-h-[500px] overflow-auto pr-2">
-                            {notifications.map((notification, idx) => {
-                                const notificationId = Number(notification?.notificationId ?? notification?.notification_id);
-                                const markingNotification = Number.isFinite(notificationId) && markingNotificationIds.has(notificationId);
-                                const notificationLink = normalizeNotificationLink(notification);
-                                return (
-                                <div key={Number.isFinite(notificationId) ? notificationId : `notif-${idx}`} className="group p-6 rounded-3xl bg-slate-50/50 border border-slate-100 hover:bg-white hover:shadow-xl transition-all">
-                                    <div className="mb-3 flex items-center justify-between">
-                                        <div className="text-sm font-black text-slate-900 line-clamp-1">{notification?.title}</div>
-                                        <span className="px-2 py-0.5 rounded-lg bg-slate-200 text-[9px] font-black text-slate-600 uppercase tracking-tighter">{notification?.severity}</span>
-                                    </div>
-                                    <p className="mb-5 text-[13px] font-medium text-slate-500 leading-relaxed">{notification?.message}</p>
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <span className="text-[10px] font-bold text-slate-300">{notification?.createdAt ?? notification?.created_at}</span>
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            {notificationLink ? (
-                                                <button
-                                                    type="button"
-                                                    className="rounded-xl bg-white px-4 py-1.5 text-[11px] font-black text-primary-600 ring-1 ring-primary-100 hover:bg-primary-50"
-                                                    onClick={() => navigate(notificationLink)}
-                                                    title="알림 열기"
-                                                >
-                                                    열기
-                                                </button>
-                                            ) : null}
-                                            <button
-                                                className="btn-primary py-1.5 px-4 text-[11px]"
-                                                disabled={!Number.isFinite(notificationId) || notificationId <= 0 || markingNotification}
-                                                onClick={() => markNotificationRead(notificationId)}
-                                            >
-                                                {markingNotification ? "처리 중..." : "읽음 처리"}
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
-                            )})}
-                        </div>
-                    )}
+            {/* 상단 핵심 지표 5종 */}
+            {loading ? (
+                <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-5">
+                    {[0, 1, 2, 3, 4].map((idx) => <SkeletonBlock key={idx} className="h-28" />)}
                 </div>
-                <div className="surface-panel p-5 sm:p-8">
-                    <div className="mb-8 flex items-center justify-between">
-                        <h2 className="text-lg font-black text-slate-900 tracking-tight">사용자 신고</h2>
-                        <select
-                            value={reportStatusFilter}
-                            onChange={(e) => changeReportFilter(e.target.value)}
-                            disabled={reportLoading || Boolean(updatingReportKey)}
-                            className="input-base py-1.5 px-4 w-auto rounded-xl text-xs font-bold border-0 bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-300"
-                        >
-                            {REPORT_STATUS_OPTIONS.map((status) => (
-                                <option key={status} value={status}>{labelOf(REPORT_STATUS_LABELS, status)}</option>
-                            ))}
-                        </select>
-                    </div>
-                    {reportError ? (
-                        <div role="alert" className="mb-4 rounded-2xl bg-rose-50 px-4 py-3 text-xs font-bold text-rose-600">
-                            {reportError}
-                        </div>
-                    ) : null}
-
-                    {!reportList.items?.length ? (
-                        <div className="flex flex-col items-center justify-center h-64 rounded-[2rem] bg-slate-50/50 text-slate-400 font-bold text-sm">
-                            {reportLoading ? "신고 내역을 불러오는 중입니다." : "신고 내역이 없습니다."}
-                        </div>
-                    ) : (
-                        <div className="space-y-4 max-h-[500px] overflow-auto pr-2">
-                            {reportList.items.map((report) => {
-                                const reportId = Number(report.reportId ?? report.report_id);
-                                const reportActionsDisabled = reportLoading || Boolean(updatingReportKey) || !Number.isFinite(reportId) || reportId <= 0;
-                                const reportActionLoading = (status) => updatingReportKey === `${reportId}:${status}`;
-                                return (
-                                <div key={report.reportId} className="p-6 rounded-3xl bg-white border border-slate-100 shadow-sm">
-                                    <div className="mb-4 flex items-center justify-between">
-                                        <div className="flex items-center gap-2">
-                                            <span className="text-xs font-black text-slate-900 tracking-tighter">#{report.reportId}</span>
-                                            <span className="px-2 py-0.5 rounded-lg bg-primary-50 text-[9px] font-black text-primary-600 tracking-widest">{labelOf(TARGET_TYPE_LABELS, report.targetType)}</span>
-                                            <span className="text-[10px] font-bold text-slate-400">ID: {report.targetId}</span>
-                                        </div>
-                                        <span className={`px-2 py-0.5 rounded-lg text-[10px] font-black tracking-tight ${report.reportStatus === 'OPEN' ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}`}>
-                                            {labelOf(REPORT_STATUS_LABELS, report.reportStatus)}
-                                        </span>
-                                    </div>
-                                    <p className="mb-6 text-sm font-bold text-slate-700 leading-relaxed">{report.reason} <span className="text-slate-400 font-medium">{report.detail ? `- ${report.detail}` : ""}</span></p>
-                                    <div className="flex flex-wrap gap-2">
-                                        <button
-                                            className="flex-1 rounded-2xl bg-slate-50 py-2.5 text-[11px] font-black text-slate-600 hover:bg-primary-50 hover:text-primary-600 transition-all disabled:cursor-not-allowed disabled:opacity-60"
-                                            disabled={reportActionsDisabled}
-                                            onClick={() => updateReportStatus(reportId, "IN_REVIEW")}
-                                        >
-                                            {reportActionLoading("IN_REVIEW") ? "처리 중..." : "검토 중"}
-                                        </button>
-                                        <button
-                                            className="flex-1 rounded-2xl bg-emerald-50 py-2.5 text-[11px] font-black text-emerald-600 hover:bg-emerald-100 transition-all disabled:cursor-not-allowed disabled:opacity-60"
-                                            disabled={reportActionsDisabled}
-                                            onClick={() => updateReportStatus(reportId, "RESOLVED")}
-                                        >
-                                            {reportActionLoading("RESOLVED") ? "처리 중..." : "해결"}
-                                        </button>
-                                        <button
-                                            className="flex-1 rounded-2xl bg-rose-50 py-2.5 text-[11px] font-black text-rose-600 hover:bg-rose-100 transition-all disabled:cursor-not-allowed disabled:opacity-60"
-                                            disabled={reportActionsDisabled}
-                                            onClick={() => updateReportStatus(reportId, "REJECTED")}
-                                        >
-                                            {reportActionLoading("REJECTED") ? "처리 중..." : "반려"}
-                                        </button>
-                                    </div>
-                                </div>
-                            )})}
-                        </div>
-                    )}
+            ) : (
+                <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-5">
+                    <KpiStatCard icon={Users} label="전체 회원" value={toNumber(summary?.total_members ?? summary?.totalMembers).toLocaleString()} tone="blue" />
+                    <KpiStatCard icon={MessageSquare} label="전체 게시글" value={toNumber(summary?.total_boards ?? summary?.totalBoards).toLocaleString()} tone="emerald" />
+                    <KpiStatCard icon={Eye} label="오늘 방문자" value={toNumber(summary?.today_visitors ?? summary?.todayVisitors).toLocaleString()} tone="amber" />
+                    <KpiStatCard icon={Activity} label="이상징후 이벤트" value={events.length.toLocaleString()} tone="neutral" />
+                    <KpiStatCard
+                        icon={RefreshCw}
+                        label="Realtime resync"
+                        value={realtimeFullSyncEvents.toLocaleString()}
+                        tone={realtimeOperationsUnavailable ? "rose" : realtimeFullSyncEvents > 0 ? "amber" : "neutral"}
+                        hint={realtimeOperationsHint}
+                        title={realtimeOperationsTitle}
+                    />
                 </div>
-            </div>
-            <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-                <div className="surface-panel p-5 sm:p-8">
-                    <div className="mb-8 flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                            <h2 className="text-lg font-black text-slate-900 tracking-tight">권한 관리</h2>
-                            <span className={`rounded-xl px-3 py-1 text-[10px] font-black tracking-widest uppercase ${isMaster ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
-                                {isMaster ? ROLE_ACCESS_LABELS.MASTER : ROLE_ACCESS_LABELS.ADMIN}
-                            </span>
-                        </div>
-                        <button
-                            type="button"
-                            className="text-slate-300 hover:text-primary-600 transition-colors disabled:cursor-not-allowed disabled:text-slate-300"
-                            onClick={refreshRoleMembers}
-                            disabled={!isMaster || roleMemberLoading}
-                            aria-label="권한 관리 회원 목록 새로고침"
-                            title="권한 관리 회원 목록 새로고침"
-                        >
-                            <RefreshCw className={`h-4 w-4 ${roleMemberLoading ? "animate-spin" : ""}`} />
-                        </button>
-                    </div>
-                    {!isMaster && (
-                        <div className="mb-6 rounded-2xl bg-amber-50 p-4 text-[11px] font-bold text-amber-700 leading-relaxed">
-                            마스터 권한만 관리자 권한을 부여하거나 회수할 수 있습니다.
-                        </div>
-                    )}
-                    <div className="mb-8 flex gap-3">
-                        <div className="relative flex-1">
-                            <input
-                                value={roleKeyword}
-                                onChange={(e) => setRoleKeyword(e.target.value.slice(0, MEMBER_SEARCH_KEYWORD_MAX_LENGTH))}
-                                maxLength={MEMBER_SEARCH_KEYWORD_MAX_LENGTH}
-                                placeholder="이름 또는 이메일 검색"
-                                disabled={!isMaster || roleMemberLoading}
-                                className="input-base w-full pl-4 pr-10 disabled:cursor-not-allowed disabled:text-slate-300"
-                            />
-                            <p className="mt-1 text-right text-[11px] font-semibold text-slate-400">
-                                검색어 {roleKeyword.length}/{MEMBER_SEARCH_KEYWORD_MAX_LENGTH}자
-                            </p>
-                        </div>
-                        <button
-                            type="button"
-                            className="btn-primary py-2.5 px-6 whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-60"
-                            onClick={searchRoleMembers}
-                            disabled={!isMaster || roleMemberLoading}
-                        >
-                            {roleMemberLoading ? "검색 중..." : "검색"}
-                        </button>
-                    </div>
-                    {roleMemberError ? (
-                        <div role="alert" className="mb-4 rounded-2xl bg-rose-50 px-4 py-3 text-xs font-bold text-rose-600">
-                            {roleMemberError}
-                        </div>
-                    ) : null}
+            )}
 
-                    {!roleMembers.items?.length ? (
-                        <div className="flex flex-col items-center justify-center h-64 rounded-[2rem] bg-slate-50/50 text-slate-400 font-bold text-sm">
-                            {roleMemberLoading ? "회원을 불러오는 중입니다." : "회원이 없습니다."}
-                        </div>
-                    ) : (
-                        <div className="space-y-4 max-h-[600px] overflow-auto pr-2">
-                            {roleMembers.items.map((member) => (
-                                <div key={getMemberIdValue(member) || member.email} className="group p-6 rounded-3xl border border-slate-100 bg-white hover:shadow-xl transition-all duration-300">
-                                    <div className="mb-4 flex items-center justify-between">
-                                        <div className="space-y-1">
-                                            <div className="text-base font-black text-slate-900">{member.name || "(이름 없음)"}</div>
-                                            <div className="text-xs font-bold text-slate-400">{member.email} <span className="ml-2">#{getMemberIdValue(member)}</span></div>
-                                        </div>
-                                        <span className={`px-2 py-1 rounded-lg text-[9px] font-black tracking-widest uppercase ${member.memberStatus === 'ACTIVE' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}`}>
-                                            {labelOf(MEMBER_STATUS_LABELS, member.memberStatus)}
-                                        </span>
-                                    </div>
-                                    <div className="mb-6 flex flex-wrap gap-1.5">
-                                        {(member.roles || []).map((role) => (
-                                            <span key={`${getMemberIdValue(member)}-${role}`} className="rounded-lg bg-slate-100 px-2.5 py-1 text-[10px] font-black text-slate-500 uppercase tracking-tighter">
-                                                {roleLabelOf(role)}
-                                            </span>
+            {/* 업무 집중 세그먼트 탭 (2,402줄 스크롤 벽 완전 해체!) */}
+            <SegmentedTabs
+                ariaLabel="신뢰 안전 센터 탭"
+                value={activeTab}
+                onChange={handleTabChange}
+                items={[
+                    { value: "incidents", label: "사건 · 이벤트", icon: Activity, count: toNumber(incidentList.totalElements) },
+                    { value: "reports", label: "신고 · 알림", icon: Flag, count: toNumber(reportList.totalElements) + toNumber(notificationUnreadCount) },
+                    { value: "sanctions", label: "제재 · 해제", icon: UserX, count: (releaseRequests.items?.length || 0) + (sanctions.items?.length || 0) },
+                    { value: "moderation", label: "콘텐츠 검토", icon: EyeOff },
+                    { value: "audits", label: "권한 · 감사", icon: ScrollText },
+                    { value: "rules", label: "탐지 규칙", icon: Settings, count: rules.length },
+                ]}
+            />
+
+            {loading ? (
+                <SkeletonBlock className="h-96" />
+            ) : (
+                <>
+                    {/* TAB 1: 사건함 + KPI + 실시간 이벤트 */}
+                    {activeTab === "incidents" && (
+                        <div className="space-y-5">
+                            <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+                                <div className="surface-panel p-5">
+                                    <h2 className="mb-4 flex items-center gap-2 text-base font-bold text-ink">
+                                        <ClipboardList className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+                                        이상징후 KPI (7일)
+                                    </h2>
+                                    <dl className="divide-y divide-line/70 text-sm">
+                                        {[
+                                            { label: "전체 사건", val: toNumber(kpi?.totalIncidents), cls: "text-ink" },
+                                            { label: "신규", val: toNumber(kpi?.newCount), cls: "text-primary-600 dark:text-primary-400" },
+                                            { label: "검토 중", val: toNumber(kpi?.reviewingCount), cls: "text-amber-600 dark:text-amber-400" },
+                                            { label: "해결", val: toNumber(kpi?.resolvedCount), cls: "text-emerald-600 dark:text-emerald-400" },
+                                            { label: "오탐", val: toNumber(kpi?.falsePositiveCount), cls: "text-ink-subtle" },
+                                        ].map((item) => (
+                                            <div key={item.label} className="flex items-center justify-between py-2.5">
+                                                <dt className="text-xs font-medium text-ink-muted">{item.label}</dt>
+                                                <dd className={`text-sm font-bold tabular-nums ${item.cls}`}>{item.val}</dd>
+                                            </div>
                                         ))}
-                                    </div>
-                                    <button
-                                        className={`w-full rounded-2xl py-3 text-xs font-black transition-all ${hasAdminRole(member.roles) ? "bg-rose-50 text-rose-600 hover:bg-rose-100" : "bg-primary-50 text-primary-600 hover:bg-primary-100"}`}
-                                        onClick={() => updateMemberAdminRole(member)}
-                                        disabled={!isMaster}
-                                    >
-                                        {hasAdminRole(member.roles) ? "관리자 권한 해제" : "관리자 권한 부여"}
-                                    </button>
+                                    </dl>
                                 </div>
-                            ))}
-                        </div>
-                    )}
-                </div>
 
-                <div className="surface-panel p-5 sm:p-8">
-                    <div className="mb-8 flex items-center justify-between">
-                        <h2 className="flex items-center gap-2 text-lg font-black text-slate-900 tracking-tight">
-                            <History className="h-5 w-5 text-primary-600" />
-                            권한 변경 이력
-                        </h2>
-                        <button
-                            type="button"
-                            className="text-slate-300 hover:text-primary-600 disabled:cursor-not-allowed disabled:text-slate-300"
-                            onClick={fetchRoleAudits}
-                            disabled={roleAuditLoading}
-                            aria-label="권한 변경 이력 새로고침"
-                            title="권한 변경 이력 새로고침"
-                        >
-                            <RefreshCw className={`h-4 w-4 ${roleAuditLoading ? "animate-spin" : ""}`} />
-                        </button>
-                    </div>
-                    {roleAuditError ? (
-                        <div role="alert" className="mb-4 rounded-2xl bg-rose-50 px-4 py-3 text-xs font-bold text-rose-600">
-                            {roleAuditError}
-                        </div>
-                    ) : null}
-                    {!roleAudits.items?.length ? (
-                        <div className="flex flex-col items-center justify-center h-64 rounded-[2rem] bg-slate-50/50 text-slate-400 font-bold text-sm">
-                            {roleAuditLoading ? "권한 변경 이력을 불러오는 중입니다." : "권한 변경 이력이 없습니다."}
-                        </div>
-                    ) : (
-                        <div className="space-y-4 max-h-[700px] overflow-auto pr-2">
-                            {roleAudits.items.map((audit) => (
-                                <div key={audit.roleAuditId} className="p-6 rounded-3xl bg-slate-50/30 border border-slate-50">
-                                    <div className="mb-4 flex items-center justify-between text-[11px] font-black uppercase tracking-widest text-slate-400">
-                                        <span>#{audit.roleAuditId}</span>
-                                        <span>{audit.createdAt}</span>
-                                    </div>
-                                    <div className="mb-4 space-y-2">
-                                        <div className="text-[13px] font-bold text-slate-900"><span className="text-slate-400">대상:</span> {audit.targetEmail} (#{audit.targetMemberId})</div>
-                                        <div className="text-[13px] font-bold text-slate-900"><span className="text-slate-400">처리자:</span> {audit.changedByEmail}</div>
-                                    </div>
-                                    <div className="mb-4 flex items-center gap-3 py-3 px-4 rounded-2xl bg-white shadow-sm font-black text-xs">
-                                        <ArrowRight className="h-3 w-3 text-primary-400" />
-                                        <span className="text-primary-600">{roleListLabelOf(audit.afterRoles)}</span>
-                                    </div>
-                                    <div className="text-[12px] font-bold text-slate-500 italic"><span className="text-slate-300 font-medium">사유:</span> {audit.changeReason || "(없음)"}</div>
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                </div>
-            </div>
-
-            <div className="surface-panel overflow-hidden p-5 sm:p-8">
-                <div className="mb-10 flex flex-wrap items-center justify-between gap-6">
-                    <div className="space-y-1">
-                        <h2 className="text-2xl font-black text-slate-900 tracking-tight">이상징후 사건함</h2>
-                        <p className="text-sm font-medium text-slate-400">사건을 검토하고 담당자 배정, 상태 변경, 즉시 조치를 처리합니다.</p>
-                    </div>
-                    <div className="flex items-center gap-4 rounded-3xl bg-slate-50 p-2">
-                        <span className="ml-4 text-[11px] font-black text-slate-400 tracking-widest">상태 필터</span>
-                        <select
-                            value={statusFilter}
-                            onChange={(e) => changeFilter(e.target.value)}
-                            className="input-base py-2 px-6 w-auto rounded-2xl border-0 bg-white shadow-sm text-sm font-black"
-                        >
-                            {STATUS_OPTIONS.map((status) => (
-                                <option key={status} value={status}>{labelOf(INCIDENT_STATUS_LABELS, status)}</option>
-                            ))}
-                        </select>
-                    </div>
-                </div>
-
-                {!incidentList.items?.length ? (
-                    <div className="flex flex-col items-center justify-center h-64 rounded-[2rem] bg-slate-50/50 text-slate-400 font-bold text-sm">사건이 없습니다.</div>
-                ) : (
-                    <div className="overflow-x-auto -mx-8">
-                        <table className="min-w-full text-sm">
-                            <thead className="bg-slate-50/50 text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">
-                                <tr>
-                                    <th className="px-8 py-5 text-left">ID</th>
-                                    <th className="px-8 py-5 text-left">감지 지표</th>
-                                    <th className="px-8 py-5 text-left">대상 정보</th>
-                                    <th className="px-8 py-5 text-left">처리 상태</th>
-                                    <th className="px-8 py-5 text-left">담당자 / 메모</th>
-                                    <th className="px-8 py-5 text-right">즉시 조치</th>
-                                </tr>
-                            </thead>
-                            <tbody className="font-bold text-slate-600">
-                                {incidentList.items.map((item) => {
-                                    const draft = incidentDrafts[item.incidentId] || {
-                                        incidentStatus: item.incidentStatus,
-                                        assignee: item.assignee || "",
-                                        note: item.note || "",
-                                    };
-                                    const actionApplying = isIncidentActionApplying(item.incidentId);
-
-                                    return (
-                                        <tr key={item.incidentId} className="border-t border-slate-50 group transition-all hover:bg-slate-50/50 align-top">
-                                            <td className="px-8 py-6 font-black text-slate-900">#{item.incidentId}</td>
-                                            <td className="px-8 py-6"><span className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 text-[11px] uppercase tracking-tighter">{item.metric}</span></td>
-                                            <td className="px-8 py-6 text-slate-900">{item.actorId}</td>
-                                            <td className="px-8 py-6">
-                                                <select
-                                                    className="input-base py-2 px-4 w-40 rounded-xl border-0 bg-white shadow-sm text-[12px] font-black"
-                                                    value={draft.incidentStatus}
-                                                    onChange={(e) => setIncidentDrafts((prev) => ({
-                                                        ...prev,
-                                                        [item.incidentId]: { ...draft, incidentStatus: e.target.value },
-                                                    }))}
-                                                >
-                                                    {EDITABLE_STATUS_OPTIONS.map((status) => (
-                                                        <option key={status} value={status}>{labelOf(INCIDENT_STATUS_LABELS, status)}</option>
+                                <div className="surface-panel p-5 xl:col-span-2">
+                                    <h2 className="mb-4 flex items-center gap-2 text-base font-bold text-ink">
+                                        <BellRing className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+                                        실시간 이상징후 이벤트
+                                    </h2>
+                                    {!events.length ? (
+                                        <PlatformEmptyState compact icon={Activity} title="최근 이상징후 이벤트가 없습니다" />
+                                    ) : (
+                                        <div className="max-h-64 overflow-auto rounded-xl border border-line">
+                                            <table className="min-w-full text-xs">
+                                                <thead className="sticky top-0 bg-control text-ink-muted">
+                                                    <tr>
+                                                        <th className="px-4 py-2.5 text-left font-semibold">감지 시각</th>
+                                                        <th className="px-4 py-2.5 text-left font-semibold">지표</th>
+                                                        <th className="px-4 py-2.5 text-left font-semibold">대상</th>
+                                                        <th className="px-4 py-2.5 text-right font-semibold">Z 점수</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-line/70">
+                                                    {events.map((event, idx) => (
+                                                        <tr key={`${event.metric}-${event.actorId}-${event.detectedAt}-${idx}`} className="hover:bg-control/40">
+                                                            <td className="px-4 py-2.5 text-ink-muted">{event.detectedAt}</td>
+                                                            <td className="px-4 py-2.5"><StatusBadge tone="neutral">{event.metric}</StatusBadge></td>
+                                                            <td className="px-4 py-2.5 font-semibold text-ink">{event.actorId}</td>
+                                                            <td className="px-4 py-2.5 text-right font-bold tabular-nums text-primary-600 dark:text-primary-400">{toNumber(event.zScore).toFixed(2)}</td>
+                                                        </tr>
                                                     ))}
-                                                </select>
-                                            </td>
-                                            <td className="px-8 py-6 space-y-2">
-                                                <input
-                                                    className="input-base py-2 px-4 w-full rounded-xl border-0 bg-white shadow-sm text-[12px] font-bold"
-                                                    value={draft.assignee}
-                                                    placeholder="담당자"
-                                                    maxLength={ADMIN_ANOMALY_TEXT_LIMITS.incidentAssignee}
-                                                    onChange={(e) => setIncidentDrafts((prev) => ({
-                                                        ...prev,
-                                                        [item.incidentId]: { ...draft, assignee: e.target.value.slice(0, ADMIN_ANOMALY_TEXT_LIMITS.incidentAssignee) },
-                                                    }))}
-                                                />
-                                                <textarea
-                                                    className="input-base py-2 px-4 w-full rounded-xl border-0 bg-white shadow-sm text-[12px] font-medium"
-                                                    rows={1}
-                                                    value={draft.note}
-                                                    placeholder="관리자 메모"
-                                                    maxLength={ADMIN_ANOMALY_TEXT_LIMITS.incidentNote}
-                                                    onChange={(e) => setIncidentDrafts((prev) => ({
-                                                        ...prev,
-                                                        [item.incidentId]: { ...draft, note: e.target.value.slice(0, ADMIN_ANOMALY_TEXT_LIMITS.incidentNote) },
-                                                    }))}
-                                                />
-                                            </td>
-                                            <td className="px-8 py-6">
-                                                <div className="flex flex-wrap justify-end gap-2">
-                                                    <div className="flex gap-1.5 bg-white p-1 rounded-2xl shadow-sm">
-                                                        <button className="p-2 rounded-xl hover:bg-primary-50 text-slate-300 hover:text-primary-600 transition-all" onClick={() => fetchDetail(item.incidentId)} title="상세 보기"><Activity className="h-4 w-4" /></button>
-                                                        <button
-                                                            className="p-2 rounded-xl hover:bg-rose-50 text-slate-300 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40 transition-all"
-                                                            onClick={() => applyAction(item.incidentId, "BLOCK_QUEUE_USER")}
-                                                            title={actionApplying ? "조치 처리 중" : "대기열 차단"}
-                                                            disabled={actionApplying}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="surface-panel space-y-4 p-5 sm:p-6">
+                                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                    <div>
+                                        <h2 className="text-base font-bold text-ink">이상징후 사건함</h2>
+                                        <p className="text-xs text-ink-muted">행의 상세 버튼을 누르면 우측 드로어에서 조치 타임라인과 차단/경고를 실행할 수 있습니다.</p>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        {incidentLoading ? <RefreshCw className="h-4 w-4 animate-spin text-ink-subtle" /> : null}
+                                        <select
+                                            value={statusFilter}
+                                            onChange={(e) => changeFilter(e.target.value)}
+                                            className="input-base w-auto"
+                                        >
+                                            {STATUS_OPTIONS.map((status) => (
+                                                <option key={status} value={status}>{labelOf(INCIDENT_STATUS_LABELS, status)}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                </div>
+
+                                {!incidentList.items?.length ? (
+                                    <PlatformEmptyState compact icon={ShieldAlert} title="조건에 해당하는 사건이 없습니다" />
+                                ) : (
+                                    <div className="space-y-2.5">
+                                        {incidentList.items.map((item) => {
+                                            const draft = incidentDrafts[item.incidentId] || {
+                                                incidentStatus: item.incidentStatus,
+                                                assignee: item.assignee || "",
+                                                note: item.note || "",
+                                            };
+                                            const actionApplying = isIncidentActionApplying(item.incidentId);
+                                            return (
+                                                <div key={item.incidentId} className="rounded-xl border border-line bg-control/30 p-4 transition hover:border-line-strong">
+                                                    <div className="grid grid-cols-1 gap-3 lg:grid-cols-[150px_140px_1fr_auto] lg:items-center">
+                                                        <div className="min-w-0 space-y-1">
+                                                            <div className="flex items-center gap-2">
+                                                                <span className="text-xs font-bold tabular-nums text-ink">#{item.incidentId}</span>
+                                                                <StatusBadge tone="rose">{item.metric}</StatusBadge>
+                                                            </div>
+                                                            <div className="truncate text-xs text-ink-muted">대상: {item.actorId}</div>
+                                                        </div>
+
+                                                        <select
+                                                            className="input-base py-2 text-xs"
+                                                            value={draft.incidentStatus}
+                                                            onChange={(e) =>
+                                                                setIncidentDrafts((prev) => ({
+                                                                    ...prev,
+                                                                    [item.incidentId]: { ...draft, incidentStatus: e.target.value },
+                                                                }))
+                                                            }
                                                         >
-                                                            {isIncidentActionApplying(item.incidentId, "BLOCK_QUEUE_USER") ? <RefreshCw className="h-4 w-4 animate-spin" /> : <UserX className="h-4 w-4" />}
+                                                            {EDITABLE_STATUS_OPTIONS.map((status) => (
+                                                                <option key={status} value={status}>{labelOf(INCIDENT_STATUS_LABELS, status)}</option>
+                                                            ))}
+                                                        </select>
+
+                                                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[140px_1fr]">
+                                                            <input
+                                                                className="input-base py-2 text-xs"
+                                                                value={draft.assignee}
+                                                                placeholder="담당자"
+                                                                maxLength={ADMIN_ANOMALY_TEXT_LIMITS.incidentAssignee}
+                                                                onChange={(e) =>
+                                                                    setIncidentDrafts((prev) => ({
+                                                                        ...prev,
+                                                                        [item.incidentId]: { ...draft, assignee: e.target.value.slice(0, ADMIN_ANOMALY_TEXT_LIMITS.incidentAssignee) },
+                                                                    }))
+                                                                }
+                                                            />
+                                                            <input
+                                                                className="input-base py-2 text-xs"
+                                                                value={draft.note}
+                                                                placeholder="관리자 메모"
+                                                                maxLength={ADMIN_ANOMALY_TEXT_LIMITS.incidentNote}
+                                                                onChange={(e) =>
+                                                                    setIncidentDrafts((prev) => ({
+                                                                        ...prev,
+                                                                        [item.incidentId]: { ...draft, note: e.target.value.slice(0, ADMIN_ANOMALY_TEXT_LIMITS.incidentNote) },
+                                                                    }))
+                                                                }
+                                                            />
+                                                        </div>
+
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            <button
+                                                                type="button"
+                                                                className="icon-button"
+                                                                onClick={() => fetchDetail(item.incidentId)}
+                                                                title="상세 보기"
+                                                            >
+                                                                <Activity className="h-4 w-4" />
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className="icon-button hover:text-rose-600"
+                                                                onClick={() => applyAction(item.incidentId, "BLOCK_QUEUE_USER")}
+                                                                title={actionApplying ? "조치 처리 중" : "대기열 차단"}
+                                                                disabled={isIncidentActionApplying(item.incidentId)}
+                                                            >
+                                                                {isIncidentActionApplying(item.incidentId, "BLOCK_QUEUE_USER") ? <RefreshCw className="h-4 w-4 animate-spin" /> : <UserX className="h-4 w-4" />}
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className="icon-button hover:text-amber-600"
+                                                                onClick={() => applyAction(item.incidentId, "WARN_MEMBER")}
+                                                                title={actionApplying ? "조치 처리 중" : "회원 경고"}
+                                                                disabled={isIncidentActionApplying(item.incidentId)}
+                                                            >
+                                                                {isIncidentActionApplying(item.incidentId, "WARN_MEMBER") ? <RefreshCw className="h-4 w-4 animate-spin" /> : <BellRing className="h-4 w-4" />}
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className="btn-primary py-2 text-xs"
+                                                                disabled={savingIncidentId === item.incidentId}
+                                                                onClick={() => saveIncidentInline(item.incidentId)}
+                                                            >
+                                                                {savingIncidentId === item.incidentId ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                                                                저장
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+
+                                <div className="flex items-center justify-between border-t border-line pt-4">
+                                    <span className="text-xs font-medium text-ink-muted">총 {toNumber(incidentList.totalElements).toLocaleString()}건</span>
+                                    <div className="flex items-center gap-3">
+                                        <button type="button" className="icon-button" disabled={page <= 1} onClick={() => changePage(page - 1)}>
+                                            <ArrowRight className="h-4 w-4 rotate-180" />
+                                        </button>
+                                        <span className="text-xs font-bold tabular-nums text-ink">
+                                            {page} / {Math.max(1, toNumber(incidentList.totalPages))}
+                                        </span>
+                                        <button type="button" className="icon-button" disabled={page >= Math.max(1, toNumber(incidentList.totalPages))} onClick={() => changePage(page + 1)}>
+                                            <ArrowRight className="h-4 w-4" />
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* TAB 2: 신고 + 알림 */}
+                    {activeTab === "reports" && (
+                        <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+                            <div className="surface-panel space-y-4 p-5 sm:p-6">
+                                <div className="flex items-center justify-between gap-2">
+                                    <h2 className="text-base font-bold text-ink">사용자 신고</h2>
+                                    <select
+                                        value={reportStatusFilter}
+                                        onChange={(e) => changeReportFilter(e.target.value)}
+                                        disabled={reportLoading || Boolean(updatingReportKey)}
+                                        className="input-base w-auto py-1.5 text-xs"
+                                    >
+                                        {REPORT_STATUS_OPTIONS.map((status) => (
+                                            <option key={status} value={status}>{labelOf(REPORT_STATUS_LABELS, status)}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                                {reportError ? <div role="alert" className="rounded-xl bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300">{reportError}</div> : null}
+                                {!reportList.items?.length ? (
+                                    <PlatformEmptyState compact icon={Flag} title={reportLoading ? "신고 내역을 불러오는 중..." : "신고 내역이 없습니다"} />
+                                ) : (
+                                    <div className="max-h-[540px] space-y-3 overflow-auto pr-1">
+                                        {reportList.items.map((report) => {
+                                            const reportId = Number(report.reportId ?? report.report_id);
+                                            const disabled = reportLoading || Boolean(updatingReportKey) || !Number.isFinite(reportId) || reportId <= 0;
+                                            return (
+                                                <div key={report.reportId} className="rounded-xl border border-line bg-control/35 p-4">
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="text-xs font-bold tabular-nums text-ink">#{report.reportId}</span>
+                                                            <StatusBadge tone="blue">{labelOf(TARGET_TYPE_LABELS, report.targetType)}</StatusBadge>
+                                                            <span className="text-[11px] text-ink-subtle">대상 #{report.targetId}</span>
+                                                        </div>
+                                                        <StatusBadge tone={report.reportStatus === "OPEN" ? "amber" : "emerald"}>
+                                                            {labelOf(REPORT_STATUS_LABELS, report.reportStatus)}
+                                                        </StatusBadge>
+                                                    </div>
+                                                    <p className="mt-2.5 text-sm font-medium text-ink">
+                                                        {report.reason}
+                                                        {report.detail ? <span className="text-ink-muted"> — {report.detail}</span> : null}
+                                                    </p>
+                                                    <div className="mt-3 flex flex-wrap gap-2">
+                                                        <button type="button" className="btn-secondary flex-1 py-1.5 text-xs" disabled={disabled} onClick={() => updateReportStatus(reportId, "IN_REVIEW")}>
+                                                            {updatingReportKey === `${reportId}:IN_REVIEW` ? "처리 중..." : "검토 중"}
                                                         </button>
-                                                        <button
-                                                            className="p-2 rounded-xl hover:bg-amber-50 text-slate-300 hover:text-amber-600 disabled:cursor-not-allowed disabled:opacity-40 transition-all"
-                                                            onClick={() => applyAction(item.incidentId, "WARN_MEMBER")}
-                                                            title={actionApplying ? "조치 처리 중" : "회원 경고"}
-                                                            disabled={actionApplying}
-                                                        >
-                                                            {isIncidentActionApplying(item.incidentId, "WARN_MEMBER") ? <RefreshCw className="h-4 w-4 animate-spin" /> : <BellRing className="h-4 w-4" />}
+                                                        <button type="button" className="btn-primary flex-1 py-1.5 text-xs" disabled={disabled} onClick={() => updateReportStatus(reportId, "RESOLVED")}>
+                                                            {updatingReportKey === `${reportId}:RESOLVED` ? "처리 중..." : "해결"}
+                                                        </button>
+                                                        <button type="button" className="btn-secondary flex-1 py-1.5 text-xs text-rose-600 dark:text-rose-400" disabled={disabled} onClick={() => updateReportStatus(reportId, "REJECTED")}>
+                                                            {updatingReportKey === `${reportId}:REJECTED` ? "처리 중..." : "반려"}
                                                         </button>
                                                     </div>
-                                                    <button
-                                                        className="inline-flex h-10 items-center justify-center gap-2 rounded-2xl bg-slate-900 px-6 text-[12px] font-black text-white hover:bg-primary-600 disabled:opacity-20 transition-all duration-300"
-                                                        disabled={savingIncidentId === item.incidentId}
-                                                        onClick={() => saveIncidentInline(item.incidentId)}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="surface-panel space-y-4 p-5 sm:p-6">
+                                <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                        <h2 className="text-base font-bold text-ink">관리자 알림</h2>
+                                        <StatusBadge tone={toNumber(notificationUnreadCount) > 0 ? "rose" : "neutral"}>
+                                            미확인 {toNumber(notificationUnreadCount)}
+                                        </StatusBadge>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        className="text-xs font-semibold text-primary-600 hover:underline disabled:opacity-40 dark:text-primary-400"
+                                        onClick={markAllNotificationsRead}
+                                        disabled={markingAllNotifications || (!notifications.length && toNumber(notificationUnreadCount) <= 0)}
+                                    >
+                                        {markingAllNotifications ? "처리 중..." : "모두 읽음"}
+                                    </button>
+                                </div>
+                                {!notifications.length ? (
+                                    <PlatformEmptyState compact icon={BellRing} title="읽지 않은 알림이 없습니다" />
+                                ) : (
+                                    <div className="max-h-[540px] space-y-2.5 overflow-auto pr-1">
+                                        {notifications.map((notification, idx) => {
+                                            const notificationId = Number(notification?.notificationId ?? notification?.notification_id);
+                                            const marking = Number.isFinite(notificationId) && markingNotificationIds.has(notificationId);
+                                            const notificationLink = normalizeNotificationLink(notification);
+                                            return (
+                                                <div key={Number.isFinite(notificationId) ? notificationId : `notif-${idx}`} className="rounded-xl border border-line bg-control/35 p-4">
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <span className="truncate text-sm font-bold text-ink">{notification?.title}</span>
+                                                        <StatusBadge tone="neutral">{notification?.severity || "알림"}</StatusBadge>
+                                                    </div>
+                                                    <p className="mt-1.5 text-xs leading-relaxed text-ink-muted">{notification?.message}</p>
+                                                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                                                        <span className="text-[11px] text-ink-subtle">{notification?.createdAt ?? notification?.created_at}</span>
+                                                        <div className="flex gap-2">
+                                                            {notificationLink ? (
+                                                                <button type="button" className="btn-secondary py-1 text-xs" onClick={() => navigate(notificationLink)}>열기</button>
+                                                            ) : null}
+                                                            <button
+                                                                type="button"
+                                                                className="btn-primary py-1 text-xs"
+                                                                disabled={!Number.isFinite(notificationId) || notificationId <= 0 || marking}
+                                                                onClick={() => markNotificationRead(notificationId)}
+                                                            >
+                                                                {marking ? "처리 중..." : "읽음 처리"}
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* TAB 3: 제재 & 해제 요청 */}
+                    {activeTab === "sanctions" && (
+                        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[400px_minmax(0,1fr)]">
+                            <div className="surface-panel space-y-4 p-5 sm:p-6">
+                                <h2 className="text-base font-bold text-ink">회원 제재 등록</h2>
+                                <div className="space-y-3">
+                                    <div>
+                                        <input
+                                            value={sanctionKeyword}
+                                            onChange={(e) => setSanctionKeyword(e.target.value.slice(0, MEMBER_SEARCH_KEYWORD_MAX_LENGTH))}
+                                            maxLength={MEMBER_SEARCH_KEYWORD_MAX_LENGTH}
+                                            placeholder="제재할 회원 검색 (이름/이메일)"
+                                            className="input-base"
+                                        />
+                                        <p className="mt-1 text-right text-[11px] text-ink-subtle">
+                                            검색어 {sanctionKeyword.length}/{MEMBER_SEARCH_KEYWORD_MAX_LENGTH}자
+                                        </p>
+                                    </div>
+                                    {sanctionMemberLoading ? <p className="text-xs text-ink-muted">검색 중...</p> : null}
+                                    {sanctionSearchError ? <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">{sanctionSearchError}</p> : null}
+                                    {sanctionMemberResults.length ? (
+                                        <div className="max-h-40 space-y-1.5 overflow-auto rounded-xl border border-line bg-control/40 p-2">
+                                            {sanctionMemberResults.map((member) => {
+                                                const memberId = getMemberIdValue(member);
+                                                const isSelected = selectedSanctionMember && getMemberIdValue(selectedSanctionMember) === memberId;
+                                                return (
+                                                    <div
+                                                        key={memberId}
+                                                        className={`flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs transition ${
+                                                            isSelected ? "bg-primary-500/15 text-primary-700 dark:text-primary-300" : "bg-surface text-ink hover:bg-control"
+                                                        }`}
                                                     >
-                                                        {savingIncidentId === item.incidentId ? <RefreshCw className="h-3 w-3 animate-spin" /> : <Save className="h-3.5 w-3.5" />} 
-                                                        저장
+                                                        <button type="button" onClick={() => setSelectedSanctionMember(member)} className="min-w-0 flex-1 text-left">
+                                                            <div className="truncate font-bold">{member?.name || "(이름 없음)"} ({member?.email || "-"})</div>
+                                                            <div className="text-[10px] text-ink-subtle">#{memberId}</div>
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => copyMemberId(member)}
+                                                            className="icon-button h-7 w-7 shrink-0"
+                                                            title="회원 ID 복사"
+                                                            aria-label={`회원 ID ${memberId} 복사`}
+                                                        >
+                                                            <ClipboardList className="h-3.5 w-3.5" />
+                                                        </button>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    ) : null}
+
+                                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-control/45 px-3 py-2 text-xs">
+                                        <span className="truncate font-medium text-ink">
+                                            선택: {selectedSanctionMember ? `${selectedSanctionMember?.name || selectedSanctionMember?.email} (#${getMemberIdValue(selectedSanctionMember)})` : "없음"}
+                                        </span>
+                                        {selectedSanctionMember ? (
+                                            <button type="button" onClick={() => copyMemberId(selectedSanctionMember)} className="text-[11px] font-semibold text-primary-600 hover:underline dark:text-primary-400">
+                                                ID 복사
+                                            </button>
+                                        ) : null}
+                                    </div>
+
+                                    {selectedSanctionMember && activeSanctionMemberIds.has(getMemberIdValue(selectedSanctionMember)) ? (
+                                        <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                                            이미 제재 중인 회원입니다. 중복 제재는 차단됩니다.
+                                        </div>
+                                    ) : null}
+
+                                    <textarea
+                                        value={sanctionReasonInput}
+                                        onChange={(e) => setSanctionReasonInput(e.target.value.slice(0, ADMIN_ANOMALY_TEXT_LIMITS.sanctionReason))}
+                                        placeholder="제재 사유 입력 (필수)"
+                                        className="input-base min-h-[84px]"
+                                        maxLength={ADMIN_ANOMALY_TEXT_LIMITS.sanctionReason}
+                                    />
+                                    <input
+                                        value={sanctionDaysInput}
+                                        onChange={(e) => setSanctionDaysInput(e.target.value)}
+                                        placeholder="제재 일수 (비우면 영구)"
+                                        inputMode="numeric"
+                                        className="input-base"
+                                    />
+                                    <button
+                                        type="button"
+                                        className="btn-primary w-full bg-rose-600 hover:bg-rose-700"
+                                        onClick={createSanction}
+                                        disabled={sanctionLoading || creatingSanction || (selectedSanctionMember && activeSanctionMemberIds.has(getMemberIdValue(selectedSanctionMember)))}
+                                    >
+                                        {creatingSanction ? <RefreshCw className="h-4 w-4 animate-spin" /> : <PlusCircle className="h-4 w-4" />}
+                                        {creatingSanction ? "등록 중..." : "제재 등록"}
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div className="space-y-5">
+                                <div className="surface-panel space-y-3 p-5">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <h2 className="text-base font-bold text-ink">제재 해제 요청</h2>
+                                        <StatusBadge tone={releaseRequests.items?.length ? "amber" : "neutral"}>
+                                            {releaseRequests.items?.length || 0}건
+                                        </StatusBadge>
+                                    </div>
+                                    {releaseRequestError ? <div role="alert" className="rounded-xl bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">{releaseRequestError}</div> : null}
+                                    {!releaseRequests.items?.length ? (
+                                        <PlatformEmptyState compact icon={RotateCcw} title="대기 중인 해제 요청이 없습니다" />
+                                    ) : (
+                                        <div className="max-h-56 space-y-2.5 overflow-auto pr-1">
+                                            {releaseRequests.items.map((item) => {
+                                                const payload = parseJsonSafe(item?.payloadJson ?? item?.payload_json);
+                                                const parsedFromMessage = parseReleaseRequestFromMessage(item?.rawMessage ?? item?.raw_message ?? item?.message);
+                                                const sanctionId = Number(item?.sanctionId ?? item?.sanction_id ?? payload?.sanctionId ?? payload?.sanction_id ?? parsedFromMessage.sanctionId);
+                                                const memberEmail = item?.memberEmail ?? item?.member_email ?? payload?.memberEmail ?? payload?.member_email ?? parsedFromMessage.memberEmail ?? "-";
+                                                const sanctionReason = item?.sanctionReason ?? item?.sanction_reason ?? payload?.sanctionReason ?? payload?.sanction_reason ?? parsedFromMessage.sanctionReason ?? "";
+                                                const requestReason = item?.requestReason ?? item?.request_reason ?? payload?.requestReason ?? payload?.request_reason ?? parsedFromMessage.requestReason ?? "";
+                                                const notificationId = Number(item?.notificationId ?? item?.notification_id);
+                                                return (
+                                                    <div key={Number.isFinite(notificationId) ? `release-request-${notificationId}` : fallbackKey("release-request", sanctionId, memberEmail, item?.createdAt)} className="rounded-xl border border-amber-500/25 bg-amber-500/8 p-3.5 text-xs">
+                                                        <div className="flex items-center justify-between gap-2">
+                                                            <span className="font-bold text-ink">{memberEmail}</span>
+                                                            <span className="text-[11px] text-ink-subtle">제재 #{Number.isFinite(sanctionId) ? sanctionId : "-"}</span>
+                                                        </div>
+                                                        <p className="mt-1 text-ink-muted">요청 사유: {requestReason || "(비어 있음)"} {sanctionReason ? `· 원사유: ${sanctionReason}` : ""}</p>
+                                                        <div className="mt-2.5 flex gap-2">
+                                                            <button
+                                                                type="button"
+                                                                className="btn-primary py-1 text-xs"
+                                                                disabled={!Number.isFinite(sanctionId) || sanctionId <= 0 || releaseRequestLoading || releasingSanctionId !== null}
+                                                                onClick={() => openReleaseDialog({ sanctionId, memberEmail, notificationId })}
+                                                            >
+                                                                {releasingSanctionId === sanctionId ? "해제 중..." : "지금 해제"}
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className="btn-secondary py-1 text-xs"
+                                                                disabled={!Number.isFinite(notificationId) || notificationId <= 0 || markingNotificationIds.has(notificationId)}
+                                                                onClick={() => markNotificationRead(notificationId)}
+                                                            >
+                                                                읽음 처리
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="surface-panel space-y-4 p-5">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <h2 className="text-base font-bold text-ink">회원 제재 목록</h2>
+                                        <select
+                                            value={sanctionStatusFilter}
+                                            onChange={(e) => {
+                                                setSanctionStatusFilter(e.target.value);
+                                                fetchSanctions(e.target.value);
+                                            }}
+                                            disabled={sanctionLoading}
+                                            className="input-base w-auto py-1.5 text-xs"
+                                        >
+                                            {SANCTION_STATUS_OPTIONS.map((status) => (
+                                                <option key={status} value={status}>{labelOf(SANCTION_STATUS_LABELS, status)}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    {sanctionError ? <div role="alert" className="rounded-xl bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">{sanctionError}</div> : null}
+                                    {!sanctions.items?.length ? (
+                                        <PlatformEmptyState compact icon={UserX} title={sanctionLoading ? "불러오는 중..." : "제재 내역이 없습니다"} />
+                                    ) : (
+                                        <div className="max-h-[420px] space-y-2.5 overflow-auto pr-1">
+                                            {sanctions.items.map((sanction, idx) => {
+                                                const sanctionId = Number(sanction?.sanctionId ?? sanction?.sanction_id);
+                                                const sanctionStatus = sanction?.sanctionStatus ?? sanction?.sanction_status;
+                                                const memberEmail = sanction?.memberEmail ?? sanction?.member_email ?? "-";
+                                                return (
+                                                    <div key={Number.isFinite(sanctionId) ? sanctionId : `sanction-${idx}`} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-control/35 p-3.5">
+                                                        <div className="min-w-0">
+                                                            <div className="flex items-center gap-2">
+                                                                <span className="text-xs font-bold tabular-nums text-ink">#{Number.isFinite(sanctionId) ? sanctionId : "-"}</span>
+                                                                <span className="truncate text-xs font-semibold text-ink">{memberEmail}</span>
+                                                                <StatusBadge tone={sanctionStatus === "ACTIVE" ? "rose" : "neutral"}>
+                                                                    {labelOf(SANCTION_STATUS_LABELS, sanctionStatus)}
+                                                                </StatusBadge>
+                                                            </div>
+                                                            <p className="mt-1 text-xs text-ink-muted">{sanction?.reason || "-"}</p>
+                                                        </div>
+                                                        {sanctionStatus === "ACTIVE" && (
+                                                            <button
+                                                                type="button"
+                                                                className="btn-secondary py-1.5 text-xs"
+                                                                disabled={releasingSanctionId !== null || !Number.isFinite(sanctionId)}
+                                                                onClick={() => openReleaseDialog({ sanctionId, memberEmail })}
+                                                            >
+                                                                {releasingSanctionId === sanctionId ? "해제 중..." : "해제"}
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* TAB 4: 콘텐츠 검토 */}
+                    {activeTab === "moderation" && (
+                        <div className="surface-panel space-y-4 p-5 sm:p-6">
+                            <div className="flex items-center justify-between gap-3">
+                                <h2 className="text-base font-bold text-ink">콘텐츠 검토 (게시글 · 댓글)</h2>
+                                <select
+                                    value={moderationHiddenFilter}
+                                    onChange={(e) => {
+                                        setModerationHiddenFilter(e.target.value);
+                                        refreshModerationItems(e.target.value);
+                                    }}
+                                    disabled={moderationLoading || Boolean(moderationActionKey)}
+                                    className="input-base w-auto py-1.5 text-xs"
+                                >
+                                    <option value="ALL">전체 보기</option>
+                                    <option value="HIDDEN">숨김만</option>
+                                    <option value="VISIBLE">공개만</option>
+                                </select>
+                            </div>
+                            {moderationError ? <div role="alert" className="rounded-xl bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300">{moderationError}</div> : null}
+
+                            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                                <div className="space-y-2.5">
+                                    <h3 className="text-xs font-semibold text-ink-muted">게시글</h3>
+                                    {!moderationBoards.items?.length ? (
+                                        <PlatformEmptyState compact icon={EyeOff} title="게시글 검토 항목이 없습니다" />
+                                    ) : moderationBoards.items.map((board) => {
+                                        const boardId = Number(getBoardIdValue(board));
+                                        const hidden = getHiddenYnValue(board);
+                                        return (
+                                            <div key={Number.isFinite(boardId) ? boardId : fallbackKey("board", board?.title)} className="flex items-center justify-between gap-3 rounded-xl border border-line bg-control/35 p-3.5">
+                                                <div className="min-w-0">
+                                                    <div className="truncate text-sm font-semibold text-ink">#{boardId} {board?.title || "(제목 없음)"}</div>
+                                                    <div className="mt-0.5 text-xs text-ink-muted">{getBoardCreatorValue(board)}</div>
+                                                </div>
+                                                <div className="flex shrink-0 items-center gap-2">
+                                                    <StatusBadge tone={hidden ? "rose" : "emerald"}>{hidden ? "숨김" : "공개"}</StatusBadge>
+                                                    <button
+                                                        type="button"
+                                                        className="btn-secondary py-1.5 text-xs"
+                                                        disabled={moderationLoading || Boolean(moderationActionKey)}
+                                                        onClick={() => updateBoardHidden(boardId, !hidden)}
+                                                    >
+                                                        {hidden ? "복구" : "숨김"}
                                                     </button>
                                                 </div>
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
-
-                <div className="mt-10 flex items-center justify-between bg-slate-50/50 p-6 rounded-[2rem]">
-                    <span className="text-xs font-black text-slate-400 tracking-widest">총 {toNumber(incidentList.totalElements)}건</span>
-                    <div className="flex items-center gap-6">
-                        <button
-                            className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white shadow-sm text-slate-400 hover:text-primary-600 disabled:opacity-30 transition-all"
-                            disabled={page <= 1}
-                            onClick={() => changePage(page - 1)}
-                        >
-                            <ArrowRight className="h-5 w-5 rotate-180" />
-                        </button>
-                        <span className="text-sm font-black text-slate-900">{page} <span className="text-slate-300 mx-2">/</span> {Math.max(1, toNumber(incidentList.totalPages))}</span>
-                        <button
-                            className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white shadow-sm text-slate-400 hover:text-primary-600 disabled:opacity-30 transition-all"
-                            disabled={page >= Math.max(1, toNumber(incidentList.totalPages))}
-                            onClick={() => changePage(page + 1)}
-                        >
-                            <ArrowRight className="h-5 w-5" />
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            {selectedDetail?.incident && (
-                <div className="card animate-slide-up bg-slate-900 p-6 text-white sm:p-10">
-                    <div className="mb-10 flex flex-wrap items-center justify-between gap-6">
-                        <div className="space-y-2">
-                            <h2 className="text-3xl font-black tracking-tight">사건 상세 분석 <span className="text-primary-400">#{selectedDetail.incident.incidentId}</span></h2>
-                            <p className="text-sm font-medium text-slate-400">사건 세부 정보, 조치 이력, 판단 근거를 확인합니다.</p>
-                        </div>
-                        <button className="text-slate-500 hover:text-white transition-colors" onClick={() => setSelectedDetail(null)}><X className="h-8 w-8" /></button>
-                    </div>
-                    
-                    <div className="mb-12 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-                        {[
-                            { label: "감지 지표", val: selectedDetail.incident.metric, color: "text-primary-400" },
-                            { label: "대상", val: selectedDetail.incident.actorId, color: "text-white" },
-                            { label: "현재 상태", val: labelOf(INCIDENT_STATUS_LABELS, selectedDetail.incident.incidentStatus), color: "text-amber-400" },
-                            { label: "Z-Score 분석", val: selectedDetail.incident.zScore, color: "text-rose-400" },
-                        ].map(stat => (
-                            <div key={stat.label} className="p-6 rounded-[2rem] bg-white/5 border border-white/10">
-                                <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">{stat.label}</p>
-                                <p className={`text-xl font-black tracking-tight ${stat.color}`}>{stat.val}</p>
-                            </div>
-                        ))}
-                    </div>
-
-                    <div className="mb-12 space-y-4">
-                        <h3 className="text-xs font-black text-slate-500 tracking-widest px-2">판단 조치</h3>
-                        <div className="flex flex-wrap gap-4">
-                            <button
-                                className="flex-1 rounded-[2rem] bg-primary-600 py-6 text-sm font-black hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50 transition-all shadow-xl shadow-primary-900/40"
-                                onClick={() => applyAction(selectedDetail.incident.incidentId, "BLOCK_QUEUE_USER")}
-                                disabled={isIncidentActionApplying(selectedDetail.incident.incidentId)}
-                            >
-                                {isIncidentActionApplying(selectedDetail.incident.incidentId, "BLOCK_QUEUE_USER") ? "처리 중..." : "대기열 차단"}
-                            </button>
-                            <button
-                                className="flex-1 rounded-[2rem] bg-white/5 border border-white/10 py-6 text-sm font-black hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50 transition-all"
-                                onClick={() => applyAction(selectedDetail.incident.incidentId, "WARN_MEMBER")}
-                                disabled={isIncidentActionApplying(selectedDetail.incident.incidentId)}
-                            >
-                                {isIncidentActionApplying(selectedDetail.incident.incidentId, "WARN_MEMBER") ? "처리 중..." : "회원 경고"}
-                            </button>
-                            <button
-                                className="flex-1 rounded-[2rem] bg-white/5 border border-white/10 py-6 text-sm font-black hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50 transition-all"
-                                onClick={() => applyAction(selectedDetail.incident.incidentId, "CLEAR_QUEUE_BLOCK")}
-                                disabled={isIncidentActionApplying(selectedDetail.incident.incidentId)}
-                            >
-                                {isIncidentActionApplying(selectedDetail.incident.incidentId, "CLEAR_QUEUE_BLOCK") ? "처리 중..." : "접근 복구"}
-                            </button>
-                        </div>
-                    </div>
-
-                    <div className="rounded-[2.5rem] bg-black/30 p-10">
-                        <h3 className="mb-8 flex items-center gap-3 text-lg font-black tracking-tight">
-                            <History className="h-5 w-5 text-primary-400" />
-                            조치 타임라인
-                        </h3>
-                        {!selectedDetail.actions?.length ? (
-                            <div className="flex flex-col items-center justify-center h-48 text-slate-600 font-bold italic">이 사건의 조치 기록이 없습니다.</div>
-                        ) : (
-                            <div className="space-y-6 relative before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-[2px] before:bg-white/5">
-                                {selectedDetail.actions.map((action) => (
-                                    <div key={action.actionLogId} className="relative pl-10">
-                                        <div className="absolute left-0 top-1.5 h-6 w-6 rounded-full bg-slate-900 border-4 border-primary-500 shadow-xl" />
-                                        <div className="flex flex-wrap items-center justify-between gap-4 mb-2">
-                                            <div className="flex items-center gap-3">
-                                                <span className="text-[10px] font-black text-primary-400 uppercase tracking-widest">{action.actionType}</span>
-                                                <div className="h-1 w-1 rounded-full bg-slate-700" />
-                                                <span className="text-[13px] font-black">{action.actor}</span>
                                             </div>
-                                            <span className="text-[11px] font-bold text-slate-500">{action.createdAt}</span>
+                                        );
+                                    })}
+                                </div>
+
+                                <div className="space-y-2.5">
+                                    <h3 className="text-xs font-semibold text-ink-muted">댓글</h3>
+                                    {!moderationComments.items?.length ? (
+                                        <PlatformEmptyState compact icon={EyeOff} title="댓글 검토 항목이 없습니다" />
+                                    ) : moderationComments.items.map((comment) => {
+                                        const commentId = Number(getCommentIdValue(comment));
+                                        const hidden = getHiddenYnValue(comment);
+                                        return (
+                                            <div key={Number.isFinite(commentId) ? commentId : fallbackKey("comment", getBoardIdValue(comment))} className="flex items-center justify-between gap-3 rounded-xl border border-line bg-control/35 p-3.5">
+                                                <div className="min-w-0">
+                                                    <div className="truncate text-sm font-semibold text-ink">#{commentId} (게시글 #{getBoardIdValue(comment)})</div>
+                                                    <div className="mt-0.5 truncate text-xs text-ink-muted">{comment?.contents || getWriterNameValue(comment)}</div>
+                                                </div>
+                                                <div className="flex shrink-0 items-center gap-2">
+                                                    <StatusBadge tone={hidden ? "rose" : "emerald"}>{hidden ? "숨김" : "공개"}</StatusBadge>
+                                                    <button
+                                                        type="button"
+                                                        className="btn-secondary py-1.5 text-xs"
+                                                        disabled={moderationLoading || Boolean(moderationActionKey)}
+                                                        onClick={() => updateCommentHidden(commentId, !hidden)}
+                                                    >
+                                                        {hidden ? "복구" : "숨김"}
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* TAB 5: 권한 관리 + 통합 감사 로그 */}
+                    {activeTab === "audits" && (
+                        <div className="space-y-5">
+                            <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+                                <div className="surface-panel space-y-4 p-5 sm:p-6">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2">
+                                            <UserCog className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+                                            <h2 className="text-base font-bold text-ink">권한 관리</h2>
+                                            <StatusBadge tone={isMaster ? "emerald" : "amber"}>
+                                                {isMaster ? "마스터 권한" : "관리자 권한"}
+                                            </StatusBadge>
                                         </div>
-                                        <p className="text-sm font-medium text-slate-400 leading-relaxed bg-white/5 p-4 rounded-2xl">{action.description}</p>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-                </div>
-            )}
-
-            <div className="surface-panel p-5 sm:p-8">
-                <div className="mb-10 flex items-center gap-3 px-2">
-                    <div className="p-2 rounded-xl bg-slate-900 text-white shadow-xl shadow-slate-200">
-                        <Settings className="h-5 w-5" />
-                    </div>
-                    <div className="space-y-0.5">
-                        <h2 className="text-2xl font-black text-slate-900 tracking-tight">탐지 규칙 관리</h2>
-                        <p className="text-[12px] font-medium text-slate-400 tracking-widest">전역 임계값 설정</p>
-                    </div>
-                </div>
-
-                <div className="mb-12 grid grid-cols-1 gap-4 rounded-[2.5rem] bg-slate-50/50 p-6 sm:grid-cols-5 sm:items-center border-2 border-dashed border-slate-200">
-                    <div className="px-2">
-                        <p className="text-[10px] font-black text-slate-400 tracking-[0.2em] mb-2 ml-1">지표 이름</p>
-                        <input
-                            className="input-base border-0 shadow-sm rounded-2xl font-bold"
-                            placeholder="예: login.attempt"
-                            value={newRule.metric}
-                            onChange={(e) => setNewRule((prev) => ({ ...prev, metric: e.target.value.slice(0, ADMIN_ANOMALY_TEXT_LIMITS.ruleMetric) }))}
-                            maxLength={ADMIN_ANOMALY_TEXT_LIMITS.ruleMetric}
-                        />
-                    </div>
-                    <div className="px-2">
-                        <p className="text-[10px] font-black text-slate-400 tracking-[0.2em] mb-2 ml-1">분당 상한</p>
-                        <input
-                            type="number"
-                            min={1}
-                            className="input-base border-0 shadow-sm rounded-2xl font-bold"
-                            value={newRule.hardLimitPerMinute}
-                            onChange={(e) => setNewRule((prev) => ({ ...prev, hardLimitPerMinute: e.target.value }))}
-                        />
-                    </div>
-                    <div className="px-2">
-                        <p className="text-[10px] font-black text-slate-400 tracking-[0.2em] mb-2 ml-1">Z 임계값</p>
-                        <input
-                            type="number"
-                            min={0.1}
-                            step="0.1"
-                            className="input-base border-0 shadow-sm rounded-2xl font-bold"
-                            value={newRule.zScoreThreshold}
-                            onChange={(e) => setNewRule((prev) => ({ ...prev, zScoreThreshold: e.target.value }))}
-                        />
-                    </div>
-                    <div className="flex items-center justify-center pt-4 sm:pt-6">
-                        <label className="flex items-center gap-3 cursor-pointer group">
-                            <div className={`flex h-12 w-20 items-center rounded-full p-1 transition-all duration-300 ${newRule.enabled ? 'bg-primary-500' : 'bg-slate-300'}`}>
-                                <input
-                                    type="checkbox"
-                                    className="hidden"
-                                    checked={Boolean(newRule.enabled)}
-                                    onChange={(e) => setNewRule((prev) => ({ ...prev, enabled: e.target.checked }))}
-                                />
-                                <div className={`h-10 w-10 rounded-full bg-white shadow-md transition-all duration-300 ${newRule.enabled ? 'translate-x-8' : 'translate-x-0'}`} />
-                            </div>
-                            <span className="text-[11px] font-black tracking-widest text-slate-400 group-hover:text-primary-600 transition-colors">사용</span>
-                        </label>
-                    </div>
-                    <div className="pt-4 sm:pt-6 px-2">
-                        <button className="w-full btn-primary shadow-xl shadow-primary-200" onClick={createRule}>
-                            <PlusCircle className="mr-2 h-4 w-4" /> 규칙 생성
-                        </button>
-                    </div>
-                </div>
-                
-                {!rules.length ? (
-                    <div className="flex flex-col items-center justify-center h-48 rounded-[2rem] bg-slate-50/50 text-slate-400 font-bold text-sm">탐지 규칙이 없습니다.</div>
-                ) : (
-                    <div className="space-y-4">
-                        {rules.map((rule) => {
-                            const draft = ruleDrafts[rule.metric] || {
-                                hardLimitPerMinute: rule.hardLimitPerMinute,
-                                zScoreThreshold: rule.zScoreThreshold,
-                                enabled: rule.enabled,
-                            };
-                            return (
-                                <div key={rule.metric} className="group grid grid-cols-1 gap-6 rounded-[2rem] bg-white border border-slate-100 p-8 sm:grid-cols-5 sm:items-center transition-all hover:shadow-xl hover:-translate-y-1">
-                                    <div className="font-black text-slate-900 text-lg tracking-tight px-2">{rule.metric}</div>
-                                    <div className="px-2">
-                                        <p className="text-[9px] font-black text-slate-400 mb-2">분당 상한</p>
-                                        <input
-                                            type="number"
-                                            min={1}
-                                            className="input-base py-2.5 px-4 bg-slate-50/50 border-0 rounded-xl font-black text-sm"
-                                            value={draft.hardLimitPerMinute}
-                                            onChange={(e) => setRuleDrafts((prev) => ({
-                                                ...prev,
-                                                [rule.metric]: { ...draft, hardLimitPerMinute: e.target.value },
-                                            }))}
-                                        />
-                                    </div>
-                                    <div className="px-2">
-                                        <p className="text-[9px] font-black text-slate-400 mb-2">Z 점수</p>
-                                        <input
-                                            type="number"
-                                            min={0.1}
-                                            step="0.1"
-                                            className="input-base py-2.5 px-4 bg-slate-50/50 border-0 rounded-xl font-black text-sm"
-                                            value={draft.zScoreThreshold}
-                                            onChange={(e) => setRuleDrafts((prev) => ({
-                                                ...prev,
-                                                [rule.metric]: { ...draft, zScoreThreshold: e.target.value },
-                                            }))}
-                                        />
-                                    </div>
-                                    <div className="flex items-center justify-center pt-2">
-                                        <label className="flex items-center gap-3 cursor-pointer">
-                                            <div className={`flex h-8 w-14 items-center rounded-full p-1 transition-all duration-300 ${draft.enabled ? 'bg-primary-500' : 'bg-slate-300'}`}>
-                                                <input
-                                                    type="checkbox"
-                                                    className="hidden"
-                                                    checked={Boolean(draft.enabled)}
-                                                    onChange={(e) => setRuleDrafts((prev) => ({
-                                                        ...prev,
-                                                        [rule.metric]: { ...draft, enabled: e.target.checked },
-                                                    }))}
-                                                />
-                                                <div className={`h-6 w-6 rounded-full bg-white shadow-sm transition-all duration-300 ${draft.enabled ? 'translate-x-6' : 'translate-x-0'}`} />
-                                            </div>
-                                        </label>
-                                    </div>
-                                    <div className="px-2">
-                                        <button className="w-full h-12 rounded-2xl bg-slate-900 text-white text-[11px] font-black hover:bg-primary-600 transition-all uppercase tracking-widest" onClick={() => saveRule(rule.metric)}>
-                                            수정
+                                        <button type="button" className="icon-button" disabled={!isMaster || roleMemberLoading} onClick={refreshRoleMembers} title="권한 관리 새로고침">
+                                            <RefreshCw className={`h-4 w-4 ${roleMemberLoading ? "animate-spin" : ""}`} />
                                         </button>
                                     </div>
+                                    {!isMaster && (
+                                        <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 p-3.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+                                            마스터 권한만 관리자 권한을 부여하거나 회수할 수 있습니다.
+                                        </div>
+                                    )}
+                                    <div className="flex gap-2">
+                                        <input
+                                            value={roleKeyword}
+                                            onChange={(e) => setRoleKeyword(e.target.value.slice(0, MEMBER_SEARCH_KEYWORD_MAX_LENGTH))}
+                                            maxLength={MEMBER_SEARCH_KEYWORD_MAX_LENGTH}
+                                            placeholder="이름 또는 이메일 검색"
+                                            disabled={!isMaster || roleMemberLoading}
+                                            className="input-base flex-1"
+                                        />
+                                        <button type="button" className="btn-primary shrink-0" onClick={refreshRoleMembers} disabled={!isMaster || roleMemberLoading}>
+                                            {roleMemberLoading ? "검색 중..." : "검색"}
+                                        </button>
+                                    </div>
+                                    {roleMemberError ? <div role="alert" className="rounded-xl bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">{roleMemberError}</div> : null}
+                                    {!roleMembers.items?.length ? (
+                                        <PlatformEmptyState compact icon={UserCog} title="표시할 회원이 없습니다" />
+                                    ) : (
+                                        <div className="max-h-[420px] space-y-2.5 overflow-auto pr-1">
+                                            {roleMembers.items.map((member) => (
+                                                <div key={getMemberIdValue(member) || member.email} className="rounded-xl border border-line bg-control/35 p-3.5">
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <div className="min-w-0">
+                                                            <div className="truncate text-sm font-bold text-ink">{member.name || "(이름 없음)"}</div>
+                                                            <div className="truncate text-xs text-ink-muted">{member.email} · #{getMemberIdValue(member)}</div>
+                                                        </div>
+                                                        <StatusBadge tone={member.memberStatus === "ACTIVE" ? "emerald" : "neutral"}>
+                                                            {labelOf(MEMBER_STATUS_LABELS, member.memberStatus)}
+                                                        </StatusBadge>
+                                                    </div>
+                                                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                                                        <div className="flex flex-wrap gap-1">
+                                                            {(member.roles || []).map((role) => (
+                                                                <StatusBadge key={`${getMemberIdValue(member)}-${role}`} tone="blue">{roleLabelOf(role)}</StatusBadge>
+                                                            ))}
+                                                        </div>
+                                                        <button
+                                                            type="button"
+                                                            className={hasAdminRole(member.roles) ? "btn-secondary py-1.5 text-xs text-rose-600 dark:text-rose-400" : "btn-primary py-1.5 text-xs"}
+                                                            onClick={() => updateMemberAdminRole(member)}
+                                                            disabled={!isMaster}
+                                                        >
+                                                            {hasAdminRole(member.roles) ? "관리자 해제" : "관리자 부여"}
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
                                 </div>
-                            );
-                        })}
-                    </div>
-                )}
-            </div>
 
-            {releaseDialog.open && (
-                <div
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-                    role="presentation"
-                    onMouseDown={(event) => {
-                        if (event.target === event.currentTarget) closeReleaseDialog();
-                    }}
-                >
-                    <div
-                        ref={releaseDialogRef}
-                        className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl"
-                        role="dialog"
-                        aria-modal="true"
-                        aria-labelledby={releaseDialogTitleId}
-                        aria-describedby={releaseDialogDescriptionId}
-                    >
-                        <span id={releaseDialogTitleId} className="sr-only">제재 해제</span>
-                        <div className="mb-4 flex items-start justify-between gap-4">
-                            <div>
-                                <h3 className="text-lg font-black text-slate-900">제재 해제</h3>
-                                <p id={releaseDialogDescriptionId} className="mt-1 text-sm text-slate-500">
-                                    대상: {releaseDialog.memberEmail || `#${releaseDialog.sanctionId}`}
-                                </p>
+                                <div className="surface-panel space-y-4 p-5 sm:p-6">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <h2 className="flex items-center gap-2 text-base font-bold text-ink">
+                                            <History className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+                                            권한 변경 이력
+                                        </h2>
+                                        <button type="button" className="icon-button" disabled={roleAuditLoading} onClick={fetchRoleAudits} title="권한 변경 이력 새로고침">
+                                            <RefreshCw className={`h-4 w-4 ${roleAuditLoading ? "animate-spin" : ""}`} />
+                                        </button>
+                                    </div>
+                                    {roleAuditError ? <div role="alert" className="rounded-xl bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">{roleAuditError}</div> : null}
+                                    {!roleAudits.items?.length ? (
+                                        <PlatformEmptyState compact icon={History} title="권한 변경 이력이 없습니다" />
+                                    ) : (
+                                        <div className="max-h-[460px] space-y-2.5 overflow-auto pr-1">
+                                            {roleAudits.items.map((audit) => (
+                                                <div key={audit.roleAuditId} className="rounded-xl border border-line bg-control/35 p-3.5 text-xs">
+                                                    <div className="flex items-center justify-between text-ink-subtle">
+                                                        <span>#{audit.roleAuditId}</span>
+                                                        <span>{audit.createdAt}</span>
+                                                    </div>
+                                                    <div className="mt-1.5 font-semibold text-ink">
+                                                        {audit.targetEmail} (#{audit.targetMemberId}) → <span className="text-primary-600 dark:text-primary-400">{roleListLabelOf(audit.afterRoles)}</span>
+                                                    </div>
+                                                    <div className="mt-1 text-ink-muted">처리자: {audit.changedByEmail} · 사유: {audit.changeReason || "(없음)"}</div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
                             </div>
-                            <button
-                                ref={releaseDialogCloseRef}
-                                type="button"
-                                autoFocus
-                                className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200"
-                                onClick={closeReleaseDialog}
-                                disabled={releasingSanctionId !== null}
-                                title="닫기"
-                            >
-                                <X className="h-4 w-4" />
-                            </button>
+
+                            <div className="surface-panel space-y-4 p-5 sm:p-6">
+                                <div className="flex items-center justify-between gap-2">
+                                    <h2 className="flex items-center gap-2 text-base font-bold text-ink">
+                                        <ScrollText className="h-4 w-4 text-primary-600 dark:text-primary-400" />
+                                        통합 감사 로그
+                                    </h2>
+                                    <select
+                                        value={auditTypeFilter}
+                                        onChange={(e) => {
+                                            setAuditTypeFilter(e.target.value);
+                                            fetchAudits(e.target.value);
+                                        }}
+                                        disabled={auditLoading}
+                                        className="input-base w-auto py-1.5 text-xs"
+                                    >
+                                        {AUDIT_TYPE_OPTIONS.map((type) => (
+                                            <option key={type} value={type}>{labelOf(AUDIT_TYPE_LABELS, type)}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                                {auditError ? <div role="alert" className="rounded-xl bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">{auditError}</div> : null}
+                                {!auditItems.items?.length ? (
+                                    <PlatformEmptyState compact icon={ScrollText} title={auditLoading ? "감사 이력을 불러오는 중..." : "감사 이력이 없습니다"} />
+                                ) : (
+                                    <div className="space-y-2">
+                                        {auditItems.items.map((audit, idx) => (
+                                            <div key={`${audit.auditType}-${audit.createdAt}-${idx}`} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-control/35 px-4 py-3">
+                                                <div className="min-w-0 space-y-0.5">
+                                                    <div className="flex items-center gap-2">
+                                                        <StatusBadge tone="blue">{audit.auditType}</StatusBadge>
+                                                        <span className="text-xs font-bold text-ink">{audit.actionType}</span>
+                                                    </div>
+                                                    <p className="text-xs text-ink-muted">{audit.summary}</p>
+                                                </div>
+                                                <div className="text-right text-[11px]">
+                                                    <div className="font-semibold text-ink">{audit.actor}</div>
+                                                    <div className="text-ink-subtle">{audit.createdAt}</div>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
                         </div>
-                        <label htmlFor={releaseReasonInputId} className="sr-only">제재 해제 사유</label>
-                        <textarea
-                            id={releaseReasonInputId}
-                            className="input-base min-h-[110px] w-full"
-                            value={releaseReasonInput}
-                            onChange={(e) => setReleaseReasonInput(e.target.value.slice(0, ADMIN_ANOMALY_TEXT_LIMITS.sanctionReason))}
-                            placeholder="해제 사유를 입력하세요"
-                            disabled={releasingSanctionId !== null}
-                            maxLength={ADMIN_ANOMALY_TEXT_LIMITS.sanctionReason}
-                        />
-                        <div className="mt-4 flex justify-end gap-2">
-                            <button
-                                type="button"
-                                className="btn-secondary"
-                                onClick={closeReleaseDialog}
-                                disabled={releasingSanctionId !== null}
-                            >
-                                취소
-                            </button>
-                            <button
-                                type="button"
-                                className="btn-primary"
-                                onClick={confirmReleaseDialog}
-                                disabled={releasingSanctionId !== null}
-                            >
-                                {releasingSanctionId !== null ? "해제 중..." : "지금 해제"}
-                            </button>
+                    )}
+
+                    {/* TAB 6: 탐지 규칙 관리 */}
+                    {activeTab === "rules" && (
+                        <div className="surface-panel space-y-5 p-5 sm:p-6">
+                            <div>
+                                <h2 className="text-base font-bold text-ink">탐지 규칙 관리</h2>
+                                <p className="text-xs text-ink-muted">이상징후 감지 지표별 분당 상한과 Z-Score 임계값을 즉시 조정합니다.</p>
+                            </div>
+
+                            <div className="grid grid-cols-1 gap-3 rounded-xl border border-dashed border-line-strong bg-control/45 p-4 sm:grid-cols-5 sm:items-end">
+                                <label className="space-y-1">
+                                    <span className="text-[11px] font-semibold text-ink-muted">지표 이름</span>
+                                    <input
+                                        className="input-base bg-surface"
+                                        placeholder="예: login.attempt"
+                                        value={newRule.metric}
+                                        onChange={(e) => setNewRule((prev) => ({ ...prev, metric: e.target.value.slice(0, ADMIN_ANOMALY_TEXT_LIMITS.ruleMetric) }))}
+                                        maxLength={ADMIN_ANOMALY_TEXT_LIMITS.ruleMetric}
+                                    />
+                                </label>
+                                <label className="space-y-1">
+                                    <span className="text-[11px] font-semibold text-ink-muted">분당 상한</span>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        className="input-base bg-surface"
+                                        value={newRule.hardLimitPerMinute}
+                                        onChange={(e) => setNewRule((prev) => ({ ...prev, hardLimitPerMinute: e.target.value }))}
+                                    />
+                                </label>
+                                <label className="space-y-1">
+                                    <span className="text-[11px] font-semibold text-ink-muted">Z 임계값</span>
+                                    <input
+                                        type="number"
+                                        min={0.1}
+                                        step="0.1"
+                                        className="input-base bg-surface"
+                                        value={newRule.zScoreThreshold}
+                                        onChange={(e) => setNewRule((prev) => ({ ...prev, zScoreThreshold: e.target.value }))}
+                                    />
+                                </label>
+                                <label className="flex h-10 cursor-pointer items-center gap-2 text-xs font-semibold text-ink">
+                                    <input
+                                        type="checkbox"
+                                        checked={Boolean(newRule.enabled)}
+                                        onChange={(e) => setNewRule((prev) => ({ ...prev, enabled: e.target.checked }))}
+                                        className="h-4 w-4 rounded border-line text-primary-600"
+                                    />
+                                    활성화 사용
+                                </label>
+                                <button type="button" className="btn-primary w-full" onClick={createRule} disabled={creatingRule}>
+                                    <PlusCircle className="h-4 w-4" />
+                                    {creatingRule ? "생성 중..." : "규칙 생성"}
+                                </button>
+                            </div>
+
+                            {!rules.length ? (
+                                <PlatformEmptyState compact icon={Settings} title="등록된 탐지 규칙이 없습니다" />
+                            ) : (
+                                <div className="space-y-2.5">
+                                    {rules.map((rule) => {
+                                        const draft = ruleDrafts[rule.metric] || {
+                                            hardLimitPerMinute: rule.hardLimitPerMinute,
+                                            zScoreThreshold: rule.zScoreThreshold,
+                                            enabled: rule.enabled,
+                                        };
+                                        const saving = savingRuleMetric === rule.metric;
+                                        return (
+                                            <div key={rule.metric} className="grid grid-cols-1 gap-3 rounded-xl border border-line bg-control/35 p-4 sm:grid-cols-5 sm:items-end">
+                                                <div className="flex items-center gap-2 self-center">
+                                                    <span className={`h-2 w-2 rounded-full ${draft.enabled ? "bg-emerald-500" : "bg-ink-subtle"}`} />
+                                                    <span className="truncate text-sm font-bold text-ink">{rule.metric}</span>
+                                                </div>
+                                                <label className="space-y-1">
+                                                    <span className="text-[11px] font-medium text-ink-muted">분당 상한</span>
+                                                    <input
+                                                        type="number"
+                                                        min={1}
+                                                        className="input-base bg-surface py-2 text-xs"
+                                                        value={draft.hardLimitPerMinute}
+                                                        onChange={(e) => setRuleDrafts((prev) => ({ ...prev, [rule.metric]: { ...draft, hardLimitPerMinute: e.target.value } }))}
+                                                    />
+                                                </label>
+                                                <label className="space-y-1">
+                                                    <span className="text-[11px] font-medium text-ink-muted">Z 임계값</span>
+                                                    <input
+                                                        type="number"
+                                                        min={0.1}
+                                                        step="0.1"
+                                                        className="input-base bg-surface py-2 text-xs"
+                                                        value={draft.zScoreThreshold}
+                                                        onChange={(e) => setRuleDrafts((prev) => ({ ...prev, [rule.metric]: { ...draft, zScoreThreshold: e.target.value } }))}
+                                                    />
+                                                </label>
+                                                <label className="flex h-9 cursor-pointer items-center gap-2 text-xs font-semibold text-ink">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={Boolean(draft.enabled)}
+                                                        onChange={(e) => setRuleDrafts((prev) => ({ ...prev, [rule.metric]: { ...draft, enabled: e.target.checked } }))}
+                                                        className="h-4 w-4 rounded border-line text-primary-600"
+                                                    />
+                                                    {draft.enabled ? "활성" : "비활성"}
+                                                </label>
+                                                <button type="button" className="btn-secondary w-full py-2 text-xs" disabled={saving} onClick={() => saveRule(rule.metric)}>
+                                                    {saving ? "저장 중..." : "변경 저장"}
+                                                </button>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+                    )}
+                </>
+            )}
+
+            {/* 사건 상세 슬라이드오버 드로어 (Linear 스타일 우측 드로어 / 모바일 바텀시트) */}
+            <SlideOverDrawer
+                open={Boolean(selectedDetail?.incident) || detailLoading}
+                onClose={() => setSelectedDetail(null)}
+                title={selectedDetail?.incident ? `사건 상세 #${selectedDetail.incident.incidentId}` : "사건 상세 불러오는 중..."}
+                subtitle="사건 지표, 대상, 조치 타임라인을 확인하고 즉시 대응합니다."
+                badge={
+                    selectedDetail?.incident ? (
+                        <StatusBadge tone="amber">
+                            {labelOf(INCIDENT_STATUS_LABELS, selectedDetail.incident.incidentStatus)}
+                        </StatusBadge>
+                    ) : null
+                }
+            >
+                {detailLoading && !selectedDetail?.incident ? (
+                    <SkeletonBlock className="h-64" />
+                ) : selectedDetail?.incident ? (
+                    <div className="space-y-6">
+                        <div className="grid grid-cols-2 gap-3">
+                            {[
+                                { label: "감지 지표", val: selectedDetail.incident.metric },
+                                { label: "대상", val: selectedDetail.incident.actorId },
+                                { label: "현재 상태", val: labelOf(INCIDENT_STATUS_LABELS, selectedDetail.incident.incidentStatus) },
+                                { label: "Z-Score", val: selectedDetail.incident.zScore },
+                            ].map((stat) => (
+                                <div key={stat.label} className="rounded-xl border border-line bg-control/45 p-3.5">
+                                    <div className="text-[11px] font-medium text-ink-muted">{stat.label}</div>
+                                    <div className="mt-1 truncate text-sm font-bold text-ink">{stat.val}</div>
+                                </div>
+                            ))}
+                        </div>
+
+                        <div className="space-y-2.5">
+                            <h3 className="text-xs font-semibold text-ink-muted">즉시 대응 조치</h3>
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                                <button
+                                    type="button"
+                                    className="btn-primary bg-rose-600 py-2.5 text-xs hover:bg-rose-700"
+                                    onClick={() => applyAction(selectedDetail.incident.incidentId, "BLOCK_QUEUE_USER")}
+                                    disabled={isIncidentActionApplying(selectedDetail.incident.incidentId)}
+                                >
+                                    {isIncidentActionApplying(selectedDetail.incident.incidentId, "BLOCK_QUEUE_USER") ? "처리 중..." : "대기열 차단"}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="btn-secondary py-2.5 text-xs"
+                                    onClick={() => applyAction(selectedDetail.incident.incidentId, "WARN_MEMBER")}
+                                    disabled={isIncidentActionApplying(selectedDetail.incident.incidentId)}
+                                >
+                                    {isIncidentActionApplying(selectedDetail.incident.incidentId, "WARN_MEMBER") ? "처리 중..." : "회원 경고"}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="btn-secondary py-2.5 text-xs"
+                                    onClick={() => applyAction(selectedDetail.incident.incidentId, "CLEAR_QUEUE_BLOCK")}
+                                    disabled={isIncidentActionApplying(selectedDetail.incident.incidentId)}
+                                >
+                                    {isIncidentActionApplying(selectedDetail.incident.incidentId, "CLEAR_QUEUE_BLOCK") ? "처리 중..." : "접근 복구"}
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="space-y-3">
+                            <h3 className="flex items-center gap-2 text-xs font-semibold text-ink-muted">
+                                <History className="h-3.5 w-3.5" />
+                                조치 타임라인
+                            </h3>
+                            {!selectedDetail.actions?.length ? (
+                                <PlatformEmptyState compact icon={History} title="이 사건의 조치 기록이 없습니다" />
+                            ) : (
+                                <div className="space-y-2.5">
+                                    {selectedDetail.actions.map((action) => (
+                                        <div key={action.actionLogId} className="rounded-xl border border-line bg-control/40 p-3.5 text-xs">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="font-bold text-ink">{action.actor}</span>
+                                                <span className="text-[11px] text-ink-subtle">{action.createdAt}</span>
+                                            </div>
+                                            <p className="mt-1.5 leading-relaxed text-ink-muted">{action.description}</p>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                         </div>
                     </div>
-                </div>
-            )}
-        </section>
+                ) : null}
+            </SlideOverDrawer>
+
+            {/* 제재 해제 모달 */}
+            <ActionFormModal
+                open={releaseDialog.open}
+                onClose={closeReleaseDialog}
+                title="제재 해제"
+                description={`대상: ${releaseDialog.memberEmail || `#${releaseDialog.sanctionId}`}`}
+                footer={
+                    <>
+                        <button type="button" className="btn-secondary" onClick={closeReleaseDialog} disabled={releasingSanctionId !== null}>취소</button>
+                        <button type="button" className="btn-primary" onClick={confirmReleaseDialog} disabled={releasingSanctionId !== null}>
+                            {releasingSanctionId !== null ? "해제 중..." : "지금 해제"}
+                        </button>
+                    </>
+                }
+            >
+                <label htmlFor={releaseReasonInputId} className="mb-1.5 block text-xs font-semibold text-ink-muted">
+                    제재 해제 사유
+                </label>
+                <textarea
+                    id={releaseReasonInputId}
+                    className="input-base min-h-[110px]"
+                    value={releaseReasonInput}
+                    onChange={(e) => setReleaseReasonInput(e.target.value.slice(0, ADMIN_ANOMALY_TEXT_LIMITS.sanctionReason))}
+                    placeholder="해제 사유를 입력하세요"
+                    disabled={releasingSanctionId !== null}
+                    maxLength={ADMIN_ANOMALY_TEXT_LIMITS.sanctionReason}
+                />
+            </ActionFormModal>
+        </AdminWorkspaceShell>
     );
 };
 
-
-
-
-
-
-
+export default AdminAnomalies;

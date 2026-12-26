@@ -496,19 +496,19 @@ export const BunkerFinder = () => {
 
     return (
         <div className="space-y-6">
-            <div className="rounded-3xl border border-slate-100 bg-white p-6 shadow-sm">
+            <div className="rounded-3xl border border-line bg-surface p-6 shadow-sm">
                 <div className="flex items-center gap-3">
-                    <div className="rounded-2xl bg-teal-50 p-3 text-teal-700"><Shield className="h-6 w-6" /></div>
+                    <div className="rounded-2xl bg-teal-500/10 p-3 text-teal-700"><Shield className="h-6 w-6" /></div>
                     <div>
-                        <h1 className="text-xl font-black text-slate-900">{"대피소 찾기"}</h1>
-                        <p className="text-sm text-slate-500">{"인근 대피소를 조회합니다."}</p>
+                        <h1 className="text-xl font-black text-ink">{"대피소 찾기"}</h1>
+                        <p className="text-sm text-ink-muted">{"인근 대피소를 조회합니다."}</p>
                     </div>
                 </div>
             </div>
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
                 <div className="space-y-4 lg:col-span-4">
-                    <div className="space-y-3 rounded-3xl border border-slate-100 bg-white p-5 shadow-sm">
+                    <div className="space-y-3 rounded-3xl border border-line bg-surface p-5 shadow-sm">
                         <AddressSearchBox
                             onResolved={handleAddressResolved}
                             placeholder={"예: 서울시청, 강남역, 판교역"}
@@ -518,33 +518,33 @@ export const BunkerFinder = () => {
                             secondaryAction="resolve"
                         />
                         <div className="grid grid-cols-2 gap-2">
-                            <button onClick={handleLocate} disabled={locatingCurrent} className="flex items-center justify-center gap-1 rounded-xl bg-slate-100 px-3 py-2.5 text-xs font-black text-slate-700 disabled:opacity-60"><LocateFixed className="h-3.5 w-3.5" />{"내 위치"}</button>
+                            <button onClick={handleLocate} disabled={locatingCurrent} className="flex items-center justify-center gap-1 rounded-xl bg-control px-3 py-2.5 text-xs font-black text-ink disabled:opacity-60"><LocateFixed className="h-3.5 w-3.5" />{"내 위치"}</button>
                             <button onClick={fetchLots} disabled={loading} className="flex items-center justify-center gap-1 rounded-xl bg-primary-600 px-3 py-2.5 text-xs font-black text-white disabled:opacity-60">{loading ? <LoadingSpinner size="sm" text="" /> : <Search className="h-3.5 w-3.5" />}{"검색"}</button>
                         </div>
-                        <input value={keyword} onChange={(e) => setKeyword(e.target.value.slice(0, FACILITY_KEYWORD_MAX_LENGTH))} onKeyDown={handleSearchEnter} maxLength={FACILITY_KEYWORD_MAX_LENGTH} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm" placeholder={"키워드(시설명/주소)"} />
-                        <p className="text-right text-[11px] font-semibold text-slate-400">검색어 {keyword.length}/{FACILITY_KEYWORD_MAX_LENGTH}자</p>
+                        <input value={keyword} onChange={(e) => setKeyword(e.target.value.slice(0, FACILITY_KEYWORD_MAX_LENGTH))} onKeyDown={handleSearchEnter} maxLength={FACILITY_KEYWORD_MAX_LENGTH} className="w-full rounded-xl border border-line bg-control px-3 py-2.5 text-sm" placeholder={"키워드(시설명/주소)"} />
+                        <p className="text-right text-[11px] font-semibold text-ink-subtle">검색어 {keyword.length}/{FACILITY_KEYWORD_MAX_LENGTH}자</p>
                         <div className="grid grid-cols-2 gap-2">
                             <div>
-                                <label className="block text-xs font-black uppercase tracking-wider text-slate-400">{"반경(km)"}</label>
-                                <input type="text" inputMode="decimal" value={radiusKmInput} onChange={handleRadiusInputChange} onBlur={() => setRadiusKmInput(String(parseRadiusKm()))} onKeyDown={handleSearchEnter} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm" />
+                                <label className="block text-xs font-black uppercase tracking-wider text-ink-subtle">{"반경(km)"}</label>
+                                <input type="text" inputMode="decimal" value={radiusKmInput} onChange={handleRadiusInputChange} onBlur={() => setRadiusKmInput(String(parseRadiusKm()))} onKeyDown={handleSearchEnter} className="w-full rounded-xl border border-line bg-control px-3 py-2.5 text-sm" />
                             </div>
                             <div>
-                                <label className="block text-xs font-black uppercase tracking-wider text-slate-400">{"최대개수"}</label>
-                                <input type="text" inputMode="numeric" value={limitInput} onChange={handleLimitInputChange} onBlur={() => setLimitInput(String(parseLimit()))} onKeyDown={handleSearchEnter} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm" />
+                                <label className="block text-xs font-black uppercase tracking-wider text-ink-subtle">{"최대개수"}</label>
+                                <input type="text" inputMode="numeric" value={limitInput} onChange={handleLimitInputChange} onBlur={() => setLimitInput(String(parseLimit()))} onKeyDown={handleSearchEnter} className="w-full rounded-xl border border-line bg-control px-3 py-2.5 text-sm" />
                             </div>
                         </div>
                         <div>
-                            <label className="block text-xs font-black uppercase tracking-wider text-slate-400">{"운영상태"}</label>
-                            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm">
+                            <label className="block text-xs font-black uppercase tracking-wider text-ink-subtle">{"운영상태"}</label>
+                            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="w-full rounded-xl border border-line bg-control px-3 py-2.5 text-sm">
                                 {statusOptions.map((value) => <option key={value} value={value}>{value === "all" ? "전체" : value}</option>)}
                             </select>
                         </div>
                     </div>
 
-                    <div className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm">
-                        <div className="text-xs font-black uppercase tracking-wider text-slate-400">{"검색 요약"}</div>
-                        <div className="mt-2 text-sm font-bold text-slate-800">{`총 ${items.length}건 / 수용 인원 ${summary.totalCapacity.toLocaleString("ko-KR")}명 / 사용중 ${summary.activeCount}건`}</div>
-                        <div className="mt-3 text-xs font-semibold text-slate-500">{`기준 좌표: ${center.latitude}, ${center.longitude}`}</div>
+                    <div className="rounded-3xl border border-line bg-surface p-5 shadow-sm">
+                        <div className="text-xs font-black uppercase tracking-wider text-ink-subtle">{"검색 요약"}</div>
+                        <div className="mt-2 text-sm font-bold text-ink">{`총 ${items.length}건 / 수용 인원 ${summary.totalCapacity.toLocaleString("ko-KR")}명 / 사용중 ${summary.activeCount}건`}</div>
+                        <div className="mt-3 text-xs font-semibold text-ink-muted">{`기준 좌표: ${center.latitude}, ${center.longitude}`}</div>
                     </div>
 
                     {adminMode && (
@@ -559,16 +559,16 @@ export const BunkerFinder = () => {
                 </div>
 
                 <div className="space-y-4 lg:col-span-8">
-                    <div className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm">
+                    <div className="rounded-3xl border border-line bg-surface p-5 shadow-sm">
                         <div className="mb-3 flex items-center justify-between">
-                            <h2 className="text-lg font-black text-slate-900">{"네이버 지도"}</h2>
+                            <h2 className="text-lg font-black text-ink">{"네이버 지도"}</h2>
                             <div className="flex items-center gap-2">
-                                <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-black text-teal-700">{`결과 ${items.length}건`}</span>
+                                <span className="rounded-full bg-teal-500/10 px-3 py-1 text-xs font-black text-teal-700">{`결과 ${items.length}건`}</span>
                                 <button type="button" onClick={fetchLots} disabled={loading} className="flex items-center gap-1 rounded-xl bg-primary-600 px-3 py-1.5 text-xs font-black text-white disabled:opacity-60">{loading ? <LoadingSpinner size="sm" text="" /> : <RefreshCw className="h-3.5 w-3.5" />}{"검색하기"}</button>
                             </div>
                         </div>
-                        <div className="mb-3 text-xs font-semibold text-slate-500">{"PC는 우클릭, 모바일은 길게 눌러 기준 위치를 직접 선택할 수 있습니다."}</div>
-                        <div className="relative h-[360px] overflow-hidden rounded-2xl bg-slate-100">
+                        <div className="mb-3 text-xs font-semibold text-ink-muted">{"PC는 우클릭, 모바일은 길게 눌러 기준 위치를 직접 선택할 수 있습니다."}</div>
+                        <div className="relative h-[360px] overflow-hidden rounded-2xl bg-control">
                             <div ref={mapContainerRef} className="h-full w-full" onContextMenu={(event) => event.preventDefault()} />
                             {!mapLoaded && !mapError && <div className="absolute inset-0 flex items-center justify-center bg-slate-900/40 text-white"><LoadingSpinner text={"지도를 준비하는 중..."} /></div>}
                             {mapError && <div className="absolute inset-0 flex items-center justify-center bg-slate-900/70 text-sm font-bold text-white">{"지도 SDK 로드 실패"}</div>}
@@ -576,27 +576,27 @@ export const BunkerFinder = () => {
                     </div>
 
                     {selectedItem && (
-                        <div className="hidden rounded-3xl border border-teal-100 bg-gradient-to-br from-teal-50/50 to-white p-5 shadow-sm lg:block">
+                        <div className="hidden rounded-3xl border border-teal-500/25 bg-gradient-to-br from-teal-50/50 to-white p-5 shadow-sm lg:block">
                             <div className="mb-3 flex items-center justify-between">
-                                <h2 className="text-lg font-black text-slate-900">{"선택 대피소 상세"}</h2>
-                                <span className="rounded-full bg-white px-3 py-1 text-xs font-black text-teal-700">{`ID ${getId(selectedItem)}`}</span>
+                                <h2 className="text-lg font-black text-ink">{"선택 대피소 상세"}</h2>
+                                <span className="rounded-full bg-surface px-3 py-1 text-xs font-black text-teal-700">{`ID ${getId(selectedItem)}`}</span>
                             </div>
                             <div className="mb-3">
-                                <div className="text-base font-black text-slate-900">{selectedItem?.facility_name ?? selectedItem?.facilityName ?? "-"}</div>
-                                <div className="mt-1 text-sm text-slate-600">{selectedItem?.road_address ?? selectedItem?.roadAddress ?? selectedItem?.full_address ?? selectedItem?.fullAddress ?? "-"}</div>
+                                <div className="text-base font-black text-ink">{selectedItem?.facility_name ?? selectedItem?.facilityName ?? "-"}</div>
+                                <div className="mt-1 text-sm text-ink-muted">{selectedItem?.road_address ?? selectedItem?.roadAddress ?? selectedItem?.full_address ?? selectedItem?.fullAddress ?? "-"}</div>
                             </div>
                             <div className="grid grid-cols-1 gap-2 text-sm md:grid-cols-2">
-                                <div className="rounded-xl bg-white p-3">
-                                    <div className="text-xs font-black text-slate-400">{"운영 정보"}</div>
-                                    <div className="mt-1 font-bold text-slate-800">{selectedItem?.operation_status ?? selectedItem?.operationStatus ?? "-"}</div>
-                                    <div className="text-slate-800">{`시설구분: ${selectedItem?.facility_category ?? selectedItem?.facilityCategory ?? "-"}`}</div>
-                                    <div className="text-slate-800">{`시설위치: ${selectedItem?.facility_location ?? selectedItem?.facilityLocation ?? "-"}`}</div>
+                                <div className="rounded-xl bg-surface p-3">
+                                    <div className="text-xs font-black text-ink-subtle">{"운영 정보"}</div>
+                                    <div className="mt-1 font-bold text-ink">{selectedItem?.operation_status ?? selectedItem?.operationStatus ?? "-"}</div>
+                                    <div className="text-ink">{`시설구분: ${selectedItem?.facility_category ?? selectedItem?.facilityCategory ?? "-"}`}</div>
+                                    <div className="text-ink">{`시설위치: ${selectedItem?.facility_location ?? selectedItem?.facilityLocation ?? "-"}`}</div>
                                 </div>
-                                <div className="rounded-xl bg-white p-3">
-                                    <div className="text-xs font-black text-slate-400">{"수용 정보"}</div>
-                                    <div className="mt-1 flex items-center gap-1 text-slate-800"><Users className="h-3.5 w-3.5" />{`최대 수용 인원 ${toNumber(selectedItem?.max_capacity ?? selectedItem?.maxCapacity).toLocaleString("ko-KR")}명`}</div>
-                                    <div className="text-slate-800">{`면적: ${toNumber(selectedItem?.facility_area_square_meter ?? selectedItem?.facilityAreaSquareMeter).toLocaleString("ko-KR")}㎡`}</div>
-                                    <div className="text-slate-800">{`거리: ${toNumber(selectedItem?.distance_km ?? selectedItem?.distanceKm).toFixed(2)}km`}</div>
+                                <div className="rounded-xl bg-surface p-3">
+                                    <div className="text-xs font-black text-ink-subtle">{"수용 정보"}</div>
+                                    <div className="mt-1 flex items-center gap-1 text-ink"><Users className="h-3.5 w-3.5" />{`최대 수용 인원 ${toNumber(selectedItem?.max_capacity ?? selectedItem?.maxCapacity).toLocaleString("ko-KR")}명`}</div>
+                                    <div className="text-ink">{`면적: ${toNumber(selectedItem?.facility_area_square_meter ?? selectedItem?.facilityAreaSquareMeter).toLocaleString("ko-KR")}㎡`}</div>
+                                    <div className="text-ink">{`거리: ${toNumber(selectedItem?.distance_km ?? selectedItem?.distanceKm).toFixed(2)}km`}</div>
                                 </div>
                             </div>
                         </div>
@@ -604,9 +604,9 @@ export const BunkerFinder = () => {
 
                     <div className="space-y-3">
                         {loading ? (
-                            <div className="rounded-3xl border border-slate-100 bg-white p-8 text-center"><LoadingSpinner text={"대피소 데이터를 불러오는 중..."} /></div>
+                            <div className="rounded-3xl border border-line bg-surface p-8 text-center"><LoadingSpinner text={"대피소 데이터를 불러오는 중..."} /></div>
                         ) : items.length === 0 ? (
-                            <div className="rounded-3xl border border-slate-100 bg-white p-8 text-center text-sm font-bold text-slate-400">{"검색 결과가 없습니다."}</div>
+                            <div className="rounded-3xl border border-line bg-surface p-8 text-center text-sm font-bold text-ink-subtle">{"검색 결과가 없습니다."}</div>
                         ) : (
                             items.map((item) => {
                                 const id = getId(item);
@@ -614,30 +614,30 @@ export const BunkerFinder = () => {
                                 const name = item?.facility_name ?? item?.facilityName;
                                 const address = item?.road_address ?? item?.roadAddress ?? item?.full_address ?? item?.fullAddress;
                                 return (
-                                    <button key={id} onClick={() => { setSelectedId(id); setMobileDetailOpen(true); }} className={`w-full rounded-3xl border p-5 text-left shadow-sm transition-all ${selected ? "border-teal-300 bg-teal-50/30" : "border-slate-100 bg-white hover:border-teal-100"}`}>
+                                    <button key={id} onClick={() => { setSelectedId(id); setMobileDetailOpen(true); }} className={`w-full rounded-3xl border p-5 text-left shadow-sm transition-all ${selected ? "border-teal-300 bg-teal-500/10/30" : "border-line bg-surface hover:border-teal-500/25"}`}>
                                         <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                                             <div>
-                                                <h3 className="text-base font-black text-slate-900">{name}</h3>
-                                                <p className="mt-1 text-sm text-slate-500">{address || "-"}</p>
-                                                <p className="mt-1 text-xs font-semibold text-slate-400">{item?.facility_location ?? item?.facilityLocation ?? "위치 정보 없음"}</p>
+                                                <h3 className="text-base font-black text-ink">{name}</h3>
+                                                <p className="mt-1 text-sm text-ink-muted">{address || "-"}</p>
+                                                <p className="mt-1 text-xs font-semibold text-ink-subtle">{item?.facility_location ?? item?.facilityLocation ?? "위치 정보 없음"}</p>
                                             </div>
                                             <div className="flex flex-wrap gap-2 text-xs font-black">
-                                                <span className="rounded-xl bg-sky-50 px-2.5 py-1 text-sky-700">{`거리 ${toNumber(item?.distance_km ?? item?.distanceKm).toFixed(2)}km`}</span>
-                                                <span className="rounded-xl bg-teal-50 px-2.5 py-1 text-teal-700">{item?.operation_status ?? item?.operationStatus ?? "상태없음"}</span>
+                                                <span className="rounded-xl bg-sky-500/10 px-2.5 py-1 text-sky-700">{`거리 ${toNumber(item?.distance_km ?? item?.distanceKm).toFixed(2)}km`}</span>
+                                                <span className="rounded-xl bg-teal-500/10 px-2.5 py-1 text-teal-700">{item?.operation_status ?? item?.operationStatus ?? "상태없음"}</span>
                                             </div>
                                         </div>
                                         <div className="mt-4 grid grid-cols-1 gap-2 text-sm md:grid-cols-3">
-                                            <div className="rounded-xl bg-slate-50 p-3">
-                                                <div className="text-xs font-black text-slate-400">{"시설구분"}</div>
-                                                <div className="mt-1 text-base font-black text-slate-800">{item?.facility_category ?? item?.facilityCategory ?? "-"}</div>
+                                            <div className="rounded-xl bg-control p-3">
+                                                <div className="text-xs font-black text-ink-subtle">{"시설구분"}</div>
+                                                <div className="mt-1 text-base font-black text-ink">{item?.facility_category ?? item?.facilityCategory ?? "-"}</div>
                                             </div>
-                                            <div className="rounded-xl bg-slate-50 p-3">
-                                                <div className="flex items-center gap-1 text-xs font-black text-slate-400"><Users className="h-3.5 w-3.5" />{"수용 인원"}</div>
-                                                <div className="mt-1 text-base font-black text-slate-800">{`${toNumber(item?.max_capacity ?? item?.maxCapacity).toLocaleString("ko-KR")}명`}</div>
+                                            <div className="rounded-xl bg-control p-3">
+                                                <div className="flex items-center gap-1 text-xs font-black text-ink-subtle"><Users className="h-3.5 w-3.5" />{"수용 인원"}</div>
+                                                <div className="mt-1 text-base font-black text-ink">{`${toNumber(item?.max_capacity ?? item?.maxCapacity).toLocaleString("ko-KR")}명`}</div>
                                             </div>
-                                            <div className="rounded-xl bg-slate-50 p-3">
-                                                <div className="text-xs font-black text-slate-400">{"면적"}</div>
-                                                <div className="mt-1 text-base font-black text-slate-800">{`${toNumber(item?.facility_area_square_meter ?? item?.facilityAreaSquareMeter).toLocaleString("ko-KR")}㎡`}</div>
+                                            <div className="rounded-xl bg-control p-3">
+                                                <div className="text-xs font-black text-ink-subtle">{"면적"}</div>
+                                                <div className="mt-1 text-base font-black text-ink">{`${toNumber(item?.facility_area_square_meter ?? item?.facilityAreaSquareMeter).toLocaleString("ko-KR")}㎡`}</div>
                                             </div>
                                         </div>
                                     </button>
@@ -650,25 +650,25 @@ export const BunkerFinder = () => {
 
             {mobileDetailOpen && selectedItem && (
                 <div className="fixed inset-0 z-[9999] bg-slate-900/55 p-3 lg:hidden">
-                    <div className="h-full w-full overflow-auto rounded-3xl bg-white p-5 shadow-2xl">
+                    <div className="h-full w-full overflow-auto rounded-3xl bg-surface p-5 shadow-2xl">
                         <div className="mb-4 flex items-center justify-between">
-                            <h2 className="text-lg font-black text-slate-900">{"대피소 상세"}</h2>
-                            <button type="button" className="rounded-xl bg-slate-100 p-2 text-slate-600" onClick={() => setMobileDetailOpen(false)} aria-label={"상세 닫기"}><X className="h-4 w-4" /></button>
+                            <h2 className="text-lg font-black text-ink">{"대피소 상세"}</h2>
+                            <button type="button" className="rounded-xl bg-control p-2 text-ink-muted" onClick={() => setMobileDetailOpen(false)} aria-label={"상세 닫기"}><X className="h-4 w-4" /></button>
                         </div>
-                        <div className="mb-3 text-base font-black text-slate-900">{selectedItem?.facility_name ?? selectedItem?.facilityName ?? "-"}</div>
-                        <div className="mb-4 text-sm text-slate-600">{selectedItem?.road_address ?? selectedItem?.roadAddress ?? selectedItem?.full_address ?? selectedItem?.fullAddress ?? "-"}</div>
+                        <div className="mb-3 text-base font-black text-ink">{selectedItem?.facility_name ?? selectedItem?.facilityName ?? "-"}</div>
+                        <div className="mb-4 text-sm text-ink-muted">{selectedItem?.road_address ?? selectedItem?.roadAddress ?? selectedItem?.full_address ?? selectedItem?.fullAddress ?? "-"}</div>
                         <div className="space-y-2 text-sm">
-                            <div className="rounded-xl bg-slate-50 p-3">
-                                <div className="text-xs font-black text-slate-400">{"운영 정보"}</div>
-                                <div className="mt-1 text-slate-800">{`운영상태: ${selectedItem?.operation_status ?? selectedItem?.operationStatus ?? "-"}`}</div>
-                                <div className="text-slate-800">{`시설구분: ${selectedItem?.facility_category ?? selectedItem?.facilityCategory ?? "-"}`}</div>
-                                <div className="text-slate-800">{`시설위치: ${selectedItem?.facility_location ?? selectedItem?.facilityLocation ?? "-"}`}</div>
+                            <div className="rounded-xl bg-control p-3">
+                                <div className="text-xs font-black text-ink-subtle">{"운영 정보"}</div>
+                                <div className="mt-1 text-ink">{`운영상태: ${selectedItem?.operation_status ?? selectedItem?.operationStatus ?? "-"}`}</div>
+                                <div className="text-ink">{`시설구분: ${selectedItem?.facility_category ?? selectedItem?.facilityCategory ?? "-"}`}</div>
+                                <div className="text-ink">{`시설위치: ${selectedItem?.facility_location ?? selectedItem?.facilityLocation ?? "-"}`}</div>
                             </div>
-                            <div className="rounded-xl bg-slate-50 p-3">
-                                <div className="text-xs font-black text-slate-400">{"수용 정보"}</div>
-                                <div className="mt-1 text-slate-800">{`최대 수용 인원: ${toNumber(selectedItem?.max_capacity ?? selectedItem?.maxCapacity).toLocaleString("ko-KR")}명`}</div>
-                                <div className="text-slate-800">{`면적: ${toNumber(selectedItem?.facility_area_square_meter ?? selectedItem?.facilityAreaSquareMeter).toLocaleString("ko-KR")}㎡`}</div>
-                                <div className="text-slate-800">{`거리: ${toNumber(selectedItem?.distance_km ?? selectedItem?.distanceKm).toFixed(2)}km`}</div>
+                            <div className="rounded-xl bg-control p-3">
+                                <div className="text-xs font-black text-ink-subtle">{"수용 정보"}</div>
+                                <div className="mt-1 text-ink">{`최대 수용 인원: ${toNumber(selectedItem?.max_capacity ?? selectedItem?.maxCapacity).toLocaleString("ko-KR")}명`}</div>
+                                <div className="text-ink">{`면적: ${toNumber(selectedItem?.facility_area_square_meter ?? selectedItem?.facilityAreaSquareMeter).toLocaleString("ko-KR")}㎡`}</div>
+                                <div className="text-ink">{`거리: ${toNumber(selectedItem?.distance_km ?? selectedItem?.distanceKm).toFixed(2)}km`}</div>
                             </div>
                         </div>
                     </div>

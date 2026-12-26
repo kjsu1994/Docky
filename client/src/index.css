@@ -4,22 +4,22 @@
 
 :root {
   color-scheme: light dark;
-  --color-bg: 246 248 251;
-  --color-bg-vibe: 246 248 251;
-  --color-bg-soft: 240 243 248;
-  --color-bg-accent: 238 245 255;
+  --color-bg: 247 248 250;
+  --color-bg-vibe: 247 248 250;
+  --color-bg-soft: 242 244 246;
+  --color-bg-accent: 239 246 255;
   --color-surface: 255 255 255;
   --color-surface-raised: 255 255 255;
   --color-surface-overlay: 255 255 255;
-  --color-border: 228 233 242;
-  --color-border-strong: 204 213 226;
-  --color-text: 15 23 42;
-  --color-text-muted: 71 85 105;
-  --color-text-subtle: 107 119 138;
+  --color-border: 229 232 235;
+  --color-border-strong: 209 214 219;
+  --color-text: 25 31 40;
+  --color-text-muted: 78 89 104;
+  --color-text-subtle: 139 149 161;
   --color-text-inverse: 255 255 255;
-  --color-control: 244 246 250;
-  --color-control-hover: 235 239 246;
-  --color-focus: 37 99 235;
+  --color-control: 242 244 246;
+  --color-control-hover: 232 235 239;
+  --color-focus: 49 130 246;
   --color-shadow: 15 23 42;
   --color-game-bg: 10 14 24;
   --color-game-panel: 18 24 38;
@@ -27,13 +27,13 @@
   --color-game-line: 74 89 116;
   --color-game-accent: 56 189 248;
   --color-game-glow: 99 102 241;
-  --radius-card: 1.125rem;
-  --radius-control: 0.875rem;
-  --radius-panel: 1.375rem;
-  --radius-modal: 1.5rem;
-  --shadow-card: 0 4px 20px -4px rgb(var(--color-shadow) / 0.055), 0 1px 2px rgb(var(--color-shadow) / 0.03);
-  --shadow-panel: 0 14px 40px -12px rgb(var(--color-shadow) / 0.08), 0 2px 6px rgb(var(--color-shadow) / 0.03);
-  --shadow-modal: 0 28px 80px -16px rgb(var(--color-shadow) / 0.22);
+  --radius-card: 1rem;
+  --radius-control: 0.75rem;
+  --radius-panel: 1.25rem;
+  --radius-modal: 1.375rem;
+  --shadow-card: 0 1px 2px rgb(var(--color-shadow) / 0.04), 0 4px 16px -4px rgb(var(--color-shadow) / 0.04);
+  --shadow-panel: 0 2px 6px rgb(var(--color-shadow) / 0.03), 0 12px 32px -12px rgb(var(--color-shadow) / 0.06);
+  --shadow-modal: 0 24px 64px -16px rgb(var(--color-shadow) / 0.22);
   --motion-fast: 140ms;
   --motion-base: 220ms;
   --motion-slow: 360ms;
@@ -51,22 +51,22 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-bg: 11 14 20;
-    --color-bg-vibe: 11 14 20;
-    --color-bg-soft: 18 23 33;
-    --color-bg-accent: 17 34 64;
-    --color-surface: 18 23 33;
-    --color-surface-raised: 25 32 46;
-    --color-surface-overlay: 18 23 33;
-    --color-border: 40 50 68;
-    --color-border-strong: 58 72 96;
-    --color-text: 238 242 248;
-    --color-text-muted: 186 198 216;
-    --color-text-subtle: 132 147 170;
-    --color-text-inverse: 11 14 20;
-    --color-control: 26 33 48;
-    --color-control-hover: 36 46 66;
-    --color-focus: 96 165 250;
+    --color-bg: 11 13 18;
+    --color-bg-vibe: 11 13 18;
+    --color-bg-soft: 18 21 30;
+    --color-bg-accent: 20 35 64;
+    --color-surface: 18 21 30;
+    --color-surface-raised: 24 28 40;
+    --color-surface-overlay: 18 21 30;
+    --color-border: 36 43 61;
+    --color-border-strong: 52 62 86;
+    --color-text: 242 244 248;
+    --color-text-muted: 156 167 188;
+    --color-text-subtle: 114 126 149;
+    --color-text-inverse: 11 13 18;
+    --color-control: 26 31 46;
+    --color-control-hover: 34 41 60;
+    --color-focus: 79 139 255;
     --color-shadow: 0 0 0;
     --color-game-bg: 10 14 24;
     --color-game-panel: 18 24 38;
@@ -93,22 +93,22 @@ html[data-theme="light"] {
   --game-fx-rim: rgba(245, 158, 11, 0.42);
   --game-fx-shadow: rgba(15, 23, 42, 0.16);
   --game-fx-card-glow: rgba(37, 99, 235, 0.24);
-  --color-bg: 246 248 251;
-  --color-bg-vibe: 246 248 251;
-  --color-bg-soft: 240 243 248;
-  --color-bg-accent: 238 245 255;
+  --color-bg: 247 248 250;
+  --color-bg-vibe: 247 248 250;
+  --color-bg-soft: 242 244 246;
+  --color-bg-accent: 239 246 255;
   --color-surface: 255 255 255;
   --color-surface-raised: 255 255 255;
   --color-surface-overlay: 255 255 255;
-  --color-border: 228 233 242;
-  --color-border-strong: 204 213 226;
-  --color-text: 15 23 42;
-  --color-text-muted: 71 85 105;
-  --color-text-subtle: 107 119 138;
+  --color-border: 229 232 235;
+  --color-border-strong: 209 214 219;
+  --color-text: 25 31 40;
+  --color-text-muted: 78 89 104;
+  --color-text-subtle: 139 149 161;
   --color-text-inverse: 255 255 255;
-  --color-control: 244 246 250;
-  --color-control-hover: 235 239 246;
-  --color-focus: 37 99 235;
+  --color-control: 242 244 246;
+  --color-control-hover: 232 235 239;
+  --color-focus: 49 130 246;
   --color-shadow: 15 23 42;
   --color-game-bg: 10 14 24;
   --color-game-panel: 18 24 38;
@@ -130,22 +130,22 @@ html[data-theme="dark"] {
   --game-fx-rim: rgba(251, 191, 36, 0.54);
   --game-fx-shadow: rgba(0, 0, 0, 0.52);
   --game-fx-card-glow: rgba(56, 189, 248, 0.36);
-  --color-bg: 11 14 20;
-  --color-bg-vibe: 11 14 20;
-  --color-bg-soft: 18 23 33;
-  --color-bg-accent: 17 34 64;
-  --color-surface: 18 23 33;
-  --color-surface-raised: 25 32 46;
-  --color-surface-overlay: 18 23 33;
-  --color-border: 40 50 68;
-  --color-border-strong: 58 72 96;
-  --color-text: 238 242 248;
-  --color-text-muted: 186 198 216;
-  --color-text-subtle: 132 147 170;
-  --color-text-inverse: 11 14 20;
-  --color-control: 26 33 48;
-  --color-control-hover: 36 46 66;
-  --color-focus: 96 165 250;
+  --color-bg: 11 13 18;
+  --color-bg-vibe: 11 13 18;
+  --color-bg-soft: 18 21 30;
+  --color-bg-accent: 20 35 64;
+  --color-surface: 18 21 30;
+  --color-surface-raised: 24 28 40;
+  --color-surface-overlay: 18 21 30;
+  --color-border: 36 43 61;
+  --color-border-strong: 52 62 86;
+  --color-text: 242 244 248;
+  --color-text-muted: 156 167 188;
+  --color-text-subtle: 114 126 149;
+  --color-text-inverse: 11 13 18;
+  --color-control: 26 31 46;
+  --color-control-hover: 34 41 60;
+  --color-focus: 79 139 255;
   --color-shadow: 0 0 0;
   --color-game-bg: 10 14 24;
   --color-game-panel: 18 24 38;
@@ -251,59 +251,58 @@ html[data-theme="dark"] {
   }
 
   .btn-primary {
-    @apply relative inline-flex items-center justify-center gap-2 rounded-control px-5 py-3 text-sm font-extrabold text-white focus:outline-none focus:ring-4 focus:ring-primary-500/20 disabled:cursor-not-allowed disabled:opacity-50 transition-all;
-    background: linear-gradient(135deg, #2563eb 0%, #0891b2 100%);
-    box-shadow: 0 12px 30px rgb(37 99 235 / 0.22);
+    @apply relative inline-flex items-center justify-center gap-2 rounded-control px-4 py-2.5 text-sm font-bold text-white focus:outline-none focus:ring-4 focus:ring-primary-500/20 disabled:cursor-not-allowed disabled:opacity-50 transition-all;
+    background: #3182f6;
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.08);
     transition-duration: var(--motion-base);
   }
 
   .btn-primary:hover:not(:disabled) {
-    transform: translateY(-1px);
-    box-shadow: 0 16px 38px rgb(37 99 235 / 0.28);
+    background: #1b64da;
+    box-shadow: 0 6px 16px -4px rgb(49 130 246 / 0.35);
   }
 
   .btn-secondary {
-    @apply relative inline-flex items-center justify-center gap-2 rounded-control border border-line bg-surface/80 px-5 py-3 text-sm font-extrabold text-ink shadow-card backdrop-blur-md focus:outline-none focus:ring-4 focus:ring-focus/20 disabled:cursor-not-allowed disabled:opacity-50 transition-all;
+    @apply relative inline-flex items-center justify-center gap-2 rounded-control border border-line bg-surface px-4 py-2.5 text-sm font-semibold text-ink shadow-card focus:outline-none focus:ring-4 focus:ring-focus/20 disabled:cursor-not-allowed disabled:opacity-50 transition-all;
     transition-duration: var(--motion-base);
   }
 
   .btn-secondary:hover:not(:disabled) {
-    @apply bg-surface;
-    transform: translateY(-1px);
+    @apply border-line-strong bg-control;
   }
 
   .card {
-    @apply rounded-card border border-line bg-surface/85 shadow-card backdrop-blur-xl transition-all;
-    transition-duration: var(--motion-slow);
+    @apply rounded-card border border-line bg-surface shadow-card transition-all;
+    transition-duration: var(--motion-base);
   }
 
   .card:hover {
-    @apply border-primary-200/60;
+    @apply border-line-strong;
     box-shadow: var(--shadow-panel);
   }
 
   .input-base {
-    @apply w-full rounded-control border border-line bg-control px-4 py-3 text-sm text-ink placeholder:text-ink-subtle focus:border-primary-500 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-primary-500/10 disabled:cursor-not-allowed disabled:bg-control transition-all;
+    @apply w-full rounded-control border border-line bg-control px-3.5 py-2.5 text-sm font-medium text-ink placeholder:text-ink-subtle focus:border-focus focus:bg-surface focus:outline-none focus:ring-4 focus:ring-focus/15 disabled:cursor-not-allowed disabled:opacity-60 transition-all;
     transition-duration: var(--motion-base);
   }
 
   .surface-panel {
-    @apply rounded-panel border border-line bg-surface/80 shadow-panel backdrop-blur-xl;
+    @apply rounded-panel border border-line bg-surface shadow-card;
     color: rgb(var(--color-text));
   }
 
   .surface-card {
-    @apply rounded-card border border-line bg-surface/90 shadow-card;
+    @apply rounded-card border border-line/85 bg-surface shadow-card;
     color: rgb(var(--color-text));
   }
 
   .modal-panel {
-    @apply rounded-modal border border-line bg-surface/95 shadow-modal backdrop-blur-xl;
+    @apply rounded-modal border border-line bg-surface shadow-modal;
     color: rgb(var(--color-text));
   }
 
   .icon-button {
-    @apply inline-flex h-10 w-10 items-center justify-center rounded-control border border-line bg-surface/80 text-ink-subtle shadow-card transition-all hover:border-primary-200 hover:bg-control hover:text-primary-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-focus/20;
+    @apply inline-flex h-9 w-9 items-center justify-center rounded-control border border-line bg-surface text-ink-muted transition-all hover:border-line-strong hover:bg-control hover:text-ink focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-focus/20;
   }
 
   .game-shell {

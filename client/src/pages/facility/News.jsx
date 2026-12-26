@@ -102,12 +102,12 @@ export const News = () => {
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                         <div className="flex items-center gap-3">
-                            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-300">
                                 <Newspaper className="h-6 w-6" />
                             </div>
                             <div>
-                                <h1 className="text-2xl font-black text-ink sm:text-3xl">환경 뉴스</h1>
-                                <p className="text-sm font-medium text-ink-muted">환경, 에너지, 지속가능성 이슈를 빠르게 확인하세요.</p>
+                                <h1 className="text-2xl font-bold tracking-tight text-ink">환경 뉴스</h1>
+                                <p className="text-sm font-normal text-ink-muted">환경, 에너지, 지속가능성 이슈를 빠르게 확인하세요.</p>
                             </div>
                         </div>
                     </div>
