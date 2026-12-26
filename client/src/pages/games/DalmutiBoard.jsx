@@ -1603,18 +1603,18 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
     >
       <GameVfxOverlay ref={vfxRef} containerRef={stageRef} />
       <GamePhaseBanner
-        signal={dalmutiBanner.signal}
+        signal={phase === "FINISHED" ? dalmutiBanner.signal : ""}
         title={dalmutiBanner.title}
         subtitle={dalmutiBanner.subtitle}
-        tone={dalmutiBanner.tone}
+        tone="gold"
       />
 
-      {/* 고정 상단 궁정 HUD (Sticky Header) */}
+      {/* 슬림 상단 궁정 HUD */}
       <header
-        className={`sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2.5 border-b px-4 py-3 sm:px-6 ${
+        className={`flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-5 ${
           dark
-            ? "border-amber-200/20 bg-slate-950/88 text-slate-100 backdrop-blur-md"
-            : "border-stone-300/90 bg-white/92 text-slate-900 backdrop-blur-md"
+            ? "border-amber-200/20 bg-slate-950/90 text-slate-100 backdrop-blur-md"
+            : "border-stone-300/90 bg-white/95 text-slate-900 backdrop-blur-md"
         }`}
       >
         <div className="flex flex-wrap items-center gap-2">
@@ -2024,6 +2024,11 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
               dataSmoke="dalmuti-mobile-action-dock"
               statusSlot={
                 <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+                  {currentPlay && (
+                    <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-black text-amber-700 dark:text-amber-300">
+                      바닥 {currentPlay.rank}×{currentPlay.count}
+                    </span>
+                  )}
                   <span className="truncate text-[11px] font-black text-ink">{selectionHint}</span>
                   {selectedCardIds.length > 0 && (
                     <button
@@ -2045,7 +2050,7 @@ const DalmutiBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) =
             </GameBottomActionDock>
             <GameBottomDockSpacer />
 
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-2.5 md:grid-cols-5 lg:grid-cols-6">
+            <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-5 sm:gap-2 lg:grid-cols-6">
               {hand.map((card) => {
                 const isSelected = selectedCardIds.includes(card.id);
                 const isDisabled = phase === "REVOLUTION_DECISION" || phase === "FINISHED";

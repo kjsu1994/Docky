@@ -1554,26 +1554,14 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
                 </div>
               </div>
             )}
-            <div className="relative z-10 mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="relative z-10 mt-3 grid grid-cols-2 gap-1.5 xl:grid-cols-4">
               {mafiaFlowItems.map((item) => (
-                <div key={item.label} className="rounded-2xl border border-white/10 bg-white/10 px-3 py-2 backdrop-blur-sm">
-                  <div className="text-[10px] font-black text-white/60">{item.label}</div>
-                  <div className="mt-0.5 truncate text-sm font-black text-white">{item.value}</div>
-                  <div className="mt-0.5 line-clamp-1 text-[10px] font-bold text-white/65">{item.detail}</div>
+                <div key={item.label} className="rounded-xl border border-white/10 bg-white/10 px-2.5 py-1.5 backdrop-blur-sm">
+                  <div className="text-[9.5px] font-black text-white/60">{item.label}</div>
+                  <div className="mt-0.5 truncate text-xs sm:text-sm font-black text-white">{item.value}</div>
                 </div>
               ))}
             </div>
-            <details className="relative z-10 mt-3 rounded-2xl border border-white/10 bg-white/10 px-3 py-2">
-              <summary className="cursor-pointer text-xs font-black text-white/75">상세 진행 열기</summary>
-              <GameFlowMeter
-                title="마피아 진행 요약"
-                detail="단계, 남은 시간, 내 역할 행동, 생존 균형을 한 번에 확인합니다."
-                items={mafiaFlowItems}
-                tone="dark"
-                smoke="mafia-flow-meter"
-                className="mt-3"
-              />
-            </details>
             {phase === "FINISHED" && (
               <div className="relative z-10">
                 <GameResultSpotlight
@@ -1595,8 +1583,8 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
                 />
               </div>
             )}
-            <div className="relative z-10 mt-5 grid gap-3 md:grid-cols-[270px_minmax(0,1fr)]">
-              <div className="docky-card-3d mafia-role-reveal relative overflow-hidden rounded-2xl border border-amber-300/35 p-4 shadow-xl">
+            <div className="relative z-10 mt-3">
+              <div className="docky-card-3d mafia-role-reveal relative overflow-hidden rounded-2xl border border-amber-300/35 p-3.5 shadow-xl">
                 {!roleHidden && (
                   <img
                     src={MAFIA_ROLE_ART[myRole] || MAFIA_ROLE_ART.CITIZEN}
@@ -1673,20 +1661,6 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
                     </div>
                   </div>
                 )}
-              </div>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="rounded-2xl border border-white/10 bg-white/10 px-3 py-3">
-                  <div className="flex items-center gap-2 text-[11px] font-black text-white/65"><Timer className="h-4 w-4 text-amber-300" /> 라운드</div>
-                  <div className="mt-2 text-xl font-black">{roundNo}</div>
-                </div>
-                <div className="rounded-2xl border border-white/10 bg-white/10 px-3 py-3">
-                  <div className="flex items-center gap-2 text-[11px] font-black text-white/65"><Skull className="h-4 w-4 text-rose-400" /> 생존 마피아</div>
-                  <div className="mt-2 text-xl font-black">{aliveMafia}</div>
-                </div>
-                <div className="rounded-2xl border border-white/10 bg-white/10 px-3 py-3">
-                  <div className="flex items-center gap-2 text-[11px] font-black text-white/65"><Sun className="h-4 w-4 text-sky-300" /> 생존 시민팀</div>
-                  <div className="mt-2 text-xl font-black">{aliveTown}</div>
-                </div>
               </div>
             </div>
 

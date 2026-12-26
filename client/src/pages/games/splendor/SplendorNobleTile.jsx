@@ -33,7 +33,7 @@ export default function SplendorNobleTile({
       type={selectable ? "button" : undefined}
       onClick={selectable ? () => onSelect?.(noble) : undefined}
       data-fx-anchor={`noble-${noble.id}`}
-      className={`group relative flex h-[96px] sm:h-[104px] min-w-[152px] sm:min-w-[168px] overflow-hidden rounded-2xl border-2 bg-stone-950 text-left shadow-[0_12px_24px_-8px_rgba(0,0,0,0.72)] transition-all ${
+      className={`group relative flex h-[56px] sm:h-[100px] min-w-[116px] sm:min-w-[168px] overflow-hidden rounded-xl sm:rounded-2xl border sm:border-2 bg-stone-950 text-left shadow-[0_10px_20px_-8px_rgba(0,0,0,0.72)] transition-all ${
         ready || selectable
           ? "splendor-noble-ready border-amber-300"
           : "border-amber-300/45 hover:border-amber-300/80"
@@ -61,16 +61,16 @@ export default function SplendorNobleTile({
       />
 
       {/* 실물 스플렌더 귀족 타일 핵심: 좌측 반투명 세로 스트립 (3점 + 직사각형 카드 보너스 요구) */}
-      <div className="relative z-20 flex w-[54px] shrink-0 flex-col items-center justify-between border-r border-amber-200/35 bg-slate-950/68 py-2 backdrop-blur-[5px]">
+      <div className="relative z-20 flex w-[40px] sm:w-[54px] shrink-0 flex-col items-center justify-between border-r border-amber-200/35 bg-slate-950/75 py-1 sm:py-2 backdrop-blur-[5px]">
         <span
-          className="font-serif text-2xl font-black leading-none text-amber-200"
+          className="font-serif text-base sm:text-2xl font-black leading-none text-amber-200"
           style={{ textShadow: "0 2px 6px rgba(0,0,0,0.95), 0 0 12px rgba(251,191,36,0.5)" }}
         >
           {noble.points}
         </span>
 
-        {/* 직사각형 보너스 카드 요구 슬롯 (원형 토큰과 시각적으로 완벽히 구분!) */}
-        <div className="flex flex-col items-center gap-1">
+        {/* 직사각형 보너스 카드 요구 슬롯 */}
+        <div className="flex flex-wrap sm:flex-col items-center justify-center gap-0.5 sm:gap-1">
           {reqEntries.map(([gem, need]) => {
             const have = Number(playerBonuses?.[gem] || 0);
             const met = have >= Number(need);
@@ -79,7 +79,7 @@ export default function SplendorNobleTile({
               <span
                 key={gem}
                 title={`${gm.label} 영구 보너스 카드 ${have}/${need}`}
-                className={`relative flex h-6 w-9 items-center justify-center rounded-[5px] border bg-gradient-to-br ${gm.face} text-[11px] font-black tabular-nums shadow-md ${
+                className={`relative flex h-4 sm:h-6 min-w-[16px] sm:w-9 items-center justify-center rounded-[4px] sm:rounded-[5px] border bg-gradient-to-br px-0.5 ${gm.face} text-[8.5px] sm:text-[11px] font-black tabular-nums shadow-md ${
                   met ? "border-emerald-300 ring-1 ring-emerald-400" : "border-amber-100/80"
                 }`}
                 style={{
@@ -87,7 +87,7 @@ export default function SplendorNobleTile({
                   textShadow: gm.chipText === "#ffffff" ? "0 1px 3px rgba(0,0,0,0.95)" : "none",
                 }}
               >
-                {met ? "✓" : `${have}/${need}`}
+                {met ? "✓" : <><span className="sm:hidden">{need}</span><span className="hidden sm:inline">{have}/{need}</span></>}
               </span>
             );
           })}
@@ -95,16 +95,16 @@ export default function SplendorNobleTile({
       </div>
 
       {/* 우측 초상화 영역 + 하단 금박 명판 */}
-      <div className="relative z-20 flex flex-1 flex-col justify-end p-2.5">
+      <div className="relative z-20 flex flex-1 flex-col justify-end p-1.5 sm:p-2.5">
         {remaining > 0 && remaining <= 2 && (
-          <span className="mb-1 self-end rounded-full border border-amber-200/70 bg-amber-400/90 px-1.5 py-0.5 text-[9px] font-black text-slate-950 shadow">
-            {remaining}장 남음
+          <span className="mb-0.5 sm:mb-1 self-end rounded-full border border-amber-200/70 bg-amber-400/90 px-1.5 py-0.5 text-[8px] sm:text-[9px] font-black text-slate-950 shadow">
+            {remaining}장
           </span>
         )}
-        <div className="truncate text-xs font-black text-amber-50 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
+        <div className="truncate text-[10px] sm:text-xs font-black text-amber-50 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
           {noble.name}
         </div>
-        <div className="truncate text-[10px] font-semibold text-amber-200/85 drop-shadow">
+        <div className="hidden sm:block truncate text-[10px] font-semibold text-amber-200/85 drop-shadow">
           {noble.title}
         </div>
         {selectable && (

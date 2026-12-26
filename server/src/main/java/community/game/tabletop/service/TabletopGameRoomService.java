@@ -473,7 +473,7 @@ public class TabletopGameRoomService {
                 catanRules.applyAction(catanState, roomMember.getSeatNo(), request);
                 room.updateGameStateJson(writeCatanState(catanState));
                 currentState = catanState;
-                message = "FINISHED".equals(catanState.phase) ? "카탄 게임이 종료되었습니다." : "카탄 액션이 적용되었습니다.";
+                message = "FINISHED".equals(catanState.phase) ? "카탄 게임이 종료되었습니다." : null;
                 if ("FINISHED".equals(catanState.phase)) {
                     finishedState = catanState;
                     room.markFinished();
@@ -484,7 +484,7 @@ public class TabletopGameRoomService {
                 blokusRules.applyAction(blokusState, roomMember.getSeatNo(), request);
                 room.updateGameStateJson(writeBlokusState(blokusState));
                 currentState = blokusState;
-                message = "FINISHED".equals(blokusState.phase) ? "블로커스 게임이 종료되었습니다." : "블로커스 수가 적용되었습니다.";
+                message = "FINISHED".equals(blokusState.phase) ? "블로커스 게임이 종료되었습니다." : null;
                 if ("FINISHED".equals(blokusState.phase)) {
                     finishedState = blokusState;
                     room.markFinished();
@@ -495,7 +495,7 @@ public class TabletopGameRoomService {
                 citadelsRules.applyAction(citadelsState, roomMember.getSeatNo(), request);
                 room.updateGameStateJson(writeCitadelsState(citadelsState));
                 currentState = citadelsState;
-                message = "FINISHED".equals(citadelsState.phase) ? "Citadels game finished." : "Citadels action applied.";
+                message = "FINISHED".equals(citadelsState.phase) ? "시티델 게임이 종료되었습니다." : null;
                 if ("FINISHED".equals(citadelsState.phase)) {
                     finishedState = citadelsState;
                     room.markFinished();
@@ -510,7 +510,7 @@ public class TabletopGameRoomService {
                 });
                 room.updateGameStateJson(writeSixNimmtState(sixNimmtState));
                 currentState = sixNimmtState;
-                message = "FINISHED".equals(sixNimmtState.phase) ? "6 nimmt! game finished." : "6 nimmt! action applied.";
+                message = "FINISHED".equals(sixNimmtState.phase) ? "6 nimmt! 게임이 종료되었습니다." : null;
                 if ("FINISHED".equals(sixNimmtState.phase)) {
                     finishedState = sixNimmtState;
                     room.markFinished();
@@ -524,7 +524,7 @@ public class TabletopGameRoomService {
                         request,
                         Objects.equals(room.getHostMemberId(), me.getMemberId())
                 );
-                message = "FINISHED".equals(telestrationsState.phase) ? "텔레스트레이션 데이터가 삭제되었습니다." : "텔레스트레이션 입력이 반영되었습니다.";
+                message = "FINISHED".equals(telestrationsState.phase) ? "텔레스트레이션 데이터가 삭제되었습니다." : null;
                 if ("FINISHED".equals(telestrationsState.phase)) {
                     finishedState = telestrationsState;
                     currentState = null;
@@ -540,7 +540,7 @@ public class TabletopGameRoomService {
                 pokerRules.applyAction(pokerState, roomMember.getSeatNo(), request);
                 room.updateGameStateJson(writePokerState(pokerState));
                 currentState = pokerState;
-                message = "FINISHED".equals(pokerState.phase) ? "Poker game finished." : "Poker action applied.";
+                message = "FINISHED".equals(pokerState.phase) ? "포커 게임이 종료되었습니다." : null;
                 if ("FINISHED".equals(pokerState.phase)) {
                     finishedState = pokerState;
                     room.markFinished();
@@ -551,11 +551,7 @@ public class TabletopGameRoomService {
                 splendorRules.applyAction(splendorState, roomMember.getSeatNo(), request);
                 room.updateGameStateJson(writeSplendorState(splendorState));
                 currentState = splendorState;
-                message = "FINISHED".equals(splendorState.phase)
-                        ? "스플렌더 게임이 종료되었습니다."
-                        : (splendorState.lastEvent != null && splendorState.lastEvent.message != null
-                        ? splendorState.lastEvent.message
-                        : "스플렌더 행동이 적용되었습니다.");
+                message = "FINISHED".equals(splendorState.phase) ? "스플렌더 게임이 종료되었습니다." : null;
                 if ("FINISHED".equals(splendorState.phase)) {
                     finishedState = splendorState;
                     room.markFinished();
@@ -572,7 +568,7 @@ public class TabletopGameRoomService {
                 );
                 room.updateGameStateJson(writeMafiaState(mafiaState));
                 currentState = mafiaState;
-                message = "FINISHED".equals(mafiaState.phase) ? "마피아 게임이 종료되었습니다." : "마피아 진행이 반영되었습니다.";
+                message = "FINISHED".equals(mafiaState.phase) ? "마피아 게임이 종료되었습니다." : null;
                 if ("FINISHED".equals(mafiaState.phase)) {
                     finishedState = mafiaState;
                     room.markFinished();
@@ -584,7 +580,7 @@ public class TabletopGameRoomService {
                     maheRules.applyAction(maheState, roomMember.getSeatNo(), request);
                     room.updateGameStateJson(writeMaheState(maheState));
                     currentState = maheState;
-                    message = "FINISHED".equals(maheState.phase) ? "마헤 게임이 종료되었습니다." : "마헤 액션이 적용되었습니다.";
+                    message = "FINISHED".equals(maheState.phase) ? "마헤 게임이 종료되었습니다." : null;
                     if ("FINISHED".equals(maheState.phase)) {
                         finishedState = maheState;
                         room.markFinished();
@@ -595,7 +591,7 @@ public class TabletopGameRoomService {
                     dalmutiRules.applyAction(dalmutiState, roomMember.getSeatNo(), request);
                     room.updateGameStateJson(writeDalmutiState(dalmutiState));
                     currentState = dalmutiState;
-                    message = "FINISHED".equals(dalmutiState.phase) ? "달무티 한 판이 종료되었습니다." : "달무티 액션이 적용되었습니다.";
+                    message = "FINISHED".equals(dalmutiState.phase) ? "달무티 한 판이 종료되었습니다." : null;
                     if ("FINISHED".equals(dalmutiState.phase)) {
                         finishedState = dalmutiState;
                         room.markFinished();

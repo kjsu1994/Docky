@@ -1195,10 +1195,10 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
   return (
     <div className="space-y-3">
       <GamePhaseBanner
-        signal={pokerBanner.signal}
+        signal={phase === "FINISHED" ? pokerBanner.signal : ""}
         title={pokerBanner.title}
         subtitle={pokerBanner.subtitle}
-        tone={pokerBanner.tone}
+        tone="gold"
         durationMs={Math.round(1750 / speedMultiplier)}
       />
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">

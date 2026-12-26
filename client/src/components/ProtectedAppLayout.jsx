@@ -67,7 +67,7 @@ const ProtectedAppShellInner = ({ children }) => {
                         tabIndex={-1}
                         className={
                             immersivePlay
-                                ? "mx-auto w-full max-w-[1440px] px-1.5 pt-1.5 pb-[calc(env(safe-area-inset-bottom)+1rem)] sm:px-3.5 sm:py-2.5 lg:px-5 focus:outline-none"
+                                ? "mx-auto w-full max-w-[1440px] px-1.5 pt-1 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:px-3 sm:py-2 lg:px-4 focus:outline-none"
                                 : "mx-auto w-full max-w-[1320px] flex-1 px-4 py-5 pb-28 sm:px-6 sm:py-8 lg:px-10 lg:pb-12 focus:outline-none"
                         }
                     >

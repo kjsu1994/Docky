@@ -179,11 +179,11 @@ export const LasVegasCasinoFloor = ({
     return (
         <>
             <GamePhaseBanner
-                signal={banner.signal}
+                signal={banner.tone === "gold" ? banner.signal : ""}
                 title={banner.title}
                 subtitle={banner.subtitle}
-                tone={banner.tone}
-                durationMs={banner.tone === "turn" ? 1400 : 2200}
+                tone="gold"
+                durationMs={2000}
             />
 
             <div

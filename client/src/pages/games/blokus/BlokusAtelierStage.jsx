@@ -186,53 +186,39 @@ const BlokusAtelierStage = ({
           </div>
         )}
 
-        {/* 상태 브리핑 & 4종 퀵 지표 */}
+        {/* 슬림 1줄 상태 바 (중복 4칸 브리핑 제거 -> 보드 영역 극대화) */}
         <div
-          className="mb-3 rounded-2xl border border-line bg-surface/90 p-3 shadow-sm backdrop-blur-md"
+          className="mb-2 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-line bg-surface/90 px-2.5 py-1.5 shadow-sm backdrop-blur-md"
           role="status"
           aria-live="polite"
           aria-atomic="true"
         >
-          <div className="flex items-start gap-3">
-            <div
-              className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-white shadow-md"
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <span
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border text-white shadow-sm"
               style={activeTheme.tileStyle}
             >
-              <Gem className="h-4 w-4" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <span className="text-[11px] font-black text-blue-600 dark:text-sky-300">지금 할 일</span>
-                {myTurn && placementAnchor && (
-                  <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${
-                    placementStatus.legal
-                      ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-200"
-                      : "bg-rose-500/20 text-rose-700 dark:text-rose-200"
-                  }`}>
-                    {placementStatus.legal ? "배치 가능" : placementStatus.reason || "배치 불가"}
-                  </span>
-                )}
-                {myTurn && selectedPiece && !placementAnchor && (
-                  <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${
-                    selectedPieceLegalCount > 0
-                      ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-200"
-                      : "bg-rose-500/20 text-rose-700 dark:text-rose-200"
-                  }`}>
-                    선택 조각 가능 위치 {selectedPieceLegalCount.toLocaleString("ko-KR")}곳
-                  </span>
-                )}
-              </div>
-              <div className="mt-0.5 text-sm font-black leading-relaxed text-ink">{blokusTurnGuidance}</div>
-              <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                {blokusQuickFacts.map((item) => (
-                  <div key={item.label} className="rounded-xl border border-line bg-control px-2.5 py-1.5">
-                    <div className="text-[10px] font-bold text-ink-muted">{item.label}</div>
-                    <div className="truncate text-[11px] font-black text-ink">{item.value}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
+              <Gem className="h-3.5 w-3.5" />
+            </span>
+            <span className="truncate text-xs font-black text-ink">{blokusTurnGuidance}</span>
           </div>
+          {myTurn && placementAnchor ? (
+            <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black ${
+              placementStatus.legal
+                ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-200"
+                : "bg-rose-500/20 text-rose-700 dark:text-rose-200"
+            }`}>
+              {placementStatus.legal ? "배치 가능" : placementStatus.reason || "배치 불가"}
+            </span>
+          ) : myTurn && selectedPiece ? (
+            <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black ${
+              selectedPieceLegalCount > 0
+                ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-200"
+                : "bg-rose-500/20 text-rose-700 dark:text-rose-200"
+            }`}>
+              가능 {selectedPieceLegalCount}곳
+            </span>
+          ) : null}
         </div>
 
         {phase === "FINISHED" && winners.length > 0 && (
@@ -401,47 +387,7 @@ const BlokusAtelierStage = ({
           </div>
         </div>
 
-        {/* 모바일 인라인 빠른 조각 선택 스트립 (보드 바로 아래) */}
-        <div className="mt-2.5 rounded-2xl border border-line bg-surface/95 p-2.5 text-ink xl:hidden">
-          <div className="tabletop-scroll-rail flex min-w-0 gap-1.5 overflow-x-auto pb-0.5">
-            {quickPieceCodes.map((pieceCode) => {
-              const piece = pieceByCode.get(pieceCode);
-              const selected = pieceCode === selectedPieceCode;
-              const legalCount = Number(legalPlacementCountsByPieceCode.get(pieceCode) || 0);
-              return (
-                <button
-                  key={`quick-${pieceCode}`}
-                  type="button"
-                  className={`flex h-14 min-w-[72px] flex-col items-center justify-between rounded-xl border px-2 py-1 text-[10px] font-black transition ${
-                    selected
-                      ? "border-slate-900 bg-slate-900 text-white dark:border-amber-400 dark:bg-amber-400/20 dark:text-amber-100"
-                      : legalCount > 0
-                        ? "border-emerald-300/60 bg-emerald-500/10 text-emerald-800 dark:border-emerald-400/35 dark:text-emerald-200"
-                        : "border-line bg-control text-ink-muted"
-                  }`}
-                  onClick={() => onSelectPieceCode(pieceCode)}
-                  disabled={!myTurn}
-                  aria-pressed={selected}
-                  aria-label={`${piece?.name || pieceCode} 조각 선택 · ${piece?.size || piece?.cells?.length || 0}칸 · 가능 위치 ${legalCount.toLocaleString("ko-KR")}곳${selected ? " · 현재 선택됨" : ""}`}
-                >
-                  <span className="max-w-full truncate">{piece?.name || pieceCode}</span>
-                  <m.div
-                    animate={selected ? { rotate: rotation, scaleX: flipped ? -1 : 1 } : { rotate: 0, scaleX: 1 }}
-                    transition={SPRING_PIECE_SNAP}
-                    className="flex items-center justify-center"
-                  >
-                    {renderPieceArt(piece, currentColor || "BLUE", "h-6 max-w-full")}
-                  </m.div>
-                </button>
-              );
-            })}
-            {!quickPieceCodes.length && (
-              <div className="min-w-[220px]">{renderEmptyRemainingPanel(true)}</div>
-            )}
-          </div>
-        </div>
-
-        {/* 모바일 전용 영구 하단 고정 블로커스 엄지 독 (회전·반전·자동맞춤·놓기·패스) */}
+        {/* 모바일/태블릿 전용 영구 하단 고정 블로커스 엄지 독 (조각 빠른 선택 + 회전·반전·자동맞춤·놓기 일체형) */}
         <GameBottomActionDock
           id="blokus-action-strip"
           visible={phase !== "FINISHED"}
@@ -476,6 +422,39 @@ const BlokusAtelierStage = ({
             </div>
           }
         >
+          {/* 고정 가로 퀵 조각 트레이 (보드를 보면서 스크롤 없이 조각 선택!) */}
+          <div className="tabletop-scroll-rail mb-1.5 flex min-w-0 gap-1 overflow-x-auto pb-0.5" data-smoke="blokus-mobile-pinned-pieces">
+            {quickPieceCodes.map((pieceCode) => {
+              const piece = pieceByCode.get(pieceCode);
+              const selected = pieceCode === selectedPieceCode;
+              const legalCount = Number(legalPlacementCountsByPieceCode.get(pieceCode) || 0);
+              return (
+                <button
+                  key={`quick-${pieceCode}`}
+                  type="button"
+                  className={`flex h-11 min-w-[54px] shrink-0 flex-col items-center justify-center rounded-lg border px-1.5 py-0.5 text-[9px] font-black transition touch-manipulation ${
+                    selected
+                      ? "border-slate-900 bg-slate-900 text-white dark:border-amber-400 dark:bg-amber-400/25 dark:text-amber-100"
+                      : legalCount > 0
+                        ? "border-emerald-300/60 bg-emerald-500/10 text-emerald-800 dark:border-emerald-400/35 dark:text-emerald-200"
+                        : "border-line bg-control text-ink-muted opacity-55"
+                  }`}
+                  onClick={() => onSelectPieceCode(pieceCode)}
+                  disabled={!myTurn}
+                  aria-pressed={selected}
+                  aria-label={`${piece?.name || pieceCode} 조각 선택`}
+                >
+                  <m.div
+                    animate={selected ? { rotate: rotation, scaleX: flipped ? -1 : 1 } : { rotate: 0, scaleX: 1 }}
+                    transition={SPRING_PIECE_SNAP}
+                    className="flex items-center justify-center"
+                  >
+                    {renderPieceArt(piece, currentColor || "BLUE", "h-5 max-w-full")}
+                  </m.div>
+                </button>
+              );
+            })}
+          </div>
           <div className="grid grid-cols-[auto_auto_auto_1fr_auto] gap-1.5">
             <button
               type="button"
@@ -530,7 +509,7 @@ const BlokusAtelierStage = ({
             </button>
           </div>
         </GameBottomActionDock>
-        <GameBottomDockSpacer />
+        <GameBottomDockSpacer className="h-40" />
       </div>
     </div>
   );

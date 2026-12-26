@@ -695,12 +695,12 @@ const NoThanksFxBridge = ({ roomStatus, isMyTurn, currentCard, potChips, boardRe
 
   return (
     <GamePhaseBanner
-      visible={roomStatus === "PLAYING" && isMyTurn}
-      tone="amber"
-      badge="내 차례"
-      title={currentCard ? `${currentCard}번 카드 결정` : "노땡스 진행 중"}
-      subtitle={`테이블 팟 ${potChips}칩`}
-      durationMs={1400}
+      visible={roomStatus === "FINISHED"}
+      tone="gold"
+      badge="종료"
+      title="노 땡스! 게임 종료"
+      subtitle="최종 점수가 집계되었습니다"
+      durationMs={1800}
     />
   );
 };
@@ -1963,26 +1963,39 @@ export const NoThanksGame = () => {
           )}
 
           {roomStatusNormalized === "PLAYING" && (
-            <div className="fixed inset-x-0 bottom-0 z-30 border-t border-amber-300/60 bg-surface/95 px-3 py-2.5 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] backdrop-blur md:hidden dark:border-amber-500/30">
-              <div className="mx-auto grid max-w-md grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  disabled={!canPassVault}
-                  onClick={() => publishAction("PASS")}
-                  className="min-h-11 rounded-xl bg-amber-500 px-3 py-2 text-xs font-black text-slate-950 shadow-sm touch-manipulation disabled:opacity-45"
-                >
-                  칩 내고 넘기기 ({myChips}칩)
-                </button>
-                <button
-                  type="button"
-                  disabled={!canTakeVault}
-                  onClick={() => publishAction("TAKE")}
-                  className="min-h-11 rounded-xl bg-slate-900 px-3 py-2 text-xs font-black text-white shadow-sm touch-manipulation dark:bg-slate-100 dark:text-slate-950 disabled:opacity-45"
-                >
-                  {myChips <= 0 && isMyTurn ? "강제 수령" : `카드 ${currentCard ?? ""} + ${potChips}칩`}
-                </button>
+            <>
+              <div className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-amber-400/70 bg-surface/95 px-3 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.6rem)] shadow-[0_-12px_30px_-10px_rgba(15,23,42,0.3)] backdrop-blur-xl lg:hidden dark:border-amber-500/40">
+                <div className="mx-auto max-w-lg space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-black">
+                    <span className="truncate text-ink">
+                      카드 <span className="text-amber-600 dark:text-amber-300">{currentCard ?? "-"}</span> · 팟 {potChips}칩
+                    </span>
+                    <span className="shrink-0 tabular-nums text-ink-muted">
+                      내 칩 {myChips} · {isMyTurn ? "내 차례" : `${turnOwnerName} 차례`}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={!canPassVault}
+                      onClick={() => publishAction("PASS")}
+                      className="min-h-11 rounded-xl bg-amber-500 px-3 py-2 text-xs font-black text-slate-950 shadow-sm touch-manipulation disabled:opacity-45"
+                    >
+                      칩 내고 넘기기 (-1)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canTakeVault}
+                      onClick={() => publishAction("TAKE")}
+                      className="min-h-11 rounded-xl bg-slate-900 px-3 py-2 text-xs font-black text-white shadow-sm touch-manipulation dark:bg-slate-100 dark:text-slate-950 disabled:opacity-45"
+                    >
+                      {myChips <= 0 && isMyTurn ? "강제 수령" : `카드 ${currentCard ?? ""} (+${potChips}칩)`}
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
+              <div aria-hidden="true" className="h-24 lg:hidden" />
+            </>
           )}
 
           <GameChatDrawer

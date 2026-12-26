@@ -75,41 +75,15 @@ const TabletopHistoryEmptyArt = ({ tone = "slate", gameLabel = "기록", nextLab
 const TabletopHistoryEmptyState = ({
   game = "tabletop",
   title = "아직 기록이 없습니다",
-  detail = "첫 행동이 끝나면 이 영역에 최근 기록이 표시됩니다.",
-  nextAction = "첫 행동",
-}) => {
-  const gameLabel = game === "mahe" ? "마헤" : title;
-  const items = [
-    { label: "현재 상태", value: "기록 대기", detail: "아직 서버가 전달한 행동 로그가 없습니다." },
-    { label: "다음 변화", value: nextAction, detail: "첫 행동이 처리되면 최근 기록, 주체, 결과가 같은 위치에 표시됩니다." },
-  ];
-  return (
-    <div
-      className="overflow-hidden rounded-xl border border-line bg-control/60 p-2"
-      data-smoke="tabletop-history-empty-state"
-      data-history-game={game}
-    >
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,190px)_1fr]">
-        <div className="overflow-hidden rounded-lg bg-slate-950">
-          <TabletopHistoryEmptyArt tone={game} gameLabel={gameLabel} nextLabel={nextAction} />
-        </div>
-        <div className="min-w-0 p-1">
-          <div className="text-xs font-black text-ink">{title}</div>
-          <div className="mt-1 text-[11px] font-bold leading-relaxed text-ink-muted">{detail}</div>
-          <div className="mt-2 grid gap-1.5">
-            {items.map((item) => (
-              <div key={item.label} className="rounded-lg border border-line/60 bg-surface px-2 py-1.5" data-smoke="tabletop-history-empty-item">
-                <div className="text-[9px] font-black text-ink-subtle">{item.label}</div>
-                <div className="text-[11px] font-black text-ink">{item.value}</div>
-                <div className="text-[10px] font-bold leading-snug text-ink-muted">{item.detail}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-};
+}) => (
+  <div
+    className="rounded-xl border border-dashed border-line bg-control/50 px-3 py-2.5 text-center text-xs font-bold text-ink-muted"
+    data-smoke="tabletop-history-empty-state"
+    data-history-game={game}
+  >
+    {title}
+  </div>
+);
 
 const maheEventLabels = {
   ROLL_DIE: "주사위",
@@ -659,16 +633,16 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
   return (
     <>
       <GamePhaseBanner
-        signal={maheBanner.signal}
+        signal={phase === "FINISHED" ? maheBanner.signal : ""}
         title={maheBanner.title}
         subtitle={maheBanner.subtitle}
-        tone={maheBanner.tone}
-        durationMs={maheBanner.tone === "turn" ? 1400 : 2200}
+        tone="gold"
+        durationMs={2200}
       />
-      <div ref={maheBoardRef} className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div ref={maheBoardRef} className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_350px]">
         <div
           id="mahe-board-panel"
-          className={`relative scroll-mt-24 overflow-hidden rounded-[1.5rem] border border-line/80 bg-surface p-3 shadow-panel transition-shadow duration-300 sm:p-4 ${
+          className={`relative scroll-mt-24 overflow-hidden rounded-[1.5rem] border border-line/80 bg-surface p-2.5 shadow-panel transition-shadow duration-300 sm:p-3.5 ${
             isMyTurn ? "game-turn-spotlight" : ""
           }`}
         >
@@ -684,62 +658,39 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 hidden h-full w-full object-cover opacity-35 dark:block"
           />
-          <div className="relative z-10 mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-black text-ink">
+          <div className="relative z-10 mb-2 flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1.5 text-xs sm:text-sm font-black text-ink">
               <Shield className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              마헤 열대 섬 트랙
+              <span>마헤 트랙</span>
+              <span className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-black text-emerald-700 dark:text-emerald-300">
+                {phase === "FINISHED" ? "종료" : `${playerName(activeSeatNo)} 차례`}
+              </span>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1">
+              {maheQuickFacts.slice(2).map((item) => (
+                <span key={item.label} className="rounded-full border border-line/70 bg-surface/90 px-2 py-0.5 text-[10.5px] font-black tabular-nums text-ink-muted">
+                  {item.label} {item.value}
+                </span>
+              ))}
               {choreography.isPlayingChoreography && (
                 <button
                   type="button"
                   onClick={choreography.skipChoreography}
-                  className="inline-flex min-h-7 items-center rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-black text-surface shadow-sm"
+                  className="inline-flex min-h-6 items-center rounded-full bg-ink px-2 py-0.5 text-[10px] font-black text-surface shadow-sm"
                 >
-                  연출 스킵
+                  스킵
                 </button>
               )}
               <button
                 type="button"
                 onClick={choreography.toggleSpeed}
-                className="inline-flex min-h-7 items-center gap-1 rounded-full border border-line bg-control px-2.5 py-0.5 text-[11px] font-black text-ink transition hover:bg-surface"
+                className="inline-flex min-h-6 items-center gap-0.5 rounded-full border border-line bg-control px-2 py-0.5 text-[10.5px] font-black text-ink transition hover:bg-surface"
                 title="마헤 연출 속도 전환"
                 aria-label={`연출 속도 ${choreography.speedMultiplier}배`}
               >
                 <FastForward className="h-3 w-3 text-cyan-600 dark:text-cyan-400" />
                 {choreography.speedMultiplier}x
               </button>
-              <div className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3 py-1 text-xs font-black text-emerald-700 dark:text-emerald-300">
-                {phase === "FINISHED" ? "게임 종료" : `${playerName(activeSeatNo)} 차례`}
-              </div>
-              <div className="rounded-full border border-amber-500/25 bg-amber-500/10 px-3 py-1 text-xs font-black text-amber-700 dark:text-amber-300">
-                {variantName}
-              </div>
-            </div>
-          </div>
-
-          <div
-            className="mb-3 rounded-2xl border border-emerald-500/20 bg-emerald-500/10 px-3 py-2.5"
-            role="status"
-            aria-live="polite"
-            aria-atomic="true"
-          >
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                <div className="shrink-0 rounded-xl bg-emerald-600 p-2 text-white shadow-sm">
-                  <Dices className="h-4 w-4" />
-                </div>
-                <div className="min-w-0 flex-1 break-keep text-xs font-black leading-relaxed text-ink sm:text-sm">
-                  {maheTurnGuidance}
-                </div>
-              </div>
-              <div className="flex shrink-0 flex-wrap gap-1.5 pl-10 sm:pl-0">
-                {maheQuickFacts.slice(2).map((item) => (
-                  <span key={item.label} className="rounded-full border border-line/70 bg-surface/90 px-2.5 py-1 text-[11px] font-black text-ink-muted">
-                    {item.label} {item.value}
-                  </span>
-                ))}
-              </div>
             </div>
           </div>
 
@@ -954,7 +905,7 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
           </GameBottomActionDock>
         </div>
 
-        <aside className="space-y-4 xl:sticky xl:top-16 xl:self-start">
+        <aside className="space-y-3 xl:sticky xl:top-2 xl:self-start">
           <div data-smoke="mahe-side-dice-panel" className="hidden rounded-[1.5rem] border border-line/80 bg-surface p-3 shadow-panel sm:p-4 xl:block">
             <div className="flex items-center justify-between gap-2">
               <div className="text-sm font-black text-ink">주사위 컨트롤</div>
@@ -1014,46 +965,27 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
               </div>
             )}
 
-            <div className="mt-2.5 rounded-xl bg-control/70 px-3 py-2 text-xs font-bold leading-relaxed text-ink-muted" role="status" aria-live="polite" aria-atomic="true">
-              {turnMessage}
+            <div className={`mt-2.5 flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-xs font-black ${maheRiskToneClasses[riskLevel]}`}>
+              <span>{riskLabel}</span>
+              <span>한도 {safeRemaining}{stopSteps > 0 ? ` · ${stopSteps}칸` : ""}</span>
             </div>
-            {activeStackSeatNos.length > 1 && (
-              <div className="mt-2 rounded-xl border border-teal-500/25 bg-teal-500/10 px-3 py-2 text-xs font-bold leading-relaxed text-teal-800 dark:text-teal-200">
-                <div className="font-black">업고 가기</div>
-                <div>아래→위 {activeStackOrderText}</div>
-                <div>이번 이동 {activeMovingText}</div>
-                {activeIsCarried && <div>맨 위 거북이 {playerName(activeStackTopSeatNo)}님이 주사위 개수를 정합니다.</div>}
-                {(projectedScores || stopScores) && <div>{scoreRecipientText}</div>}
-              </div>
-            )}
-            <div className={`mt-2 rounded-xl border px-3 py-2 text-xs font-bold leading-relaxed ${maheRiskToneClasses[riskLevel]}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-black">{riskLabel}</span>
-                <span>안전 한도 {safeRemaining}</span>
-              </div>
-              {dice.length > 0 && diceRollsLeft > 0 && (
-                <div className="mt-1">
-                  안전 눈 {nextSafeRolls.join(", ") || "없음"} · 실패 눈 {nextBustRolls.join(", ") || "없음"}
+            {(activeStackSeatNos.length > 1 || dice.length > 0 || finalEggText) && (
+              <details className="mt-2 rounded-xl border border-line/60 bg-control/50 px-3 py-1.5 text-xs font-bold text-ink-muted">
+                <summary className="cursor-pointer select-none font-black text-ink">확률 · 업기 상세</summary>
+                <div className="mt-2 space-y-1.5">
+                  {activeStackSeatNos.length > 1 && (
+                    <div className="rounded-lg border border-teal-500/25 bg-teal-500/10 px-2.5 py-1.5 text-teal-800 dark:text-teal-200">
+                      업기 {activeStackOrderText} · 이동 {activeMovingText}
+                    </div>
+                  )}
+                  {renderNextRollPreview()}
+                  {finalEggText && (
+                    <div className="rounded-lg border border-amber-500/30 bg-amber-500/15 px-2.5 py-1.5 text-amber-800 dark:text-amber-200">
+                      {finalEggText}
+                    </div>
+                  )}
                 </div>
-              )}
-              {stopSteps > 0 && (
-                <div className="mt-1">
-                  지금 멈추면 {stopSteps}칸 이동{stopScores ? ` · ${playerName(projectedScorerSeatNo)}님 ${currentEgg ?? 0}점 알 획득 가능` : ""}
-                </div>
-              )}
-              <div className="mt-1">{bustReturnText}</div>
-            </div>
-            {renderNextRollPreview()}
-            {projectedSteps > 0 && (
-              <div className="mt-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-800 dark:text-amber-200">
-                예상 이동 {projectedSteps}칸 · 도착 {projectedDestination || "출발 해변"}
-                {projectedScores ? ` · ${playerName(projectedScorerSeatNo)}님 ${currentEgg ?? 0}점 획득 가능` : ""}
-              </div>
-            )}
-            {finalEggText && (
-              <div className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/15 px-3 py-2 text-xs font-bold leading-relaxed text-amber-800 dark:text-amber-200">
-                {finalEggText}
-              </div>
+              </details>
             )}
           </div>
 
@@ -1153,21 +1085,6 @@ const MaheBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction })
         </aside>
       </div>
 
-      <section data-smoke="mahe-bottom-summary" className="rounded-[1.5rem] border border-line/80 bg-surface p-3 shadow-panel sm:p-4">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <div className="text-sm font-black text-ink">마헤 흐름 요약</div>
-          <div className="rounded-full bg-control px-2.5 py-1 text-[10px] font-black text-ink-muted">하단 참고</div>
-        </div>
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-          {maheBottomSummaryItems.map((item) => (
-            <div key={item.key} className={`rounded-xl border px-3 py-2 ${item.tone}`} data-smoke="mahe-bottom-summary-item" data-summary-key={item.key}>
-              <div className="text-[10px] font-black opacity-75">{item.label}</div>
-              <div className="mt-0.5 truncate text-sm font-black">{item.value}</div>
-              <div className="mt-0.5 line-clamp-1 text-[10px] font-bold opacity-75">{item.detail}</div>
-            </div>
-          ))}
-        </div>
-      </section>
       <GameBottomDockSpacer />
     </>
   );

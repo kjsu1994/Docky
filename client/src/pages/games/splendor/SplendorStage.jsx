@@ -3,7 +3,7 @@ import { detectDarkTheme } from "../../../game-motion/motionTokens";
 import { GamePhaseBanner } from "../../../game-motion";
 import { GameBottomActionDock, GameBottomDockSpacer } from "../../../components/game-shell/index.js";
 import { playFoleySound } from "../../../hooks/useGameSound";
-import { ALL_GEMS, GEM_META, GemCutIcon, STANDARD_GEMS } from "./splendorPalette";
+import { ALL_GEMS, GEM_META, GemCutIcon, STANDARD_GEMS, TIER_META } from "./splendorPalette";
 import {
   canAddGemToDraft,
   evaluateCardPurchase,
@@ -220,11 +220,11 @@ export default function SplendorStage({
         ))}
       </div>
 
-      {/* 시네마틱 이벤트 배너 (귀족 방문 / 마지막 라운드 / 종료) */}
+      {/* 시네마틱 이벤트 배너 (게임 종료 시에만 노출 — 일반 턴 배너 노이즈 제거) */}
       <GamePhaseBanner
-        signal={banner?.key || ""}
-        tone={banner?.tone === "rose" ? "danger" : (banner?.tone || "gold")}
-        title={banner?.title || ""}
+        signal={phase === "FINISHED" ? (banner?.key || `splendor-fin-${state?.round_no ?? 0}`) : ""}
+        tone="gold"
+        title={banner?.title || "스플렌더 게임 종료"}
         subtitle={banner?.subtitle || ""}
         durationMs={Math.round(2400 / speed)}
       />
@@ -232,7 +232,7 @@ export default function SplendorStage({
       {/* 1. 고정 상단 HUD 헤더 (슬림 1줄 Sticky Header) */}
       <header
         data-fx-anchor="hud-score"
-        className={`sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-5 ${
+        className={`flex flex-wrap items-center justify-between gap-1.5 border-b px-2.5 py-1.5 sm:px-5 sm:py-2 ${
           dark
             ? "border-amber-200/20 bg-slate-950/90 text-slate-100 backdrop-blur-md"
             : "border-stone-300/90 bg-white/95 text-slate-900 backdrop-blur-md"
@@ -308,14 +308,14 @@ export default function SplendorStage({
       </header>
 
       {/* 메인 아틀리에 본문 (한 화면 밀도 최적화) */}
-      <div className="relative z-10 space-y-3 p-2.5 sm:space-y-3.5 sm:p-4 pb-28 xl:pb-20">
-        {/* 2. 컴팩트 플레이어 승점 레이스 + 귀족 후원자 통합 상단 스트립 */}
-        <section aria-label="플레이어 점수 현황" className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+      <div className="relative z-10 space-y-2 p-2 sm:space-y-3 sm:p-4 pb-28 xl:pb-20">
+        {/* 2. 컴팩트 플레이어 승점 레이스 (모바일 1줄 4열 초슬림) */}
+        <section aria-label="플레이어 점수 현황" className="grid grid-cols-4 gap-1 sm:gap-2">
           {players.map((p) => {
             const seat = Number(p.seat_no ?? p.seatNo);
             const isMe = seat === Number(mySeatNo);
             const isActive = seat === activeSeatNo && phase !== "FINISHED";
-            const label = seatLabel?.(seat) || `${seat}번 플레이어`;
+            const label = seatLabel?.(seat) || `${seat}번`;
             const pct = Math.min(100, Math.round((Number(p.prestige || 0) / Math.max(1, targetPoints)) * 100));
             const tokTotal = totalTokensOf(p.tokens);
             const reservedLen = (p.reserved_cards || p.reservedCards || []).length;
@@ -326,7 +326,7 @@ export default function SplendorStage({
                 type="button"
                 data-fx-anchor={isMe ? "seat-me-pill" : `seat-${seat}`}
                 onClick={() => !isMe && setInspectOpponent({ player: p, label })}
-                className={`relative flex flex-col gap-1.5 rounded-2xl border p-2.5 text-left transition ${surfaceCard} ${
+                className={`relative flex flex-col gap-1 rounded-xl sm:rounded-2xl border p-1.5 sm:p-2.5 text-left transition ${surfaceCard} ${
                   isActive
                     ? "ring-2 ring-amber-400 shadow-lg"
                     : p.winner
@@ -334,30 +334,31 @@ export default function SplendorStage({
                       : ""
                 } ${!isMe ? "cursor-pointer hover:-translate-y-0.5" : "cursor-default"}`}
               >
-                <div className="flex items-center justify-between gap-1.5">
+                <div className="flex items-center justify-between gap-1">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1">
-                      <span className="truncate text-xs font-extrabold">{label}</span>
+                    <div className="flex items-center gap-0.5 sm:gap-1">
+                      <span className="truncate text-[10px] sm:text-xs font-extrabold">{label}</span>
                       {isMe && (
-                        <span className="rounded bg-emerald-500/20 px-1 py-0.5 text-[9px] font-bold text-emerald-400">
+                        <span className="hidden sm:inline rounded bg-emerald-500/20 px-1 py-0.5 text-[9px] font-bold text-emerald-400">
                           나
                         </span>
                       )}
                       {p.winner && (
-                        <span className="rounded bg-amber-400 px-1 py-0.5 text-[9px] font-black text-slate-950">
-                          우승
+                        <span className="rounded bg-amber-400 px-1 py-0.5 text-[8.5px] sm:text-[9px] font-black text-slate-950">
+                          승
                         </span>
                       )}
                     </div>
-                    <div className={`text-[10px] tabular-nums ${dark ? "text-slate-400" : "text-slate-500"}`}>
-                      카드 {p.purchased_count ?? p.purchasedCount ?? 0} · 칩 {tokTotal}/10 · 예약 {reservedLen}
+                    <div className={`text-[9px] sm:text-[10px] tabular-nums ${dark ? "text-slate-400" : "text-slate-500"}`}>
+                      <span className="sm:hidden">칩{tokTotal}·예{reservedLen}</span>
+                      <span className="hidden sm:inline">카드 {p.purchased_count ?? p.purchasedCount ?? 0} · 칩 {tokTotal}/10 · 예약 {reservedLen}</span>
                     </div>
                   </div>
                   <div className="shrink-0 whitespace-nowrap text-right">
-                    <span className="font-serif text-lg sm:text-xl font-black tabular-nums text-amber-400">
+                    <span className="font-serif text-sm sm:text-xl font-black tabular-nums text-amber-400">
                       {p.prestige}
                     </span>
-                    <span className="text-[10px] opacity-65">/{targetPoints}</span>
+                    <span className="hidden sm:inline text-[10px] opacity-65">/{targetPoints}</span>
                   </div>
                 </div>
 
@@ -369,8 +370,8 @@ export default function SplendorStage({
                   />
                 </div>
 
-                {/* 보너스 요약 미니 칩 */}
-                <div className="flex flex-wrap items-center gap-1">
+                {/* 보너스 요약 미니 칩 (태블릿/PC 노출) */}
+                <div className="hidden sm:flex flex-wrap items-center gap-1">
                   {STANDARD_GEMS.map((g) => {
                     const b = Number(p.bonuses?.[g] || 0);
                     const t = Number(p.tokens?.[g] || 0);
@@ -400,20 +401,20 @@ export default function SplendorStage({
           })}
         </section>
 
-        {/* 3. 슬림 귀족 갤러리 (Noble Gallery) */}
-        <section aria-label="귀족 타일" className={`rounded-2xl border px-3 py-2.5 ${surfaceCard}`}>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex shrink-0 items-center gap-2">
-              <h3 className="text-xs font-extrabold tracking-tight">귀족 (+3점)</h3>
-              <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold tabular-nums text-amber-400">
+        {/* 3. 슬림 귀족 갤러리 */}
+        <section aria-label="귀족 타일" className={`rounded-xl sm:rounded-2xl border px-2 py-1.5 sm:px-3 sm:py-2 ${surfaceCard}`}>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex shrink-0 items-center gap-1.5">
+              <h3 className="text-[11px] sm:text-xs font-extrabold tracking-tight">귀족 +3</h3>
+              <span className="hidden sm:inline rounded-full bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold tabular-nums text-amber-400">
                 {nobles.length}명
               </span>
             </div>
 
             {nobles.length === 0 ? (
-              <div className="text-xs opacity-70">모든 귀족 방문 완료</div>
+              <div className="text-xs opacity-70">귀족 방문 완료</div>
             ) : (
-              <div className="tabletop-scroll-rail flex flex-1 gap-2 overflow-x-auto pb-0.5 sm:justify-end">
+              <div className="tabletop-scroll-rail flex flex-1 gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 sm:justify-end">
                 {nobles.map((noble) => (
                   <SplendorNobleTile
                     key={noble.id}
@@ -427,54 +428,115 @@ export default function SplendorStage({
           </div>
         </section>
 
+        {/* 3.5 모바일/태블릿 전용 인라인 1줄 6종 보석 은행 (스크롤 왕복 없이 마켓과 동시 조작!) */}
+        <section
+          data-smoke="splendor-mobile-inline-bank"
+          data-fx-anchor="splendor-bank-inline"
+          aria-label="보석 은행 빠른 선택"
+          className={`xl:hidden rounded-xl border px-2 py-1.5 ${surfaceCard}`}
+        >
+          <div className="mb-1 flex items-center justify-between gap-2 text-[10px] font-black">
+            <span className="text-amber-300">보석 은행 · 탭해서 선택</span>
+            <span className="tabular-nums opacity-75">
+              {draftCheck.total > 0 ? `${draftCheck.total}개 선택됨` : `내 칩 ${myTokensTotal}/10`}
+            </span>
+          </div>
+          <div className="grid grid-cols-6 gap-1 justify-items-center">
+            {ALL_GEMS.map((gem) => {
+              const count = Number(bank[gem] || 0);
+              const selectedQty = Number(gemDraft[gem] || 0);
+              const isGold = gem === "GOLD";
+              const canClick =
+                canDoMainAction
+                && !isGold
+                && (canAddGemToDraft(gemDraft, gem, bank) || selectedQty > 0);
+              return (
+                <SplendorGemCoin3D
+                  key={`inline-bank-${gem}`}
+                  gem={gem}
+                  count={count}
+                  selectedCount={selectedQty}
+                  disabled={isGold || !canClick}
+                  compact
+                  onClick={() => handleBankGemClick(gem)}
+                  onDecrement={selectedQty > 0 ? () => handleBankGemDecrement(gem) : undefined}
+                  dark={dark}
+                />
+              );
+            })}
+          </div>
+        </section>
+
         {/* 4. 메인 보드 그리드: 좌측 3단계×4열 개발 카드 마켓 + 우측 3D 보석 은행 */}
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-start">
-          {/* 개발 카드 마켓 (3-Tier × 4-Col Card Grid) */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-2.5 xl:gap-3.5 items-start">
+          {/* 개발 카드 마켓 (모바일 4열 초컴팩트 / 태블릿·PC 5열 덱+4카드) */}
           <section
             data-fx-anchor="splendor-market"
             aria-label="개발 카드 마켓"
-            className="xl:col-span-9 space-y-2.5"
+            className="xl:col-span-9 space-y-2 sm:space-y-2.5"
           >
             {[3, 2, 1].map((tier) => {
               const row = market[String(tier)] || [];
               const remaining = Number(deckCounts[String(tier)] || 0);
+              const tm = TIER_META[tier] || TIER_META[1];
+              const canBlind = canDoMainAction && canReserveMore && remaining > 0;
               return (
-                <div key={tier} className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                  {/* 덱 뒷면 카드 (비공개 예약) */}
-                  <div className="col-span-2 sm:col-span-1">
-                    <SplendorDeckCard
-                      tier={tier}
-                      count={remaining}
-                      canReserve={canDoMainAction && canReserveMore}
-                      onBlindReserve={handleBlindReserve}
-                      dark={dark}
-                    />
+                <div key={tier} className="space-y-1 sm:space-y-0">
+                  {/* 모바일 전용 슬림 1줄 티어 덱 헤더 */}
+                  <div className="flex items-center justify-between gap-2 px-0.5 sm:hidden">
+                    <div className="flex items-center gap-1.5 text-[10.5px] font-black">
+                      <span className="rounded bg-amber-400/20 px-1.5 py-0.5 font-serif text-amber-300">{tm.roman}</span>
+                      <span className="opacity-85">{tm.label}</span>
+                      <span className="tabular-nums opacity-60">{remaining}장</span>
+                    </div>
+                    {canBlind && (
+                      <button
+                        type="button"
+                        onClick={() => handleBlindReserve(tier)}
+                        className="rounded-full border border-amber-300/50 bg-amber-400/15 px-2 py-0.5 text-[9.5px] font-black text-amber-200 active:scale-95 touch-manipulation"
+                      >
+                        비공개 예약
+                      </button>
+                    )}
                   </div>
 
-                  {/* 공개 카드 4장 */}
-                  {row.map((card) => (
-                    <SplendorCard3D
-                      key={card.id}
-                      card={card}
-                      evalInfo={cardEvalMap.get(card.id)}
-                      isNew={newlyRevealedIds.has(card.id)}
-                      dark={dark}
-                      onSelect={(c) => {
-                        setInspectReserved(false);
-                        setInspectCard(c);
-                      }}
-                    />
-                  ))}
+                  <div className="grid grid-cols-4 sm:grid-cols-5 gap-1 sm:gap-2">
+                    {/* 태블릿/PC 덱 뒷면 카드 */}
+                    <div className="hidden sm:block sm:col-span-1">
+                      <SplendorDeckCard
+                        tier={tier}
+                        count={remaining}
+                        canReserve={canDoMainAction && canReserveMore}
+                        onBlindReserve={handleBlindReserve}
+                        dark={dark}
+                      />
+                    </div>
+
+                    {/* 공개 카드 4장 (모바일도 한 줄에 4장!) */}
+                    {row.map((card) => (
+                      <SplendorCard3D
+                        key={card.id}
+                        card={card}
+                        evalInfo={cardEvalMap.get(card.id)}
+                        isNew={newlyRevealedIds.has(card.id)}
+                        dark={dark}
+                        onSelect={(c) => {
+                          setInspectReserved(false);
+                          setInspectCard(c);
+                        }}
+                      />
+                    ))}
+                  </div>
                 </div>
               );
             })}
           </section>
 
-          {/* 3D 보석 은행 & 드래프트 트레이 (PC 고정 스티키) */}
+          {/* 3D 보석 은행 & 드래프트 트레이 (PC 고정 스티키 — 모바일은 상단 인라인 은행 사용) */}
           <aside
             data-fx-anchor="splendor-bank"
             aria-label="보석 은행"
-            className={`xl:col-span-3 xl:sticky xl:top-16 rounded-2xl border p-3 ${surfaceCard}`}
+            className={`hidden xl:block xl:col-span-3 xl:sticky xl:top-2 rounded-2xl border p-3 ${surfaceCard}`}
           >
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-extrabold tracking-tight">보석 은행</h3>
@@ -863,22 +925,22 @@ export default function SplendorStage({
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => stageRef.current?.querySelector('[data-fx-anchor="splendor-bank"]')?.scrollIntoView({ behavior: "smooth", block: "center" })}
-              className="min-h-10 rounded-xl border border-line bg-control px-3 text-xs font-black text-ink transition hover:bg-surface touch-manipulation"
-            >
-              보석 은행
-            </button>
-            <button
-              type="button"
-              onClick={() => stageRef.current?.querySelector('[data-fx-anchor="splendor-market"]')?.scrollIntoView({ behavior: "smooth", block: "start" })}
-              className="min-h-10 rounded-xl bg-ink px-3 text-xs font-black text-ink-inverse transition touch-manipulation"
-            >
-              개발 카드
-            </button>
-          </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => stageRef.current?.querySelector('[data-fx-anchor="splendor-bank-inline"]')?.scrollIntoView({ behavior: "smooth", block: "center" })}
+                className="min-h-10 rounded-xl border border-line bg-control px-3 text-xs font-black text-ink transition hover:bg-surface touch-manipulation"
+              >
+                보석 은행
+              </button>
+              <button
+                type="button"
+                onClick={() => stageRef.current?.querySelector('[data-fx-anchor="my-vault"]')?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                className="min-h-10 rounded-xl bg-ink px-3 text-xs font-black text-ink-inverse transition touch-manipulation"
+              >
+                예약 · 금고
+              </button>
+            </div>
         )}
       </GameBottomActionDock>
       <GameBottomDockSpacer />

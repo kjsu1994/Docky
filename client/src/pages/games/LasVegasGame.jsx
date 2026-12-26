@@ -2549,10 +2549,10 @@ const LasVegasFxBridge = ({
 
     return (
         <GamePhaseBanner
-            signal={banner.signal}
+            signal={banner.tone === "gold" ? banner.signal : ""}
             title={banner.title}
             subtitle={banner.subtitle}
-            tone={banner.tone}
+            tone="gold"
         />
     );
 };
@@ -3490,7 +3490,10 @@ export const LasVegasGame = () => {
         if (payload.eventId) lastGameEventIdRef.current = payload.eventId;
         setState(payload);
         refreshSelectedRoom(roomId).catch(() => {});
-        if (notifyMessage && payload.message) notify(payload.message);
+        const lvStatus = String(payload?.roomStatus || "").toUpperCase();
+        const lvEvent = String(payload?.eventType || "").toLowerCase();
+        const isRoutineLvAction = (lvEvent.includes("roll") || lvEvent.includes("bet") || lvEvent === "game_action") && lvStatus !== "FINISHED";
+        if (notifyMessage && payload.message && !isRoutineLvAction) notify(payload.message);
         return true;
     };
 

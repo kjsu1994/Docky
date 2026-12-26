@@ -6792,7 +6792,10 @@ export const TabletopGame = ({ game }) => {
       gameStateRef.current = nextGameState;
       setGameState(nextGameState);
     }
-    if (notifyMessage && payload.message) notify(payload.message);
+    const payloadEventType = String(get(payload, "event_type", "eventType", "") || "").toLowerCase();
+    const payloadPhase = String(get(payload.gameState, "phase", "phase", "") || "").toUpperCase();
+    const isRoutineActionToast = payloadEventType === "game_action" && payloadPhase !== "FINISHED";
+    if (notifyMessage && payload.message && !isRoutineActionToast) notify(payload.message);
     return true;
   };
 

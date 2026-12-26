@@ -74,7 +74,7 @@ export default function SplendorCard3D({
         onPointerLeave={handlePointerLeave}
         onClick={() => onSelect?.(card)}
         aria-label={`${tierNum}단계 ${meta.label} 보너스 카드, ${card.points}점${canBuy ? ", 구매 가능" : ""}`}
-        className={`splendor-card-3d group relative flex min-h-[168px] sm:min-h-[196px] w-full flex-col justify-between overflow-hidden rounded-[14px] border border-amber-200/45 bg-slate-950 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${auraClass} ${
+        className={`splendor-card-3d group relative flex min-h-[96px] sm:min-h-[172px] lg:min-h-[188px] w-full flex-col justify-between overflow-hidden rounded-[11px] sm:rounded-[14px] border border-amber-200/45 bg-slate-950 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${auraClass} ${
           isNew ? "splendor-card-flip-in" : ""
         } ${isInteractive ? "cursor-pointer" : "cursor-default"}`}
       >
@@ -96,26 +96,26 @@ export default function SplendorCard3D({
         {/* 내측 메탈릭 금박 프레임 + 코너 리벳 장식 */}
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-1.5 z-10 rounded-[10px] border border-amber-200/35 shadow-[inset_0_0_12px_rgba(0,0,0,0.45)]"
+          className="pointer-events-none absolute inset-1 sm:inset-1.5 z-10 rounded-[8px] sm:rounded-[10px] border border-amber-200/35 shadow-[inset_0_0_12px_rgba(0,0,0,0.45)]"
         />
 
         {/* 상단 스모크 글래스 배너 (실물 스플렌더 카드 레이아웃: 좌측 대형 승점 / 우측 3D 보석 보너스) */}
-        <div className="relative z-20 flex items-center justify-between border-b border-amber-200/30 bg-slate-950/52 px-3 py-2 backdrop-blur-[5px]">
-          <div className="flex items-center gap-1.5">
+        <div className="relative z-20 flex items-center justify-between border-b border-amber-200/30 bg-slate-950/55 px-1.5 py-1 sm:px-3 sm:py-2 backdrop-blur-[5px]">
+          <div className="flex items-center gap-1">
             {card.points > 0 ? (
               <span
-                className="font-serif text-[28px] sm:text-[32px] font-black leading-none tracking-tight tabular-nums text-amber-50"
+                className="font-serif text-[17px] sm:text-[28px] lg:text-[30px] font-black leading-none tracking-tight tabular-nums text-amber-50"
                 style={{ textShadow: "0 2px 8px rgba(0,0,0,0.95), 0 0 14px rgba(251,191,36,0.45)" }}
               >
                 {card.points}
               </span>
             ) : (
-              <span className="flex items-center gap-1 rounded-full border border-amber-200/30 bg-black/45 px-2 py-0.5 text-[10px] font-extrabold tracking-wider text-amber-200/90">
+              <span className="flex items-center rounded-full border border-amber-200/30 bg-black/45 px-1.5 py-0.5 text-[8.5px] sm:text-[10px] font-extrabold tracking-wider text-amber-200/90">
                 {TIER_META[tierNum]?.roman || "I"}
               </span>
             )}
             {isReserved && (
-              <span className="rounded-md border border-amber-300/60 bg-amber-400/90 px-1.5 py-0.5 text-[10px] font-black text-slate-950 shadow">
+              <span className="rounded border border-amber-300/60 bg-amber-400/90 px-1 py-0.5 text-[8.5px] sm:text-[10px] font-black text-slate-950 shadow">
                 예약
               </span>
             )}
@@ -123,18 +123,19 @@ export default function SplendorCard3D({
 
           {/* 3D 보석 소켓 메달리온 */}
           <div
-            className="splendor-gem-sheen relative flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center overflow-hidden rounded-full border-2 border-amber-200/80 bg-gradient-to-br from-slate-900 via-slate-950 to-black shadow-[0_4px_12px_rgba(0,0,0,0.75),inset_0_1px_4px_rgba(255,255,255,0.3)]"
-            style={{ boxShadow: `0 0 14px ${meta.glow}, 0 4px 10px rgba(0,0,0,0.75)` }}
+            className="splendor-gem-sheen relative flex h-6 w-6 sm:h-9 sm:w-9 items-center justify-center overflow-hidden rounded-full border sm:border-2 border-amber-200/80 bg-gradient-to-br from-slate-900 via-slate-950 to-black shadow-[0_4px_12px_rgba(0,0,0,0.75),inset_0_1px_4px_rgba(255,255,255,0.3)]"
+            style={{ boxShadow: `0 0 12px ${meta.glow}, 0 3px 8px rgba(0,0,0,0.75)` }}
             title={`${meta.label} 영구 할인 보너스 +1`}
           >
-            <GemCutIcon gem={card.bonus} size={22} className="relative z-10 drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]" />
+            <GemCutIcon gem={card.bonus} size={14} className="relative z-10 sm:hidden drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]" />
+            <GemCutIcon gem={card.bonus} size={21} className="relative z-10 hidden sm:block drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]" />
           </div>
         </div>
 
         {/* 하단 영역: 좌측 실물형 3D 보석 비용 칩 + 우측 구매/귀족 배지 */}
-        <div className="relative z-20 flex items-end justify-between gap-1.5 p-2.5 sm:p-3">
+        <div className="relative z-20 flex items-end justify-between gap-1 p-1.5 sm:p-2.5">
           {/* 좌측 3D 보석 비용 원형 토큰 컬럼/클러스터 */}
-          <div className="flex flex-wrap items-center gap-1.5 max-w-[72%]">
+          <div className="flex flex-wrap items-center gap-0.5 sm:gap-1.5 max-w-[78%] sm:max-w-[72%]">
             {costEntries.map(([gem, qty]) => {
               const gm = GEM_META[gem];
               const rowInfo = evalInfo?.rows?.find((r) => r.gem === gem);
@@ -143,7 +144,7 @@ export default function SplendorCard3D({
                 <span
                   key={gem}
                   title={`${gm.label} ${qty}개${rowInfo?.discount ? ` (영구 보너스 -${rowInfo.discount})` : ""}`}
-                  className={`relative inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-full border-2 bg-gradient-to-br ${gm.face} text-[13px] sm:text-sm font-black tabular-nums shadow-[0_4px_10px_rgba(0,0,0,0.8),inset_0_2px_3px_rgba(255,255,255,0.65)] ${
+                  className={`relative inline-flex h-[18px] w-[18px] sm:h-7 sm:w-7 items-center justify-center rounded-full border sm:border-2 bg-gradient-to-br ${gm.face} text-[9.5px] sm:text-[13px] font-black tabular-nums shadow-[0_3px_8px_rgba(0,0,0,0.8),inset_0_1px_2px_rgba(255,255,255,0.65)] ${
                     fullyDiscounted
                       ? "border-emerald-300 opacity-65 ring-1 ring-emerald-400"
                       : "border-amber-100/90"
@@ -160,15 +161,15 @@ export default function SplendorCard3D({
           </div>
 
           {/* 우측 하단 상태 배지 (일러스트를 가리지 않음) */}
-          <div className="flex flex-col items-end gap-1 shrink-0">
+          <div className="flex flex-col items-end gap-0.5 sm:gap-1 shrink-0">
             {hasNobleTrigger && (
-              <span className="rounded-full border border-amber-100 bg-gradient-to-r from-amber-300 to-yellow-400 px-2 py-0.5 text-[10px] font-black text-amber-950 shadow-lg">
-                귀족 방문!
+              <span className="rounded-full border border-amber-100 bg-gradient-to-r from-amber-300 to-yellow-400 px-1 py-0.5 sm:px-2 text-[8px] sm:text-[10px] font-black text-amber-950 shadow-lg">
+                귀족
               </span>
             )}
             {canBuy && (
               <span
-                className={`rounded-full border px-2 py-0.5 text-[10px] font-black shadow-lg ${
+                className={`rounded-full border px-1 sm:px-2 py-0.5 text-[8px] sm:text-[10px] font-black shadow-lg ${
                   tierStatus === "free"
                     ? "border-emerald-100 bg-emerald-400 text-slate-950"
                     : tierStatus === "gold"
@@ -179,7 +180,7 @@ export default function SplendorCard3D({
                 {tierStatus === "free"
                   ? "무료"
                   : tierStatus === "gold"
-                    ? `황금 ${evalInfo.goldNeeded}`
+                    ? `금${evalInfo.goldNeeded}`
                     : "구매"}
               </span>
             )}

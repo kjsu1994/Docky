@@ -4193,10 +4193,10 @@ const CatanBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) => 
       resources={resources}
     >
     <GamePhaseBanner
-      signal={catanBanner.signal}
+      signal={phase === "FINISHED" ? catanBanner.signal : ""}
       title={catanBanner.title}
       subtitle={catanBanner.subtitle}
-      tone={catanBanner.tone}
+      tone="gold"
     />
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
       <div className="space-y-4">
@@ -4901,6 +4901,18 @@ const CatanBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) => 
               </div>
             }
           >
+            {/* 내 자원 5종 상시 마이크로 스트립 (보드를 보면서 건설 자원 즉시 확인) */}
+            <div className="mb-1.5 grid grid-cols-5 gap-1" data-smoke="catan-mobile-resources">
+              {resourceOrder.map((resKey) => (
+                <div
+                  key={`catan-dock-res-${resKey}`}
+                  className="flex items-center justify-center gap-1 rounded-lg border border-line bg-control px-1 py-0.5 text-[10px] font-black tabular-nums text-ink"
+                >
+                  <span className="opacity-75">{resourceLabels[resKey] || resKey}</span>
+                  <span>{Number(resources?.[resKey] || 0)}</span>
+                </div>
+              ))}
+            </div>
             {phase === "ROLL_DICE" ? (
               <button
                 type="button"
@@ -4934,39 +4946,7 @@ const CatanBoard = ({ gameState, players: roomPlayers, mySeatNo, onAction }) => 
         </div>
       </div>
 
-        <section className="scroll-mt-24 space-y-3 rounded-[1.5rem] border border-slate-200 bg-white p-3 shadow-lg sm:p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-sm font-black text-slate-900">핵심 요약</div>
-              <div className="mt-0.5 text-xs font-bold text-slate-500">보드와 액션을 본 뒤 승점, 차례, 선택 대상만 압축해서 확인합니다.</div>
-            </div>
-            <div className="rounded-full bg-amber-50 px-3 py-1 text-[11px] font-black text-amber-700">
-              목표 {winningPoints}점
-            </div>
-          </div>
-          <div data-smoke="catan-flow-meter" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-            {catanFlowItems.map((item) => (
-              <div key={item.label} data-smoke="catan-flow-summary-item" className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
-                <div className="text-[10px] font-black text-slate-400">{item.label}</div>
-                <div className="mt-0.5 truncate text-sm font-black text-slate-900">{item.value}</div>
-                <div className="mt-0.5 line-clamp-1 text-[10px] font-bold text-slate-500">{item.detail}</div>
-              </div>
-            ))}
-          </div>
-          <details className="rounded-xl border border-slate-100 bg-slate-50">
-            <summary className="cursor-pointer px-3 py-2 text-xs font-black text-slate-700">승점 상세</summary>
-            <div className="px-3 pb-3">
-              <CatanVictoryTrackPanel
-                rows={catanVictoryTrackRows}
-                target={winningPoints}
-                phase={phase}
-                mySeatNo={mySeatNo}
-              />
-            </div>
-          </details>
-        </section>
-
-      <aside className="space-y-4">
+      <aside className="space-y-4 xl:sticky xl:top-2 xl:self-start">
         <div id="catan-action-panel" className="catan-action-panel scroll-mt-24 rounded-[1.5rem] border border-slate-200 bg-white p-4 shadow-lg">
           <div className="mb-3 flex items-center justify-between gap-2">
             <div>

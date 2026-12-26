@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Clock, Dices, Maximize2, PenLine, RefreshCw, Send, Sparkles, X } from "lucide-react";
 import UserAvatar from "../../common/UserAvatar.jsx";
 import { confirmAction } from "../../common/confirmAction.jsx";
-import { GamePhaseBanner, useGameFx } from "../../game-motion/index.js";
+import { useGameFx } from "../../game-motion/index.js";
 import { GameBottomActionDock, GameBottomDockSpacer } from "../../components/game-shell/index.js";
 import { playFoleySound } from "../../hooks/useGameSound.js";
 import { TelestrationsCanvasStudio } from "./telestrations/TelestrationsCanvasStudio.jsx";
@@ -164,18 +164,12 @@ const TelestrationsBoard = ({ gameState, players: roomPlayers = [], mySeatNo, is
       <TelestrationsFxCanvas ref={fxRef} reducedMotion={reducedMotion} />
       <div className="relative z-10 space-y-3">
 
-      <GamePhaseBanner
-        signal={teleBanner.signal}
-        title={teleBanner.title}
-        subtitle={teleBanner.subtitle}
-        tone={teleBanner.tone}
-      />
       <AaaCinematicCutIn
-        signal={phase === "REVEAL" ? `tele-reveal-${books.length}` : `tele-step-${phase}-${currentStep}`}
-        badge={phase === "REVEAL" ? "SHOWTIME REVEAL" : `STEP ${Math.min(currentStep + 1, totalSteps)}/${totalSteps}`}
-        title={phase === "REVEAL" ? "스케치북 공개 시어터 오픈!" : `${phaseLabel} 시작`}
-        subtitle={phase === "REVEAL" ? "누구의 그림이 가장 기발하게 변했을까요?" : "제한 시간 안에 다음 주자에게 넘겨주세요"}
-        tone={phase === "REVEAL" ? "gold" : "arcane"}
+        signal={phase === "REVEAL" ? `tele-reveal-${books.length}` : ""}
+        badge="SHOWTIME REVEAL"
+        title="스케치북 공개 시어터 오픈!"
+        subtitle="누구의 그림이 가장 기발하게 변했을까요?"
+        tone="gold"
         reducedMotion={reducedMotion}
       />
 
@@ -465,7 +459,7 @@ const TelestrationsBoard = ({ gameState, players: roomPlayers = [], mySeatNo, is
       {phase !== "REVEAL" && (
         <div
           data-smoke="telestrations-support-panel"
-          className="grid grid-cols-2 gap-2 rounded-2xl border border-line bg-surface/80 p-2.5 sm:grid-cols-4"
+          className="hidden sm:grid grid-cols-2 gap-2 rounded-2xl border border-line bg-surface/80 p-2.5 sm:grid-cols-4"
         >
           {[
             { key: "phase", label: "핵심 요약", value: `Step ${Math.min(currentStep + 1, totalSteps)}/${totalSteps} · ${phaseLabel}` },

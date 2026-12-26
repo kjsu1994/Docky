@@ -1230,10 +1230,10 @@ const BlokusBoard = ({ room, gameState, mySeatNo, onAction }) => {
   return (
     <>
     <GamePhaseBanner
-      signal={blokusBanner.signal}
+      signal={phase === "FINISHED" ? blokusBanner.signal : ""}
       title={blokusBanner.title}
       subtitle={blokusBanner.subtitle}
-      tone={blokusBanner.tone}
+      tone="gold"
       durationMs={Math.round(1700 / speedMultiplier)}
     />
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
@@ -1316,29 +1316,9 @@ const BlokusBoard = ({ room, gameState, mySeatNo, onAction }) => {
           )}
         />
 
-        <section className="scroll-mt-24 space-y-3 rounded-[1.5rem] border border-line bg-surface p-3 text-ink shadow-lg sm:p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-sm font-black text-ink">핵심 요약</div>
-              <div className="mt-0.5 text-xs font-bold text-ink-muted">보드와 조각을 본 뒤 필요한 판단만 압축해서 확인합니다.</div>
-            </div>
-            <div className={`rounded-full border px-3 py-1 text-[11px] font-black ${activeColorTheme.badgeCls}`}>
-              {currentTurnLabel}
-            </div>
-          </div>
-          <div data-smoke="blokus-bottom-summary" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-            {blokusBottomSummaryItems.map((item) => (
-              <div key={item.key} data-smoke="blokus-bottom-summary-item" data-summary-key={item.key} className={`rounded-xl border px-3 py-2 ${item.tone}`}>
-                <div className="text-[10px] font-black opacity-70">{item.label}</div>
-                <div className="mt-0.5 truncate text-sm font-black">{item.value}</div>
-                <div className="mt-0.5 line-clamp-1 text-[10px] font-bold opacity-75">{item.detail}</div>
-              </div>
-            ))}
-          </div>
-        </section>
       </div>
 
-      <aside className="space-y-4">
+      <aside className="space-y-4 xl:sticky xl:top-2 xl:self-start">
         <BlokusPieceTray
           myTurn={myTurn}
           canPass={canPass}

@@ -4316,10 +4316,10 @@ const CitadelsFxBridge = ({ status, phase, activeCharacter, myTurn, roundNo, eve
 
   return (
     <GamePhaseBanner
-      signal={banner.signal}
+      signal={banner.tone === "gold" ? banner.signal : ""}
       title={banner.title}
       subtitle={banner.subtitle}
-      tone={banner.tone}
+      tone="gold"
     />
   );
 };
@@ -5718,14 +5718,6 @@ export const CitadelsGame = () => {
                     )}
                   </GameBottomActionDock>
                   <GameBottomDockSpacer />
-
-                  <AaaCinematicCutIn
-                    signal={activeCharacter ? `cit-char-${Number(get(gameState, "round_no", "roundNo", 1))}-${activeCharacter}` : ""}
-                    badge="CITADELS CALL"
-                    title={`${characterName(activeCharacter)} 호출`}
-                    subtitle={characterHelp[activeCharacter] || ""}
-                    tone={activeCharacter === "ASSASSIN" || activeCharacter === "WARLORD" ? "crimson" : activeCharacter === "MAGICIAN" ? "arcane" : "gold"}
-                  />
                   <CitadelsGlassPanel>
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-base font-black text-ink">

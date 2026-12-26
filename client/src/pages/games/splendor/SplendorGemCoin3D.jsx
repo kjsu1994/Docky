@@ -36,7 +36,7 @@ export default function SplendorGemCoin3D({
         onClick={onClick}
         aria-label={`${meta.label} 보석 토큰 (남은 수량 ${count}개${isSelected ? `, ${selectedCount}개 선택됨` : ""})`}
         className={`splendor-coin-3d relative flex flex-col items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-          compact ? "h-12 w-12" : "h-[60px] w-[60px] sm:h-[68px] sm:w-[68px]"
+          compact ? "h-10 w-10 sm:h-12 sm:w-12" : "h-[58px] w-[58px] sm:h-[66px] sm:w-[66px]"
         } ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
         style={{
           marginBottom: `${Math.max(4, stackHeight)}px`,
@@ -96,11 +96,13 @@ export default function SplendorGemCoin3D({
           {/* 중앙 오목한 다크 벨벳 보석 소켓 */}
           <span
             aria-hidden="true"
-            className="relative z-10 flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border border-white/45 bg-slate-950/60 shadow-[inset_0_3px_8px_rgba(0,0,0,0.85),0_1px_2px_rgba(255,255,255,0.45)]"
+            className={`relative z-10 flex items-center justify-center rounded-full border border-white/45 bg-slate-950/60 shadow-[inset_0_3px_8px_rgba(0,0,0,0.85),0_1px_2px_rgba(255,255,255,0.45)] ${
+              compact ? "h-7 w-7 sm:h-8 sm:w-8" : "h-9 w-9 sm:h-10 sm:w-10"
+            }`}
           >
             <GemCutIcon
               gem={gem}
-              size={compact ? 20 : 25}
+              size={compact ? 16 : 24}
               className="drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]"
             />
           </span>
@@ -108,7 +110,9 @@ export default function SplendorGemCoin3D({
 
         {/* 남은 수량 메탈릭 배지 */}
         <span
-          className={`absolute -bottom-1.5 -right-1 z-20 flex h-6 min-w-[24px] items-center justify-center rounded-full border-2 px-1 text-[11px] font-black tabular-nums shadow-lg ${
+          className={`absolute -bottom-1 -right-1 z-20 flex items-center justify-center rounded-full border-2 px-1 font-black tabular-nums shadow-lg ${
+            compact ? "h-5 min-w-[20px] text-[10px]" : "h-6 min-w-[24px] text-[11px]"
+          } ${
             count === 0
               ? "border-slate-500 bg-slate-800 text-slate-400"
               : dark

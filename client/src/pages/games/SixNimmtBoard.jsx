@@ -178,6 +178,7 @@ const SixNimmtCard = ({ card, selected = false, disabled = false, compact = fals
 
 const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onAction }) => {
   const [selectedCardId, setSelectedCardId] = useState("");
+  const [mobileHandExpanded, setMobileHandExpanded] = useState(true);
   const fxRef = useRef(null);
   const prevPhaseRef = useRef("");
   const { haptic, confetti } = useGameFx();
@@ -423,28 +424,21 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
           renderCard={(card, opts) => <SixNimmtCard card={card} compact={opts?.compact} isTail={opts?.isTail} />}
         />
 
-        {/* Sticky One-Screen Hand & Action Panel (PC 고정 추종 + 5열 2행 컴팩트 그리드) */}
+        {/* PC Sticky One-Screen Hand & Action Panel (모바일/태블릿은 하단 고정 독에 내 손패를 일체화) */}
         <section
           id="six-nimmt-hand-panel"
-          className="scroll-mt-24 rounded-[22px] sm:rounded-[26px] border border-line bg-surface p-2 sm:p-3 shadow-lg lg:sticky lg:top-16"
+          className="hidden scroll-mt-24 rounded-[26px] border border-line bg-surface p-3 shadow-lg lg:sticky lg:top-2 lg:block"
           data-smoke="six-nimmt-hand-panel"
         >
-          <div className="mb-1.5 sm:mb-2 flex flex-wrap items-center justify-between gap-1.5">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-black text-ink sm:text-base">내 손패</span>
-                <span className="rounded-full bg-control px-1.5 py-0.5 text-[10px] font-black tabular-nums text-ink-muted">
-                  {myHand.length}장
-                </span>
-              </div>
-              <div className="mt-0.5 hidden truncate text-[11px] font-bold text-ink-muted sm:block">
-                {mySelected
-                  ? "카드를 잠갔습니다. 다른 플레이어 선택을 기다립니다."
-                  : "카드를 눌러 배치 행을 미리 보고 제출하세요 (더블클릭 즉시 제출)"}
-              </div>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-base font-black text-ink">내 손패</span>
+              <span className="rounded-full bg-control px-2 py-0.5 text-[10px] font-black tabular-nums text-ink-muted">
+                {myHand.length}장
+              </span>
             </div>
             {selectedPreview && (
-              <div className={`shrink-0 rounded-full border border-line bg-control px-2 py-0.5 text-[10.5px] sm:text-[11px] font-black ${selectedPreview.tone}`}>
+              <div className={`shrink-0 rounded-full border border-line bg-control px-2.5 py-0.5 text-[11px] font-black ${selectedPreview.tone}`}>
                 {selectedPreview.label}{selectedPreview.penalty ? ` · +${selectedPreview.penalty}벌점` : ""}
               </div>
             )}
@@ -454,7 +448,7 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
             <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-emerald-400/60 bg-emerald-50/90 px-3 py-1.5 text-xs font-black text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-950/55 dark:text-emerald-200">
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                제출 잠금 완료
+                제출 잠금
               </span>
               <span className="tabular-nums">
                 {sixNimmtCardValue(mySelectedCard)}번 ({sixNimmtCardBulls(mySelectedCard)}벌점)
@@ -462,9 +456,9 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
             </div>
           )}
 
-          {/* Compact 5-col Mobile & Desktop Hand Grid (All 10 cards visible at once, zero scroll!) */}
+          {/* Compact 5-col Desktop Hand Grid */}
           <div
-            className="grid grid-cols-5 gap-1 sm:gap-1.5"
+            className="grid grid-cols-5 gap-1.5"
             data-smoke="six-nimmt-hand-grid"
           >
             {myHand.map((card) => {
@@ -499,7 +493,7 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
             })}
           </div>
 
-          <div id="six-nimmt-action-strip" className="mt-2.5 hidden lg:block">
+          <div id="six-nimmt-action-strip" className="mt-2.5">
             {waitingSelection ? (
               <button
                 type="button"
@@ -515,58 +509,106 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
               </div>
             ) : (
               <div className="rounded-xl border border-line bg-control px-3 py-2 text-center text-xs font-black text-ink-muted">
-                다른 플레이어의 선택을 기다리는 중입니다.
+                다른 플레이어 선택 대기 중
               </div>
             )}
           </div>
+        </section>
+      </main>
 
-          <GameBottomActionDock
-            id="six-nimmt-mobile-dock"
-            visible={phase !== "FINISHED"}
-            tone={needsRowChoice ? "danger" : waitingSelection ? "turn" : "default"}
-            dataSmoke="six-nimmt-mobile-action-dock"
-            statusSlot={
-              <span className="truncate text-xs font-black text-ink">
-                {needsRowChoice
-                  ? "가져갈 행을 선택하세요 (벌점 최소 행 추천)"
-                  : waitingSelection
-                    ? selectedCardId
-                      ? `카드 #${selectedCardId} 선택됨 · 제출 가능`
-                      : "손패에서 낼 카드를 선택하세요"
-                    : "다른 참가자 선택 대기 중"}
-              </span>
-            }
-          >
-            {needsRowChoice ? (
-              <div className="grid grid-cols-4 gap-1.5">
-                {rows.map((row, idx) => {
-                  const rowBulls = listOf(row).reduce((sum, c) => sum + Number(get(c, "bull_heads", "bullHeads", sixNimmtBullsForValue(get(c, "value", "value", 0)))), 0);
+      {/* 모바일/태블릿 전용 하단 고정 독: 내 손패 + 선택 상태 + 제출 버튼 일체형 상시 고정 */}
+      <GameBottomActionDock
+        id="six-nimmt-mobile-dock"
+        visible={phase !== "FINISHED"}
+        breakpoint="lg"
+        tone={needsRowChoice ? "danger" : waitingSelection ? "turn" : "default"}
+        dataSmoke="six-nimmt-mobile-action-dock"
+        statusSlot={
+          <div className="flex min-w-0 flex-1 items-center justify-between gap-1.5 overflow-hidden">
+            <span className="truncate text-[11px] font-black text-ink">
+              {needsRowChoice
+                ? "회수할 행 선택 (최소 벌점 추천)"
+                : waitingSelection
+                  ? selectedCard
+                    ? `${sixNimmtCardValue(selectedCard)}번 선택 · ${selectedPreview?.label || ""}`
+                    : `내 손패 (${myHand.length}장) · 낼 카드 선택`
+                  : mySelected && mySelectedCard
+                    ? `${sixNimmtCardValue(mySelectedCard)}번 잠금 완료 · 대기 중`
+                    : "다른 참가자 대기 중"}
+            </span>
+            {!needsRowChoice && myHand.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setMobileHandExpanded((v) => !v)}
+                className="shrink-0 whitespace-nowrap rounded-full border border-line bg-control px-2 py-0.5 text-[10px] font-black text-ink-muted touch-manipulation"
+              >
+                {mobileHandExpanded ? "손패 접기" : "손패 펼치기"}
+              </button>
+            )}
+          </div>
+        }
+      >
+        {needsRowChoice ? (
+          <div className="grid grid-cols-4 gap-1.5">
+            {rows.map((row, idx) => {
+              const rowBulls = sixNimmtRowPenalty(row);
+              return (
+                <button
+                  key={`sn-dock-row-${idx}`}
+                  type="button"
+                  onClick={() => chooseRow(idx)}
+                  className={`min-h-12 rounded-xl border px-1.5 text-xs font-black text-white shadow-sm active:scale-95 touch-manipulation ${
+                    recommendedRowIndex === idx
+                      ? "border-emerald-400 bg-emerald-600"
+                      : "border-rose-400/60 bg-rose-600"
+                  }`}
+                >
+                  {idx + 1}행 ({rowBulls}점)
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            {mobileHandExpanded && myHand.length > 0 && (
+              <div
+                className="grid grid-cols-5 gap-1"
+                data-smoke="six-nimmt-mobile-pinned-hand"
+              >
+                {myHand.map((card) => {
+                  const preview = previewForCard(card);
+                  const cardId = sixNimmtCardId(card);
                   return (
-                    <button
-                      key={`sn-dock-row-${idx}`}
-                      type="button"
-                      onClick={() => chooseRow(idx)}
-                      className="min-h-12 rounded-xl border border-rose-400/60 bg-rose-600 px-1.5 text-xs font-black text-white shadow-sm active:scale-95 touch-manipulation"
-                    >
-                      {idx + 1}행 ({rowBulls}점)
-                    </button>
+                    <SixNimmtCard
+                      key={`mob-hand-${cardId}`}
+                      card={card}
+                      selected={cardId === selectedCardId}
+                      disabled={!waitingSelection}
+                      onClick={() => {
+                        playFoleySound("tap");
+                        haptic("tap");
+                        setSelectedCardId(cardId);
+                      }}
+                      note={preview.shortNote}
+                    />
                   );
                 })}
               </div>
-            ) : (
-              <button
-                type="button"
-                disabled={!waitingSelection || !selectedCardId}
-                onClick={selectCard}
-                className="min-h-12 w-full rounded-xl bg-gradient-to-b from-slate-900 to-slate-800 px-4 text-sm font-black text-white shadow-md transition active:scale-[0.98] disabled:opacity-40 dark:from-amber-400 dark:to-amber-500 dark:text-slate-950 touch-manipulation"
-              >
-                {waitingSelection ? (selectedCardId ? `#${selectedCardId} 카드 제출` : "카드를 선택하세요") : "다른 플레이어 대기 중"}
-              </button>
             )}
-          </GameBottomActionDock>
-        </section>
-      </main>
-      <GameBottomDockSpacer />
+            <button
+              type="button"
+              disabled={!waitingSelection || !selectedCardId}
+              onClick={() => selectCard()}
+              className="min-h-11 w-full rounded-xl bg-gradient-to-b from-slate-900 to-slate-800 px-4 text-sm font-black text-white shadow-md transition active:scale-[0.98] disabled:opacity-40 dark:from-amber-400 dark:to-amber-500 dark:text-slate-950 touch-manipulation"
+            >
+              {waitingSelection
+                ? (selectedCard ? `${sixNimmtCardValue(selectedCard)}번 카드 제출` : "위 손패에서 카드를 선택하세요")
+                : "다른 플레이어 대기 중"}
+            </button>
+          </div>
+        )}
+      </GameBottomActionDock>
+      <GameBottomDockSpacer breakpoint="lg" className={mobileHandExpanded && !needsRowChoice ? "h-56" : "h-28"} />
 
       {/* Bottom 66-Point Survival Scoreboard + Recent Log */}
       <section className="grid gap-3 lg:grid-cols-2">
