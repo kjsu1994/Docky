@@ -7700,15 +7700,13 @@ export const TabletopGame = ({ game }) => {
           {gameState && (
             <div className="tabletop-board-shell relative" aria-busy={actionBusy ? "true" : "false"}>
               {actionBusy && (
-                <div className="absolute inset-0 z-40 flex items-start justify-center rounded-[1.5rem] bg-surface/65 p-4 backdrop-blur-[2px]">
-                  <div
-                    className="sticky top-16 rounded-full border border-sky-500/30 bg-surface px-4 py-2 text-xs font-black text-sky-700 shadow-lg dark:text-sky-300"
-                    role="status"
-                    aria-live="polite"
-                    aria-atomic="true"
-                  >
-                    서버 판정 중 · 잠시만 기다려주세요
-                  </div>
+                <div
+                  className="pointer-events-none fixed inset-x-0 top-0 z-50 h-[3px] overflow-hidden bg-transparent"
+                  role="status"
+                  aria-live="polite"
+                  aria-label="서버 동기화 중"
+                >
+                  <div className="h-full w-1/3 animate-pulse rounded-r-full bg-gradient-to-r from-amber-400 via-emerald-400 to-cyan-400 shadow-[0_0_12px_rgba(251,191,36,0.65)]" />
                 </div>
               )}
               {game === "blokus" ? (

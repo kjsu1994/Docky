@@ -1,17 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { Eye, EyeOff, FastForward, FileSearch, Gavel, Skull, Sun, Timer, Users, Volume2 } from "lucide-react";
+import { Clock, Eye, EyeOff, FastForward, FileSearch, Gavel, Plus, Skull, Sun, Timer, Users, Volume2 } from "lucide-react";
 import UserAvatar from "../../common/UserAvatar.jsx";
 import { confirmAction } from "../../common/confirmAction.jsx";
-import { notifyError } from "../../utils/toast.js";
+import { notifyError, notifySuccess } from "../../utils/toast.js";
 import { GameFlowMeter, GameResultSpotlight } from "./GameUxAssets.jsx";
-import { GamePhaseBanner, useGameFx } from "../../game-motion/index.js";
+import { useGameFx } from "../../game-motion/index.js";
 import { GameBottomActionDock, GameBottomDockSpacer } from "../../components/game-shell/index.js";
 import MafiaAtmosphereCanvas from "./mafia/MafiaAtmosphereCanvas.jsx";
 import useMafiaChoreography from "./mafia/useMafiaChoreography.js";
 import MafiaVillageGrid from "./mafia/MafiaVillageGrid.jsx";
 import MafiaDiscussionFeed from "./mafia/MafiaDiscussionFeed.jsx";
 import { useReactiveTheme } from "./shared/useReactiveTheme.js";
-import { AaaCinematicCutIn } from "./shared/aaa/AaaCinematicCutIn.jsx";
 
 const MAFIA_ROLE_ART = {
   MAFIA: "/images/mafia/art/role-mafia.jpg",
@@ -1117,6 +1116,17 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
   const lastNightResult = get(gameState, "last_night_result", "lastNightResult", null);
   const lastTrialResult = get(gameState, "last_trial_result", "lastTrialResult", null);
   const voteCounts = get(gameState, "vote_counts", "voteCounts", {}) || {};
+  const discussionExtensionsUsed = Number(get(gameState, "discussion_extensions_used", "discussionExtensionsUsed", 0));
+  const discussionMaxExtensions = Number(get(gameState, "discussion_max_extensions", "discussionMaxExtensions", 2));
+  const discussionExtendSeconds = Number(get(gameState, "discussion_extend_seconds", "discussionExtendSeconds", 30));
+  const discussionRequiredVotes = Math.max(1, Number(get(gameState, "discussion_required_votes", "discussionRequiredVotes", 1)));
+  const discussionExtendVoters = listOf(get(gameState, "discussion_extend_voter_seat_nos", "discussionExtendVoterSeatNos", [])).map(Number);
+  const discussionSkipVoters = listOf(get(gameState, "discussion_skip_voter_seat_nos", "discussionSkipVoterSeatNos", [])).map(Number);
+  const remainingExtensions = Math.max(0, discussionMaxExtensions - discussionExtensionsUsed);
+  const iVotedExtend = discussionExtendVoters.includes(Number(mySeatNo));
+  const iVotedSkip = discussionSkipVoters.includes(Number(mySeatNo));
+  const canExtendDiscussion = phase === "DISCUSSION" && myAlive && remainingExtensions > 0;
+  const canSkipDiscussion = phase === "DISCUSSION" && myAlive;
 
   const playerBySeat = (seatNo) => roomPlayers.find((player) => seatNoOf(player) === Number(seatNo)) || null;
   const playerNameBySeat = (seatNo) => playerBySeat(seatNo)?.nickname || `${seatNo}번`;
@@ -1288,6 +1298,29 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
   };
 
   const advance = () => onAction({ actionType: "ADVANCE" }).catch(() => notifyError("마피아 단계 진행 실패"));
+  const extendDiscussion = async () => {
+    if (!canExtendDiscussion) return;
+    try {
+      await onAction({ actionType: "EXTEND_DISCUSSION" });
+      playFoley("card");
+      if (isHost || discussionRequiredVotes <= 1 || discussionExtendVoters.length + 1 >= discussionRequiredVotes) {
+        notifySuccess(`토론 시간이 ${discussionExtendSeconds}초 연장되었습니다.`);
+      } else {
+        notifySuccess(`토론 연장 요청 완료 (${discussionExtendVoters.length + 1}/${discussionRequiredVotes})`);
+      }
+    } catch {
+      notifyError("토론 시간을 더 이상 연장할 수 없습니다.");
+    }
+  };
+  const skipDiscussion = async () => {
+    if (!canSkipDiscussion) return;
+    try {
+      await onAction({ actionType: "SKIP_DISCUSSION" });
+      playFoley("card");
+    } catch {
+      notifyError("투표 전환 요청에 실패했습니다.");
+    }
+  };
 
   const submitTarget = async () => {
     if (submittingTarget) return;
@@ -1396,32 +1429,8 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
     return () => setAmbientMood("none");
   }, [isDayPhase, isNightPhase, setAmbientMood]);
 
-  const mafiaBanner = phase === "FINISHED"
-    ? { signal: `mafia-fin-${winnerTeam}`, title: mafiaResultTitle, subtitle: mafiaResultMetric, tone: "gold" }
-    : isNightPhase
-      ? { signal: `mafia-phase-${roundNo}-${phase}`, title: `밤이 깊었습니다 · ${phaseLabel}`, subtitle: narratorLine || "역할 행동을 선택하세요", tone: "night" }
-      : isDayPhase
-        ? { signal: `mafia-phase-${roundNo}-${phase}`, title: `낮이 밝았습니다 · ${phaseLabel}`, subtitle: narratorLine || "토론과 투표를 진행하세요", tone: "day" }
-        : phase
-          ? { signal: `mafia-phase-${roundNo}-${phase}`, title: phaseLabel, subtitle: narratorLine, tone: "phase" }
-          : { signal: "", title: "", subtitle: "", tone: "phase" };
-
   return (
     <>
-    <GamePhaseBanner
-      signal={mafiaBanner.signal}
-      title={mafiaBanner.title}
-      subtitle={mafiaBanner.subtitle}
-      tone={mafiaBanner.tone}
-      durationMs={Math.round(2200 / speedMultiplier)}
-    />
-    <AaaCinematicCutIn
-      signal={phase ? `mafia-aaa-${roundNo}-${phase}` : ""}
-      badge={isNightPhase ? "BLOOD MOON NIGHT" : phase === "VOTING" ? "VILLAGE TRIAL" : "NOIR VILLAGE"}
-      title={phaseLabel}
-      subtitle={narratorLine || myTask}
-      tone={isNightPhase ? "noir" : phase === "VOTING" ? "crimson" : "gold"}
-    />
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]" data-smoke="mafia-board">
       <main className="space-y-4">
         <section
@@ -1499,6 +1508,52 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
             <div className="relative z-10 mt-4 h-2 overflow-hidden rounded-full bg-white/10">
               <div className="h-full rounded-full bg-gradient-to-r from-rose-400 via-amber-300 to-emerald-300 transition-all" style={{ width: `${progressPercent}%` }} />
             </div>
+
+            {phase === "DISCUSSION" && myAlive && (
+              <div
+                data-smoke="mafia-discussion-timer-controls"
+                className="relative z-10 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300/35 bg-black/40 px-3 py-2 backdrop-blur-md"
+              >
+                <div className="flex min-w-0 items-center gap-2 text-xs font-black text-amber-100">
+                  <Clock className="h-4 w-4 shrink-0 text-amber-300" />
+                  <span className="truncate">
+                    토론 시간 조절 · 연장 남음 {remainingExtensions}/{discussionMaxExtensions}회
+                  </span>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-smoke="mafia-extend-discussion-btn"
+                    disabled={!canExtendDiscussion || (!isHost && iVotedExtend)}
+                    onClick={extendDiscussion}
+                    className="inline-flex min-h-9 items-center gap-1 rounded-xl bg-amber-400 px-3 text-xs font-black text-zinc-950 shadow-sm transition hover:bg-amber-300 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {discussionExtendSeconds}초 연장
+                    {discussionRequiredVotes > 1 && !isHost && discussionExtendVoters.length > 0 && (
+                      <span className="rounded-full bg-black/15 px-1.5 py-0.5 text-[10px]">
+                        {discussionExtendVoters.length}/{discussionRequiredVotes}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    data-smoke="mafia-skip-discussion-btn"
+                    disabled={!canSkipDiscussion || (!isHost && iVotedSkip)}
+                    onClick={skipDiscussion}
+                    className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-white/25 bg-white/10 px-3 text-xs font-black text-white transition hover:bg-white/20 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <FastForward className="h-3.5 w-3.5 text-emerald-300" />
+                    투표로 바로 넘기기
+                    {discussionRequiredVotes > 1 && !isHost && discussionSkipVoters.length > 0 && (
+                      <span className="rounded-full bg-white/15 px-1.5 py-0.5 text-[10px]">
+                        {discussionSkipVoters.length}/{discussionRequiredVotes}
+                      </span>
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="relative z-10 mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
               {mafiaFlowItems.map((item) => (
                 <div key={item.label} className="rounded-2xl border border-white/10 bg-white/10 px-3 py-2 backdrop-blur-sm">
@@ -1770,54 +1825,83 @@ const MafiaBoard = ({ gameState, players: roomPlayers = [], mySeatNo, isHost = f
                   )}
                 </>
               )}
-
-          <GameBottomActionDock
-            id="mafia-mobile-dock"
-            visible={phase !== "FINISHED"}
-            tone={actionType && !mySubmitted ? "danger" : "default"}
-            dataSmoke="mafia-mobile-action-dock"
-            statusSlot={
-              <div className="flex min-w-0 flex-1 items-center justify-between gap-2 text-[11px] font-black">
-                <span className="truncate text-ink">{phaseLabel}</span>
-                <span className="shrink-0 whitespace-nowrap text-ink-muted">
-                  {selectedTargetName ? `${selectedTargetName} 선택` : mySubmitted ? "제출 완료" : "대상 선택"}
-                </span>
-              </div>
-            }
-          >
-            <div className={`grid gap-2 ${isHost && actionType ? "grid-cols-[1fr_auto]" : "grid-cols-1"}`}>
-              {actionType ? (
-                <button
-                  type="button"
-                  disabled={!canSubmitTarget}
-                  onClick={submitTarget}
-                  className="min-h-12 rounded-xl bg-rose-600 px-4 text-sm font-black text-white shadow-sm active:scale-[0.98] disabled:opacity-40 touch-manipulation"
-                >
-                  {submitButtonLabel}
-                </button>
-              ) : !isHost ? (
-                <div className="flex min-h-11 items-center justify-center rounded-xl bg-control px-3 text-xs font-black text-ink-muted">
-                  <span className="truncate">{myTask}</span>
-                </div>
-              ) : null}
-              {isHost && (
-                <button
-                  type="button"
-                  onClick={advance}
-                  className="min-h-12 rounded-xl bg-slate-900 px-4 text-xs font-black text-white dark:bg-amber-400 dark:text-zinc-950 touch-manipulation"
-                >
-                  다음 진행
-                </button>
-              )}
-            </div>
-          </GameBottomActionDock>
-          <GameBottomDockSpacer />
             </div>
           ) : (
             <div className={`mt-3 rounded-xl border border-line px-3 py-2 text-sm font-black ${myAlive ? "bg-control text-ink-muted" : "bg-control text-ink-muted opacity-80"}`}>
               {phase === "FINISHED" ? `${winnerTeam === "MAFIA" ? "마피아팀" : "시민팀"} 승리` : myAlive ? "현재 단계에서 내가 제출할 행동은 없습니다." : "탈락 상태로 관전 중입니다."}
             </div>
           )}
+
+          <GameBottomActionDock
+            id="mafia-mobile-dock"
+            visible={phase !== "FINISHED"}
+            tone={phase === "DISCUSSION" ? "amber" : actionType && !mySubmitted ? "danger" : "default"}
+            dataSmoke="mafia-mobile-action-dock"
+            statusSlot={
+              <div className="flex min-w-0 flex-1 items-center justify-between gap-2 text-[11px] font-black">
+                <span className="truncate text-ink">{phaseLabel} · {remainingSeconds}s</span>
+                <span className="shrink-0 whitespace-nowrap text-ink-muted">
+                  {phase === "DISCUSSION"
+                    ? `연장 ${remainingExtensions}/${discussionMaxExtensions}`
+                    : selectedTargetName
+                      ? `${selectedTargetName} 선택`
+                      : mySubmitted
+                        ? "제출 완료"
+                        : "대상 선택"}
+                </span>
+              </div>
+            }
+          >
+            {phase === "DISCUSSION" && myAlive ? (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={!canExtendDiscussion || (!isHost && iVotedExtend)}
+                  onClick={extendDiscussion}
+                  className="inline-flex min-h-12 items-center justify-center gap-1 rounded-xl bg-amber-400 px-3 text-xs font-black text-zinc-950 shadow-sm active:scale-[0.98] disabled:opacity-40 touch-manipulation"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {discussionExtendSeconds}초 연장
+                </button>
+                <button
+                  type="button"
+                  disabled={!canSkipDiscussion || (!isHost && iVotedSkip)}
+                  onClick={skipDiscussion}
+                  className="inline-flex min-h-12 items-center justify-center gap-1 rounded-xl bg-slate-900 px-3 text-xs font-black text-white dark:bg-emerald-500 dark:text-zinc-950 shadow-sm active:scale-[0.98] disabled:opacity-40 touch-manipulation"
+                >
+                  <FastForward className="h-3.5 w-3.5" />
+                  투표로 넘기기
+                </button>
+              </div>
+            ) : (
+              <div className={`grid gap-2 ${isHost && actionType ? "grid-cols-[1fr_auto]" : "grid-cols-1"}`}>
+                {actionType ? (
+                  <button
+                    type="button"
+                    disabled={!canSubmitTarget}
+                    onClick={submitTarget}
+                    className="min-h-12 rounded-xl bg-rose-600 px-4 text-sm font-black text-white shadow-sm active:scale-[0.98] disabled:opacity-40 touch-manipulation"
+                  >
+                    {submitButtonLabel}
+                  </button>
+                ) : !isHost ? (
+                  <div className="flex min-h-11 items-center justify-center rounded-xl bg-control px-3 text-xs font-black text-ink-muted">
+                    <span className="truncate">{myTask}</span>
+                  </div>
+                ) : null}
+                {isHost && (
+                  <button
+                    type="button"
+                    onClick={advance}
+                    className="min-h-12 rounded-xl bg-slate-900 px-4 text-xs font-black text-white dark:bg-amber-400 dark:text-zinc-950 touch-manipulation"
+                  >
+                    다음 진행
+                  </button>
+                )}
+              </div>
+            )}
+          </GameBottomActionDock>
+          <GameBottomDockSpacer />
 
           {investigation && (
             <div className={`mt-3 rounded-xl border px-3 py-2 text-sm font-black ${

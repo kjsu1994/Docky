@@ -20,6 +20,8 @@ import java.util.stream.Collectors;
 @Component
 public class MafiaRules {
     private static final int MAX_EVENTS = 80;
+    private static final int DISCUSSION_EXTEND_SECONDS = 30;
+    private static final int MAX_DISCUSSION_EXTENSIONS = 2;
 
     public State newGame(TabletopGameVariant variant, int playerCount) {
         return newGame(variant, playerCount, 30);
@@ -103,6 +105,14 @@ public class MafiaRules {
             submitStatement(state, actor, request);
             return state;
         }
+        if ("EXTEND_DISCUSSION".equals(actionType)) {
+            extendDiscussion(state, actor, host);
+            return state;
+        }
+        if ("SKIP_DISCUSSION".equals(actionType)) {
+            skipDiscussion(state, actor, host);
+            return state;
+        }
         throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
     }
 
@@ -143,6 +153,12 @@ public class MafiaRules {
         target.phaseEndsAt = source.phaseEndsAt;
         target.phaseDurationSeconds = source.phaseDurationSeconds;
         target.turnSeconds = source.turnSeconds;
+        target.discussionExtensionsUsed = source.discussionExtensionsUsed;
+        target.discussionMaxExtensions = MAX_DISCUSSION_EXTENSIONS;
+        target.discussionExtendSeconds = DISCUSSION_EXTEND_SECONDS;
+        target.discussionExtendVoterSeatNos = new ArrayList<>(source.discussionExtendVoterSeatNos);
+        target.discussionSkipVoterSeatNos = new ArrayList<>(source.discussionSkipVoterSeatNos);
+        target.discussionRequiredVotes = requiredHumanDiscussionVotes(source);
         target.policeEnabled = source.policeEnabled;
         target.doctorEnabled = source.doctorEnabled;
         target.botSeatNos = new ArrayList<>(source.botSeatNos);
@@ -470,7 +486,79 @@ public class MafiaRules {
         state.phaseEndsAt = now + (state.phaseDurationSeconds * 1000L);
         state.narratorLine = narratorLine;
         state.completedSeatNos.clear();
+        state.discussionExtensionsUsed = 0;
+        state.discussionExtendVoterSeatNos.clear();
+        state.discussionSkipVoterSeatNos.clear();
         addEvent(state, "PHASE_" + phase, 0, narratorLine);
+    }
+
+    private int aliveHumanCount(State state) {
+        if (state == null || state.players == null) return 0;
+        return (int) state.players.stream()
+                .filter(p -> p.alive && !isBot(state, p.seatNo))
+                .count();
+    }
+
+    private int requiredHumanDiscussionVotes(State state) {
+        int humans = aliveHumanCount(state);
+        if (humans <= 2) return 1;
+        return (humans / 2) + 1;
+    }
+
+    private void extendDiscussion(State state, PlayerState actor, boolean host) {
+        if (!"DISCUSSION".equals(state.phase)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        if (state.discussionExtensionsUsed >= MAX_DISCUSSION_EXTENSIONS) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        int required = requiredHumanDiscussionVotes(state);
+        if (!state.discussionExtendVoterSeatNos.contains(actor.seatNo)) {
+            state.discussionExtendVoterSeatNos.add(actor.seatNo);
+            state.discussionExtendVoterSeatNos.sort(Comparator.naturalOrder());
+        }
+        if (host || state.discussionExtendVoterSeatNos.size() >= required) {
+            long now = System.currentTimeMillis();
+            state.phaseEndsAt = Math.max(now, state.phaseEndsAt) + (DISCUSSION_EXTEND_SECONDS * 1000L);
+            state.phaseDurationSeconds += DISCUSSION_EXTEND_SECONDS;
+            state.discussionExtensionsUsed += 1;
+            state.discussionExtendVoterSeatNos.clear();
+            String msg = "토론 시간이 " + DISCUSSION_EXTEND_SECONDS + "초 연장되었습니다. ("
+                    + state.discussionExtensionsUsed + "/" + MAX_DISCUSSION_EXTENSIONS + ")";
+            state.narratorLine = msg;
+            addEvent(state, "DISCUSSION_EXTENDED", actor.seatNo, msg);
+            return;
+        }
+        addEvent(
+                state,
+                "DISCUSSION_EXTEND_VOTE",
+                actor.seatNo,
+                "토론 시간 연장 요청 (" + state.discussionExtendVoterSeatNos.size() + "/" + required + ")"
+        );
+    }
+
+    private void skipDiscussion(State state, PlayerState actor, boolean host) {
+        if (!"DISCUSSION".equals(state.phase)) {
+            throw new BusinessLogicException(ExceptionCode.INVALID_INPUT_VALUE);
+        }
+        int required = requiredHumanDiscussionVotes(state);
+        if (!state.discussionSkipVoterSeatNos.contains(actor.seatNo)) {
+            state.discussionSkipVoterSeatNos.add(actor.seatNo);
+            state.discussionSkipVoterSeatNos.sort(Comparator.naturalOrder());
+        }
+        if (host || state.discussionSkipVoterSeatNos.size() >= required) {
+            state.discussionSkipVoterSeatNos.clear();
+            addEvent(state, "DISCUSSION_SKIPPED", actor.seatNo, "토론을 마치고 바로 투표로 이동합니다.");
+            advance(state, true);
+            playBots(state);
+            return;
+        }
+        addEvent(
+                state,
+                "DISCUSSION_SKIP_VOTE",
+                actor.seatNo,
+                "조기 투표 요청 (" + state.discussionSkipVoterSeatNos.size() + "/" + required + ")"
+        );
     }
 
     private PlayerState requireAliveTarget(State state, Integer targetSeatNo) {
@@ -1276,6 +1364,14 @@ public class MafiaRules {
         if ("NIGHT_MAFIA".equals(state.phase) && "MAFIA".equals(viewer.role)) return List.of("MAFIA_KILL");
         if ("NIGHT_POLICE".equals(state.phase) && "POLICE".equals(viewer.role)) return List.of("POLICE_CHECK");
         if ("NIGHT_DOCTOR".equals(state.phase) && "DOCTOR".equals(viewer.role)) return List.of("DOCTOR_SAVE");
+        if ("DISCUSSION".equals(state.phase)) {
+            List<String> actions = new ArrayList<>();
+            if (state.discussionExtensionsUsed < MAX_DISCUSSION_EXTENSIONS) {
+                actions.add("EXTEND_DISCUSSION");
+            }
+            actions.add("SKIP_DISCUSSION");
+            return actions;
+        }
         if ("VOTING".equals(state.phase)) return List.of("VOTE");
         return List.of();
     }
@@ -1399,6 +1495,12 @@ public class MafiaRules {
         public long phaseEndsAt;
         public int phaseDurationSeconds;
         public int turnSeconds;
+        public int discussionExtensionsUsed;
+        public int discussionMaxExtensions = MAX_DISCUSSION_EXTENSIONS;
+        public int discussionExtendSeconds = DISCUSSION_EXTEND_SECONDS;
+        public int discussionRequiredVotes;
+        public List<Integer> discussionExtendVoterSeatNos = new ArrayList<>();
+        public List<Integer> discussionSkipVoterSeatNos = new ArrayList<>();
         public boolean policeEnabled;
         public boolean doctorEnabled;
         public int policeSeatNo;

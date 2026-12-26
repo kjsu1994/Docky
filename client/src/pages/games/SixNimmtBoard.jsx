@@ -86,7 +86,7 @@ const SixNimmtCardArt = ({ value, bulls, compact = false, isTail = false }) => {
     <div
       data-smoke="six-nimmt-card-art"
       data-bulls={safeBulls}
-      className={`docky-card-3d relative flex h-full w-full flex-col justify-between overflow-hidden rounded-xl border ${borderTone} text-white shadow-md`}
+      className={`docky-card-3d relative flex h-full w-full flex-col justify-between overflow-hidden rounded-lg sm:rounded-xl border ${borderTone} text-white shadow-md`}
     >
       <img
         src={artSrc}
@@ -99,47 +99,47 @@ const SixNimmtCardArt = ({ value, bulls, compact = false, isTail = false }) => {
         className="pointer-events-none absolute inset-0"
         style={{
           background:
-            "linear-gradient(180deg, rgba(10,14,24,0.68) 0%, rgba(10,14,24,0.16) 45%, rgba(10,14,24,0.88) 100%)",
+            "linear-gradient(180deg, rgba(10,14,24,0.68) 0%, rgba(10,14,24,0.18) 45%, rgba(10,14,24,0.88) 100%)",
         }}
       />
       {safeBulls >= 5 && <span className="docky-aura-ring-gold" aria-hidden="true" />}
 
-      <div className="relative z-10 flex items-center justify-between px-1.5 pt-1">
-        <span className={`rounded-md px-1 py-0.5 font-black leading-none tabular-nums shadow ${badgeTone} ${compact ? "text-[9px]" : "text-[10px]"}`}>
+      <div className="relative z-10 flex items-center justify-between px-1 pt-0.5 sm:px-1.5 sm:pt-1">
+        <span className={`hidden sm:inline-flex rounded px-1 py-0.5 font-black leading-none tabular-nums shadow ${badgeTone} ${compact ? "text-[8.5px]" : "text-[9.5px]"}`}>
           {safeValue || "-"}
         </span>
-        <span className="text-[9px] font-black text-amber-300 drop-shadow tabular-nums">
+        <span className="ml-auto text-[8.5px] sm:text-[9px] font-black text-amber-300 drop-shadow tabular-nums">
           {safeBulls}황소
         </span>
       </div>
 
       <div className="relative z-10 flex flex-1 items-center justify-center">
         <span
-          className={`font-serif font-black tracking-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.92)] tabular-nums ${
-            compact ? "text-lg sm:text-xl" : "text-2xl sm:text-3xl"
+          className={`font-serif font-black leading-none tracking-tight text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)] tabular-nums ${
+            compact ? "text-base sm:text-xl" : "text-lg sm:text-2xl"
           }`}
         >
           {safeValue || "-"}
         </span>
       </div>
 
-      <div className="relative z-10 flex items-center justify-center bg-slate-950/78 px-1 py-0.5 text-[9px] font-black text-amber-200">
+      <div className="relative z-10 hidden sm:flex items-center justify-center bg-slate-950/78 px-1 py-0.5 text-[8.5px] font-black text-amber-200">
         {compact && isTail ? `끝 · ${safeBulls}벌점` : `${safeBulls}벌점`}
       </div>
     </div>
   );
 };
 
-const SixNimmtCard = ({ card, selected = false, disabled = false, compact = false, isTail = false, onClick, note }) => {
+const SixNimmtCard = ({ card, selected = false, disabled = false, compact = false, isTail = false, onClick, onDoubleClick, note }) => {
   const value = sixNimmtCardValue(card);
   const bulls = sixNimmtCardBulls(card);
   const content = (
     <div className="flex flex-col">
-      <div className={`w-full overflow-hidden rounded-xl ${compact ? "aspect-[3/4]" : "aspect-[3/4]"}`}>
+      <div className={`w-full overflow-hidden rounded-lg sm:rounded-xl ${compact ? "h-[46px] sm:h-[68px] lg:h-[96px] xl:h-[104px]" : "h-[50px] sm:h-[80px] lg:h-[106px] xl:h-[114px]"}`}>
         <SixNimmtCardArt value={value} bulls={bulls} compact={compact} isTail={isTail} />
       </div>
       {note && (
-        <div className="mt-1 truncate text-center text-[10px] font-black leading-tight text-ink-muted">
+        <div className="mt-0.5 truncate text-center text-[9px] sm:text-[10px] font-black leading-tight text-ink-muted">
           {note}
         </div>
       )}
@@ -149,7 +149,7 @@ const SixNimmtCard = ({ card, selected = false, disabled = false, compact = fals
   if (!onClick) {
     return (
       <div
-        className={`w-full rounded-xl p-0.5 transition ${
+        className={`w-full rounded-lg sm:rounded-xl p-0.5 transition ${
           selected ? "ring-2 ring-amber-400" : ""
         }`}
       >
@@ -163,8 +163,9 @@ const SixNimmtCard = ({ card, selected = false, disabled = false, compact = fals
       type="button"
       disabled={disabled}
       onClick={onClick}
+      onDoubleClick={onDoubleClick}
       aria-label={`${value}번 카드 · ${bulls}벌점`}
-      className={`w-full rounded-2xl border p-1.5 text-left transition active:scale-[0.97] ${
+      className={`w-full rounded-xl border p-0.5 sm:p-1 text-left transition active:scale-[0.96] touch-manipulation ${
         selected
           ? "border-amber-400 bg-amber-50/90 shadow-md ring-2 ring-amber-400/50 dark:border-amber-400 dark:bg-amber-950/50"
           : "border-line bg-surface hover:-translate-y-0.5 hover:border-amber-300 dark:hover:border-amber-500/60"
@@ -323,11 +324,12 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
     };
   };
 
-  const selectCard = async () => {
-    if (!selectedCardId || !waitingSelection) return;
+  const selectCard = async (overrideCardId) => {
+    const targetId = typeof overrideCardId === "string" ? overrideCardId : selectedCardId;
+    if (!targetId || !waitingSelection) return;
     playFoleySound("snCardLock");
     haptic("card");
-    await onAction({ actionType: "SELECT_CARD", cardIds: [selectedCardId] });
+    await onAction({ actionType: "SELECT_CARD", cardIds: [targetId] });
   };
 
   const chooseRow = async (rowIndex) => {
@@ -341,9 +343,7 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
     ? { signal: `sn-fin-${roundNo}`, title: "6 nimmt! 게임 종료", subtitle: "최종 소머리 벌점이 집계되었습니다.", tone: "gold" }
     : needsRowChoice
       ? { signal: `sn-row-${roundNo}-${turnNo}`, title: "회수할 행을 선택하세요!", subtitle: `${sixNimmtCardValue(pendingCard)}번 카드 배치`, tone: "danger" }
-      : waitingSelection
-        ? { signal: `sn-pick-${roundNo}-${turnNo}`, title: `라운드 ${roundNo} · 턴 ${turnNo}`, subtitle: "손패에서 낼 카드를 선택하세요", tone: "turn" }
-        : { signal: "", title: "", subtitle: "", tone: "phase" };
+      : { signal: "", title: "", subtitle: "", tone: "phase" };
 
   const selectedPreview = selectedCard ? previewForCard(selectedCard) : null;
   const phaseLabel = sixNimmtPhaseLabels[phase] || phase || "-";
@@ -394,7 +394,7 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
         tone={sixNimmtBanner.tone}
       />
 
-      <main className="grid gap-3 xl:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] xl:items-start">
+      <main className="grid gap-2 sm:gap-3 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)] lg:items-start">
         <SixNimmtLodgeStage
           roundNo={roundNo}
           turnNo={turnNo}
@@ -423,43 +423,48 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
           renderCard={(card, opts) => <SixNimmtCard card={card} compact={opts?.compact} isTail={opts?.isTail} />}
         />
 
-        {/* Hand & Action Panel */}
+        {/* Sticky One-Screen Hand & Action Panel (PC 고정 추종 + 5열 2행 컴팩트 그리드) */}
         <section
           id="six-nimmt-hand-panel"
-          className="scroll-mt-24 rounded-[26px] border border-line bg-surface p-3 shadow-lg sm:p-4"
+          className="scroll-mt-24 rounded-[22px] sm:rounded-[26px] border border-line bg-surface p-2 sm:p-3 shadow-lg lg:sticky lg:top-16"
           data-smoke="six-nimmt-hand-panel"
         >
-          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-base font-black text-ink sm:text-lg">내 손패</div>
-              <div className="mt-0.5 text-[11px] font-bold text-ink-muted">
+          <div className="mb-1.5 sm:mb-2 flex flex-wrap items-center justify-between gap-1.5">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-black text-ink sm:text-base">내 손패</span>
+                <span className="rounded-full bg-control px-1.5 py-0.5 text-[10px] font-black tabular-nums text-ink-muted">
+                  {myHand.length}장
+                </span>
+              </div>
+              <div className="mt-0.5 hidden truncate text-[11px] font-bold text-ink-muted sm:block">
                 {mySelected
-                  ? "이번 턴 카드를 잠갔습니다. 다른 플레이어 선택을 기다립니다."
-                  : "공식 규칙상 가장 가까운 행에 자동 배치됩니다. 카드를 눌러 미리 확인하세요."}
+                  ? "카드를 잠갔습니다. 다른 플레이어 선택을 기다립니다."
+                  : "카드를 눌러 배치 행을 미리 보고 제출하세요 (더블클릭 즉시 제출)"}
               </div>
             </div>
             {selectedPreview && (
-              <div className={`rounded-full border border-line bg-control px-2.5 py-1 text-xs font-black ${selectedPreview.tone}`}>
+              <div className={`shrink-0 rounded-full border border-line bg-control px-2 py-0.5 text-[10.5px] sm:text-[11px] font-black ${selectedPreview.tone}`}>
                 {selectedPreview.label}{selectedPreview.penalty ? ` · +${selectedPreview.penalty}벌점` : ""}
               </div>
             )}
           </div>
 
           {mySelected && mySelectedCard && (
-            <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/60 bg-emerald-50/90 px-3 py-2 text-xs font-black text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-950/55 dark:text-emerald-200">
+            <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-emerald-400/60 bg-emerald-50/90 px-3 py-1.5 text-xs font-black text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-950/55 dark:text-emerald-200">
               <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="h-4 w-4" />
+                <CheckCircle2 className="h-3.5 w-3.5" />
                 제출 잠금 완료
               </span>
               <span className="tabular-nums">
-                {sixNimmtCardValue(mySelectedCard)}번 카드 ({sixNimmtCardBulls(mySelectedCard)}벌점)
+                {sixNimmtCardValue(mySelectedCard)}번 ({sixNimmtCardBulls(mySelectedCard)}벌점)
               </span>
             </div>
           )}
 
-          {/* Compact 3-col Mobile / 5-col Desktop Hand Grid */}
+          {/* Compact 5-col Mobile & Desktop Hand Grid (All 10 cards visible at once, zero scroll!) */}
           <div
-            className="grid grid-cols-3 gap-1.5 sm:grid-cols-5 sm:gap-2"
+            className="grid grid-cols-5 gap-1 sm:gap-1.5"
             data-smoke="six-nimmt-hand-grid"
           >
             {myHand.map((card) => {
@@ -482,6 +487,11 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
                       haptic("tap");
                       setSelectedCardId(cardId);
                     }}
+                    onDoubleClick={() => {
+                      if (!waitingSelection) return;
+                      setSelectedCardId(cardId);
+                      selectCard(cardId);
+                    }}
                     note={preview.shortNote}
                   />
                 </TactilePlayingCard>
@@ -489,21 +499,22 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
             })}
           </div>
 
-          <div id="six-nimmt-action-strip" className="mt-3 hidden xl:block">
+          <div id="six-nimmt-action-strip" className="mt-2.5 hidden lg:block">
             {waitingSelection ? (
               <button
                 type="button"
-                disabled={!selectedCardId} onClick={selectCard}
-                className="min-h-12 w-full rounded-xl bg-gradient-to-b from-slate-900 to-slate-800 px-4 text-sm font-black text-white shadow-md transition hover:brightness-110 dark:from-amber-400 dark:to-amber-500 dark:text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
+                disabled={!selectedCardId}
+                onClick={() => selectCard()}
+                className="min-h-11 w-full rounded-xl bg-gradient-to-b from-slate-900 to-slate-800 px-4 text-sm font-black text-white shadow-md transition hover:brightness-110 dark:from-amber-400 dark:to-amber-500 dark:text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                선택한 카드 제출
+                {selectedCard ? `${sixNimmtCardValue(selectedCard)}번 카드 제출 (${selectedPreview?.label || ""})` : "카드를 선택하세요"}
               </button>
             ) : needsRowChoice ? (
-              <div className="rounded-xl border border-rose-300/70 bg-rose-50 px-3 py-2.5 text-center text-xs font-black text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/60 dark:text-rose-200">
+              <div className="rounded-xl border border-rose-300/70 bg-rose-50 px-3 py-2 text-center text-xs font-black text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/60 dark:text-rose-200">
                 보드에서 가져갈 행을 선택하세요.
               </div>
             ) : (
-              <div className="rounded-xl border border-line bg-control px-3 py-2.5 text-center text-xs font-black text-ink-muted">
+              <div className="rounded-xl border border-line bg-control px-3 py-2 text-center text-xs font-black text-ink-muted">
                 다른 플레이어의 선택을 기다리는 중입니다.
               </div>
             )}
@@ -553,9 +564,9 @@ const SixNimmtBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onActio
               </button>
             )}
           </GameBottomActionDock>
-          <GameBottomDockSpacer />
         </section>
       </main>
+      <GameBottomDockSpacer />
 
       {/* Bottom 66-Point Survival Scoreboard + Recent Log */}
       <section className="grid gap-3 lg:grid-cols-2">

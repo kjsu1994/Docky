@@ -125,52 +125,50 @@ const PokerTableStage = ({
           : "border-emerald-700/35 bg-stone-100 text-slate-900"
       } ${myTurn ? "game-turn-spotlight" : ""} ${allInShake ? "poker-allin-shake" : ""}`}
     >
-      {/* 상단 카지노 테이블 헤더 (모바일 360px 100% 폭 안전) */}
-      <div className="relative z-10 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className={`text-[11px] font-black uppercase tracking-[0.18em] ${dark ? "text-emerald-300" : "text-emerald-700"}`}>
-              {isFiveCardDraw ? "Five-card Draw" : "Texas Hold'em"}
+      {/* 상단 초슬림 1줄 카지노 HUD (세로 공간 최소화 · 모바일/PC 한 화면 최적화) */}
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <span className={`text-[11px] font-black uppercase tracking-[0.12em] ${dark ? "text-emerald-300" : "text-emerald-700"}`}>
+            {isFiveCardDraw ? "5-Card Draw" : "Hold'em"}
+          </span>
+          <span className={`rounded-full px-2 py-0.5 text-[10px] font-black tabular-nums ${dark ? "bg-white/10 text-amber-200" : "bg-amber-100 text-amber-900"}`}>
+            H{handNo || 1}/{maxHands || "-"}
+          </span>
+          <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${dark ? "bg-emerald-500/20 text-emerald-200" : "bg-emerald-100 text-emerald-800"}`}>
+            {phaseLabel}
+          </span>
+          <span className={`hidden text-[11px] font-bold sm:inline ${dark ? "text-emerald-100/75" : "text-slate-600"}`}>
+            {isFiveCardDraw ? `앤티 ${ante} · 단위 ${bigBlind}` : `블라인드 ${smallBlind}/${bigBlind}`}
+          </span>
+          {streetRaiseCount >= 3 && (
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-500/30 px-2 py-0.5 text-[10px] font-black text-rose-100 ring-1 ring-rose-400/50">
+              <Flame className="h-2.5 w-2.5" />
+              CAP
             </span>
-            <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${dark ? "bg-white/10 text-amber-200" : "bg-amber-100 text-amber-900"}`}>
-              H{handNo || 1}/{maxHands || "-"}
-            </span>
-            {streetRaiseCount >= 3 && (
-              <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-500/30 px-2 py-0.5 text-[10px] font-black text-rose-100 ring-1 ring-rose-400/50">
-                <Flame className="h-2.5 w-2.5" />
-                CAP
-              </span>
-            )}
-          </div>
-          <h2 className="mt-1 text-xl font-black tracking-tight sm:text-2xl">포커 테이블</h2>
-          <div className={`mt-1 text-xs font-bold ${dark ? "text-emerald-100/80" : "text-slate-600"}`}>
-            {phaseLabel} · {isFiveCardDraw ? `앤티 ${ante} · 베팅 단위 ${bigBlind}` : `블라인드 ${smallBlind}/${bigBlind}`}
-          </div>
+          )}
         </div>
 
-        <div className="grid grid-cols-3 gap-2 text-center sm:flex sm:shrink-0 sm:items-stretch sm:text-right">
-          <div className={`rounded-2xl px-3 py-2 backdrop-blur-sm ${dark ? "bg-white/10" : "border border-amber-300/70 bg-amber-50/90"}`}>
-            <div className={`text-[10px] font-black ${dark ? "text-emerald-100/70" : "text-amber-800"}`}>POT</div>
-            <div className={`text-lg font-black ${dark ? "text-amber-300" : "text-amber-700"}`}>
-              <AnimatedNumber value={displayPot} />
-            </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <div className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-black tabular-nums backdrop-blur-sm ${dark ? "bg-amber-400/15 text-amber-300 ring-1 ring-amber-300/35" : "border border-amber-300/80 bg-amber-50 text-amber-800"}`}>
+            <span className="text-[10px] opacity-80">POT</span>
+            <AnimatedNumber value={displayPot} />
           </div>
           <button
             type="button"
             onClick={toggleSpeed}
             title="연출 속도 전환 (1x / 2x)"
-            className={`flex flex-col items-center justify-center rounded-2xl px-3 py-2 text-xs font-black transition ${
+            className={`inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-black transition ${
               dark ? "bg-white/10 text-white hover:bg-white/20" : "border border-stone-300 bg-white text-slate-800 hover:bg-stone-50"
             }`}
           >
-            <FastForward className="mb-0.5 h-3.5 w-3.5 text-amber-500" />
+            <FastForward className="h-3 w-3 text-amber-500" />
             {speedMultiplier}x
           </button>
           <button
             type="button"
             onClick={toggleRankGuide}
             aria-pressed={showRankGuide}
-            className={`flex flex-col items-center justify-center rounded-2xl px-3 py-2 text-xs font-black transition ${
+            className={`inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-black transition ${
               showRankGuide
                 ? "bg-amber-400 text-zinc-950"
                 : dark
@@ -178,7 +176,7 @@ const PokerTableStage = ({
                   : "border border-stone-300 bg-white text-slate-800 hover:bg-stone-50"
             }`}
           >
-            <BookOpen className="mb-0.5 h-3.5 w-3.5" />
+            <BookOpen className="h-3 w-3" />
             족보표
           </button>
         </div>
@@ -186,7 +184,7 @@ const PokerTableStage = ({
 
       {/* 몬테카를로 에메랄드 오벌 펠트 스테이지 */}
       <div
-        className={`relative mt-4 overflow-hidden rounded-[2rem] border-2 p-3.5 text-white shadow-[inset_0_0_60px_rgba(0,0,0,0.55)] sm:p-5 ${
+        className={`relative mt-2 overflow-hidden rounded-[1.5rem] border-2 p-2.5 text-white shadow-[inset_0_0_50px_rgba(0,0,0,0.55)] sm:mt-3 sm:rounded-[1.75rem] sm:p-4 ${
           dark ? "border-amber-300/35" : "border-amber-600/45"
         }`}
         style={{
@@ -207,7 +205,7 @@ const PokerTableStage = ({
         {/* 브라스 이너 레일 장식선 */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-2.5 rounded-[1.6rem] border border-amber-200/20"
+          className="pointer-events-none absolute inset-2 rounded-[1.25rem] border border-amber-200/20"
         />
 
         <PokerFxCanvas ref={canvasRef} phase={phase} isShowdown={isShowdown} />
@@ -217,7 +215,7 @@ const PokerTableStage = ({
           <div
             onClick={skipChoreography}
             role="status"
-            className="relative z-20 mb-3 flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/25 bg-black/70 px-4 py-2.5 backdrop-blur-md"
+            className="relative z-20 mb-2 flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/25 bg-black/75 px-3.5 py-2 backdrop-blur-md"
           >
             <div className="min-w-0">
               <div className={`text-[10px] font-black uppercase tracking-[0.2em] ${
@@ -225,45 +223,33 @@ const PokerTableStage = ({
               }`}>
                 {cutInEvent.badge}
               </div>
-              <div className="text-base font-black text-white sm:text-lg">{cutInEvent.title}</div>
-              <div className="line-clamp-1 text-xs font-bold text-white/80">{cutInEvent.subtitle}</div>
+              <div className="text-sm font-black text-white sm:text-base">{cutInEvent.title}</div>
+              <div className="line-clamp-1 text-[11px] font-bold text-white/80">{cutInEvent.subtitle}</div>
             </div>
             <span className="rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-black text-white/80">
-              탭하여 닫기
+              닫기
             </span>
           </div>
         )}
 
-        {/* 중앙 PBR 3D 세라믹 팟 칩 타워 & 순번 인디케이터 */}
-        <div className="relative z-10 mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className={`inline-flex items-center gap-2 rounded-2xl border border-amber-300/40 bg-black/50 pl-1.5 pr-4 py-1 shadow-[0_0_24px_rgba(251,191,36,0.16)] backdrop-blur-md ${potPulse ? "poker-pot-pulse" : ""}`}>
-            <Suspense fallback={<PotChipStackIcon pot={displayPot} />}>
-              <AaaHeroOverlay3D
-                mode="poker-chips"
-                count={displayPot}
-                pulseKey={`${handNo}-${displayPot}`}
-                accentColor="#fbbf24"
-                reducedMotion={reducedMotion}
-                className="h-14 w-16 sm:h-16 sm:w-20"
-                ariaLabel="3D 세라믹 팟 칩 스택"
-              />
-            </Suspense>
-            <div className="leading-tight">
-              <div className="text-[9px] font-black uppercase tracking-[0.18em] text-amber-200/80">CENTER POT</div>
-              <div className="text-base font-black text-amber-300 sm:text-lg">
-                <AnimatedNumber value={displayPot} />칩
-              </div>
-            </div>
+        {/* 초슬림 1줄 팟 + 순번 바 */}
+        <div className="relative z-10 mb-2 flex items-center justify-between gap-2">
+          <div className={`inline-flex items-center gap-1.5 rounded-full border border-amber-300/45 bg-black/55 px-3 py-1 backdrop-blur-md ${potPulse ? "poker-pot-pulse" : ""}`}>
+            <PotChipStackIcon pot={displayPot} />
+            <span className="text-[10px] font-black uppercase tracking-wider text-amber-200/80">POT</span>
+            <span className="text-sm font-black tabular-nums text-amber-300 sm:text-base">
+              <AnimatedNumber value={displayPot} />칩
+            </span>
           </div>
 
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/45 px-3 py-1.5 text-[11px] font-black text-emerald-100 backdrop-blur-sm">
-            <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-            {activeSeatNo ? `현재 순번: ${activeSeatNo}번` : isShowdown ? "쇼다운 정산 완료" : phaseLabel}
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/45 px-2.5 py-1 text-[11px] font-black text-emerald-100 backdrop-blur-sm">
+            <Sparkles className="h-3 w-3 text-amber-300" />
+            {activeSeatNo ? `순번 ${activeSeatNo}번` : isShowdown ? "쇼다운 정산" : phaseLabel}
           </div>
         </div>
 
         {/* 커뮤니티 카드 보드 (텍사스 홀덤) 또는 5장 드로우 스탠바이 브리핑 */}
-        <div className="relative z-10 flex min-h-28 flex-wrap items-center justify-center gap-2 rounded-2xl border border-white/10 bg-black/25 px-2 py-3 backdrop-blur-sm">
+        <div className="relative z-10 flex min-h-[82px] flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-black/25 px-2 py-2 backdrop-blur-sm sm:min-h-[104px] sm:gap-2 sm:py-2.5">
           {isFiveCardDraw ? (
             renderCommunityStandby()
           ) : (
@@ -272,16 +258,17 @@ const PokerTableStage = ({
               const cardId = card ? pokerCardId(card) : "";
               const isWinningCard = Boolean(cardId && winningCardIdSet.has(cardId));
               return (
-                <div key={`${handNo}-${index}-${cardId || "back"}`} className="flex flex-col items-center gap-1">
+                <div key={`${handNo}-${index}-${cardId || "back"}`} className="flex flex-col items-center gap-0.5">
                   <div className={`rounded-xl p-0.5 transition ${card ? "poker-card-flip-in" : ""} ${isWinningCard ? "poker-winner-glow rounded-xl bg-amber-400/20" : ""}`}>
                     {renderPokerCard({
                       card,
                       hidden: !card,
+                      compact: true,
                       delay: index * 0.055,
                       selected: isWinningCard,
                     })}
                   </div>
-                  <span className={`text-[9px] font-black tracking-[0.12em] ${
+                  <span className={`text-[8.5px] font-black tracking-[0.1em] ${
                     isWinningCard ? "text-amber-300" : card ? "text-emerald-200/80" : "text-white/35"
                   }`}>
                     {isWinningCard ? "베스트" : SLOT_LABELS[index]}
@@ -292,8 +279,8 @@ const PokerTableStage = ({
           )}
         </div>
 
-        {/* 플레이어 좌석 그리드 (AI 성향·실시간 액션·딜러/블라인드 버튼) */}
-        <div className="relative z-10 mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        {/* 컴팩트 2열(모바일) / 4열(PC) 플레이어 좌석 그리드 */}
+        <div className="relative z-10 mt-2.5 grid grid-cols-2 gap-1.5 sm:gap-2 lg:grid-cols-4">
           {pokerPlayers.map((player) => {
             const seatNo = Number(get(player, "seat_no", "seatNo", 0));
             const isMe = seatNo === Number(mySeatNo);
@@ -304,7 +291,6 @@ const PokerTableStage = ({
             const smallBlindSeat = Boolean(get(player, "small_blind", "smallBlind", false));
             const bigBlindSeat = Boolean(get(player, "big_blind", "bigBlind", false));
             const bot = Boolean(get(player, "bot", "bot", false));
-            const botStyle = String(get(player, "bot_style", "botStyle", "") || "");
             const lastAction = String(get(player, "last_action", "lastAction", "") || "");
             const lastActionAmount = Number(get(player, "last_action_amount", "lastActionAmount", 0));
             const actionChip = formatLastAction(lastAction, lastActionAmount);
@@ -315,7 +301,7 @@ const PokerTableStage = ({
             return (
               <div
                 key={seatNo}
-                className={`rounded-2xl border px-3 py-2.5 transition ${
+                className={`rounded-xl border px-2 py-1.5 transition sm:rounded-2xl sm:px-2.5 sm:py-2 ${
                   winner
                     ? "poker-winner-glow border-amber-300 bg-amber-950/70 text-white"
                     : isActive
@@ -323,10 +309,10 @@ const PokerTableStage = ({
                       : isMe
                         ? "border-emerald-300/45 bg-emerald-950/65 text-white"
                         : "border-white/15 bg-zinc-950/55 text-white"
-                } ${folded ? "opacity-55" : ""}`}
+                } ${folded ? "opacity-50" : ""}`}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="flex min-w-0 items-center gap-1.5">
                     <div className={`shrink-0 rounded-full ring-2 ${folded ? "ring-zinc-600/60 grayscale" : ringCls}`}>
                       <UserAvatar
                         name={pokerPlayerName(roomPlayers, player)}
@@ -339,66 +325,54 @@ const PokerTableStage = ({
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1">
-                        <span className="truncate text-sm font-black">{pokerPlayerName(roomPlayers, player)}</span>
+                        <span className="truncate text-xs font-black sm:text-[13px]">{pokerPlayerName(roomPlayers, player)}</span>
                         {isMe && (
-                          <span className="shrink-0 rounded-full bg-amber-300 px-1.5 py-0.5 text-[9px] font-black text-zinc-950">
+                          <span className="shrink-0 rounded-full bg-amber-300 px-1 py-0 text-[8.5px] font-black text-zinc-950">
                             나
                           </span>
                         )}
                       </div>
-                      <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold opacity-75">
-                        <span>좌석 {seatNo}</span>
+                      <div className="flex items-center gap-1 text-[9.5px] font-bold opacity-80">
+                        <span className="tabular-nums">{Number(get(player, "chips", "chips", 0))}칩</span>
                         {seatNo === dealerSeatNo && (
-                          <span className="rounded-full bg-amber-400 px-1.5 py-0 text-[9px] font-black text-zinc-950">D</span>
+                          <span className="rounded-full bg-amber-400 px-1 text-[8.5px] font-black text-zinc-950">D</span>
                         )}
                         {smallBlindSeat && (
-                          <span className="rounded-full bg-sky-400/25 px-1.5 py-0 text-[9px] font-black">SB</span>
+                          <span className="rounded-full bg-sky-400/25 px-1 text-[8.5px] font-black">SB</span>
                         )}
                         {bigBlindSeat && (
-                          <span className="rounded-full bg-rose-400/25 px-1.5 py-0 text-[9px] font-black">BB</span>
+                          <span className="rounded-full bg-rose-400/25 px-1 text-[8.5px] font-black">BB</span>
                         )}
                       </div>
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    {winner ? (
-                      <Crown className="h-4 w-4 text-amber-300" />
-                    ) : bot ? (
-                      <Bot className="h-4 w-4 opacity-75" />
-                    ) : (
-                      <Crown className="h-4 w-4 text-amber-400" />
-                    )}
-                  </div>
-                </div>
-
-                {/* AI 성향 및 직전 행동 뱃지 */}
-                {(botStyle || actionChip) && (
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                    {bot && botStyle && (
-                      <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-black ${
-                        isActive ? "bg-slate-900/10 text-slate-700" : "bg-white/10 text-emerald-100/85"
-                      }`}>
-                        {botStyle}
-                      </span>
-                    )}
-                    {actionChip && (
-                      <span className={`rounded-full px-2 py-0.5 text-[9px] font-black ${
+                  <div className="flex shrink-0 flex-col items-end gap-0.5">
+                    {actionChip ? (
+                      <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-black leading-none ${
                         isActive ? "bg-slate-900 text-amber-300" : actionChip.cls
                       }`}>
                         {actionChip.text}
                       </span>
+                    ) : winner ? (
+                      <Crown className="h-3.5 w-3.5 text-amber-300" />
+                    ) : null}
+                    {!!Number(get(player, "current_bet", "currentBet", 0)) && (
+                      <span className={`text-[9.5px] font-black tabular-nums leading-none ${isActive ? "text-amber-700" : "text-amber-300"}`}>
+                        베팅 {get(player, "current_bet", "currentBet", 0)}
+                      </span>
                     )}
                   </div>
-                )}
+                </div>
 
-                <div className="mt-2 flex items-center justify-between gap-2">
-                  <div className={`flex flex-wrap gap-1 ${isFiveCardDraw ? "max-w-[14.5rem]" : ""}`}>
+                {/* 상대 홀카드(쇼다운 또는 소형 뒷면) + 족보 라벨 */}
+                <div className="mt-1.5 flex items-center justify-between gap-1.5">
+                  <div className="flex flex-wrap gap-1">
                     {Array.from({ length: holeCardSlots }, (_, index) => {
                       const card = holeCards[index];
                       const cId = card ? pokerCardId(card) : "";
                       const isWinningHole = Boolean(cId && winningCardIdSet.has(cId));
                       return (
-                        <div key={cId || index} className={isWinningHole ? "rounded-lg ring-2 ring-amber-300" : ""}>
+                        <div key={cId || index} className={isWinningHole ? "rounded-md ring-2 ring-amber-300" : ""}>
                           {renderPokerCard({
                             card,
                             hidden: !card,
@@ -409,20 +383,15 @@ const PokerTableStage = ({
                       );
                     })}
                   </div>
-                  <div className="shrink-0 text-right text-xs font-black">
-                    <div>{Number(get(player, "chips", "chips", 0))}칩</div>
-                    {!!Number(get(player, "current_bet", "currentBet", 0)) && (
-                      <div className={isActive ? "text-amber-700" : "text-amber-300"}>
-                        베팅 {get(player, "current_bet", "currentBet", 0)}
-                      </div>
-                    )}
-                    {folded && <div className={isActive ? "text-rose-600" : "text-rose-300"}>폴드</div>}
-                    {allIn && <div className={isActive ? "text-sky-700" : "text-sky-300"}>올인</div>}
-                  </div>
+                  {folded ? (
+                    <span className={`text-[10px] font-black ${isActive ? "text-rose-600" : "text-rose-300"}`}>폴드</span>
+                  ) : allIn ? (
+                    <span className={`text-[10px] font-black ${isActive ? "text-sky-700" : "text-sky-300"}`}>올인</span>
+                  ) : null}
                 </div>
 
                 {get(player, "hand_rank_label", "handRankLabel", "") && (
-                  <div className={`mt-2 rounded-full px-2 py-1 text-center text-[11px] font-black ${
+                  <div className={`mt-1.5 truncate rounded-full px-2 py-0.5 text-center text-[10px] font-black ${
                     winner
                       ? "bg-amber-400 text-zinc-950"
                       : isActive
@@ -438,7 +407,7 @@ const PokerTableStage = ({
         </div>
 
         {/* 플레이어 전용 히어로 핸드 독 */}
-        {heroHandDock && <div className="relative z-10 mt-4">{heroHandDock}</div>}
+        {heroHandDock && <div className="relative z-10 mt-2.5">{heroHandDock}</div>}
       </div>
     </div>
   );

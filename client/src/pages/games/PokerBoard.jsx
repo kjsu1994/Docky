@@ -1278,96 +1278,15 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
         />
         </section>
 
+        {/* 쇼다운 결과 상세 영역 (베팅 중에는 숨겨 한 화면 집중 유지) */}
         <section
           id="poker-action-panel"
-          className="scroll-mt-24 rounded-[1.5rem] border border-line bg-surface/95 p-4 text-ink shadow-xl backdrop-blur"
+          className={
+            phase === "HAND_FINISHED" || phase === "FINISHED"
+              ? "scroll-mt-24 rounded-[1.5rem] border border-line bg-surface/95 p-4 text-ink shadow-xl backdrop-blur"
+              : "sr-only"
+          }
         >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className="text-sm font-black text-ink">{phase === "FINISHED" ? "최종 결과" : phase === "HAND_FINISHED" ? "핸드 결과" : myTurn ? "내 차례" : "대기 중"}</div>
-              <div className="mt-1 text-xs font-bold leading-relaxed text-ink-muted">
-                {phase === "FINISHED" || phase === "HAND_FINISHED" ? (resultHeading || `팟 ${lastPot}칩 정산 완료`) : phase === "DRAW" && myTurn ? `교체 카드 ${drawSelection.length}/${maxDrawCards}장 선택` : myTurn ? `콜 ${callAmount}칩 · 팟오즈 ${potOddsText}` : `${activeSeatNo || "-"}번 차례를 기다리는 중`}
-              </div>
-            </div>
-            <div className="grid min-w-[220px] flex-1 gap-2 sm:grid-cols-2">
-              <div className={`rounded-xl px-3 py-2 text-xs font-black leading-relaxed ${pokerHandTone(handInfo.category)}`}>
-                <div className="text-[10px] opacity-70">내 족보</div>
-                <div>{handInfo.ready ? `${handInfo.label}${handInfo.summary ? ` · ${handInfo.summary}` : ""}` : handInfo.summary}</div>
-              </div>
-              <div className="rounded-xl border border-line bg-control px-3 py-2 text-xs font-black leading-relaxed text-ink">
-                <div className="text-[10px] text-ink-muted">현재 비용</div>
-                <div>{phase === "DRAW" ? `교체 ${drawSelection.length}/${maxDrawCards}장 선택` : callAmount > 0 ? `콜 ${callAmount}칩 · 팟오즈 ${potOddsText}` : `팟 ${pot || lastPot || 0}칩`}</div>
-              </div>
-            </div>
-          </div>
-
-          {/* 데스크톱 Zero-CLS: 핵심 베팅/진행 버튼을 결과 상세보다 항상 위쪽 고정 슬롯에 배치 */}
-          <div className="hidden xl:block">
-            {phase === "HAND_FINISHED" ? (
-              <button type="button" onClick={() => send("NEXT_HAND")} className="mt-3 min-h-12 w-full rounded-xl bg-slate-900 px-4 text-sm font-black text-white shadow-lg dark:bg-amber-400 dark:text-zinc-950">
-                다음 핸드
-              </button>
-            ) : phase === "FINISHED" ? (
-              <div className="mt-3 rounded-xl border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm font-black text-amber-800 dark:border-amber-400/35 dark:bg-amber-950/35 dark:text-amber-200">
-                게임이 종료되었습니다. 다시 하기는 방장 메뉴에서 진행하세요.
-              </div>
-            ) : phase === "DRAW" ? (
-              <div className="mt-3 space-y-2">
-                {myTurn ? (
-                  <>
-                    <div className="rounded-xl border border-line bg-control px-3 py-2 text-xs font-bold leading-relaxed text-ink-muted">
-                      교체할 카드를 위 내 핸드에서 누르거나 스와이프하세요. 최대 {maxDrawCards}장까지 바꿀 수 있고, 선택 없이 제출하면 현재 5장을 유지합니다.
-                    </div>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                      <button
-                        type="button"
-                        disabled={!drawHelp.suggestedIds.length}
-                        onClick={() => setDrawSelection(drawHelp.suggestedIds.slice(0, maxDrawCards))}
-                        className="min-h-11 rounded-xl border border-amber-300/70 bg-amber-50 px-3 text-sm font-black text-amber-800 disabled:opacity-40 dark:border-amber-400/35 dark:bg-amber-950/35 dark:text-amber-200"
-                      >
-                        추천 카드 선택
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => send("DRAW_CARDS", { cardIds: [] })}
-                        className="min-h-11 rounded-xl border border-line bg-control px-3 text-sm font-black text-ink"
-                      >
-                        교체 없이 유지
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!canSubmitDraw}
-                        onClick={() => send("DRAW_CARDS", { cardIds: drawSelection })}
-                        className="min-h-11 rounded-xl bg-slate-900 px-3 text-sm font-black text-white disabled:opacity-40 dark:bg-amber-400 dark:text-zinc-950"
-                      >
-                        선택 카드 교체
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <div className="rounded-xl border border-line bg-control px-3 py-2 text-sm font-black text-ink-muted">
-                    {activeSeatNo || "-"}번 플레이어가 교체할 카드를 고르는 중입니다.
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <button type="button" disabled={!canUse("FOLD")} onClick={() => send("FOLD")} className="min-h-11 rounded-xl border border-rose-300/70 bg-rose-50 px-3 text-sm font-black text-rose-700 transition hover:bg-rose-100 disabled:opacity-40 dark:border-rose-400/35 dark:bg-rose-950/40 dark:text-rose-200">
-                  폴드
-                </button>
-                <button type="button" disabled={!canUse(callAmount > 0 ? "CALL" : "CHECK")} onClick={() => send(callAmount > 0 ? "CALL" : "CHECK")} className="min-h-11 rounded-xl bg-emerald-700 px-3 text-sm font-black text-white shadow-sm transition hover:bg-emerald-600 disabled:opacity-40 dark:bg-emerald-500 dark:text-zinc-950">
-                  {callAmount > 0 ? `콜 ${callAmount}` : "체크"}
-                </button>
-                <button type="button" disabled={!canUse("RAISE")} onClick={() => send("RAISE")} className="min-h-11 rounded-xl bg-amber-500 px-3 text-sm font-black text-zinc-950 shadow-sm transition hover:bg-amber-400 disabled:opacity-40">
-                  레이즈 +{fixedBet}
-                </button>
-                <button type="button" disabled={!canUse("ALL_IN")} onClick={() => send("ALL_IN")} className="min-h-11 rounded-xl bg-gradient-to-r from-rose-600 to-red-700 px-3 text-sm font-black text-white shadow-sm transition hover:brightness-110 disabled:opacity-40">
-                  올인
-                </button>
-              </div>
-            )}
-          </div>
-
           {(phase === "HAND_FINISHED" || phase === "FINISHED") && resultMessage && (
             <GameResultSpotlight
               title={resultHeading || "핸드 결과"}
@@ -1376,13 +1295,126 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
               metric={`팟 ${lastPot || pot}칩`}
               tone="amber"
               smoke="poker-result-explanation"
-              className="mt-3"
             />
           )}
           {(phase === "HAND_FINISHED" || phase === "FINISHED") && pokerShowdownBreakdown && (
             <PokerShowdownBreakdownPanel breakdown={pokerShowdownBreakdown} isFiveCardDraw={isFiveCardDraw} />
           )}
+          {phase === "FINISHED" && (
+            <div className="mt-3 rounded-xl border border-amber-300/60 bg-amber-50 px-3 py-2 text-xs font-black text-amber-800 dark:border-amber-400/35 dark:bg-amber-950/35 dark:text-amber-200">
+              게임이 종료되었습니다. 다시 하기는 상단 버튼에서 진행하세요.
+            </div>
+          )}
         </section>
+
+        {/* PC 전용 슬림 하단 고정 플로팅 베팅 바 (GGPoker / Apple Pro 톤 · 스크롤 0) */}
+        {phase !== "FINISHED" && (
+          <div
+            data-smoke="poker-desktop-floating-dock"
+            className="pointer-events-none fixed inset-x-0 bottom-3.5 z-40 hidden justify-center px-4 xl:flex"
+          >
+            <div
+              className={`pointer-events-auto flex w-full max-w-[820px] items-center justify-between gap-4 rounded-full border px-4 py-2 shadow-[0_20px_50px_-14px_rgba(0,0,0,0.65)] backdrop-blur-2xl transition ${
+                myTurn
+                  ? "border-amber-300/60 bg-zinc-950/95 text-white ring-1 ring-amber-300/30"
+                  : "border-white/15 bg-zinc-950/90 text-white"
+              }`}
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className={`inline-flex h-2.5 w-2.5 shrink-0 rounded-full ${myTurn ? "animate-pulse bg-emerald-400" : "bg-zinc-500"}`} />
+                <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-black ${pokerHandTone(handInfo.category)}`}>
+                  {handInfo.ready ? handInfo.label : "족보 대기"}
+                </span>
+                <span className="truncate text-xs font-bold text-white/85 tabular-nums">
+                  {phase === "HAND_FINISHED"
+                    ? `팟 ${lastPot || pot}칩 정산 완료`
+                    : phase === "DRAW"
+                      ? `교체 ${drawSelection.length}/${maxDrawCards}장 선택`
+                      : myTurn
+                        ? callAmount > 0
+                          ? `콜 ${callAmount}칩 · 팟오즈 ${potOddsText}`
+                          : `체크 가능 · 팟 ${pot}칩`
+                        : `${activeSeatNo || "-"}번 차례 대기 중`}
+                </span>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                {phase === "HAND_FINISHED" ? (
+                  <button
+                    type="button"
+                    onClick={() => send("NEXT_HAND")}
+                    className="min-h-10 rounded-full bg-amber-400 px-5 text-xs font-black text-zinc-950 shadow-sm transition hover:bg-amber-300"
+                  >
+                    다음 핸드 시작
+                  </button>
+                ) : phase === "DRAW" ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={!myTurn || !drawHelp.suggestedIds.length}
+                      onClick={() => setDrawSelection(drawHelp.suggestedIds.slice(0, maxDrawCards))}
+                      className="min-h-10 rounded-full border border-amber-300/60 bg-amber-400/15 px-3.5 text-xs font-black text-amber-200 transition hover:bg-amber-400/25 disabled:opacity-35"
+                    >
+                      추천 선택
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!myTurn}
+                      onClick={() => send("DRAW_CARDS", { cardIds: [] })}
+                      className="min-h-10 rounded-full border border-white/20 bg-white/10 px-3.5 text-xs font-black text-white transition hover:bg-white/20 disabled:opacity-35"
+                    >
+                      유지
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canSubmitDraw}
+                      onClick={() => send("DRAW_CARDS", { cardIds: drawSelection })}
+                      className="min-h-10 rounded-full bg-amber-400 px-4 text-xs font-black text-zinc-950 transition hover:bg-amber-300 disabled:opacity-35"
+                    >
+                      교체 ({drawSelection.length})
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={!canUse("FOLD")}
+                      onClick={() => send("FOLD")}
+                      className="min-h-10 rounded-full border border-rose-400/45 bg-rose-500/15 px-4 text-xs font-black text-rose-200 transition hover:bg-rose-500/30 disabled:opacity-35"
+                    >
+                      폴드
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canUse(callAmount > 0 ? "CALL" : "CHECK")}
+                      onClick={() => send(callAmount > 0 ? "CALL" : "CHECK")}
+                      className="min-h-10 rounded-full bg-emerald-500 px-4 text-xs font-black text-zinc-950 shadow-sm transition hover:bg-emerald-400 disabled:opacity-35"
+                    >
+                      {callAmount > 0 ? `콜 ${callAmount}` : "체크"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canUse("RAISE")}
+                      onClick={() => send("RAISE")}
+                      className="min-h-10 rounded-full bg-amber-400 px-4 text-xs font-black text-zinc-950 shadow-sm transition hover:bg-amber-300 disabled:opacity-35"
+                    >
+                      레이즈 +{fixedBet}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canUse("ALL_IN")}
+                      onClick={() => send("ALL_IN")}
+                      className="min-h-10 rounded-full bg-gradient-to-r from-rose-600 to-red-600 px-4 text-xs font-black text-white shadow-sm transition hover:brightness-110 disabled:opacity-35"
+                    >
+                      올인
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+        <div aria-hidden="true" className="hidden h-16 xl:block" />
 
         <GameBottomActionDock
           id="poker-mobile-dock"
@@ -1394,12 +1426,12 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
               <span className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-black ${pokerHandTone(handInfo.category)}`}>
                 {handInfo.ready ? handInfo.label : "족보 대기"}
               </span>
-              <span className="truncate text-[11px] font-black text-ink-muted">
+              <span className="truncate text-[11px] font-black text-ink-muted tabular-nums">
                 {phase === "HAND_FINISHED"
                   ? `팟 ${lastPot || pot}칩 정산`
                   : callAmount > 0
-                    ? `콜 ${callAmount}칩 · 팟 ${pot}`
-                    : `팟 ${pot}칩`}
+                    ? `콜 ${callAmount}칩 · 팟오즈 ${potOddsText}`
+                    : `체크 가능 · 팟 ${pot}칩`}
               </span>
             </div>
           }
@@ -1437,16 +1469,16 @@ export const PokerBoard = ({ gameState, players: roomPlayers = [], mySeatNo, onA
             </div>
           ) : (
             <div className="grid grid-cols-4 gap-1.5">
-              <button type="button" disabled={!canUse("FOLD")} onClick={() => send("FOLD")} className="min-h-12 rounded-xl border border-rose-300/70 bg-rose-50 px-1.5 text-xs font-black text-rose-700 disabled:opacity-40 dark:border-rose-400/35 dark:bg-rose-950/40 dark:text-rose-200 touch-manipulation">
+              <button type="button" disabled={!canUse("FOLD")} onClick={() => send("FOLD")} className="min-h-11 rounded-xl border border-rose-300/70 bg-rose-50 px-1.5 text-xs font-black text-rose-700 disabled:opacity-40 dark:border-rose-400/35 dark:bg-rose-950/40 dark:text-rose-200 touch-manipulation">
                 폴드
               </button>
-              <button type="button" disabled={!canUse(callAmount > 0 ? "CALL" : "CHECK")} onClick={() => send(callAmount > 0 ? "CALL" : "CHECK")} className="min-h-12 rounded-xl bg-emerald-700 px-1.5 text-xs font-black text-white disabled:opacity-40 dark:bg-emerald-500 dark:text-zinc-950 touch-manipulation">
+              <button type="button" disabled={!canUse(callAmount > 0 ? "CALL" : "CHECK")} onClick={() => send(callAmount > 0 ? "CALL" : "CHECK")} className="min-h-11 rounded-xl bg-emerald-700 px-1.5 text-xs font-black text-white disabled:opacity-40 dark:bg-emerald-500 dark:text-zinc-950 touch-manipulation">
                 {callAmount > 0 ? `콜 ${callAmount}` : "체크"}
               </button>
-              <button type="button" disabled={!canUse("RAISE")} onClick={() => send("RAISE")} className="min-h-12 rounded-xl bg-amber-500 px-1.5 text-xs font-black text-zinc-950 disabled:opacity-40 touch-manipulation">
-                레이즈
+              <button type="button" disabled={!canUse("RAISE")} onClick={() => send("RAISE")} className="min-h-11 rounded-xl bg-amber-500 px-1.5 text-xs font-black text-zinc-950 disabled:opacity-40 touch-manipulation">
+                레이즈 +{fixedBet}
               </button>
-              <button type="button" disabled={!canUse("ALL_IN")} onClick={() => send("ALL_IN")} className="min-h-12 rounded-xl bg-gradient-to-r from-rose-600 to-red-700 px-1.5 text-xs font-black text-white disabled:opacity-40 touch-manipulation">
+              <button type="button" disabled={!canUse("ALL_IN")} onClick={() => send("ALL_IN")} className="min-h-11 rounded-xl bg-gradient-to-r from-rose-600 to-red-700 px-1.5 text-xs font-black text-white disabled:opacity-40 touch-manipulation">
                 올인
               </button>
             </div>

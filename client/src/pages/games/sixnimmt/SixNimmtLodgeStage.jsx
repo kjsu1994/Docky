@@ -76,50 +76,37 @@ export const SixNimmtLodgeStage = ({
         reducedMotion={reducedMotion}
       />
 
-      <div className="relative z-10 p-2.5 sm:p-4">
-        {/* Stage Header */}
+      <div className="relative z-10 p-2 sm:p-3">
+        {/* Slim 1-Row Stage Header + Key Telemetry (One-Screen Desktop) */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 rounded-full border border-rose-300/80 bg-white/90 px-2.5 py-0.5 text-[10px] font-black tracking-wide text-rose-700 dark:border-rose-400/40 dark:bg-slate-900/90 dark:text-rose-300">
-                ALPEN LODGE
-              </span>
-              <span className="text-xs font-black text-ink-muted">
-                라운드 {roundNo || 1} · 턴 {turnNo || 1}
-              </span>
-            </div>
-            <div className="mt-0.5 text-lg font-black text-ink sm:text-xl">{phaseLabel}</div>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 rounded-full border border-rose-300/80 bg-white/90 px-2 py-0.5 text-[10px] font-black tracking-wide text-rose-700 dark:border-rose-400/40 dark:bg-slate-900/90 dark:text-rose-300">
+              6 NIMMT!
+            </span>
+            <span className="rounded-full bg-white/85 px-2 py-0.5 text-[11px] font-black tabular-nums text-ink dark:bg-slate-900/85">
+              {roundNo || 1}R · {turnNo || 1}턴
+            </span>
+            <span className="truncate text-sm font-black text-ink sm:text-base">{phaseLabel}</span>
           </div>
           <div className="flex items-center gap-1.5">
+            {flowItems?.[2]?.value && flowItems[2].value !== "-" && (
+              <span className="hidden rounded-full border border-rose-300/70 bg-rose-50/90 px-2 py-0.5 text-[10.5px] font-black tabular-nums text-rose-700 dark:border-rose-500/40 dark:bg-rose-950/75 dark:text-rose-200 sm:inline-flex">
+                위험 {flowItems[2].value}
+              </span>
+            )}
+            <span className="rounded-full border border-line bg-white/90 px-2.5 py-1 text-[11px] font-black tabular-nums text-ink shadow-sm dark:bg-slate-900/90">
+              제출 {selectedCount}/{totalPlayers}
+            </span>
             <button
               type="button"
               onClick={onToggleSpeed}
-              className="inline-flex items-center gap-1 rounded-xl border border-line bg-white/90 px-2.5 py-1.5 text-xs font-black text-ink shadow-sm transition hover:border-amber-400 dark:bg-slate-900/90"
+              className="inline-flex items-center gap-1 rounded-full border border-line bg-white/90 px-2.5 py-1 text-[11px] font-black text-ink shadow-sm transition hover:border-amber-400 dark:bg-slate-900/90"
               title="배치 연출 속도 전환"
             >
-              <FastForward className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+              <FastForward className="h-3 w-3 text-amber-600 dark:text-amber-400" />
               {speed}x
             </button>
-            <div className="rounded-xl border border-line bg-white/90 px-2.5 py-1 text-right shadow-sm dark:bg-slate-900/90">
-              <div className="text-[9px] font-black text-ink-muted">선택 완료</div>
-              <div className="text-sm font-black tabular-nums text-ink">
-                {selectedCount}/{totalPlayers}
-              </div>
-            </div>
           </div>
-        </div>
-
-        {/* Compact 2x2 Mobile / 4-col Desktop Flow Strip */}
-        <div className="mt-2.5 grid grid-cols-2 gap-1.5 text-xs font-black sm:grid-cols-4">
-          {flowItems.map((item) => (
-            <div
-              key={item.label}
-              className="rounded-xl border border-line/80 bg-white/85 px-2.5 py-1.5 shadow-sm backdrop-blur-sm dark:bg-slate-950/75"
-            >
-              <div className="text-[10px] font-bold text-ink-muted">{item.label}</div>
-              <div className="mt-0.5 truncate text-xs font-black text-ink sm:text-sm">{item.value}</div>
-            </div>
-          ))}
         </div>
 
         {/* Round Recap Toast */}
@@ -197,8 +184,8 @@ export const SixNimmtLodgeStage = ({
           </div>
         )}
 
-        {/* 4 Alpine Lanes (AAA 2.5D 각인 목재 레일 + 3D 황소 일러스트 슬랩 카드) */}
-        <div className="mt-2.5 grid gap-2 sm:gap-2.5">
+        {/* 4 Alpine Lanes (One-Screen Desktop Compact Height + AAA 2.5D Cards) */}
+        <div className="mt-1.5 sm:mt-2 grid gap-1 sm:gap-2">
           {boardRows.map((row, index) => {
             const cards = rowCardsOf(row);
             const penalty = rowPenaltyOf(row);
@@ -212,7 +199,7 @@ export const SixNimmtLodgeStage = ({
             return (
               <div
                 key={index}
-                className={`relative overflow-hidden rounded-2xl border p-2 transition sm:p-2.5 ${
+                className={`relative overflow-hidden rounded-2xl border p-1.5 transition sm:p-2 ${
                   isBusting
                     ? "game-row-bust-shake border-rose-500 bg-rose-100/95 dark:bg-rose-950/85"
                     : isFull
@@ -223,12 +210,12 @@ export const SixNimmtLodgeStage = ({
                 }`}
               >
                 {isFull && <span className="docky-aura-ring-rose" aria-hidden="true" />}
-                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
                   <div className="flex items-center gap-1.5">
                     <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-slate-900 text-[10px] font-black text-white dark:bg-amber-400 dark:text-slate-950">
                       {index + 1}
                     </span>
-                    <span className="text-xs font-black text-ink sm:text-sm">{index + 1}행</span>
+                    <span className="text-xs font-black text-ink">{index + 1}행</span>
                     {isFull && (
                       <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white">
                         <Flame className="h-3 w-3" />
@@ -241,7 +228,7 @@ export const SixNimmtLodgeStage = ({
                       </span>
                     )}
                   </div>
-                  <div className="flex flex-wrap items-center gap-1 text-[10px] font-black sm:text-[11px]">
+                  <div className="flex flex-wrap items-center gap-1 text-[10px] font-black">
                     <span className="rounded-full border border-line bg-control px-2 py-0.5 text-ink-muted">
                       {cards.length}/5장
                     </span>
@@ -265,8 +252,8 @@ export const SixNimmtLodgeStage = ({
                   </div>
                 </div>
 
-                {/* Fluid 5-Column Card Lane (Zero Overflow on 360px Mobile!) */}
-                <div className="grid grid-cols-5 gap-1 sm:gap-2">
+                {/* Fluid 5-Column Card Lane (Compact height on PC so all 4 rows fit in one viewport!) */}
+                <div className="grid grid-cols-5 gap-1 sm:gap-1.5">
                   {cards.map((card, cardIdx) => {
                     const isTail = cardIdx === cards.length - 1;
                     const justSlapped = activePlacedCardValue === cardValOf(card);
@@ -293,7 +280,7 @@ export const SixNimmtLodgeStage = ({
                     return (
                       <div
                         key={`empty-${slotNumber}`}
-                        className={`flex aspect-[3/4] flex-col items-center justify-center rounded-xl border border-dashed text-[10px] font-black ${
+                        className={`flex h-[46px] sm:h-[68px] lg:h-[96px] xl:h-[104px] flex-col items-center justify-center rounded-lg sm:rounded-xl border border-dashed text-[10px] font-black ${
                           isFifthSlot
                             ? "border-rose-300/80 bg-rose-50/45 text-rose-500 dark:border-rose-500/40 dark:bg-rose-950/25 dark:text-rose-300"
                             : "border-line/80 bg-control/45 text-ink-subtle dark:border-white/15 dark:bg-slate-900/40"

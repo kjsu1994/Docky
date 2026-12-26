@@ -42,42 +42,10 @@ const PokerHeroHandDock = ({
   return (
     <div
       data-smoke="poker-hero-hand-dock"
-      className="rounded-2xl border border-amber-300/30 bg-zinc-950/75 p-3.5 text-white backdrop-blur-md"
+      className="rounded-2xl border border-amber-300/35 bg-zinc-950/80 px-3 py-2.5 text-white backdrop-blur-md"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1 text-[11px] font-black uppercase tracking-[0.16em] text-amber-300">
-            <Sparkles className="h-3.5 w-3.5" />
-            내 핸드
-          </span>
-          <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-black text-white">
-            {cardsHidden
-              ? "비공개 보호 중"
-              : handInfo?.ready
-                ? `${handInfo.label}${handInfo.summary ? ` · ${handInfo.summary}` : ""}`
-                : isFiveCardDraw
-                  ? `${myCards.length}장 손패`
-                  : "프리플롭 대기"}
-          </span>
-          {isDrawTurn && (
-            <span className="rounded-full bg-sky-400/25 px-2.5 py-0.5 text-[11px] font-black text-sky-100 ring-1 ring-sky-300/40">
-              바꿀 카드를 탭/스와이프하세요
-            </span>
-          )}
-        </div>
-
-        <button
-          type="button"
-          onClick={onToggleHidden}
-          className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-black text-white/90 transition hover:bg-white/20"
-        >
-          {cardsHidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-          {cardsHidden ? "패 보기" : "패 숨기기"}
-        </button>
-      </div>
-
-      <div className="mt-3 grid gap-3 md:grid-cols-[auto_minmax(0,1fr)] md:items-center">
-        <div className="flex flex-wrap items-center justify-center gap-2 md:justify-start">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex shrink-0 items-center gap-1.5">
           {Array.from({ length: holeCardSlots }, (_, index) => {
             const card = myCards[index];
             const cardId = card ? pokerCardId(card) : "";
@@ -94,13 +62,13 @@ const PokerHeroHandDock = ({
                   onClick={() => onToggleDrawCard(card)}
                   aria-label={`${pokerCardRank(card)} ${playingCardSuitLabel(pokerCardSuit(card))} ${selected ? "교체 선택 해제" : "교체 선택"}`}
                   className={`rounded-xl p-0.5 transition focus:outline-none focus:ring-2 focus:ring-sky-300 ${
-                    selected ? "-translate-y-2 ring-2 ring-sky-400" : ""
+                    selected ? "-translate-y-1.5 ring-2 ring-sky-400" : ""
                   }`}
                 >
                   {renderPokerCard({
                     card,
                     hidden: false,
-                    compact: false,
+                    compact: true,
                     selected,
                     suggested,
                     swipeToPlay: true,
@@ -118,7 +86,7 @@ const PokerHeroHandDock = ({
                 {renderPokerCard({
                   card,
                   hidden: cardsHidden || !card,
-                  compact: false,
+                  compact: true,
                   selected: isBestFive,
                 })}
               </div>
@@ -126,24 +94,49 @@ const PokerHeroHandDock = ({
           })}
         </div>
 
-        <div className="min-w-0 space-y-2">
-          <div>
-            <div className="flex items-center justify-between text-[11px] font-black text-emerald-100/80">
-              <span>족보 강도</span>
-              <span>{callAmount > 0 ? `콜 ${callAmount}칩 · 팟오즈 ${potOddsText}` : "무료 체크 가능"}</span>
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-black uppercase tracking-[0.12em] text-amber-300">
+                <Sparkles className="h-3 w-3" />
+                내 패
+              </span>
+              <span className="truncate rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-black text-white">
+                {cardsHidden
+                  ? "비공개"
+                  : handInfo?.ready
+                    ? `${handInfo.label}${handInfo.summary ? ` · ${handInfo.summary}` : ""}`
+                    : isFiveCardDraw
+                      ? `${myCards.length}장`
+                      : "프리플롭"}
+              </span>
+              {isDrawTurn && (
+                <span className="rounded-full bg-sky-400/25 px-2 py-0.5 text-[10px] font-black text-sky-100">
+                  바꿀 카드 탭
+                </span>
+              )}
             </div>
-            <div className="mt-1 h-2 overflow-hidden rounded-full bg-white/10">
+            <button
+              type="button"
+              onClick={onToggleHidden}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-black text-white/90 transition hover:bg-white/20"
+            >
+              {cardsHidden ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+              <span className="hidden sm:inline">{cardsHidden ? "보기" : "숨기기"}</span>
+            </button>
+          </div>
+          <div>
+            <div className="flex items-center justify-between text-[10px] font-black text-emerald-100/80">
+              <span>족보 강도</span>
+              <span className="tabular-nums">{callAmount > 0 ? `콜 ${callAmount}칩 · 팟오즈 ${potOddsText}` : "무료 체크 가능"}</span>
+            </div>
+            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/10">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-sky-400 via-emerald-400 to-amber-300 transition-all duration-300"
                 style={{ width: `${cardsHidden ? 0 : strengthPercent}%` }}
               />
             </div>
           </div>
-          {adviceText && !cardsHidden && (
-            <p className="rounded-xl border border-white/10 bg-white/10 px-3 py-2 text-xs font-bold leading-relaxed text-emerald-50/90">
-              {adviceText}
-            </p>
-          )}
         </div>
       </div>
 

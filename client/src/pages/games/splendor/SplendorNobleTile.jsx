@@ -33,7 +33,7 @@ export default function SplendorNobleTile({
       type={selectable ? "button" : undefined}
       onClick={selectable ? () => onSelect?.(noble) : undefined}
       data-fx-anchor={`noble-${noble.id}`}
-      className={`group relative flex h-[126px] sm:h-[138px] min-w-[164px] sm:min-w-[180px] overflow-hidden rounded-2xl border-2 bg-stone-950 text-left shadow-[0_12px_24px_-8px_rgba(0,0,0,0.72)] transition-all ${
+      className={`group relative flex h-[96px] sm:h-[104px] min-w-[152px] sm:min-w-[168px] overflow-hidden rounded-2xl border-2 bg-stone-950 text-left shadow-[0_12px_24px_-8px_rgba(0,0,0,0.72)] transition-all ${
         ready || selectable
           ? "splendor-noble-ready border-amber-300"
           : "border-amber-300/45 hover:border-amber-300/80"

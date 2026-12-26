@@ -1,5 +1,6 @@
 package community.game.tabletop.service;
 
+import community.exception.BusinessLogicException;
 import community.game.tabletop.dto.TabletopGameRoomDto;
 import community.game.tabletop.entity.TabletopGameVariant;
 import org.junit.jupiter.api.Test;
@@ -7,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class MafiaRulesTest {
     private final MafiaRules rules = new MafiaRules();
@@ -426,6 +428,68 @@ class MafiaRulesTest {
                 .map(player -> player.seatNo)
                 .findFirst()
                 .orElseThrow();
+    }
+
+    @Test
+    void extendDiscussionAddsThirtySecondsUpToMaxTwoTimesAndResetsNextPhase() {
+        MafiaRules.State state = controlledState();
+        state.phase = "DISCUSSION";
+        long initialEndsAt = System.currentTimeMillis() + 45_000L;
+        state.phaseEndsAt = initialEndsAt;
+        state.phaseDurationSeconds = 45;
+
+        // Solo human + 4 bots -> 1 click immediately extends +30s
+        rules.applyAction(state, 1, action("EXTEND_DISCUSSION", null), false, 30);
+        assertThat(state.discussionExtensionsUsed).isEqualTo(1);
+        assertThat(state.phaseDurationSeconds).isEqualTo(75);
+        assertThat(state.phaseEndsAt).isGreaterThanOrEqualTo(initialEndsAt + 29_000L);
+
+        rules.applyAction(state, 1, action("EXTEND_DISCUSSION", null), false, 30);
+        assertThat(state.discussionExtensionsUsed).isEqualTo(2);
+        assertThat(state.phaseDurationSeconds).isEqualTo(105);
+
+        // 3rd extension is rejected
+        assertThatThrownBy(() -> rules.applyAction(state, 1, action("EXTEND_DISCUSSION", null), false, 30))
+                .isInstanceOf(BusinessLogicException.class);
+    }
+
+    @Test
+    void multiHumanExtendAndSkipDiscussionRequireMajorityUnlessHost() {
+        MafiaRules.State state = controlledState();
+        state.botSeatNos = new java.util.ArrayList<>(); // all 5 seats are humans -> majority = 3
+        state.phase = "DISCUSSION";
+        state.phaseEndsAt = System.currentTimeMillis() + 50_000L;
+        state.phaseDurationSeconds = 50;
+
+        // Non-host vote 1 & 2 accumulate without extending yet
+        rules.applyAction(state, 2, action("EXTEND_DISCUSSION", null), false, 30);
+        assertThat(state.discussionExtensionsUsed).isEqualTo(0);
+        assertThat(state.discussionExtendVoterSeatNos).containsExactly(2);
+
+        rules.applyAction(state, 3, action("EXTEND_DISCUSSION", null), false, 30);
+        assertThat(state.discussionExtensionsUsed).isEqualTo(0);
+        assertThat(state.discussionExtendVoterSeatNos).containsExactly(2, 3);
+
+        // 3rd human vote hits majority -> extends immediately and clears votes
+        rules.applyAction(state, 4, action("EXTEND_DISCUSSION", null), false, 30);
+        assertThat(state.discussionExtensionsUsed).isEqualTo(1);
+        assertThat(state.phaseDurationSeconds).isEqualTo(80);
+        assertThat(state.discussionExtendVoterSeatNos).isEmpty();
+
+        // Host can skip discussion directly into VOTING
+        rules.applyAction(state, 1, action("SKIP_DISCUSSION", null), true, 30);
+        assertThat(state.phase).isEqualTo("VOTING");
+        assertThat(state.discussionExtensionsUsed).isEqualTo(0);
+    }
+
+    @Test
+    void deadPlayerCannotExtendDiscussion() {
+        MafiaRules.State state = controlledState();
+        state.phase = "DISCUSSION";
+        state.players.get(0).alive = false;
+
+        assertThatThrownBy(() -> rules.applyAction(state, 1, action("EXTEND_DISCUSSION", null), true, 30))
+                .isInstanceOf(BusinessLogicException.class);
     }
 
     private TabletopGameRoomDto.ActionRequest action(String actionType, Integer targetSeatNo) {
