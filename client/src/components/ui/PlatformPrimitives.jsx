@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { trapFocus } from "../../utils/focusTrap.js";
 
@@ -49,21 +50,21 @@ export const StatusBadge = ({ tone = "neutral", dot = false, children, className
 };
 
 export const PageHeader = ({ eyebrow, title, description, badge, actions, className = "" }) => (
-    <header className={`flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between ${className}`}>
-        <div className="min-w-0 space-y-1">
+    <header className={`flex flex-col gap-4 border-b border-line/70 pb-5 sm:flex-row sm:items-end sm:justify-between ${className}`}>
+        <div className="min-w-0 space-y-1.5">
             {eyebrow ? (
                 <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-semibold text-primary-600 dark:text-primary-400">{eyebrow}</span>
+                    <span className="editorial-kicker">{eyebrow}</span>
                     {badge}
                 </div>
             ) : badge ? (
                 <div className="mb-1 flex flex-wrap items-center gap-2">{badge}</div>
             ) : null}
-            <h1 className="truncate text-2xl font-bold tracking-[-0.025em] text-ink sm:text-[1.75rem]">
+            <h1 className="truncate text-[1.7rem] font-extrabold tracking-[-0.035em] text-ink sm:text-[2.1rem] sm:leading-[1.15]">
                 {title}
             </h1>
             {description ? (
-                <p className="text-sm font-normal leading-relaxed text-ink-muted">{description}</p>
+                <p className="max-w-2xl text-sm font-normal leading-relaxed text-ink-muted">{description}</p>
             ) : null}
         </div>
         {actions ? (
@@ -80,19 +81,19 @@ export const KpiStatCard = ({ icon: Icon, label, value, hint, tone = "neutral", 
             type={onClick ? "button" : undefined}
             onClick={onClick}
             title={title || label}
-            className={`group flex w-full flex-col justify-between rounded-2xl border border-line bg-surface p-4 text-left shadow-card transition-all sm:p-5 ${
-                onClick ? "cursor-pointer hover:border-line-strong hover:shadow-panel" : ""
+            className={`group flex w-full flex-col justify-between rounded-3xl border border-line/90 bg-surface p-5 text-left shadow-card transition-all duration-200 ${
+                onClick ? "cursor-pointer hover:-translate-y-0.5 hover:border-line-strong hover:shadow-panel" : ""
             }`}
         >
             <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-xs font-semibold text-ink-muted">{label}</span>
+                <span className="truncate text-xs font-semibold tracking-tight text-ink-muted">{label}</span>
                 {Icon ? (
-                    <span className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${style.icon}`}>
+                    <span className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${style.icon}`}>
                         <Icon className="h-4 w-4" />
                     </span>
                 ) : null}
             </div>
-            <div className="mt-3 text-2xl font-bold tabular-nums tracking-[-0.02em] text-ink sm:text-[1.75rem]">
+            <div className="mt-3.5 text-2xl font-extrabold tabular-nums tracking-[-0.03em] text-ink sm:text-[1.85rem]">
                 {value}
             </div>
             {hint ? (
@@ -106,7 +107,7 @@ export const SegmentedTabs = ({ items, value, onChange, ariaLabel = "섹션 탭"
     <div
         role="tablist"
         aria-label={ariaLabel}
-        className={`inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-line bg-control p-1 ${className}`}
+        className={`inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-line/90 bg-control p-1 ${className}`}
     >
         {items.map((item) => {
             const active = item.value === value;
@@ -118,9 +119,9 @@ export const SegmentedTabs = ({ items, value, onChange, ariaLabel = "섹션 탭"
                     role="tab"
                     aria-selected={active}
                     onClick={() => onChange(item.value)}
-                    className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-all sm:text-[13px] ${
+                    className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-xs font-semibold transition-all sm:text-[13px] ${
                         active
-                            ? "bg-surface text-ink shadow-sm ring-1 ring-line/70"
+                            ? "bg-ink text-ink-inverse shadow-sm"
                             : "text-ink-muted hover:text-ink"
                     }`}
                 >
@@ -130,8 +131,8 @@ export const SegmentedTabs = ({ items, value, onChange, ariaLabel = "섹션 탭"
                         <span
                             className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
                                 active
-                                    ? "bg-primary-500/12 text-primary-600 dark:text-primary-300"
-                                    : "bg-surface/80 text-ink-subtle"
+                                    ? "bg-white/20 text-ink-inverse dark:bg-black/20"
+                                    : "bg-surface/90 text-ink-subtle"
                             }`}
                         >
                             {item.count}
@@ -171,11 +172,11 @@ export const SlideOverDrawer = ({ open, onClose, title, subtitle, badge, footer,
         };
     }, [open, onClose]);
 
-    if (!open) return null;
+    if (!open || typeof document === "undefined") return null;
 
-    return (
+    return createPortal(
         <div
-            className="fixed inset-0 z-[110] flex items-end justify-end bg-slate-950/45 backdrop-blur-[2px] sm:items-stretch"
+            className="fixed inset-0 z-[130] flex items-end justify-end bg-slate-950/50 backdrop-blur-[2px] sm:items-stretch"
             role="presentation"
             onMouseDown={(event) => {
                 if (event.target === event.currentTarget) onClose();
@@ -186,7 +187,7 @@ export const SlideOverDrawer = ({ open, onClose, title, subtitle, badge, footer,
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby={titleId}
-                className={`motion-panel-in flex max-h-[90dvh] w-full flex-col rounded-t-3xl border border-line bg-surface text-ink shadow-modal sm:max-h-none sm:h-full sm:rounded-none sm:border-y-0 sm:border-r-0 ${widthClass}`}
+                className={`motion-panel-in flex max-h-[88dvh] w-full flex-col rounded-t-3xl border border-line bg-surface text-ink shadow-modal sm:max-h-none sm:h-full sm:rounded-none sm:border-y-0 sm:border-r-0 ${widthClass}`}
             >
                 <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-line-strong sm:hidden" aria-hidden="true" />
                 <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4 sm:px-6 sm:py-5">
@@ -211,12 +212,13 @@ export const SlideOverDrawer = ({ open, onClose, title, subtitle, badge, footer,
                 </div>
                 <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">{children}</div>
                 {footer ? (
-                    <div className="border-t border-line bg-surface px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6">
+                    <div className="border-t border-line bg-surface px-5 py-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
                         {footer}
                     </div>
                 ) : null}
             </section>
-        </div>
+        </div>,
+        document.body,
     );
 };
 
@@ -249,11 +251,11 @@ export const ActionFormModal = ({ open, onClose, title, description, footer, chi
         };
     }, [open, onClose]);
 
-    if (!open) return null;
+    if (!open || typeof document === "undefined") return null;
 
-    return (
+    return createPortal(
         <div
-            className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+            className="fixed inset-0 z-[135] flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
             role="presentation"
             onMouseDown={(event) => {
                 if (event.target === event.currentTarget) onClose();
@@ -286,12 +288,13 @@ export const ActionFormModal = ({ open, onClose, title, description, footer, chi
                 </div>
                 <div className="max-h-[70dvh] overflow-y-auto px-5 py-5 sm:px-6">{children}</div>
                 {footer ? (
-                    <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6">
+                    <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
                         {footer}
                     </div>
                 ) : null}
             </section>
-        </div>
+        </div>,
+        document.body,
     );
 };
 

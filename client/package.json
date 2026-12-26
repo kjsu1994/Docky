@@ -22,7 +22,6 @@
     "smoke:mypage-ui": "node scripts/mypage-ui-smoke.mjs",
     "smoke:chat-ui": "node scripts/chat-ui-smoke.mjs",
     "smoke:queue-ui": "node scripts/queue-ui-smoke.mjs",
-    "smoke:news-ui": "node scripts/news-ui-smoke.mjs",
     "smoke:support-ui": "node scripts/support-ui-smoke.mjs",
     "smoke:ranks-ui": "node scripts/ranks-ui-smoke.mjs",
     "smoke:streaming-ui": "node scripts/streaming-ui-smoke.mjs",

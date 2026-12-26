@@ -82,7 +82,6 @@ const statisticsSource = await readFile(path.join(root, "src", "pages", "home", 
 const homeAdapterSource = await readFile(path.join(root, "src", "adapters", "homeAdapter.js"), "utf8");
 const statsAdapterSource = await readFile(path.join(root, "src", "adapters", "statsAdapter.js"), "utf8");
 const adminAnomaliesSource = await readFile(path.join(root, "src", "pages", "admin", "AdminAnomalies.jsx"), "utf8");
-const newsSource = await readFile(path.join(root, "src", "pages", "facility", "News.jsx"), "utf8");
 const todoCalendarSource = await readFile(path.join(root, "src", "pages", "facility", "TodoCalendar.jsx"), "utf8");
 const boardAdapterSource = await readFile(path.join(root, "src", "adapters", "boardAdapter.js"), "utf8");
 const useBoardsSource = await readFile(path.join(root, "src", "hooks", "useBoards.js"), "utf8");
@@ -359,11 +358,6 @@ if (!adminAnomaliesSource.includes("logClientError(\"admin.anomalies.roleMembers
     || !adminAnomaliesSource.includes("logClientError(\"admin.anomalies.memberRole.update\"")
     || /console\.error\s*\(/.test(adminAnomaliesSource)) {
     failures.push("src/pages/admin/AdminAnomalies.jsx: admin role errors must use safe client diagnostics");
-}
-
-if (!newsSource.includes("logClientError(\"news.search.fetch\"")
-    || /console\.error\s*\(/.test(newsSource)) {
-    failures.push("src/pages/facility/News.jsx: news fetch errors must use safe client diagnostics");
 }
 
 if (!todoCalendarSource.includes("logClientError(\"todo.range.fetch\"")

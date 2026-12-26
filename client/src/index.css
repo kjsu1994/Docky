@@ -4,39 +4,39 @@
 
 :root {
   color-scheme: light dark;
-  --color-bg: 247 248 250;
-  --color-bg-vibe: 247 248 250;
-  --color-bg-soft: 242 244 246;
-  --color-bg-accent: 239 246 255;
-  --color-surface: 255 255 255;
+  --color-bg: 246 243 238;
+  --color-bg-vibe: 239 234 226;
+  --color-bg-soft: 235 229 220;
+  --color-bg-accent: 248 237 229;
+  --color-surface: 255 254 252;
   --color-surface-raised: 255 255 255;
-  --color-surface-overlay: 255 255 255;
-  --color-border: 229 232 235;
-  --color-border-strong: 209 214 219;
-  --color-text: 25 31 40;
-  --color-text-muted: 78 89 104;
-  --color-text-subtle: 139 149 161;
-  --color-text-inverse: 255 255 255;
-  --color-control: 242 244 246;
-  --color-control-hover: 232 235 239;
-  --color-focus: 49 130 246;
-  --color-shadow: 15 23 42;
+  --color-surface-overlay: 255 254 252;
+  --color-border: 229 223 214;
+  --color-border-strong: 207 198 186;
+  --color-text: 24 22 20;
+  --color-text-muted: 92 86 79;
+  --color-text-subtle: 142 135 126;
+  --color-text-inverse: 255 254 252;
+  --color-control: 242 238 231;
+  --color-control-hover: 233 227 218;
+  --color-focus: 200 90 50;
+  --color-shadow: 28 22 16;
   --color-game-bg: 10 14 24;
   --color-game-panel: 18 24 38;
   --color-game-elevated: 26 35 54;
   --color-game-line: 74 89 116;
   --color-game-accent: 56 189 248;
   --color-game-glow: 99 102 241;
-  --radius-card: 1rem;
-  --radius-control: 0.75rem;
-  --radius-panel: 1.25rem;
-  --radius-modal: 1.375rem;
-  --shadow-card: 0 1px 2px rgb(var(--color-shadow) / 0.04), 0 4px 16px -4px rgb(var(--color-shadow) / 0.04);
-  --shadow-panel: 0 2px 6px rgb(var(--color-shadow) / 0.03), 0 12px 32px -12px rgb(var(--color-shadow) / 0.06);
-  --shadow-modal: 0 24px 64px -16px rgb(var(--color-shadow) / 0.22);
-  --motion-fast: 140ms;
-  --motion-base: 220ms;
-  --motion-slow: 360ms;
+  --radius-card: 1.25rem;
+  --radius-control: 0.875rem;
+  --radius-panel: 1.5rem;
+  --radius-modal: 1.75rem;
+  --shadow-card: 0 1px 2px rgb(var(--color-shadow) / 0.04), 0 8px 24px -10px rgb(var(--color-shadow) / 0.08);
+  --shadow-panel: 0 2px 8px rgb(var(--color-shadow) / 0.04), 0 20px 48px -18px rgb(var(--color-shadow) / 0.12);
+  --shadow-modal: 0 28px 72px -16px rgb(var(--color-shadow) / 0.28);
+  --motion-fast: 150ms;
+  --motion-base: 240ms;
+  --motion-slow: 380ms;
   --game-fx-sheen: rgba(255, 255, 255, 0.52);
   --game-fx-rim: rgba(245, 158, 11, 0.42);
   --game-fx-shadow: rgba(15, 23, 42, 0.16);
@@ -51,22 +51,22 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-bg: 11 13 18;
-    --color-bg-vibe: 11 13 18;
-    --color-bg-soft: 18 21 30;
-    --color-bg-accent: 20 35 64;
-    --color-surface: 18 21 30;
-    --color-surface-raised: 24 28 40;
-    --color-surface-overlay: 18 21 30;
-    --color-border: 36 43 61;
-    --color-border-strong: 52 62 86;
-    --color-text: 242 244 248;
-    --color-text-muted: 156 167 188;
-    --color-text-subtle: 114 126 149;
-    --color-text-inverse: 11 13 18;
-    --color-control: 26 31 46;
-    --color-control-hover: 34 41 60;
-    --color-focus: 79 139 255;
+    --color-bg: 13 12 11;
+    --color-bg-vibe: 9 8 7;
+    --color-bg-soft: 21 19 17;
+    --color-bg-accent: 38 25 19;
+    --color-surface: 21 19 17;
+    --color-surface-raised: 29 26 23;
+    --color-surface-overlay: 24 22 19;
+    --color-border: 44 40 36;
+    --color-border-strong: 68 61 54;
+    --color-text: 246 243 238;
+    --color-text-muted: 174 166 156;
+    --color-text-subtle: 122 115 107;
+    --color-text-inverse: 18 16 14;
+    --color-control: 31 28 25;
+    --color-control-hover: 42 38 34;
+    --color-focus: 224 128 84;
     --color-shadow: 0 0 0;
     --color-game-bg: 10 14 24;
     --color-game-panel: 18 24 38;
@@ -93,23 +93,23 @@ html[data-theme="light"] {
   --game-fx-rim: rgba(245, 158, 11, 0.42);
   --game-fx-shadow: rgba(15, 23, 42, 0.16);
   --game-fx-card-glow: rgba(37, 99, 235, 0.24);
-  --color-bg: 247 248 250;
-  --color-bg-vibe: 247 248 250;
-  --color-bg-soft: 242 244 246;
-  --color-bg-accent: 239 246 255;
-  --color-surface: 255 255 255;
+  --color-bg: 246 243 238;
+  --color-bg-vibe: 239 234 226;
+  --color-bg-soft: 235 229 220;
+  --color-bg-accent: 248 237 229;
+  --color-surface: 255 254 252;
   --color-surface-raised: 255 255 255;
-  --color-surface-overlay: 255 255 255;
-  --color-border: 229 232 235;
-  --color-border-strong: 209 214 219;
-  --color-text: 25 31 40;
-  --color-text-muted: 78 89 104;
-  --color-text-subtle: 139 149 161;
-  --color-text-inverse: 255 255 255;
-  --color-control: 242 244 246;
-  --color-control-hover: 232 235 239;
-  --color-focus: 49 130 246;
-  --color-shadow: 15 23 42;
+  --color-surface-overlay: 255 254 252;
+  --color-border: 229 223 214;
+  --color-border-strong: 207 198 186;
+  --color-text: 24 22 20;
+  --color-text-muted: 92 86 79;
+  --color-text-subtle: 142 135 126;
+  --color-text-inverse: 255 254 252;
+  --color-control: 242 238 231;
+  --color-control-hover: 233 227 218;
+  --color-focus: 200 90 50;
+  --color-shadow: 28 22 16;
   --color-game-bg: 10 14 24;
   --color-game-panel: 18 24 38;
   --color-game-elevated: 26 35 54;
@@ -130,22 +130,22 @@ html[data-theme="dark"] {
   --game-fx-rim: rgba(251, 191, 36, 0.54);
   --game-fx-shadow: rgba(0, 0, 0, 0.52);
   --game-fx-card-glow: rgba(56, 189, 248, 0.36);
-  --color-bg: 11 13 18;
-  --color-bg-vibe: 11 13 18;
-  --color-bg-soft: 18 21 30;
-  --color-bg-accent: 20 35 64;
-  --color-surface: 18 21 30;
-  --color-surface-raised: 24 28 40;
-  --color-surface-overlay: 18 21 30;
-  --color-border: 36 43 61;
-  --color-border-strong: 52 62 86;
-  --color-text: 242 244 248;
-  --color-text-muted: 156 167 188;
-  --color-text-subtle: 114 126 149;
-  --color-text-inverse: 11 13 18;
-  --color-control: 26 31 46;
-  --color-control-hover: 34 41 60;
-  --color-focus: 79 139 255;
+  --color-bg: 13 12 11;
+  --color-bg-vibe: 9 8 7;
+  --color-bg-soft: 21 19 17;
+  --color-bg-accent: 38 25 19;
+  --color-surface: 21 19 17;
+  --color-surface-raised: 29 26 23;
+  --color-surface-overlay: 24 22 19;
+  --color-border: 44 40 36;
+  --color-border-strong: 68 61 54;
+  --color-text: 246 243 238;
+  --color-text-muted: 174 166 156;
+  --color-text-subtle: 122 115 107;
+  --color-text-inverse: 18 16 14;
+  --color-control: 31 28 25;
+  --color-control-hover: 42 38 34;
+  --color-focus: 224 128 84;
   --color-shadow: 0 0 0;
   --color-game-bg: 10 14 24;
   --color-game-panel: 18 24 38;
@@ -173,9 +173,10 @@ html[data-theme="dark"] {
   }
 
   body {
-    font-family: "Pretendard Variable", "SUIT Variable", "Space Grotesk", "Noto Sans KR", sans-serif;
+    font-family: "Plus Jakarta Sans", "Pretendard Variable", "SUIT Variable", "Noto Sans KR", sans-serif;
     color: var(--ink-main);
     background: var(--app-bg);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     @apply antialiased;
   }
 
@@ -251,24 +252,40 @@ html[data-theme="dark"] {
   }
 
   .btn-primary {
-    @apply relative inline-flex items-center justify-center gap-2 rounded-control px-4 py-2.5 text-sm font-bold text-white focus:outline-none focus:ring-4 focus:ring-primary-500/20 disabled:cursor-not-allowed disabled:opacity-50 transition-all;
-    background: #3182f6;
-    box-shadow: 0 1px 2px rgb(15 23 42 / 0.08);
+    @apply relative inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold focus:outline-none focus:ring-4 focus:ring-focus/20 disabled:cursor-not-allowed disabled:opacity-50 transition-all;
+    background: rgb(var(--color-text));
+    color: rgb(var(--color-text-inverse));
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.14),
+      0 8px 20px -8px rgb(var(--color-shadow) / 0.38);
     transition-duration: var(--motion-base);
   }
 
   .btn-primary:hover:not(:disabled) {
-    background: #1b64da;
-    box-shadow: 0 6px 16px -4px rgb(49 130 246 / 0.35);
+    transform: translateY(-1px);
+    opacity: 0.92;
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.2),
+      0 14px 28px -10px rgb(var(--color-shadow) / 0.45);
   }
 
   .btn-secondary {
-    @apply relative inline-flex items-center justify-center gap-2 rounded-control border border-line bg-surface px-4 py-2.5 text-sm font-semibold text-ink shadow-card focus:outline-none focus:ring-4 focus:ring-focus/20 disabled:cursor-not-allowed disabled:opacity-50 transition-all;
+    @apply relative inline-flex items-center justify-center gap-2 rounded-full border border-line bg-surface px-5 py-2.5 text-sm font-semibold text-ink shadow-card focus:outline-none focus:ring-4 focus:ring-focus/20 disabled:cursor-not-allowed disabled:opacity-50 transition-all;
     transition-duration: var(--motion-base);
   }
 
   .btn-secondary:hover:not(:disabled) {
     @apply border-line-strong bg-control;
+    transform: translateY(-1px);
+  }
+
+  .editorial-serif {
+    font-family: "Instrument Serif", Georgia, "Noto Serif KR", serif;
+    letter-spacing: -0.01em;
+  }
+
+  .editorial-kicker {
+    @apply text-[11px] font-semibold uppercase tracking-[0.16em] text-primary-600 dark:text-primary-300;
   }
 
   .card {
@@ -858,7 +875,9 @@ html[data-theme="dark"] {
   z-index: -1;
   overflow: hidden;
   background: var(--app-bg-vibe);
-  background-image: linear-gradient(135deg, rgb(var(--color-bg)) 0%, rgb(var(--color-bg-soft)) 56%, rgb(var(--color-bg-accent)) 100%);
+  background-image:
+    radial-gradient(65% 50% at 15% 0%, rgb(var(--color-focus) / 0.08) 0%, transparent 65%),
+    radial-gradient(50% 45% at 88% 8%, rgb(217 166 114 / 0.09) 0%, transparent 60%);
 }
 
 /* 스크롤바 스타일링 */

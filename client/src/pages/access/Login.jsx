@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { Mail, Lock, Eye, EyeOff, Sparkles } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { BrandMark } from "../../common/BrandLogo.jsx";
+import { BoardGameMiniVisual, ChatMiniVisual } from "../../components/ui/ProductCardVisuals.jsx";
 import { extractNextRedirectFromSearch, savePostAuthRedirect } from "../../utils/authRedirect.js";
 import { trapFocus } from "../../utils/focusTrap.js";
 import { logClientError } from "../../utils/clientDiagnostics.js";
@@ -312,21 +313,60 @@ export const Login = () => {
     };
 
     return (
-        <div className="min-h-screen bg-transparent flex items-center justify-center p-6 relative overflow-hidden">
+        <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-transparent p-4 sm:p-6">
             <div className="bg-vibe" />
-            <div className="w-full max-w-md relative z-10">
-                <div className="text-center mb-8">
-                    <BrandMark className="mx-auto mb-5 h-16 max-w-[14rem] transition-transform duration-300 hover:scale-[1.02]" />
-                    <h1 className="text-2xl font-bold text-ink tracking-tight sm:text-3xl">
-                        Docky 로그인
-                    </h1>
-                    <p className="mt-1.5 text-sm font-medium text-ink-muted">
-                        계정으로 로그인하고 모든 서비스를 바로 이용하세요.
-                    </p>
-                </div>
+            <div className="relative z-10 grid w-full max-w-5xl overflow-hidden rounded-[32px] border border-line bg-surface shadow-modal lg:grid-cols-[1.08fr_0.92fr]">
+                {/* Left Product Showcase (Warm Stone Editorial Panel) */}
+                <aside className="relative flex flex-col justify-between overflow-hidden border-b border-line bg-[#F3EEE6] p-7 text-ink dark:bg-[#161411] sm:p-10 lg:border-b-0 lg:border-r lg:p-11">
+                    <div className="space-y-4">
+                        <div className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1 text-xs font-semibold text-ink-muted shadow-xs">
+                            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                            <span>실시간 커뮤니티 · 보드게임</span>
+                        </div>
+                        <div className="space-y-2.5">
+                            <h2 className="text-2xl font-extrabold leading-[1.22] tracking-[-0.03em] text-ink sm:text-[2rem]">
+                                보드게임과 커뮤니티,
+                                <br />
+                                일상의 도구를 한곳에서
+                            </h2>
+                            <p className="hidden text-sm leading-relaxed text-ink-muted sm:block">
+                                12종 멀티플레이 보드게임부터 자유게시판, 실시간 채팅, 주변 시설 찾기까지
+                                하나의 계정으로 간편하게 이용해 보세요.
+                            </p>
+                        </div>
+                    </div>
 
-                {/* 로그인 폼 */}
-                <div className="surface-panel motion-panel-in p-6 sm:p-8">
+                    <div className="hidden grid-cols-2 gap-3.5 pt-8 lg:grid">
+                        <div className="group rounded-2xl border border-line bg-surface p-2.5 shadow-card">
+                            <BoardGameMiniVisual />
+                            <div className="px-1.5 pt-2.5 pb-1">
+                                <div className="text-xs font-bold text-ink">보드게임 12종</div>
+                                <div className="mt-0.5 text-[11px] text-ink-muted">스플렌더 · 카탄 · 포커</div>
+                            </div>
+                        </div>
+                        <div className="group rounded-2xl border border-line bg-surface p-2.5 shadow-card">
+                            <ChatMiniVisual />
+                            <div className="px-1.5 pt-2.5 pb-1">
+                                <div className="text-xs font-bold text-ink">채팅 · AI 도우미</div>
+                                <div className="mt-0.5 text-[11px] text-ink-muted">실시간 대화방과 빠른 검색</div>
+                            </div>
+                        </div>
+                    </div>
+                </aside>
+
+                {/* Right Clean Porcelain Auth Studio */}
+                <div className="flex flex-col justify-center p-6 sm:p-10 lg:p-11">
+                    <div className="mb-7 text-center lg:text-left">
+                        <BrandMark className="mx-auto mb-5 h-12 max-w-[11rem] lg:mx-0" />
+                        <h1 className="text-2xl font-extrabold tracking-[-0.03em] text-ink">
+                            다시 만나서 반가워요
+                        </h1>
+                        <p className="mt-1.5 text-sm text-ink-muted">
+                            계정으로 로그인하고 바로 이용해 보세요.
+                        </p>
+                    </div>
+
+                    <div className="motion-panel-in">
                     {oauthErrorMessage && (
                         <div
                             role="alert"
@@ -407,7 +447,7 @@ export const Login = () => {
                                 type="submit"
                                 disabled={loading}
                                 aria-busy={loading}
-                                className="btn-primary w-full h-14 text-base tracking-tight shadow-xl shadow-primary-200"
+                                className="btn-primary w-full h-14 text-base tracking-tight"
                             >
                                 {loading ? (
                                     <span className="flex items-center justify-center gap-3">
@@ -468,12 +508,13 @@ export const Login = () => {
                             처음이신가요?{" "}
                             <Link
                                 to="/register"
-                                className="font-black text-primary-600 hover:text-primary-700 underline underline-offset-4 decoration-primary-200"
+                                className="font-bold text-primary-600 hover:text-primary-700 underline underline-offset-4 decoration-primary-200"
                             >
                                 회원가입
                             </Link>
                         </p>
                     </div>
+                </div>
                 </div>
             </div>
 

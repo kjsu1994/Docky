@@ -18,8 +18,8 @@ export const BrandLogo = ({ className = "", markClassName = "h-12", showText = f
         <BrandMark className={markClassName} />
         {showText && (
             <span className="min-w-0 leading-tight">
-                <span className="block text-lg font-black tracking-tight text-ink">Docky</span>
-                <span className="block text-[10px] font-bold uppercase tracking-widest text-primary-500">
+                <span className="block text-lg font-extrabold tracking-tight text-ink">Docky</span>
+                <span className="block text-[10px] font-semibold uppercase tracking-[0.18em] text-primary-600 dark:text-primary-300">
                     docky.co.kr
                 </span>
             </span>

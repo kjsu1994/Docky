@@ -25,6 +25,7 @@ import {
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useTheme } from "../../contexts/ThemeContext.jsx";
 import { LoadingSpinner } from "../../components/LoadingSpinner.jsx";
+import { RadialProgressRing } from "../../components/ui/DataVizPrimitives.jsx";
 import { ErrorMessage } from "../../components/ErrorMessage.jsx";
 import { EmptyState } from "../../components/EmptyState.jsx";
 import { confirmAction } from "../../common/confirmAction.jsx";
@@ -398,11 +399,16 @@ export const Mypage = () => {
 
     return (
         <div className="space-y-6">
-            <section className="overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
-                <div className="h-28 bg-gradient-to-r from-slate-900 via-sky-700 to-emerald-600" />
-                <div className="px-5 pb-6 sm:px-6">
-                    <div className="-mt-14 flex flex-col gap-4 sm:flex-row sm:items-end">
-                        <div className="shrink-0">
+            <section className="overflow-hidden rounded-[28px] border border-line bg-surface shadow-card">
+                <div
+                    className="relative h-24 overflow-hidden border-b border-line bg-[#EFE9E0] dark:bg-[#1B1815]"
+                    aria-hidden="true"
+                >
+                    <div className="absolute inset-0 bg-[radial-gradient(60%_120%_at_85%_0%,rgba(200,90,50,0.14),transparent_65%)]" />
+                </div>
+                <div className="relative z-10 px-5 pb-6 sm:px-6">
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
+                        <div className="-mt-12 shrink-0">
                             <UserAvatar
                                 name={member.name}
                                 profileUrl={member.profileUrl}
@@ -410,17 +416,17 @@ export const Mypage = () => {
                                 rewardTier={level.rewardTier}
                                 frameCode={level.frameCode}
                                 size="3xl"
-                                className="rounded-2xl border-4 border-white shadow-xl"
+                                className="rounded-2xl border-4 border-surface shadow-xl"
                                 showLevelBadge
                             />
                         </div>
 
-                        <div className="min-w-0 flex-1 pt-1">
+                        <div className="min-w-0 flex-1 pt-2 sm:pt-3">
                             <div className="flex flex-wrap items-center gap-2">
-                                <h1 className="truncate text-2xl font-black text-ink">{member.name}</h1>
-                                <span className="rounded-full bg-sky-100 px-3 py-1 text-sm font-black text-sky-700">레벨 {level.level || 1}</span>
-                                <span className="rounded-full bg-amber-100 px-3 py-1 text-sm font-black text-amber-700">{tierLabel}</span>
-                                <span className="rounded-full bg-emerald-100 px-3 py-1 text-sm font-black text-emerald-700">{member.statusLabel}</span>
+                                <h1 className="truncate text-2xl font-extrabold tracking-tight text-ink">{member.name}</h1>
+                                <span className="rounded-full bg-primary-500/12 px-3 py-1 text-xs font-bold text-primary-600 dark:text-primary-300">레벨 {level.level || 1}</span>
+                                <span className="rounded-full bg-amber-500/12 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">{tierLabel}</span>
+                                <span className="rounded-full bg-emerald-500/12 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">{member.statusLabel}</span>
                             </div>
                             <div className="mt-2 space-y-1 text-sm font-medium text-ink-muted">
                                 <div className="flex items-center gap-2"><Mail className="h-4 w-4" />{member.email || "-"}</div>
@@ -428,17 +434,26 @@ export const Mypage = () => {
                             </div>
                         </div>
 
-                        <button
-                            type="button"
-                            onClick={() => navigate("/app/mypage/edit")}
-                            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-control px-4 py-3 text-sm font-black text-ink-muted hover:bg-control-hover"
-                        >
-                            <Edit className="h-4 w-4" />
-                            프로필 수정
-                        </button>
+                        <div className="flex items-center gap-4">
+                            <RadialProgressRing
+                                percent={level.progressPercent || 0}
+                                size={62}
+                                strokeWidth={5}
+                                label={`Lv.${level.level || 1}`}
+                                sublabel={`${Math.round(level.progressPercent || 0)}%`}
+                            />
+                            <button
+                                type="button"
+                                onClick={() => navigate("/app/mypage/edit")}
+                                className="btn-secondary min-h-10"
+                            >
+                                <Edit className="h-4 w-4" />
+                                프로필 수정
+                            </button>
+                        </div>
                     </div>
 
-                    <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-3">
+                    <div className="mt-6 grid grid-cols-3 gap-3">
                         <SummaryCard icon={Award} label="누적 경험치" value={formatNumber(level.totalExp)} tone="sky" />
                         <SummaryCard icon={TrendingUp} label="보유 포인트" value={`${formatNumber(member.point)}P`} tone="emerald" />
                         <SummaryCard icon={MessageSquare} label="작성 게시글" value={`${formatNumber(member.boardCount)}개`} tone="amber" />
@@ -446,56 +461,60 @@ export const Mypage = () => {
                 </div>
             </section>
 
-            <div className="rounded-2xl border border-line bg-surface p-2 shadow-sm">
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-6" role="tablist" aria-label="마이페이지 탭">
-                    <TabButton active={activeTab === "profile"} onClick={() => handleSelectTab("profile")}>프로필</TabButton>
-                    <TabButton active={activeTab === "posts"} onClick={() => handleSelectTab("posts")}>작성 글</TabButton>
-                    <TabButton active={activeTab === "stats"} onClick={() => handleSelectTab("stats")}>활동 통계</TabButton>
-                    <TabButton active={activeTab === "security"} onClick={() => handleSelectTab("security")}>보안</TabButton>
-                    <TabButton active={activeTab === "privacy"} onClick={() => handleSelectTab("privacy")}>개인정보</TabButton>
-                    <TabButton active={activeTab === "settings"} onClick={() => handleSelectTab("settings")}>설정</TabButton>
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-[204px_minmax(0,1fr)] lg:items-start">
+                <div className="rounded-2xl border border-line bg-surface p-2 shadow-card lg:sticky lg:top-20">
+                    <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6 lg:grid-cols-1" role="tablist" aria-label="마이페이지 탭">
+                        <TabButton active={activeTab === "profile"} onClick={() => handleSelectTab("profile")}>프로필</TabButton>
+                        <TabButton active={activeTab === "posts"} onClick={() => handleSelectTab("posts")}>작성 글</TabButton>
+                        <TabButton active={activeTab === "stats"} onClick={() => handleSelectTab("stats")}>활동 통계</TabButton>
+                        <TabButton active={activeTab === "security"} onClick={() => handleSelectTab("security")}>보안</TabButton>
+                        <TabButton active={activeTab === "privacy"} onClick={() => handleSelectTab("privacy")}>개인정보</TabButton>
+                        <TabButton active={activeTab === "settings"} onClick={() => handleSelectTab("settings")}>화면 · 테마</TabButton>
+                    </div>
+                </div>
+
+                <div className="min-w-0">
+                    {activeTab === "profile" ? (
+                        <ProfileTab member={member} level={level} onDeleteAccount={openDeleteModal} deleteBusy={deleteBusy} />
+                    ) : null}
+                    {activeTab === "posts" ? (
+                        <PostsTab boards={myBoards} loading={boardsLoading} navigate={navigate} />
+                    ) : null}
+                    {activeTab === "stats" ? (
+                        <StatsTab member={member} level={level} history={levelHistory} historyLoading={historyLoading} />
+                    ) : null}
+                    {activeTab === "security" ? (
+                        <SecurityTab
+                            sessions={sessions}
+                            loading={sessionsLoading}
+                            busyKey={sessionBusyKey}
+                            onRefresh={fetchSessions}
+                            onLogoutOtherSessions={handleLogoutOtherSessions}
+                            onRevokeSession={handleRevokeSession}
+                        />
+                    ) : null}
+                    {activeTab === "privacy" ? (
+                        <PrivacyTab
+                            summary={privacySummary}
+                            loading={privacyLoading}
+                            busyKey={privacyBusyKey}
+                            exporting={privacyExporting}
+                            onRefresh={fetchPrivacySummary}
+                            onUpdateConsent={handleUpdatePrivacyConsent}
+                            onExport={handleDownloadPrivacyExport}
+                            onDeleteAccount={openDeleteModal}
+                            deleteBusy={deleteBusy}
+                        />
+                    ) : null}
+                    {activeTab === "settings" ? (
+                        <SettingsTab
+                            themePreference={themePreference}
+                            resolvedTheme={resolvedTheme}
+                            onThemePreferenceChange={handleThemePreferenceChange}
+                        />
+                    ) : null}
                 </div>
             </div>
-
-            {activeTab === "profile" ? (
-                <ProfileTab member={member} level={level} onDeleteAccount={openDeleteModal} deleteBusy={deleteBusy} />
-            ) : null}
-            {activeTab === "posts" ? (
-                <PostsTab boards={myBoards} loading={boardsLoading} navigate={navigate} />
-            ) : null}
-            {activeTab === "stats" ? (
-                <StatsTab member={member} level={level} history={levelHistory} historyLoading={historyLoading} />
-            ) : null}
-            {activeTab === "security" ? (
-                <SecurityTab
-                    sessions={sessions}
-                    loading={sessionsLoading}
-                    busyKey={sessionBusyKey}
-                    onRefresh={fetchSessions}
-                    onLogoutOtherSessions={handleLogoutOtherSessions}
-                    onRevokeSession={handleRevokeSession}
-                />
-            ) : null}
-            {activeTab === "privacy" ? (
-                <PrivacyTab
-                    summary={privacySummary}
-                    loading={privacyLoading}
-                    busyKey={privacyBusyKey}
-                    exporting={privacyExporting}
-                    onRefresh={fetchPrivacySummary}
-                    onUpdateConsent={handleUpdatePrivacyConsent}
-                    onExport={handleDownloadPrivacyExport}
-                    onDeleteAccount={openDeleteModal}
-                    deleteBusy={deleteBusy}
-                />
-            ) : null}
-            {activeTab === "settings" ? (
-                <SettingsTab
-                    themePreference={themePreference}
-                    resolvedTheme={resolvedTheme}
-                    onThemePreferenceChange={handleThemePreferenceChange}
-                />
-            ) : null}
 
             {deleteModalOpen ? (
                 <DeleteAccountModal
@@ -516,19 +535,19 @@ export const Mypage = () => {
 };
 
 const toneClasses = {
-    sky: "bg-sky-50 text-sky-700",
-    emerald: "bg-emerald-50 text-emerald-700",
-    green: "bg-green-50 text-green-700",
-    amber: "bg-amber-50 text-amber-700",
+    sky: "bg-sky-500/12 text-sky-600 dark:text-sky-300",
+    emerald: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-300",
+    green: "bg-green-500/12 text-green-600 dark:text-green-300",
+    amber: "bg-amber-500/12 text-amber-700 dark:text-amber-300",
 };
 
 const SummaryCard = ({ icon: Icon, label, value, tone }) => (
-    <div className="rounded-xl border border-line bg-surface-raised p-4">
-        <div className={`mb-3 flex h-10 w-10 items-center justify-center rounded-xl ${toneClasses[tone] || toneClasses.sky}`}>
-            <Icon className="h-5 w-5" />
+    <div className="rounded-xl border border-line bg-control/45 p-4">
+        <div className={`mb-2.5 flex h-9 w-9 items-center justify-center rounded-xl ${toneClasses[tone] || toneClasses.sky}`}>
+            <Icon className="h-4 w-4" />
         </div>
-        <div className="text-xs font-bold text-ink-muted">{label}</div>
-        <div className="mt-1 text-xl font-black text-ink">{value}</div>
+        <div className="text-xs font-medium text-ink-muted">{label}</div>
+        <div className="mt-1 text-lg font-bold tabular-nums text-ink sm:text-xl">{value}</div>
     </div>
 );
 
@@ -536,8 +555,10 @@ const TabButton = ({ active, onClick, children }) => (
     <button
         type="button"
         onClick={onClick}
-        className={`min-h-11 rounded-xl px-2 py-3 text-sm font-black transition-all ${
-            active ? "bg-ink text-ink-inverse shadow-sm" : "bg-control text-ink-muted hover:bg-control-hover"
+        className={`min-h-10 rounded-xl px-3 py-2 text-xs font-semibold transition-all sm:text-[13px] lg:w-full lg:text-left ${
+            active
+                ? "bg-primary-500/12 text-primary-600 font-bold dark:text-primary-300"
+                : "text-ink-muted hover:bg-control hover:text-ink"
         }`}
     >
         {children}
@@ -545,26 +566,28 @@ const TabButton = ({ active, onClick, children }) => (
 );
 
 const SettingsTab = ({ themePreference, resolvedTheme, onThemePreferenceChange }) => (
-    <section className="rounded-2xl border border-line bg-surface p-5 shadow-sm sm:p-6">
+    <section className="rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6">
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
-                <h2 className="flex items-center gap-2 text-lg font-black text-ink">
-                    <MonitorSmartphone className="h-5 w-5 text-sky-600" />
-                    화면 설정
+                <h2 className="flex items-center gap-2 text-base font-bold text-ink">
+                    <MonitorSmartphone className="h-4 w-4 text-primary-500" />
+                    화면 · 테마 설정
                 </h2>
-                <p className="mt-2 text-sm font-semibold leading-6 text-ink-muted">
-                    기본값은 시스템 설정을 따르고, 필요할 때만 라이트 또는 다크 배경을 고정합니다.
+                <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                    기본값은 시스템 설정을 따르고, 필요할 때만 라이트 또는 다크 테마를 고정할 수 있습니다.
                 </p>
             </div>
-            <span className="inline-flex w-fit items-center rounded-full bg-control px-3 py-1.5 text-xs font-black text-ink-muted" role="status">
+            <span className="inline-flex w-fit items-center rounded-full border border-line bg-control px-3 py-1 text-xs font-semibold text-ink-muted" role="status">
                 현재 적용: {resolvedTheme === "dark" ? "다크" : "라이트"}
             </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" role="radiogroup" aria-label="화면 테마 선택">
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3" role="radiogroup" aria-label="화면 테마 선택">
             {themePreferenceOptions.map((option) => {
                 const Icon = option.icon;
                 const active = themePreference === option.value;
+                const isDarkPreview = option.value === "dark";
+                const isSplitPreview = option.value === "system";
                 return (
                     <button
                         key={option.value}
@@ -572,19 +595,27 @@ const SettingsTab = ({ themePreference, resolvedTheme, onThemePreferenceChange }
                         role="radio"
                         aria-checked={active}
                         onClick={() => onThemePreferenceChange(option.value)}
-                        className={`rounded-2xl border p-4 text-left transition-all focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-200 ${
+                        className={`group rounded-2xl border p-3.5 text-left transition-all focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-focus/25 ${
                             active
-                                ? "border-sky-300 bg-sky-500/15 text-ink shadow-sm"
-                                : "border-line bg-control text-ink-muted hover:border-sky-200 hover:bg-surface"
+                                ? "border-primary-500 bg-primary-500/8 text-ink ring-1 ring-primary-500/30"
+                                : "border-line bg-control/35 text-ink-muted hover:border-line-strong hover:bg-control/60"
                         }`}
                     >
-                        <span className={`mb-4 flex h-11 w-11 items-center justify-center rounded-xl ${
-                            active ? "bg-sky-600 text-white" : "bg-surface text-ink-muted"
-                        }`}>
-                            <Icon className="h-5 w-5" />
-                        </span>
-                        <span className="block text-sm font-black">{option.label}</span>
-                        <span className="mt-2 block text-xs font-semibold leading-5 text-ink-muted">{option.description}</span>
+                        {/* Mini UI Theme Preview */}
+                        <div className={`mb-3.5 h-16 overflow-hidden rounded-xl border border-line/80 p-2 ${isDarkPreview ? "bg-[#0d0c0b]" : isSplitPreview ? "bg-gradient-to-r from-[#f6f3ee] via-[#f6f3ee] to-[#0d0c0b]" : "bg-[#f6f3ee]"}`}>
+                            <div className="flex h-full gap-1.5">
+                                <div className={`w-6 rounded-md ${isDarkPreview ? "bg-[#1a1816]" : "bg-[#ede8e0] shadow-xs"}`} />
+                                <div className="flex flex-1 flex-col gap-1.5">
+                                    <div className={`h-3 w-2/3 rounded ${isDarkPreview ? "bg-[#e07752]/80" : "bg-[#181614]/85"}`} />
+                                    <div className={`flex-1 rounded-md ${isDarkPreview ? "bg-[#161412]" : "bg-[#fffefc]"}`} />
+                                </div>
+                            </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <Icon className={`h-4 w-4 ${active ? "text-primary-500" : "text-ink-subtle"}`} />
+                            <span className="text-sm font-bold text-ink">{option.label}</span>
+                        </div>
+                        <span className="mt-1 block text-xs leading-relaxed text-ink-muted">{option.description}</span>
                     </button>
                 );
             })}

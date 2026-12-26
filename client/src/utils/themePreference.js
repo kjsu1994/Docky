@@ -3,8 +3,8 @@ import { logClientError } from "./clientDiagnostics.js";
 export const THEME_STORAGE_KEY = "docky.theme";
 export const THEME_PREFERENCES = ["system", "light", "dark"];
 export const THEME_COLORS = {
-    light: "#f6f8fb",
-    dark: "#0b0e14",
+    light: "#f3efe9",
+    dark: "#0d0c0b",
 };
 
 export const normalizeThemePreference = (value) => (

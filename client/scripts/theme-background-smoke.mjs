@@ -105,7 +105,7 @@ assert(themeContext.includes("matchMedia(\"(prefers-color-scheme: dark)\")"), "s
 assert(themeContext.includes('window.addEventListener("storage"'), "src/contexts/ThemeContext.jsx: cross-tab preference sync is missing");
 assert(app.includes("<ThemeProvider>") && app.includes("</ThemeProvider>"), "src/App.jsx: ThemeProvider is not wired");
 
-assert(protectedRoutes.includes("<Route index element={<GamesHub />} />"), "src/components/ProtectedRoutes.jsx: /app must keep GamesHub as the index route");
+assert(protectedRoutes.includes("<Route index element={<Home />} />") && protectedRoutes.includes('<Route path="games" element={<GamesHub />} />'), "src/components/ProtectedRoutes.jsx: /app must expose Home index and /app/games");
 assert(header.includes('to="/app/mypage?tab=settings"'), "src/components/Header.jsx: settings shortcut link is missing");
 assert(header.includes('aria-label="설정으로 이동"'), "src/components/Header.jsx: settings shortcut accessibility label is missing");
 assert(header.includes("bg-surface") && header.includes("text-ink-subtle"), "src/components/Header.jsx: header shortcut controls must use semantic theme tokens");

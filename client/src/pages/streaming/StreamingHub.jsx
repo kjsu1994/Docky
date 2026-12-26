@@ -257,29 +257,61 @@ export const StreamingHub = () => {
                         <EmptyState message="재생 가능한 영상이 없습니다." subMessage="관리자 화면에서 변환 완료된 영상을 등록하면 여기에 표시됩니다." />
                     ) : (
                         <>
+                            {/* Featured Hero Media Banner */}
+                            {videos[0] && (
+                                <button
+                                    type="button"
+                                    onClick={() => selectVideo(videos[0].videoId)}
+                                    className="group mb-5 grid w-full overflow-hidden rounded-2xl border border-line bg-control/45 text-left transition hover:border-line-strong hover:shadow-panel lg:grid-cols-[1.2fr_1fr]"
+                                >
+                                    <div className="relative aspect-video w-full overflow-hidden bg-slate-950">
+                                        {renderThumbnail(videos[0], "h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]")}
+                                        <span className="absolute bottom-3 right-3 rounded-lg bg-slate-950/85 px-2.5 py-1 text-xs font-bold tabular-nums text-white backdrop-blur">
+                                            {formatDuration(videos[0].durationSeconds)}
+                                        </span>
+                                    </div>
+                                    <div className="flex flex-col justify-between p-5 sm:p-7">
+                                        <div>
+                                            <span className="inline-flex items-center gap-1 rounded-full bg-primary-500/12 px-2.5 py-0.5 text-[11px] font-bold text-primary-600 dark:text-primary-300">
+                                                최신 추천 영상
+                                            </span>
+                                            <h3 className="mt-3 line-clamp-2 text-xl font-bold text-ink sm:text-2xl">{videos[0].title}</h3>
+                                            <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-ink-muted">
+                                                {videos[0].description || "등록된 영상 설명이 없습니다."}
+                                            </p>
+                                        </div>
+                                        <div className="mt-5 flex items-center justify-between border-t border-line/70 pt-4">
+                                            <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${statusTone[videos[0].status] || "bg-control text-ink-muted"}`}>
+                                                {videos[0].statusLabel}
+                                            </span>
+                                            <span className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-2 text-xs font-bold text-ink-inverse transition group-hover:opacity-90">
+                                                <PlayCircle className="h-4 w-4" /> 지금 재생
+                                            </span>
+                                        </div>
+                                    </div>
+                                </button>
+                            )}
+
                             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                                 {videos.map((video) => (
                                     <button
                                         key={video.videoId}
                                         type="button"
                                         onClick={() => selectVideo(video.videoId)}
-                                        className="surface-card spotlight-card overflow-hidden text-left transition-all hover:-translate-y-0.5 hover:border-primary-200 hover:shadow-panel"
+                                        className="surface-card group overflow-hidden text-left transition-all hover:-translate-y-0.5 hover:border-line-strong hover:shadow-panel"
                                     >
-                                        <div className="aspect-video w-full bg-control p-3">
-                                            {renderThumbnail(video, "h-full w-full rounded-control bg-control object-contain")}
+                                        <div className="relative aspect-video w-full overflow-hidden bg-slate-950">
+                                            {renderThumbnail(video, "h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]")}
+                                            <span className="absolute bottom-2 right-2 rounded-md bg-slate-950/85 px-2 py-0.5 text-[11px] font-bold tabular-nums text-white">
+                                                {formatDuration(video.durationSeconds)}
+                                            </span>
                                         </div>
-                                        <div className="space-y-3 p-5">
-                                            <div className="flex items-start justify-between gap-3">
-                                                <div className="min-w-0">
-                                                    <div className="line-clamp-2 text-lg font-black text-ink">{video.title}</div>
-                                                </div>
-                                                <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-black ${statusTone[video.status] || "bg-control text-ink-muted"}`}>{video.statusLabel}</span>
+                                        <div className="space-y-2.5 p-4">
+                                            <div className="flex items-start justify-between gap-2">
+                                                <div className="line-clamp-2 text-sm font-bold text-ink group-hover:text-primary-600 dark:group-hover:text-primary-300">{video.title}</div>
+                                                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${statusTone[video.status] || "bg-control text-ink-muted"}`}>{video.statusLabel}</span>
                                             </div>
-                                            <p className="line-clamp-3 min-h-[4.5rem] text-sm leading-6 text-ink-muted">{video.description || "등록된 영상 설명이 없습니다."}</p>
-                                            <div className="flex items-center justify-between gap-3 border-t border-line pt-3 text-xs font-semibold text-ink-muted">
-                                                <span className="inline-flex items-center gap-1.5"><Clock3 className="h-3.5 w-3.5" />{formatDuration(video.durationSeconds)}</span>
-                                                <span className="inline-flex items-center gap-1.5 font-black text-primary-600 dark:text-primary-400">상세 보기 <PlayCircle className="h-4 w-4" /></span>
-                                            </div>
+                                            <p className="line-clamp-2 text-xs leading-relaxed text-ink-muted">{video.description || "등록된 영상 설명이 없습니다."}</p>
                                         </div>
                                     </button>
                                 ))}

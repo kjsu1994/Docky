@@ -464,7 +464,7 @@ export const AdminStreamingStudio = () => {
                                     multiple
                                     accept=".mp4,.mov,.mkv,.webm,video/mp4,video/quicktime,video/x-matroska,video/webm"
                                     onChange={handleFileSelection}
-                                    className="block w-full text-xs font-medium text-ink-muted file:mr-3 file:rounded-lg file:border-0 file:bg-[#3182f6] file:px-3.5 file:py-2 file:text-xs file:font-semibold file:text-white hover:file:bg-[#1b64da]"
+                                    className="block w-full text-xs font-medium text-ink-muted file:mr-3 file:rounded-full file:border-0 file:bg-ink file:px-4 file:py-2 file:text-xs file:font-semibold file:text-ink-inverse hover:file:opacity-90"
                                 />
                                 {selectedFiles.length ? (
                                     <div className="mt-3.5 space-y-1.5">

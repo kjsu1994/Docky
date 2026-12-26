@@ -225,8 +225,17 @@ export const BoardDetail = () => {
     const authorLevel = board.member?.levelDto || board.member?.level_dto || board.member?.level || {};
     const authorLevelValue = authorLevel.level ?? board.creatorLevel ?? board.creator_level;
 
+    const handleCopyLink = async () => {
+        try {
+            await navigator.clipboard.writeText(window.location.href);
+            notifySuccess("게시글 링크를 복사했습니다.");
+        } catch {
+            notifyError("링크 복사에 실패했습니다.");
+        }
+    };
+
     return (
-        <div className="mx-auto max-w-4xl space-y-6">
+        <div className="mx-auto max-w-6xl space-y-6">
             <div className="flex items-center justify-between gap-3">
                 <button type="button" onClick={handleGoBackToList} className="btn-secondary">
                     <ArrowLeft className="h-4 w-4" /> 목록으로
@@ -251,69 +260,128 @@ export const BoardDetail = () => {
                 )}
             </div>
 
-            <article className="surface-panel overflow-hidden">
-                <header className="border-b border-line bg-surface p-5 sm:p-7">
-                    <div className="mb-3 flex flex-wrap items-center gap-2.5">
-                        <span className="inline-flex items-center rounded-full border border-primary-500/20 bg-primary-500/10 px-2.5 py-0.5 text-xs font-semibold text-primary-600 dark:text-primary-300">
-                            {getBoardKindLabel(board.kind_of_board || board.kindOfBoard || kind)}
-                        </span>
-                        <div className="flex items-center gap-3 text-xs font-medium tabular-nums text-ink-subtle">
-                            <span className="flex items-center gap-1"><Eye className="h-3.5 w-3.5" /> {formatNumber(currentViewCount)}</span>
-                            <span className="flex items-center gap-1"><Heart className="h-3.5 w-3.5" /> {formatNumber(currentLikeCount)}</span>
-                        </div>
-                    </div>
-                    <h1 className="text-xl font-bold leading-snug tracking-tight text-ink sm:text-2xl">{board.title}</h1>
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_248px] lg:items-start">
+                <div className="min-w-0 space-y-6">
+                    <article className="surface-panel overflow-hidden">
+                        <header className="border-b border-line bg-surface p-5 sm:p-7">
+                            <div className="mb-3 flex flex-wrap items-center gap-2.5">
+                                <span className="inline-flex items-center rounded-full border border-primary-500/20 bg-primary-500/10 px-2.5 py-0.5 text-xs font-semibold text-primary-600 dark:text-primary-300">
+                                    {getBoardKindLabel(board.kind_of_board || board.kindOfBoard || kind)}
+                                </span>
+                                <div className="flex items-center gap-3 text-xs font-medium tabular-nums text-ink-subtle">
+                                    <span className="flex items-center gap-1"><Eye className="h-3.5 w-3.5" /> {formatNumber(currentViewCount)}</span>
+                                    <span className="flex items-center gap-1"><Heart className="h-3.5 w-3.5" /> {formatNumber(currentLikeCount)}</span>
+                                </div>
+                            </div>
+                            <h1 className="text-xl font-bold leading-snug tracking-tight text-ink sm:text-2xl">{board.title}</h1>
 
-                    <div className="mt-5 flex items-center gap-3">
-                        <UserAvatar
-                            name={board.member?.name || board.board_creator || "익명"}
-                            profileUrl={board.member?.profileUrl || board.member?.profile_url}
-                            level={authorLevelValue}
-                            rewardTier={authorLevel.rewardTier || authorLevel.reward_tier}
-                            frameCode={authorLevel.frameCode || authorLevel.frame_code}
-                            size="md"
+                            <div className="mt-5 flex items-center gap-3 lg:hidden">
+                                <UserAvatar
+                                    name={board.member?.name || board.board_creator || "익명"}
+                                    profileUrl={board.member?.profileUrl || board.member?.profile_url}
+                                    level={authorLevelValue}
+                                    rewardTier={authorLevel.rewardTier || authorLevel.reward_tier}
+                                    frameCode={authorLevel.frameCode || authorLevel.frame_code}
+                                    size="md"
+                                />
+                                <div>
+                                    <div className="text-sm font-semibold text-ink">{board.member?.name || board.board_creator || "익명"}</div>
+                                    <div className="text-xs text-ink-muted">{formatRelativeTime(new Date(board.created_at || board.createdAt))}</div>
+                                </div>
+                            </div>
+                        </header>
+
+                        <BoardBody
+                            html={boardBodyHtml}
+                            files={files}
+                            downloadingFileIds={downloadingFileIds}
+                            onDownload={handleDownload}
                         />
-                        <div>
-                            <div className="text-sm font-semibold text-ink">{board.member?.name || board.board_creator || "익명"}</div>
-                            <div className="text-xs text-ink-muted">{formatRelativeTime(new Date(board.created_at || board.createdAt))}</div>
+
+                        <div className="border-t border-line bg-control/40 px-5 py-4 lg:hidden">
+                            <div className="flex flex-wrap gap-2">
+                                <button
+                                    type="button"
+                                    onClick={handleLike}
+                                    disabled={liking}
+                                    aria-pressed={likedByMe}
+                                    className={`btn-secondary ${
+                                        likedByMe
+                                            ? "border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-300"
+                                            : "text-rose-600 hover:border-rose-500/30 hover:bg-rose-500/10 dark:text-rose-300"
+                                    }`}
+                                >
+                                    <Heart className={`h-4 w-4 ${likedByMe ? "fill-current" : ""} ${liking ? "animate-ping" : ""}`} />
+                                    좋아요 <span className="tabular-nums">{formatNumber(currentLikeCount)}</span>
+                                </button>
+                                <button type="button" onClick={handleCopyLink} className="btn-secondary">
+                                    링크 복사
+                                </button>
+                                <button type="button" onClick={() => setReportOpen(true)} className="btn-secondary text-amber-700 hover:border-amber-500/35 hover:bg-amber-500/10 dark:text-amber-300">
+                                    <Flag className="h-4 w-4" /> 신고
+                                </button>
+                            </div>
+                        </div>
+                    </article>
+
+                    <Comments
+                        boardId={boardId}
+                        onUpdate={() => fetchBoard({ trackView: false, silent: true })}
+                    />
+                </div>
+
+                {/* Desktop Sticky Author & Action Rail */}
+                <aside className="hidden lg:sticky lg:top-20 lg:flex lg:flex-col lg:gap-4">
+                    <div className="surface-panel space-y-4 p-5">
+                        <div className="flex items-center gap-3">
+                            <UserAvatar
+                                name={board.member?.name || board.board_creator || "익명"}
+                                profileUrl={board.member?.profileUrl || board.member?.profile_url}
+                                level={authorLevelValue}
+                                rewardTier={authorLevel.rewardTier || authorLevel.reward_tier}
+                                frameCode={authorLevel.frameCode || authorLevel.frame_code}
+                                size="md"
+                            />
+                            <div className="min-w-0">
+                                <div className="truncate text-sm font-bold text-ink">{board.member?.name || board.board_creator || "익명"}</div>
+                                <div className="text-xs text-ink-muted">{formatRelativeTime(new Date(board.created_at || board.createdAt))}</div>
+                            </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 border-t border-line/80 pt-3 text-center">
+                            <div className="rounded-xl bg-control/60 py-2">
+                                <div className="text-[10px] font-medium text-ink-subtle">조회</div>
+                                <div className="text-sm font-bold tabular-nums text-ink">{formatNumber(currentViewCount)}</div>
+                            </div>
+                            <div className="rounded-xl bg-control/60 py-2">
+                                <div className="text-[10px] font-medium text-ink-subtle">좋아요</div>
+                                <div className="text-sm font-bold tabular-nums text-ink">{formatNumber(currentLikeCount)}</div>
+                            </div>
+                        </div>
+                        <div className="space-y-2">
+                            <button
+                                type="button"
+                                onClick={handleLike}
+                                disabled={liking}
+                                aria-pressed={likedByMe}
+                                className={`btn-secondary w-full ${
+                                    likedByMe
+                                        ? "border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-300"
+                                        : "text-rose-600 hover:border-rose-500/30 hover:bg-rose-500/10 dark:text-rose-300"
+                                }`}
+                            >
+                                <Heart className={`h-4 w-4 ${likedByMe ? "fill-current" : ""}`} />
+                                좋아요 {formatNumber(currentLikeCount)}
+                            </button>
+                            <button type="button" onClick={handleCopyLink} className="btn-secondary w-full">
+                                링크 복사
+                            </button>
+                            <button type="button" onClick={() => setReportOpen(true)} className="btn-secondary w-full text-amber-700 hover:border-amber-500/35 hover:bg-amber-500/10 dark:text-amber-300">
+                                <Flag className="h-4 w-4" /> 게시글 신고
+                            </button>
                         </div>
                     </div>
-                </header>
-
-                <BoardBody
-                    html={boardBodyHtml}
-                    files={files}
-                    downloadingFileIds={downloadingFileIds}
-                    onDownload={handleDownload}
-                />
-
-                <div className="border-t border-line bg-control/40 px-5 py-4 sm:px-7">
-                    <div className="flex flex-wrap gap-2">
-                        <button
-                            type="button"
-                            onClick={handleLike}
-                            disabled={liking}
-                            aria-pressed={likedByMe}
-                            className={`btn-secondary ${
-                                likedByMe
-                                    ? "border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-300"
-                                    : "text-rose-600 hover:border-rose-500/30 hover:bg-rose-500/10 dark:text-rose-300"
-                            }`}
-                        >
-                            <Heart className={`h-4 w-4 ${likedByMe ? "fill-current" : ""} ${liking ? "animate-ping" : ""}`} />
-                            좋아요 <span className="tabular-nums">{formatNumber(currentLikeCount)}</span>
-                        </button>
-                        <button type="button" onClick={() => setReportOpen(true)} className="btn-secondary text-amber-700 hover:border-amber-500/35 hover:bg-amber-500/10 dark:text-amber-300">
-                            <Flag className="h-4 w-4" /> 게시글 신고
-                        </button>
-                    </div>
-                </div>
-            </article>
-
-            <Comments
-                boardId={boardId}
-                onUpdate={() => fetchBoard({ trackView: false, silent: true })}
-            />
+                </aside>
+            </div>
 
             <ReportDialog
                 open={reportOpen}

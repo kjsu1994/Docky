@@ -704,21 +704,24 @@ export const Chat = () => {
         }
     };
 
+    const [roomTypeFilter, setRoomTypeFilter] = useState("ALL");
     const displayedMembers = memberSearch.trim().length > 0 ? foundMembers : recommendedMembers;
     const canLoadOlderMessages = hasOlderMessages(messagePageInfo);
     const filteredRooms = useMemo(() => {
         const query = roomSearchQuery.trim().toLowerCase();
-        if (!query) return rooms;
-
         return rooms.filter((room) => {
+            if (roomTypeFilter !== "ALL" && String(room?.type || "").toUpperCase() !== roomTypeFilter) {
+                return false;
+            }
+            if (!query) return true;
             const title = String(room?.title || "").toLowerCase();
             const lastMessage = String(room?.lastMessage || "").toLowerCase();
             return title.includes(query) || lastMessage.includes(query);
         });
-    }, [roomSearchQuery, rooms]);
+    }, [roomSearchQuery, roomTypeFilter, rooms]);
 
     return (
-        <div className="surface-panel relative flex h-[calc(100svh-96px)] min-h-[560px] overflow-hidden lg:h-[calc(100vh-120px)]">
+        <div className="surface-panel relative flex h-[calc(100svh-104px)] min-h-[560px] overflow-hidden lg:h-[calc(100vh-108px)]">
             {/* 사이드바 */}
             <div className={`${isSidebarOpen ? "translate-x-0 lg:w-80" : "-translate-x-full lg:w-0"} absolute inset-y-0 left-0 z-30 flex w-full flex-col border-r border-line bg-control transition-all duration-300 lg:relative lg:translate-x-0`}>
                 <div className="flex items-center justify-between gap-3 border-b border-line bg-surface p-3 sm:p-4">
@@ -729,17 +732,38 @@ export const Chat = () => {
                         <button type="button" aria-label="새 채팅방 만들기" onClick={() => { resetMemberSelection(); setShowCreateModal(true); }} className="icon-button h-9 w-9 text-primary-600 hover:border-primary-200 hover:bg-primary-500/10"><Plus className="h-5 w-5" /></button>
                     </div>
                 </div>
-                <div className="p-3">
+                <div className="space-y-2 border-b border-line/70 p-3">
                     <div className="relative">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-ink-subtle" />
-                            <input
-                                aria-label="채팅방 검색"
-                                type="text"
-                                value={roomSearchQuery}
+                        <input
+                            aria-label="채팅방 검색"
+                            type="text"
+                            value={roomSearchQuery}
                             onChange={(event) => setRoomSearchQuery(event.target.value)}
                             placeholder="방 이름 또는 최근 메시지 검색"
                             className="input-base py-2 pl-9 pr-4"
                         />
+                    </div>
+                    <div className="grid grid-cols-4 gap-1 rounded-xl bg-surface p-1 ring-1 ring-line/70">
+                        {[
+                            ["ALL", "전체"],
+                            ["GROUP", "그룹"],
+                            ["PERSONAL", "1:1"],
+                            ["AI", "AI"],
+                        ].map(([key, label]) => (
+                            <button
+                                key={key}
+                                type="button"
+                                onClick={() => setRoomTypeFilter(key)}
+                                className={`rounded-lg py-1 text-[11px] font-semibold transition ${
+                                    roomTypeFilter === key
+                                        ? "bg-control text-ink font-bold"
+                                        : "text-ink-subtle hover:text-ink"
+                                }`}
+                            >
+                                {label}
+                            </button>
+                        ))}
                     </div>
                 </div>
                 <div className="flex-1 overflow-y-auto">
@@ -833,7 +857,28 @@ export const Chat = () => {
                             <div className="flex-1 flex flex-col overflow-hidden">
                                 <div className="flex-1 space-y-4 overflow-y-auto bg-control/60 p-3 sm:p-4">
                                     {loadingMessages ? <div className="h-full flex items-center justify-center"><LoadingSpinner text="메시지 로드 중..." /></div> : messages.length === 0 ? (
-                                        <div className="flex h-full flex-col items-center justify-center space-y-2 text-ink-subtle"><MessageSquare className="h-12 w-12 opacity-20" /><p className="text-sm font-medium">대화를 시작해보세요!</p></div>
+                                        <div className="flex h-full flex-col items-center justify-center space-y-4 px-4 text-center text-ink-subtle">
+                                            <MessageSquare className="h-11 w-11 opacity-25" />
+                                            <p className="text-sm font-semibold text-ink-muted">대화를 시작해보세요!</p>
+                                            {isAiRoom(currentRoom) && (
+                                                <div className="flex max-w-md flex-wrap justify-center gap-2">
+                                                    {[
+                                                        "오늘 할 일 우선순위 정리해줘",
+                                                        "스플렌더 보드게임 전략 알려줘",
+                                                        "짧은 공지글 초안 써줘",
+                                                    ].map((prompt) => (
+                                                        <button
+                                                            key={prompt}
+                                                            type="button"
+                                                            onClick={() => setNewMessage(prompt)}
+                                                            className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-line-strong hover:bg-control"
+                                                        >
+                                                            {prompt}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
                                     ) : (
                                         <>
                                             {canLoadOlderMessages && (

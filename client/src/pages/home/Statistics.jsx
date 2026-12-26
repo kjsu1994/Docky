@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-    TrendingUp,
-    TrendingDown,
-    Users,
-    MessageSquare,
-    Award,
     Activity,
-    UserCheck,
-    UserX,
-    Eye,
+    Award,
     Calendar,
+    Eye,
+    MessageSquare,
+    TrendingDown,
+    TrendingUp,
+    UserCheck,
+    Users,
+    UserX,
 } from "lucide-react";
 import { statsAdapter, statsErrorMessage } from "../../adapters/statsAdapter.js";
 import { formatNumber } from "../../utils/helpers.js";
@@ -17,47 +17,46 @@ import { logClientError } from "../../utils/clientDiagnostics.js";
 import { notifyError } from "../../utils/toast.js";
 import { LoadingSpinner } from "../../components/LoadingSpinner.jsx";
 import { ErrorMessage } from "../../components/ErrorMessage.jsx";
+import { KpiStatCard, PageHeader, SegmentedTabs, StatusBadge } from "../../components/ui/PlatformPrimitives.jsx";
+import { InteractiveAreaChart } from "../../components/ui/DataVizPrimitives.jsx";
 
-// 증감률을 숫자형으로 변환하는 함수
 const toChangeRate = (value) => {
     const num = Number(value);
-    if (Number.isNaN(num) || !Number.isFinite(num)) return 0;
-    return num;
+    return Number.isNaN(num) || !Number.isFinite(num) ? 0 : num;
 };
 
-// 백분율 라벨을 생성하는 함수 (예: +10.00%)
 const toPercentLabel = (value) => {
     const num = toChangeRate(value);
-    const sign = num > 0 ? "+" : "";
-    return `${sign}${num.toFixed(2)}%`;
+    return `${num > 0 ? "+" : ""}${num.toFixed(2)}%`;
 };
 
-// 날짜 문자열을 'MM-DD' 형식으로 변환하는 함수
-const toDateLabel = (value) => {
-    if (!value) return "-";
-    return String(value).slice(5);
-};
+const toDateLabel = (value) => (value ? String(value).slice(5) : "-");
 
-// 통계 페이지 컴포넌트
+const CHART_METRICS = [
+    { value: "visitors", label: "방문자", unit: "명", color: "#c85a32" },
+    { value: "newBoards", label: "신규 게시글", unit: "건", color: "#10b981" },
+    { value: "newComments", label: "신규 댓글", unit: "건", color: "#8b5cf6" },
+];
+
 export const Statistics = () => {
     const [summary, setSummary] = useState(null);
     const [visitorsCompare, setVisitorsCompare] = useState(null);
     const [trend, setTrend] = useState({ days: 7, items: [] });
     const [days, setDays] = useState(7);
+    const [chartMetric, setChartMetric] = useState("visitors");
     const [loading, setLoading] = useState(true);
     const [trendLoading, setTrendLoading] = useState(false);
     const [error, setError] = useState("");
     const [trendError, setTrendError] = useState("");
 
-    // 기간별 추이 데이터를 비동기적으로 가져오는 함수
     const fetchTrend = useCallback(async (selectedDays) => {
         setTrendLoading(true);
         setTrendError("");
         try {
             setTrend(await statsAdapter.fetchTrend(selectedDays));
-        } catch (trendError) {
-            logClientError("statistics.trend.fetch", trendError);
-            const message = statsErrorMessage(trendError, "추이 데이터를 불러오지 못했습니다.");
+        } catch (err) {
+            logClientError("statistics.trend.fetch", err);
+            const message = statsErrorMessage(err, "추이 데이터를 불러오지 못했습니다.");
             setTrendError(message);
             notifyError(message);
         } finally {
@@ -65,7 +64,6 @@ export const Statistics = () => {
         }
     }, []);
 
-    // 컴포넌트 마운트 시 통계 데이터를 가져오는 효과
     const fetchData = useCallback(async () => {
         setLoading(true);
         setError("");
@@ -88,7 +86,6 @@ export const Statistics = () => {
         fetchData();
     }, [fetchData]);
 
-    // 'days' 상태가 변경될 때마다 새로운 추이 데이터를 가져오는 효과
     useEffect(() => {
         if (days === trend.days) return;
         fetchTrend(days);
@@ -97,81 +94,74 @@ export const Statistics = () => {
     const changeRate = toChangeRate(visitorsCompare?.dayOverDayChangeRate);
     const isGrowth = changeRate >= 0;
 
-    // 추이 데이터의 최대값을 계산 (차트 렌더링에 사용)
-    const trendMax = useMemo(() => {
-        const maxValue = trend.items.reduce((max, item) => {
-            const boardCount = Number(item.newBoards || 0);
-            const commentCount = Number(item.newComments || 0);
-            const visitors = Number(item.visitors || 0);
-            return Math.max(max, boardCount, commentCount, visitors);
-        }, 0);
-        return maxValue <= 0 ? 1 : maxValue;
-    }, [trend.items]);
+    const chartData = useMemo(
+        () =>
+            (trend.items || []).map((item) => ({
+                label: toDateLabel(item.date),
+                date: item.date,
+                visitors: Number(item.visitors || 0),
+                newBoards: Number(item.newBoards || 0),
+                newComments: Number(item.newComments || 0),
+            })),
+        [trend.items],
+    );
 
-    if (loading) {
-        return <LoadingSpinner text="통계 데이터 로딩 중..." />;
-    }
+    const activeMetricMeta = CHART_METRICS.find((m) => m.value === chartMetric) || CHART_METRICS[0];
 
-    if (error) {
-        return <ErrorMessage message={error} onRetry={fetchData} />;
-    }
+    if (loading) return <LoadingSpinner text="통계 데이터 로딩 중..." />;
+    if (error) return <ErrorMessage message={error} onRetry={fetchData} />;
 
     return (
-        <div className="space-y-8">
-            <h1 className="text-3xl font-bold text-ink">커뮤니티 통계</h1>
+        <div className="space-y-6 pb-10">
+            <PageHeader
+                eyebrow="인사이트"
+                title="커뮤니티 통계"
+                description="방문자 증감과 기간별 게시글·댓글 활동 추이를 인터랙티브 차트로 확인합니다."
+                badge={
+                    visitorsCompare ? (
+                        <StatusBadge tone={isGrowth ? "emerald" : "rose"}>
+                            {isGrowth ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
+                            전일 대비 {toPercentLabel(changeRate)}
+                        </StatusBadge>
+                    ) : null
+                }
+            />
 
             {summary && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
-                    <StatCard icon={Users} label="전체 회원" value={formatNumber(summary.totalMembers)} color="blue" />
-                    <StatCard icon={UserCheck} label="활성 회원" value={formatNumber(summary.activeMembers)} color="green" />
-                    <StatCard icon={UserX} label="탈퇴 회원" value={formatNumber(summary.quitMembers)} color="rose" />
-                    <StatCard icon={MessageSquare} label="전체 게시글" value={formatNumber(summary.totalBoards)} color="emerald" />
-                    <StatCard icon={Award} label="전체 댓글" value={formatNumber(summary.totalComments)} color="purple" />
-                    <StatCard icon={Eye} label="오늘 방문자" value={formatNumber(summary.todayVisitors)} color="orange" />
-                </div>
+                <section className="grid grid-cols-2 gap-3.5 lg:grid-cols-3 xl:grid-cols-6">
+                    <KpiStatCard icon={Users} label="전체 회원" value={formatNumber(summary.totalMembers)} tone="blue" />
+                    <KpiStatCard icon={UserCheck} label="활성 회원" value={formatNumber(summary.activeMembers)} tone="emerald" />
+                    <KpiStatCard icon={UserX} label="탈퇴 회원" value={formatNumber(summary.quitMembers)} tone="rose" />
+                    <KpiStatCard icon={MessageSquare} label="전체 게시글" value={formatNumber(summary.totalBoards)} tone="emerald" />
+                    <KpiStatCard icon={Award} label="전체 댓글" value={formatNumber(summary.totalComments)} tone="violet" />
+                    <KpiStatCard icon={Eye} label="오늘 방문자" value={formatNumber(summary.todayVisitors)} tone="amber" />
+                </section>
             )}
 
-            {visitorsCompare && (
-                <div className="surface-card p-6">
-                    <div className="flex flex-wrap items-center gap-3 justify-between">
-                        <h2 className="text-xl font-bold text-ink flex items-center gap-2">
-                            <Activity className="h-5 w-5 text-primary-600" />
-                            방문자 비교
-                        </h2>
-                        <div
-                            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-semibold ${
-                                isGrowth ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"
-                            }`}
-                        >
-                            {isGrowth ? <TrendingUp className="h-4 w-4" /> : <TrendingDown className="h-4 w-4" />}
-                            {toPercentLabel(changeRate)}
-                        </div>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-5">
-                        <MetricTile label="오늘 방문자" value={formatNumber(visitorsCompare.todayVisitors)} />
-                        <MetricTile label="어제 방문자" value={formatNumber(visitorsCompare.yesterdayVisitors)} />
-                    </div>
-                </div>
-            )}
-
-            <div className="surface-card space-y-5 p-6">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h2 className="text-xl font-bold text-ink flex items-center gap-2">
-                        <Calendar className="h-5 w-5 text-primary-600" />
-                        기간 추이
-                    </h2>
+            {/* Vercel Analytics Style Interactive Area Chart */}
+            <section className="surface-panel space-y-5 p-5 sm:p-6">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex items-center gap-2">
-                        <span className="text-sm text-ink-muted">조회 기간</span>
-                        <select
-                            value={days}
-                            onChange={(e) => setDays(Number(e.target.value))}
-                            className="input-base"
-                            disabled={trendLoading}
-                        >
-                            <option value={7}>7일</option>
-                            <option value={14}>14일</option>
-                            <option value={30}>30일</option>
-                        </select>
+                        <Activity className="h-4 w-4 text-primary-500" />
+                        <h2 className="text-base font-bold text-ink">기간별 활동 추이</h2>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <SegmentedTabs
+                            ariaLabel="차트 지표 선택"
+                            value={chartMetric}
+                            onChange={setChartMetric}
+                            items={CHART_METRICS.map((m) => ({ value: m.value, label: m.label }))}
+                        />
+                        <SegmentedTabs
+                            ariaLabel="조회 기간"
+                            value={String(days)}
+                            onChange={(v) => setDays(Number(v))}
+                            items={[
+                                { value: "7", label: "7일" },
+                                { value: "14", label: "14일" },
+                                { value: "30", label: "30일" },
+                            ]}
+                        />
                     </div>
                 </div>
 
@@ -179,84 +169,68 @@ export const Statistics = () => {
                     <LoadingSpinner size="sm" text="추이 데이터 로딩 중..." />
                 ) : trendError ? (
                     <ErrorMessage message={trendError} onRetry={() => fetchTrend(days)} />
-                ) : trend.items.length === 0 ? (
-                    <div className="text-sm text-ink-muted">표시할 추이 데이터가 없습니다.</div>
+                ) : chartData.length === 0 ? (
+                    <div className="py-10 text-center text-sm text-ink-muted">표시할 추이 데이터가 없습니다.</div>
                 ) : (
-                    <div className="space-y-3">
-                        {(() => {
-                            const visitorsMax = Math.max(1, ...trend.items.map((row) => Number(row.visitors || 0)));
-                            const boardsMax = Math.max(1, ...trend.items.map((row) => Number(row.newBoards || 0)));
-                            const commentsMax = Math.max(1, ...trend.items.map((row) => Number(row.newComments || 0)));
-                            return trend.items.map((item) => {
-                                const visitors = Number(item.visitors || 0);
-                                const boards = Number(item.newBoards || 0);
-                                const comments = Number(item.newComments || 0);
-                                return (
-                                    <div key={item.date} className="rounded-xl border border-line bg-control/60 p-4">
-                                        <div className="flex items-center justify-between mb-3">
-                                            <span className="text-sm font-semibold text-ink">{toDateLabel(item.date)}</span>
-                                            <span className="text-xs text-ink-subtle">방문자 {formatNumber(visitors)}</span>
-                                        </div>
-                                        <TrendBar label="방문자" value={visitors} max={visitorsMax} color="bg-blue-500" />
-                                        <TrendBar label="신규 게시글" value={boards} max={boardsMax} color="bg-emerald-500" />
-                                        <TrendBar label="신규 댓글" value={comments} max={commentsMax} color="bg-purple-500" />
-                                    </div>
-                                );
-                            });
-                        })()}
-                    </div>
+                    <>
+                        <div className="rounded-2xl border border-line bg-control/35 p-4 sm:p-5">
+                            <InteractiveAreaChart
+                                data={chartData}
+                                valueKey={activeMetricMeta.value}
+                                labelKey="label"
+                                unit={activeMetricMeta.unit}
+                                color={activeMetricMeta.color}
+                            />
+                        </div>
+
+                        {/* Compact Daily Breakdown Table */}
+                        <div className="overflow-x-auto rounded-xl border border-line">
+                            <table className="min-w-full text-xs">
+                                <thead className="bg-control text-ink-muted">
+                                    <tr>
+                                        <th className="px-4 py-2.5 text-left font-semibold">날짜</th>
+                                        <th className="px-4 py-2.5 text-right font-semibold">방문자</th>
+                                        <th className="px-4 py-2.5 text-right font-semibold">신규 게시글</th>
+                                        <th className="px-4 py-2.5 text-right font-semibold">신규 댓글</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-line/70 tabular-nums">
+                                    {chartData.slice(-10).reverse().map((row) => (
+                                        <tr key={row.date} className="hover:bg-control/40">
+                                            <td className="px-4 py-2.5 font-semibold text-ink">{row.label}</td>
+                                            <td className="px-4 py-2.5 text-right text-ink-muted">{formatNumber(row.visitors)}</td>
+                                            <td className="px-4 py-2.5 text-right text-emerald-600 dark:text-emerald-400">{formatNumber(row.newBoards)}</td>
+                                            <td className="px-4 py-2.5 text-right text-violet-600 dark:text-violet-400">{formatNumber(row.newComments)}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </>
                 )}
-            </div>
-        </div>
-    );
-};
+            </section>
 
-// 추이 데이터 막대그래프 컴포넌트
-const TrendBar = ({ label, value, max, color }) => {
-    const percent = Math.max(0, Math.min(100, (value / max) * 100));
-    return (
-        <div className="space-y-1.5 mb-2 last:mb-0">
-            <div className="flex items-center justify-between text-xs text-ink-muted">
-                <span>{label}</span>
-                <span>{formatNumber(value)}</span>
-            </div>
-            <div className="h-2.5 bg-control rounded-full overflow-hidden">
-                <div className={`h-full ${color}`} style={{ width: `${percent}%` }} />
-            </div>
-        </div>
-    );
-};
-
-// 단일 메트릭 타일 컴포넌트
-const MetricTile = ({ label, value }) => (
-    <div className="rounded-xl border border-line bg-control px-4 py-3">
-        <div className="text-sm text-ink-muted">{label}</div>
-        <div className="text-2xl font-bold text-ink">{value}</div>
-    </div>
-);
-
-// 단일 통계 카드 컴포넌트
-const StatCard = ({ icon: Icon, label, value, color }) => {
-    const colors = {
-        blue: "from-blue-500 to-blue-600",
-        green: "from-green-500 to-green-600",
-        rose: "from-rose-500 to-rose-600",
-        emerald: "from-emerald-500 to-emerald-600",
-        purple: "from-purple-500 to-purple-600",
-        orange: "from-orange-500 to-orange-600",
-    };
-
-    return (
-        <div className="surface-card p-5">
-            <div className="flex items-center gap-4">
-                <div className={`h-11 w-11 rounded-xl bg-gradient-to-br ${colors[color]} text-white flex items-center justify-center`}>
-                    <Icon className="h-5 w-5" />
-                </div>
-                <div>
-                    <p className="text-sm text-ink-muted">{label}</p>
-                    <p className="text-2xl font-bold text-ink">{value}</p>
-                </div>
-            </div>
+            {visitorsCompare && (
+                <section className="surface-panel p-5 sm:p-6">
+                    <div className="mb-4 flex items-center justify-between gap-2">
+                        <h2 className="flex items-center gap-2 text-base font-bold text-ink">
+                            <Calendar className="h-4 w-4 text-primary-500" />
+                            방문자 비교 (오늘 vs 어제)
+                        </h2>
+                        <StatusBadge tone={isGrowth ? "emerald" : "rose"}>{toPercentLabel(changeRate)}</StatusBadge>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                        <div className="rounded-xl border border-line bg-control/45 px-4 py-3.5">
+                            <div className="text-xs font-medium text-ink-muted">오늘 방문자</div>
+                            <div className="mt-1 text-2xl font-bold tabular-nums text-ink">{formatNumber(visitorsCompare.todayVisitors)}</div>
+                        </div>
+                        <div className="rounded-xl border border-line bg-control/45 px-4 py-3.5">
+                            <div className="text-xs font-medium text-ink-muted">어제 방문자</div>
+                            <div className="mt-1 text-2xl font-bold tabular-nums text-ink">{formatNumber(visitorsCompare.yesterdayVisitors)}</div>
+                        </div>
+                    </div>
+                </section>
+            )}
         </div>
     );
 };

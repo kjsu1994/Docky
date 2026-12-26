@@ -16,10 +16,10 @@ const NavItem = ({ to, icon: Icon, end = false, forceActive = false, hiddenFromA
             tabIndex={hiddenFromA11y ? -1 : undefined}
             className={({ isActive }) => {
                 const active = forceActive || isActive;
-                return `relative flex h-full w-full flex-col items-center justify-center gap-1 rounded-2xl transition-all duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-focus/25 ${
+                return `relative flex h-12 w-full flex-col items-center justify-center gap-0.5 rounded-full transition-all duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-focus/25 ${
                     active
-                        ? "text-primary-600 dark:text-primary-300"
-                        : "text-ink-subtle hover:text-ink-muted"
+                        ? "bg-[#F6F3EE] text-[#181614] shadow-sm dark:bg-[#F6F3EE] dark:text-[#181614]"
+                        : "text-ink-subtle hover:text-white dark:text-ink-subtle dark:hover:text-ink"
                 }`;
             }}
         >
@@ -27,14 +27,8 @@ const NavItem = ({ to, icon: Icon, end = false, forceActive = false, hiddenFromA
                 const active = forceActive || isActive;
                 return (
                     <>
-                        <span
-                            className={`flex h-8 w-12 items-center justify-center rounded-full transition-all duration-200 ${
-                                active ? "bg-primary-500/14 scale-105" : ""
-                            }`}
-                        >
-                            <Icon className="h-5 w-5" />
-                        </span>
-                        <span className={`text-[11px] leading-none tracking-tight ${active ? "font-extrabold" : "font-semibold"}`}>
+                        <Icon className={`h-[18px] w-[18px] transition-transform duration-200 ${active ? "scale-105 text-[#181614]" : "text-white/70"}`} />
+                        <span className={`text-[10px] leading-none tracking-tight ${active ? "font-extrabold text-[#181614]" : "font-medium text-white/65"}`}>
                             {children}
                         </span>
                     </>
@@ -51,10 +45,10 @@ export const BottomNav = () => {
     const lastScrollYRef = useRef(0);
     const frameRef = useRef(0);
     const isGamesPath =
-        location.pathname === "/app" ||
         location.pathname === "/app/games" ||
         location.pathname.startsWith("/app/games/") ||
         location.pathname === "/app/poker";
+    const isHomePath = location.pathname === "/app" || location.pathname === "/app/home";
 
     useEffect(() => {
         if (typeof window === "undefined") return undefined;
@@ -118,13 +112,13 @@ export const BottomNav = () => {
             aria-hidden={!visible}
             data-bottom-nav="true"
             data-bottom-nav-visible={visible ? "true" : "false"}
-            className={`fixed bottom-0 left-0 right-0 z-50 h-[4.5rem] border-t border-line bg-surface/95 px-2 pb-safe backdrop-blur-xl transition-transform duration-300 lg:hidden ${
-                visible ? "translate-y-0" : "translate-y-full"
+            className={`fixed bottom-3.5 left-3.5 right-3.5 z-50 mx-auto max-w-md rounded-full border border-line/20 bg-[#181614]/95 px-2 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-modal backdrop-blur-2xl transition-transform duration-300 dark:border-line/80 dark:bg-[#1E1B18]/95 lg:hidden ${
+                visible ? "translate-y-0" : "translate-y-28"
             }`}
         >
-            <div className="mx-auto grid h-full max-w-lg grid-cols-5 items-center gap-1">
-                <NavItem to="/app/home" icon={Home} hiddenFromA11y={!visible}>홈</NavItem>
-                <NavItem to="/app" icon={Dices} end forceActive={isGamesPath} hiddenFromA11y={!visible}>게임</NavItem>
+            <div className="grid grid-cols-5 items-center gap-1">
+                <NavItem to="/app" icon={Home} end forceActive={isHomePath} hiddenFromA11y={!visible}>홈</NavItem>
+                <NavItem to="/app/games" icon={Dices} forceActive={isGamesPath} hiddenFromA11y={!visible}>게임</NavItem>
                 <NavItem to="/app/boards/FREE_BOARD" icon={LayoutGrid} hiddenFromA11y={!visible}>게시판</NavItem>
                 <NavItem to="/app/chat" icon={MessageCircle} hiddenFromA11y={!visible}>채팅</NavItem>
                 <NavItem to="/app/all-menu" icon={Menu} hiddenFromA11y={!visible}>전체</NavItem>

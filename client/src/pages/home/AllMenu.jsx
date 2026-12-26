@@ -12,7 +12,6 @@ import {
     LogOut,
     MapPin,
     MessageSquare,
-    Newspaper,
     Settings,
     ShieldAlert,
     ShieldCheck,
@@ -65,7 +64,6 @@ export const AllMenu = () => {
         { title: "중간장소 찾기", to: "/app/optimizer", icon: MapPin, color: "bg-rose-500/12 text-rose-600 dark:text-rose-300" },
         { title: "주변 찾기", to: "/app/facility", icon: Car, color: "bg-cyan-500/12 text-cyan-700 dark:text-cyan-300" },
         { title: "순위", to: "/app/ranks", icon: Trophy, color: "bg-amber-500/12 text-amber-600 dark:text-amber-300" },
-        { title: "뉴스", to: "/app/news", icon: Newspaper, color: "bg-control text-ink-muted" },
     ];
 
     const account = [

@@ -170,26 +170,58 @@ const BoardRankList = ({ ranks }) => {
     if (!ranks.length) {
         return <EmptyRank message="랭킹에 표시할 게시글이 없습니다." />;
     }
+    const topThree = ranks.slice(0, 3);
+    const rest = ranks.slice(3);
     return (
-        <div className="divide-y divide-line">
-            {ranks.map((board, index) => (
-                <Link
-                    key={board.id}
-                    to={`/app/boards/${board.kind}/${board.id}`}
-                    className={`block p-5 transition-colors ${index < 3 ? "bg-amber-50/40" : "hover:bg-control"}`}
-                >
-                    <div className="flex items-start gap-4">
-                        <RankBadge rank={index + 1} />
-                        <div className="min-w-0 flex-1">
-                            <h3 className="mb-2 line-clamp-2 text-lg font-bold text-ink">{board.title}</h3>
-                            <div className="flex flex-wrap items-center gap-4 text-sm text-ink-muted">
-                                <span className="flex items-center gap-1"><Heart className="h-4 w-4 text-rose-500" />좋아요 {formatNumber(board.likeCount)}</span>
-                                <span className="flex items-center gap-1"><TrendingUp className="h-4 w-4 text-blue-500" />조회 {formatNumber(board.viewCount)}</span>
+        <div className="space-y-4 p-4 sm:p-5">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                {topThree.map((board, index) => {
+                    const rank = index + 1;
+                    const podiumTone =
+                        rank === 1
+                            ? "border-amber-500/35 bg-amber-500/8"
+                            : rank === 2
+                                ? "border-line-strong bg-control/50"
+                                : "border-orange-500/25 bg-orange-500/6";
+                    return (
+                        <Link
+                            key={board.id}
+                            to={`/app/boards/${board.kind}/${board.id}`}
+                            className={`flex flex-col justify-between rounded-2xl border p-5 transition hover:-translate-y-0.5 hover:shadow-panel ${podiumTone}`}
+                        >
+                            <div>
+                                <div className="mb-3 flex items-center justify-between">
+                                    <RankBadge rank={rank} />
+                                    <span className="text-xs font-bold tabular-nums text-ink-subtle">#{rank}</span>
+                                </div>
+                                <h3 className="line-clamp-2 text-base font-bold leading-snug text-ink">{board.title}</h3>
                             </div>
-                        </div>
-                    </div>
-                </Link>
-            ))}
+                            <div className="mt-4 flex items-center gap-3 border-t border-line/70 pt-3 text-xs font-semibold tabular-nums text-ink-muted">
+                                <span className="flex items-center gap-1"><Heart className="h-3.5 w-3.5 text-rose-500" />{formatNumber(board.likeCount)}</span>
+                                <span className="flex items-center gap-1"><TrendingUp className="h-3.5 w-3.5 text-primary-500" />{formatNumber(board.viewCount)}</span>
+                            </div>
+                        </Link>
+                    );
+                })}
+            </div>
+            {rest.length > 0 && (
+                <div className="divide-y divide-line rounded-2xl border border-line bg-surface">
+                    {rest.map((board, index) => (
+                        <Link
+                            key={board.id}
+                            to={`/app/boards/${board.kind}/${board.id}`}
+                            className="flex items-center gap-4 px-4 py-3.5 transition hover:bg-control/50"
+                        >
+                            <span className="w-7 text-center text-sm font-bold tabular-nums text-ink-subtle">{index + 4}</span>
+                            <h3 className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{board.title}</h3>
+                            <div className="flex shrink-0 items-center gap-3 text-xs tabular-nums text-ink-muted">
+                                <span className="flex items-center gap-1"><Heart className="h-3.5 w-3.5 text-rose-500" />{formatNumber(board.likeCount)}</span>
+                                <span className="flex items-center gap-1"><TrendingUp className="h-3.5 w-3.5 text-primary-500" />{formatNumber(board.viewCount)}</span>
+                            </div>
+                        </Link>
+                    ))}
+                </div>
+            )}
         </div>
     );
 };
@@ -198,22 +230,61 @@ const LevelRankList = ({ ranks }) => {
     if (!ranks.length) {
         return <EmptyRank message="랭킹에 표시할 레벨 데이터가 없습니다." />;
     }
+    const topThree = ranks.slice(0, 3);
+    const rest = ranks.slice(3);
     return (
-        <div className="divide-y divide-line">
-            {ranks.map((member, index) => (
-                <MemberRankRow
-                    key={member.id}
-                    rank={index + 1}
-                    name={member.name}
-                    profileUrl={member.profileUrl}
-                    level={member.level}
-                    rewardTier={member.rewardTier}
-                    frameCode={member.frameCode}
-                    title={`Lv. ${member.level}${member.tierName || member.frameLabel ? ` · ${member.tierName || member.frameLabel}` : ""}`}
-                    detail={`누적 경험치 ${formatNumber(member.totalExp)}`}
-                    progress={member.progressPercent}
-                />
-            ))}
+        <div className="space-y-4 p-4 sm:p-5">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                {topThree.map((member, index) => {
+                    const rank = index + 1;
+                    const podiumTone =
+                        rank === 1
+                            ? "border-amber-500/35 bg-amber-500/8"
+                            : rank === 2
+                                ? "border-line-strong bg-control/50"
+                                : "border-orange-500/25 bg-orange-500/6";
+                    return (
+                        <div key={member.id} className={`flex flex-col items-center rounded-2xl border p-5 text-center ${podiumTone}`}>
+                            <div className="mb-3 flex w-full items-center justify-between">
+                                <RankBadge rank={rank} />
+                                <span className="text-xs font-bold tabular-nums text-ink-subtle">TOP {rank}</span>
+                            </div>
+                            <UserAvatar
+                                name={member.name}
+                                profileUrl={member.profileUrl}
+                                level={member.level}
+                                rewardTier={member.rewardTier}
+                                frameCode={member.frameCode}
+                                size="lg"
+                                showLevelBadge
+                            />
+                            <h3 className="mt-3 max-w-full truncate text-base font-bold text-ink">{member.name}</h3>
+                            <p className="mt-0.5 text-xs font-semibold text-ink-muted">
+                                Lv.{member.level}{member.tierName || member.frameLabel ? ` · ${member.tierName || member.frameLabel}` : ""}
+                            </p>
+                            <p className="mt-1 text-xs tabular-nums text-ink-subtle">누적 경험치 {formatNumber(member.totalExp)}</p>
+                        </div>
+                    );
+                })}
+            </div>
+            {rest.length > 0 && (
+                <div className="divide-y divide-line rounded-2xl border border-line bg-surface">
+                    {rest.map((member, index) => (
+                        <MemberRankRow
+                            key={member.id}
+                            rank={index + 4}
+                            name={member.name}
+                            profileUrl={member.profileUrl}
+                            level={member.level}
+                            rewardTier={member.rewardTier}
+                            frameCode={member.frameCode}
+                            title={`Lv. ${member.level}${member.tierName || member.frameLabel ? ` · ${member.tierName || member.frameLabel}` : ""}`}
+                            detail={`누적 경험치 ${formatNumber(member.totalExp)}`}
+                            progress={member.progressPercent}
+                        />
+                    ))}
+                </div>
+            )}
         </div>
     );
 };

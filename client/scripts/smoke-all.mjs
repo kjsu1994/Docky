@@ -18,7 +18,6 @@ const checks = [
     ["run", "smoke:mypage-ui"],
     ["run", "smoke:chat-ui"],
     ["run", "smoke:support-ui"],
-    ["run", "smoke:news-ui"],
     ["run", "smoke:ranks-ui"],
     ["run", "smoke:streaming-ui"],
     ["run", "smoke:admin-streaming-ui"],

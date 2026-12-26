@@ -254,7 +254,7 @@ const sourceStatusClass = (source) => {
 const actionGhostBtn =
     "inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs font-semibold text-ink transition hover:border-line-strong hover:bg-control disabled:opacity-50";
 const actionPrimaryBtn =
-    "inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg bg-[#3182f6] px-2.5 text-xs font-semibold text-white transition hover:bg-[#1b64da] disabled:opacity-50";
+    "inline-flex min-h-8 items-center justify-center gap-1.5 rounded-full bg-ink px-3 text-xs font-semibold text-ink-inverse transition hover:opacity-90 disabled:opacity-50";
 const actionDangerBtn =
     "inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-2.5 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:opacity-50";
 

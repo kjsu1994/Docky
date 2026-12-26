@@ -47,7 +47,6 @@ const allMenuLinks = [
     "/app/optimizer",
     "/app/facility",
     "/app/ranks",
-    "/app/news",
     "/app/mypage",
     "/app/mypage/edit",
     "/app/admin/anomalies",

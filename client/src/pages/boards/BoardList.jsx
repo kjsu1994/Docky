@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
+    ExternalLink,
     Eye,
     Filter,
     Heart,
@@ -12,6 +13,7 @@ import {
     Search,
     X,
 } from "lucide-react";
+import { SlideOverDrawer } from "../../components/ui/PlatformPrimitives.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useBoards } from "../../hooks/useBoards.js";
 import { BOARD_SEARCH_MAX_LENGTH, boardAdapter, normalizeBoardSearchValue } from "../../adapters/boardAdapter.js";
@@ -164,6 +166,7 @@ export const BoardList = () => {
     };
 
     const [viewMode, setViewMode] = useState("grid");
+    const [previewBoard, setPreviewBoard] = useState(null);
     const canWrite = kind !== "ADMIN_NOTICE" || isAdmin;
     const newBoardKind = isFreeBoard && subTab === "notice" && isAdmin ? "ADMIN_NOTICE" : kind;
 
@@ -341,6 +344,7 @@ export const BoardList = () => {
                                             viewMode={viewMode}
                                             to={`/app/boards/${board.kind_of_board || board.kindOfBoard || kind}/${board.board_id || board.boardId}`}
                                             editTo={`/app/boards/${board.kind_of_board || board.kindOfBoard || kind}/${board.board_id || board.boardId}/edit`}
+                                            onPreview={() => setPreviewBoard(board)}
                                             onDelete={handleDeleteBoard}
                                         />
                                     </div>
@@ -356,11 +360,47 @@ export const BoardList = () => {
                     )}
                 </>
             )}
+
+            <SlideOverDrawer
+                open={Boolean(previewBoard)}
+                onClose={() => setPreviewBoard(null)}
+                title={previewBoard?.title || "게시글 미리보기"}
+                subtitle={
+                    previewBoard
+                        ? `${previewBoard.board_creator || previewBoard.boardCreator || "익명"} · ${formatRelativeTime(new Date(previewBoard.created_at || previewBoard.createdAt))}`
+                        : ""
+                }
+                footer={
+                    previewBoard ? (
+                        <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-3 text-xs font-semibold tabular-nums text-ink-muted">
+                                <span className="flex items-center gap-1"><Eye className="h-3.5 w-3.5" /> {formatNumber(previewBoard.view_count || previewBoard.viewCount || 0)}</span>
+                                <span className="flex items-center gap-1"><Heart className="h-3.5 w-3.5 text-rose-500" /> {formatNumber(previewBoard.like_count || previewBoard.likeCount || 0)}</span>
+                            </div>
+                            <Link
+                                to={`/app/boards/${previewBoard.kind_of_board || previewBoard.kindOfBoard || kind}/${previewBoard.board_id || previewBoard.boardId}`}
+                                onClick={() => setPreviewBoard(null)}
+                                className="btn-primary py-2 text-xs"
+                            >
+                                전체 페이지로 보기 <ExternalLink className="h-3.5 w-3.5" />
+                            </Link>
+                        </div>
+                    ) : null
+                }
+            >
+                {previewBoard ? (
+                    <div className="space-y-4">
+                        <p className="whitespace-pre-wrap text-sm leading-7 text-ink">
+                            {stripHtmlTags(previewBoard.contents || previewBoard.content || "") || "본문 내용이 없습니다."}
+                        </p>
+                    </div>
+                ) : null}
+            </SlideOverDrawer>
         </div>
     );
 };
 
-const BoardCard = ({ board, user, viewMode = "grid", to, editTo, onDelete }) => {
+const BoardCard = ({ board, user, viewMode = "grid", to, editTo, onPreview, onDelete }) => {
     const canManage = canManageByOwnerOrAdmin(user, board.member, {
         ownerName: board.board_creator || board.boardCreator,
         userName: user?.name,
@@ -374,7 +414,7 @@ const BoardCard = ({ board, user, viewMode = "grid", to, editTo, onDelete }) => 
 
     if (viewMode === "grid") {
         return (
-            <article className="surface-card group relative flex h-full flex-col overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-panel">
+            <article className="surface-card group flex h-full flex-col overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-panel">
                 <Link to={to} className="flex flex-1 flex-col focus-visible:outline-none">
                     {thumbnailUrl && !imgError && (
                         <div className="relative aspect-[16/9] w-full overflow-hidden border-b border-line bg-control">
@@ -390,31 +430,45 @@ const BoardCard = ({ board, user, viewMode = "grid", to, editTo, onDelete }) => 
                             />
                         </div>
                     )}
-                    <div className="flex flex-1 flex-col justify-between p-5">
+                    <div className="flex flex-1 flex-col justify-between p-5 pb-3">
                         <div>
-                            <h3 className={`mb-2 line-clamp-2 text-base font-bold leading-snug text-ink transition-colors group-hover:text-primary-600 ${canManage && !(thumbnailUrl && !imgError) ? "pr-20" : ""}`}>
+                            <h3 className="mb-2 line-clamp-2 text-base font-bold leading-snug text-ink transition-colors group-hover:text-primary-600">
                                 {board.title}
                             </h3>
-                            <p className="mb-4 line-clamp-2 text-sm leading-relaxed text-ink-muted">
+                            <p className="mb-3 line-clamp-2 text-sm leading-relaxed text-ink-muted">
                                 {truncateText(stripHtmlTags(contentHtml), 110)}
                             </p>
                         </div>
-                        <div className="flex items-center gap-3 border-t border-line/70 pt-3 text-xs text-ink-subtle">
+                        <div className="flex items-center gap-2 text-xs text-ink-subtle">
                             <span className="truncate font-semibold text-ink-muted">{board.board_creator || board.boardCreator || "익명"}</span>
-                            <span className="shrink-0">{formatRelativeTime(new Date(board.created_at || board.createdAt))}</span>
-                            <div className="ml-auto flex shrink-0 gap-2.5 tabular-nums">
-                                <span className="flex items-center gap-1"><Eye className="h-3.5 w-3.5" />{formatNumber(board.view_count || board.viewCount || 0)}</span>
-                                <span className="flex items-center gap-1"><Heart className="h-3.5 w-3.5" />{formatNumber(board.like_count || board.likeCount || 0)}</span>
-                            </div>
+                            <span className="shrink-0">· {formatRelativeTime(new Date(board.created_at || board.createdAt))}</span>
                         </div>
                     </div>
                 </Link>
-                {canManage && (
-                    <div className="absolute right-3 top-3 z-10 flex shrink-0 gap-1">
-                        <Link to={editTo} className="rounded-lg border border-blue-500/30 bg-surface/95 px-2 py-1 text-[11px] font-semibold text-blue-600 shadow-sm hover:bg-blue-500/10 dark:text-blue-300">수정</Link>
-                        <button type="button" onClick={() => onDelete(board.board_id || board.boardId)} className="rounded-lg border border-rose-500/30 bg-surface/95 px-2 py-1 text-[11px] font-semibold text-rose-600 shadow-sm hover:bg-rose-500/10 dark:text-rose-300">삭제</button>
+                <div className="flex items-center justify-between gap-2 border-t border-line/70 bg-control/30 px-4 py-2.5 text-xs text-ink-subtle">
+                    <div className="flex shrink-0 items-center gap-2.5 tabular-nums">
+                        <span className="flex items-center gap-1"><Eye className="h-3.5 w-3.5" />{formatNumber(board.view_count || board.viewCount || 0)}</span>
+                        <span className="flex items-center gap-1"><Heart className="h-3.5 w-3.5" />{formatNumber(board.like_count || board.likeCount || 0)}</span>
                     </div>
-                )}
+                    <div className="flex shrink-0 items-center gap-1">
+                        {onPreview && (
+                            <button
+                                type="button"
+                                onClick={onPreview}
+                                title="미리보기"
+                                className="rounded-lg border border-line bg-surface px-2 py-1 text-[11px] font-semibold text-ink-muted transition hover:border-line-strong hover:text-ink"
+                            >
+                                미리보기
+                            </button>
+                        )}
+                        {canManage && (
+                            <>
+                                <Link to={editTo} className="rounded-lg border border-blue-500/30 bg-surface px-2 py-1 text-[11px] font-semibold text-blue-600 hover:bg-blue-500/10 dark:text-blue-300">수정</Link>
+                                <button type="button" onClick={() => onDelete(board.board_id || board.boardId)} className="rounded-lg border border-rose-500/30 bg-surface px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-500/10 dark:text-rose-300">삭제</button>
+                            </>
+                        )}
+                    </div>
+                </div>
             </article>
         );
     }

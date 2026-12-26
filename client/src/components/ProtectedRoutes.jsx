@@ -16,7 +16,6 @@ const AllMenu = lazy(() => import("../pages/home/AllMenu.jsx").then((module) => 
 const GamesHub = lazy(() => import("../pages/games/GamesHub.jsx").then((module) => ({ default: module.GamesHub })));
 const Statistics = lazy(() => import("../pages/home/Statistics.jsx").then((module) => ({ default: module.Statistics })));
 const Ranks = lazy(() => import("../pages/home/Ranks.jsx").then((module) => ({ default: module.Ranks })));
-const News = lazy(() => import("../pages/facility/News.jsx").then((module) => ({ default: module.News })));
 const Mypage = lazy(() => import("../pages/home/Mypage.jsx").then((module) => ({ default: module.Mypage })));
 const MypageEdit = lazy(() => import("../pages/home/MypageEdit.jsx").then((module) => ({ default: module.MypageEdit })));
 const SupportCenter = lazy(() => import("../pages/support/SupportCenter.jsx").then((module) => ({ default: module.SupportCenter })));
@@ -64,7 +63,7 @@ export const ProtectedRoutes = () => (
         <Suspense fallback={<DelayedRouteFallback />}>
             <ProtectedAppLayout>
                 <Routes>
-                    <Route index element={<GamesHub />} />
+                    <Route index element={<Home />} />
                     <Route path="home" element={<Home />} />
                     <Route path="boards/:kind" element={<BoardList />} />
                     <Route path="boards/:kind/new" element={<BoardForm />} />
@@ -79,7 +78,6 @@ export const ProtectedRoutes = () => (
 
                     <Route path="statistics" element={<Statistics />} />
                     <Route path="ranks" element={<Ranks />} />
-                    <Route path="news" element={<News />} />
                     <Route path="support" element={<SupportCenter />} />
                     <Route path="mypage" element={<Mypage />} />
                     <Route path="mypage/edit" element={<MypageEdit />} />
